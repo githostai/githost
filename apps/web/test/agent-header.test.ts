@@ -218,6 +218,15 @@ void test("its box says when it reads what's written: working, done for now, and
     at("running", { unheard: 5 }),
     "scout isn't getting messages now, so it waits.",
   );
+  // Out of budget waits for money; out of Claude usage doesn't (githost#470).
+  assert.equal(
+    at("exhausted", { next: "fund" }),
+    "scout reads it once it's funded.",
+  );
+  assert.equal(
+    at("exhausted", { next: "wait", why: "Out of Claude usage" }),
+    "scout reads it once its Claude usage is back.",
+  );
   // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
@@ -345,7 +354,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(
     askedOf({ ...starting, state: "asleep" }, held("stopped"), 1, "ada")?.words
       .head,
-    "Held since you stopped studio",
+    "Waiting for you to let it go on in studio",
   );
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(

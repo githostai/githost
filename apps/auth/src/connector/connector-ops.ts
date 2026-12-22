@@ -149,6 +149,13 @@ async function issueCode(
   now: number,
 ): Promise<Connector.Code> {
   requirePerson(context);
+  // An app's connection renews itself, past the end of the token that approved it.
+  if (context.entity.standIn)
+    throw new HttpError({
+      status: 403,
+      type: "stand-in",
+      message: "A stand-in connects no apps: use its token",
+    });
   const maker = AuditActs.makerOf(actor);
   if (approverEnded(context, maker.madeWithId, now))
     throw new HttpError({

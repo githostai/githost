@@ -598,3 +598,35 @@ void test("a token's access is said as the Tokens page says it", () => {
   strictEqual(access(true), "full access");
   strictEqual(access(false), "fine-grained");
 });
+
+void test("money moved between agents' budgets names the other one, and says when an old one was written down", () => {
+  const funds = (before: number, after: Audit.State) =>
+    rowOf(
+      "geo",
+      listed({
+        what: "funds",
+        who: { kind: "account", id: AGENT },
+        on: { kind: "agent", id: AGENT },
+        before: { allotted: before },
+        after: { kind: "transfer", entry: "k1", ...after },
+      }),
+    ).changes;
+  const money = (before: string, after: string) => ({
+    name: "Budget",
+    before,
+    after,
+  });
+  deepStrictEqual(funds(1e6, { allotted: 3e6, from: 101, recorded: 5_000 }), [
+    money("$1.00", "$3.00"),
+    { name: "From", before: "—", after: "mona" },
+    { name: "Recorded", before: "—", after: { at: 5_000 } },
+  ]);
+  deepStrictEqual(funds(3e6, { allotted: 1e6, from: 101 }), [
+    money("$3.00", "$1.00"),
+    { name: "Returned to", before: "—", after: "mona" },
+  ]);
+  // From nobody's budget: whoever gave it is in the sentence.
+  deepStrictEqual(funds(1e6, { allotted: 3e6, from: null }), [
+    money("$1.00", "$3.00"),
+  ]);
+});

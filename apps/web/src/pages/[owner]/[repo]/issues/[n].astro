@@ -243,8 +243,8 @@ const meName = me?.name;
 const assigned = issue.assignees.map((a) => a.login);
 const isMine = !!meName && assigned.includes(meName);
 const open = issue.state === "open";
-// The agents assigned it that haven't said they're on it yet: the page says whether each has read it (Assigned).
-const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees, events, said: data.said.map((x) => ({ login: data.who(x.agentId).login, at: x.at })) }) : [];
+// The agents assigned it that have said nothing here since: the page says whether each has read it (Assigned).
+const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees, events, said: [...data.said.map((x) => ({ login: data.who(x.agentId).login, at: x.at })), ...comments.flatMap((c) => (c.created_at === null ? [] : [{ login: c.user.login, at: ms(c.created_at) }]))] }) : [];
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
