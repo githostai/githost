@@ -2,8 +2,8 @@
 // table's triggers (migrations/projects), so no role is given, changed or taken away
 // without an entry. Each entry is copied to the owner's Tenant, where the organization's audit log
 // reads it, since deleting the Project empties this object: a page for one Tenant each time the
-// object's alarm goes off, as the keys' copier sends (keys/keys-audit.ts). The alarm is all a
-// Project schedules, so it needs no queue of its own.
+// object's alarm goes off, as the keys' copier sends (keys/keys-audit.ts). The alarm is shared with
+// auto-archive and the filling of open_values (projects-domain.ts schedule), which only bring it forward.
 //
 // Bounded: one call to a Tenant an alarm, and a page of at most AuditSql.MAX_COPIES.
 import type {

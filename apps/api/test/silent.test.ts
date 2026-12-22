@@ -1,7 +1,7 @@
 // A request about a repository that isn't answering (rest/silent-http.ts, githost#787).
 import { describe, expect, it } from "vitest";
 import { nodeId } from "@githost/github-shapes/ids";
-import { fakeWorld, field } from "./fakes.ts";
+import { type Answer, fakeWorld, field } from "./fakes.ts";
 import { call } from "./http.ts";
 
 const PIN = "/api/v3/repos/acceptance/pin";
@@ -252,5 +252,119 @@ describe("GraphQL, asked about a repository that isn't answering", () => {
     const wrote = await graphql(COMMENT, true, { opens: true });
     expect(wrote.status).toBe(503);
     expect(wrote.text).toContain("look before you send it again");
+  });
+});
+
+/** `method path` by somebody who may know of the repository until what they ask is done there, which takes a while. */
+async function endingSight(
+  method: string,
+  path: string,
+  { answers = true, reader = true, body }: Ending = {},
+) {
+  let reads = reader;
+  let done = 0;
+  const work = async (): Promise<Answer> => {
+    done += 1;
+    reads = false;
+    await new Promise((r) => setTimeout(r, 1_000));
+    if (!answers) throw new Error("Durable Object reset");
+    return method === "DELETE"
+      ? { status: 204, body: null }
+      : { status: 200, body: { role: "read", refs: null, paths: null } };
+  };
+  const w = fakeWorld({
+    repo: (s) => (s.method === "GET" ? undefined : work()),
+    tenant: (s) =>
+      s.path === "/projects/standing"
+        ? {
+            status: 200,
+            body: {
+              standing: "outside",
+              cap: null,
+              membersOnly: null,
+              unasked: [],
+              teams: [],
+              readable: reads ? field(s.body, "repos") : [],
+            },
+          }
+        : s.method === "GET" || !s.path.startsWith("/reach/")
+          ? undefined
+          : work(),
+  });
+  const r = await call(w, method, path, {
+    auth: "Bearer " + w.accounts.person.token,
+    ...(body === undefined ? {} : { body }),
+  });
+  return { status: r.status, text: JSON.stringify(r.body), done };
+}
+
+interface Ending {
+  readonly answers?: boolean;
+  readonly reader?: boolean;
+  readonly body?: unknown;
+}
+
+describe("a request that ends what its own caller may know (githost#853)", () => {
+  const ENDS = [
+    ["DELETE", PIN, undefined],
+    ["DELETE", PIN + "/collaborators/mona", undefined],
+    ["PUT", PIN + "/collaborators/mona", { permission: "pull" }],
+    ["POST", PIN + "/transfer", { new_owner: "mona" }],
+  ] as const;
+  for (const [method, path, body] of ENDS) {
+    it(
+      "answers what it did, however long it takes: " + method + " " + path,
+      async () => {
+        const r = await endingSight(method, path, { body });
+        expect(r.done, r.text).toBeGreaterThan(0);
+        expect(r.status, r.text).toBeLessThan(300);
+      },
+    );
+
+    it(
+      "does nothing for somebody who may not know of it: " +
+        method +
+        " " +
+        path,
+      async () => {
+        const r = await endingSight(method, path, { body, reader: false });
+        expect([r.status, r.done]).toEqual([404, 0]);
+      },
+    );
+  }
+
+  it("is still refused, not missing, to a stranger on a public repository, which anybody may know of", async () => {
+    const w = fakeWorld({
+      publicRepos: [501],
+      repo: (s) =>
+        s.method === "DELETE"
+          ? { status: 403, body: { type: "forbidden", message: "admin only" } }
+          : undefined,
+      tenant: (s) =>
+        s.path === "/projects/standing"
+          ? {
+              status: 200,
+              body: {
+                standing: "outside",
+                cap: null,
+                membersOnly: null,
+                unasked: [],
+                teams: [],
+                // The Tenant counts a public one as read by anybody.
+                readable: field(s.body, "repos"),
+              },
+            }
+          : undefined,
+    });
+    const r = await call(w, "DELETE", PIN, {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect([r.status, field(r.body, "message")]).toEqual([403, "admin only"]);
+  });
+
+  it("says it may have gone through where the repository stopped answering", async () => {
+    const r = await endingSight("DELETE", PIN, { answers: false });
+    expect(r.status).toBe(503);
+    expect(r.text).toContain("look before you send it again");
   });
 });
