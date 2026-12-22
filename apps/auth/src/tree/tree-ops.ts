@@ -1953,10 +1953,10 @@ function adoptedNotices(
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
     title: [
-      `${by} adopted ${login}: it answers to them now, and ` +
+      `${by} took over ${login}. ${login} answers to ${by} now, and ` +
         (chain.includes(to)
           ? "you're still above it"
-          : "you can't read its transcripts anymore. Your own messages with it are still yours to read"),
+          : `you can't read ${login}'s conversations anymore. Your own messages with ${login} are still yours to read`),
       to === loginOf
         ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
         : undefined,
