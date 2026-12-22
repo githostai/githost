@@ -724,6 +724,12 @@ void describe("what a credential reaches of a private repository", () => {
     );
     ok(pages.length > 40, String(pages.length));
     const told: string[] = [];
+    /** Which headers an answer has. */
+    const names = (a: Answer): string =>
+      a.headers
+        .split("\n")
+        .map((h) => h.slice(0, h.indexOf(":")))
+        .join(" ");
     let read = 0;
     for (const page of pages) {
       const path = (repo: string): string =>
@@ -738,10 +744,13 @@ void describe("what a credential reaches of a private repository", () => {
         if (
           there.text.includes(MARK) ||
           a.status !== b.status ||
-          a.location !== b.location
+          a.location !== b.location ||
+          names(there) !== names(none) ||
+          (who !== strangerPage &&
+            /server-timing|x-githost-/.test(names(there)))
         )
           told.push(
-            `${who.name}: ${page}: ${String(a.status)} ${a.location ?? ""}, for no repository ${String(b.status)} ${b.location ?? ""}`,
+            `${who.name}: ${page}: ${names(there)} / ${names(none)}: ${String(a.status)} ${a.location ?? ""}, for no repository ${String(b.status)} ${b.location ?? ""}`,
           );
       }
       const own = await ask(adaPage, "GET", path(DEN));

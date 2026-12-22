@@ -233,13 +233,17 @@ export const onRequest = defineMiddleware((ctx, next) => {
     zone: zoneOf(ctx.cookies.get(ZONE_COOKIE)?.value, guessedZone(ctx.request)),
   };
   return runInZone(slot, async () =>
-    nothingFound(await keepingWords(ctx, next, slot)),
+    nothingFound(await keepingWords(ctx, next, slot), ctx.locals.me === null),
   );
 });
 
-/** A 404 says that alone, for whatever reason it's one: not which calls were made to answer it. */
-function nothingFound(res: Response): Response {
-  if (res.status !== 404) return res;
+/**
+ * A 404 says that alone, for whatever reason it's one: not which calls were made to answer it. Nor does a
+ * signed-out reader's redirect, which comes from the same place (lib/stranger-pages.ts).
+ */
+function nothingFound(res: Response, signedOut: boolean): Response {
+  const sent = signedOut && res.status >= 300 && res.status < 400;
+  if (res.status !== 404 && !sent) return res;
   const out = new Response(res.body, res);
   for (const name of [...out.headers.keys()])
     if (name === "server-timing" || name.startsWith("x-githost-"))

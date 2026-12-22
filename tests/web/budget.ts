@@ -593,10 +593,15 @@ export function budgetRecorder(pagesDir: string) {
         PRERENDERED.has(asset)
       )
         h = "0";
-      // A 404 says nothing of what was asked to answer it (apps/web/src/middleware.ts nothingFound): its
-      // page was requested, at a cost that can't be read here.
-      if (h === null && res.status === 404) {
-        const f = docsMiss(url, 404) ? "-/docs-missing.astro" : match(url);
+      // A 404 says nothing of what was asked to answer it, nor does a signed-out redirect
+      // (apps/web/src/middleware.ts nothingFound): its page was requested, at a cost that can't be read here.
+      if (
+        h === null &&
+        (res.status === 404 || (res.status >= 300 && res.status < 400))
+      ) {
+        const f = docsMiss(url, res.status)
+          ? "-/docs-missing.astro"
+          : match(url);
         if (f !== null) max.set(f, max.get(f) ?? 0);
         return;
       }
