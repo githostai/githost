@@ -143,7 +143,7 @@ export function heldWords(h: Held): HeldWords {
   if (!h.signedIn)
     return {
       head: `Waiting for you to sign in to Claude in ${n}`,
-      line: `Waiting for you to sign in to Claude in ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
+      line: `Waiting for you to sign in to Claude in ${n}. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }

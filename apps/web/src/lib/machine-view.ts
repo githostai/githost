@@ -350,9 +350,12 @@ export function lookOf(path: string): FileLook {
   return "text";
 }
 
+/** How long after its last write a log still reads as being written. */
+export const LIVE_FOR_MS = 30_000;
+
 /** Whether a log changed so recently that it's still being written: within the last 30 seconds. */
 export function live(mtime: number, now: number): boolean {
-  return now - mtime < 30_000;
+  return now - mtime < LIVE_FOR_MS;
 }
 
 /** A tail's first read: the last 64 KiB of a log, so a 2 GB log opens as fast as a short one. */
