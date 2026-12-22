@@ -726,6 +726,27 @@ function parseTextNumbers(url: URL): number[] {
   return numbers;
 }
 
+/** GET /issues/reactors: `issues` and `comments`, comma-separated, and `most` people a reaction. */
+function parseReactors(url: URL): Issues.ReactorsAsk {
+  const ids = (name: string): number[] => {
+    const raw = url.searchParams.get(name) ?? "";
+    return raw === "" ? [] : raw.split(",").map((n) => id(Number(n), name));
+  };
+  const issues = ids("issues");
+  const comments = ids("comments");
+  const most = Math.max(0, queryInt(url, "most") ?? 0);
+  const asked = issues.length + comments.length;
+  if (asked > Issues.MAX_REACTED || asked * most > Issues.MAX_REACTORS)
+    return contract(
+      "issues and comments take at most " +
+        String(Issues.MAX_REACTED) +
+        " together, and " +
+        String(Issues.MAX_REACTORS) +
+        " people a reaction over them all",
+    );
+  return { issues, comments, most };
+}
+
 export type { Body };
 
 /** PUT …/subscription's body: {subscribed: boolean}. */
@@ -807,6 +828,7 @@ export {
   labelOrder,
   parseLinkNumbers,
   parseTextNumbers,
+  parseReactors,
 };
 
 /** The most mentions heard one Inbox tells a repository at once. */
