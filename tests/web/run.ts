@@ -3301,7 +3301,10 @@ jobs:
             .replace(/<[^>]*>/g, " ")
             .replace(/\s+/g, " ")
             // With nobody recorded as pushing it, the two are sentences of their own.
-            .replace(/ (Not|Maybe) part/, (w) => `, ${w.trim().toLowerCase()}`);
+            .replace(
+              / (Not|Maybe not) part/,
+              (w) => `, ${w.trim().toLowerCase()}`,
+            );
           expect(
             r.status === 200 &&
               line.includes(says) &&
