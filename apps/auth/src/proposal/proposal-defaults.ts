@@ -20,19 +20,26 @@ export const startedPath = (id: string): string =>
 const FILLER = new Set(
   (
     "a able about all also an and any app application are around as at be better build but by can could create do does " +
-    "for from get give good had has have help helps her his how i idea if in into is it its just kind let like look looking make " +
-    "makes making maybe me my need needs new of off on or our out people person program project really service should show " +
-    "simple site so some somebody someone something that the their them then there these they thing this those to tool up us " +
-    "use used uses using want wants was way we web website what when where which who will with would you your"
+    "for from get give good had has have help helps her his how i idea if in into is it its just kind let like little look looking " +
+    "made make makes making maybe me my need needs new of off on or our out page people person please program project really " +
+    "service should show shows simple site small so some somebody someone something tell tells that the their them then there " +
+    "these they thing this those to tool up us use used uses using want wants was way we web website what when where which who " +
+    "will with would you your"
   ).split(" "),
 );
+
+/** "I'd", "what's", "don't": filler too, which their letters alone wouldn't show ("id", "whats"). */
+const CONTRACTED =
+  /(?<![a-z])(?:(?:i|you|we|they|he|she|it|that|there|here|what|who|where|how|let)['\u2019](?:d|m|s|ve|ll|re)|[a-z]+n['\u2019]t)(?![a-z])/g;
 
 /** A repository's name from what somebody wants made; "" where nothing in it makes one. */
 export function nameFrom(words: string): string {
   const said = (words.split(/[.!?\n]/).find((s) => s.trim() !== "") ?? "")
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f'\u2019]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(CONTRACTED, " ")
+    .replace(/['\u2019]/g, "")
     .split(/[^a-z0-9]+/)
     .filter((w) => w !== "" && !FILLER.has(w));
   let name = "";

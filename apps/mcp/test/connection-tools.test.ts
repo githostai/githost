@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_TOOLS,
   CONNECTOR_TOOLS,
-  PLUGIN_ONLY,
+  PLUGIN_TOOLS,
   SUPERVISOR_TOOLS,
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
@@ -19,7 +19,7 @@ const properties = (t: (typeof ALL_TOOLS)[number]): readonly string[] => {
 describe("what a person's connection can call", () => {
   it("is what its person does: a supervisor's tools included, and only an agent's own session's left out", async () => {
     const its = new Set(
-      [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY].map((t) => t.name),
+      [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name),
     );
     for (const name of [
       "set_grant",
@@ -49,7 +49,6 @@ describe("what a person's connection can call", () => {
         "recheck_deliveries",
         "report_usage",
         "remove_status",
-        "session",
         "status",
         "status_since",
         "turn_end",
@@ -118,6 +117,29 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(text.split("\n{")[0]).not.toMatch(/suspend|runner/i);
   });
 
+  it("says what time it is beside an answer that holds a time, and to nobody but a person", async () => {
+    const answer = async (token: string, held: object): Promise<unknown[]> => {
+      const w = fakeWorld({ account: () => ({ status: 200, body: held }) });
+      const r = await callTool(
+        w,
+        token === "person"
+          ? w.accounts.connector.token
+          : w.accounts.agent.token,
+        "suspend_agent",
+        { agent: "scout", reason: "Enough" },
+      );
+      const content = at(r.body, "result", "content");
+      return Array.isArray(content)
+        ? content.map((c: unknown) => at(c, "text"))
+        : [];
+    };
+    const [, now] = await answer("person", stopped);
+    expect(String(now)).toMatch(
+      /^It's \d{4}-\d\d-\d\dT\S+Z now\. .*how long ago/,
+    );
+    expect(await answer("agent", stopped)).toHaveLength(1);
+  });
+
   it("answers a start of a stopped one with who stopped it, when, and the page, not a status", async () => {
     const w = fakeWorld({
       account: (s) =>
@@ -156,6 +178,7 @@ describe("what a person's connection says of stopping, in their words", () => {
                   id: "s1",
                   state,
                   runner: "r1",
+                  place: "githost",
                   resumes: null,
                   pending: [],
                   ...more,
@@ -166,6 +189,9 @@ describe("what a person's connection says of stopping, in their words", () => {
       const r = await callTool(w, w.accounts.connector.token, "start_agent", {
         agent: "scout",
       });
+      expect(at(r.body, "result", "structuredContent")).not.toHaveProperty(
+        "place",
+      );
       return (
         String(at(r.body, "result", "content", 0, "text")).split("\n{")[0] ?? ""
       );
@@ -187,9 +213,7 @@ describe("what a person's connection says of stopping, in their words", () => {
         waits: "offline",
         on: { kind: "codespace", name: "harbor", others: [] },
       }),
-    ).toMatch(
-      /That's their codespace harbor, which is coming up for it now\.$/,
-    );
+    ).toMatch(/Tell them: "Waking harbor\. It starts by itself then\."$/);
     const waiting = await started("starting", {
       waits: "offline",
       on: {
@@ -201,9 +225,85 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(waiting).toMatch(/waits 15 minutes for it/);
     expect(waiting).not.toContain("ten minutes");
     expect(waiting).toMatch(
-      /That's the computer studio, which is off\. Tell them, and ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
+      /Tell them: "Waiting for studio to come back\. It starts by itself if studio connects within 15 minutes\." Ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
     );
     expect(waiting).toContain("an API key there is billed");
     expect(waiting).toMatch(/`cancel_session` first.*same goal and message/);
+    const signIn = await started("starting", {
+      waits: "sign-in",
+      on: {
+        kind: "codespace",
+        name: "harbor",
+        others: [{ kind: "codespace", name: "cove" }],
+      },
+    });
+    expect(signIn).toContain("Nobody is signed in to Claude in harbor,");
+    expect(signIn).toContain("their codespace cove");
+    // They may have chosen their codespaces and nowhere else.
+    expect(signIn).not.toContain("githost's own container");
+    expect(signIn).not.toContain("as the Claude signed in there");
+    expect(
+      await started("starting", {
+        waits: "not-standing-by",
+        on: { kind: "codespace", name: "harbor", others: [] },
+      }),
+    ).toMatch(
+      /press Let agents work here on its page\. It starts by itself then\."$/,
+    );
+    expect(
+      await started("starting", {
+        waits: "stopped",
+        on: { kind: "codespace", name: "harbor", others: [] },
+      }),
+    ).toMatch(
+      /Tell them: "harbor was put to sleep, so it waits for you there\./,
+    );
+  });
+
+  it("keeps an agent to their codespaces when they say so once, and says when it couldn't", async () => {
+    const start = async (
+      runner: string,
+      placed: number,
+    ): Promise<{ text: string; kept: unknown[] }> => {
+      const kept: unknown[] = [];
+      const w = fakeWorld({
+        account: (s) => {
+          if (s.path === "/session" && s.method === "POST")
+            return {
+              status: 202,
+              body: {
+                id: "s1",
+                state: "starting",
+                runner: "r1",
+                resumes: null,
+                pending: [],
+                on: { kind: "codespace", name: "harbor", others: [] },
+              },
+            };
+          if (s.path.startsWith("/places/") && s.method === "PUT") {
+            kept.push(s.body);
+            return { status: placed, body: { type: "no", message: "no" } };
+          }
+          return { status: 404, body: { type: "not-found", message: "no" } };
+        },
+      });
+      const r = await callTool(w, w.accounts.connector.token, "start_agent", {
+        agent: "scout",
+        runner,
+      });
+      return {
+        text: String(at(r.body, "result", "content", 0, "text")),
+        kept,
+      };
+    };
+    const once = await start("codespaces", 200);
+    expect(once.kept).toEqual([{ place: "codespaces", runner: null }]);
+    expect(once.text).toContain("It's in their codespace harbor");
+    expect(once.text).toContain("kept to their codespaces from now on");
+    expect((await start("codespaces", 403)).text).toContain(
+      "couldn't be kept for its next ones",
+    );
+    // One codespace by name is for that start alone.
+    expect((await start("harbor", 200)).kept).toEqual([]);
   });
 });

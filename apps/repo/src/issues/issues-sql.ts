@@ -17,9 +17,12 @@ import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import migration0032 from "../../migrations/issues/0032-asks.sql";
+import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
+import * as CiDispatchSql from "../ci/ci-dispatch-sql.ts";
+import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesListSql from "./issues-list-sql.ts";
@@ -46,6 +49,7 @@ const issuesMigrations: readonly Migration[] = [
     sql: migration0031,
   },
   { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
+  { aspect: "issues", version: 33, name: "reactors", sql: migration0033 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -2611,6 +2615,24 @@ function answerAskers(
 
 // ---- comments ----
 
+/** Up to `limit` of an item's live comments past comment `after`, by id, with their text. */
+function selectCommentsAfter(
+  sql: SqlStorage,
+  number: number,
+  after: number,
+  limit: number,
+): { readonly commentId: number; readonly body: string }[] {
+  return sql
+    .exec<{ commentId: number; body: string }>(
+      "SELECT comment_id AS commentId, body FROM issue_comments WHERE number = ? AND comment_id > ? " +
+        "AND deleted_at IS NULL ORDER BY comment_id LIMIT ?",
+      number,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
 /** An item's live comments' bodies, oldest first, at most `limit`: what its search text is made of. */
 function selectCommentBodies(
   sql: SqlStorage,
@@ -3387,21 +3409,34 @@ function selectReactions(
   } = {},
 ): ReactionPage {
   const a = after ?? { at: -1, account: -1, content: "" };
-  const rows = sql
-    .exec<{ account: number; content: string; at: number }>(
-      "SELECT account_id AS account, content, at FROM reactions WHERE subject_kind = ?1 AND subject_id = ?2 " +
-        "AND (at, account_id, content) > (?3, ?4, ?5) AND (?6 IS NULL OR content = ?6) " +
-        "ORDER BY at, account_id, content LIMIT ?7 OFFSET ?8",
-      subject,
-      subjectId,
-      a.at,
-      a.account,
-      a.content,
-      q.content ?? null,
-      limit + 1,
-      q.skip ?? 0,
-    )
-    .toArray();
+  // One reaction's people are a range of their own index; every reaction's, of the one by time.
+  const rows = (
+    q.content === undefined
+      ? sql.exec<{ account: number; content: string; at: number }>(
+          "SELECT account_id AS account, content, at FROM reactions INDEXED BY reactions_at " +
+            "WHERE subject_kind = ? AND subject_id = ? AND (at, account_id, content) > (?, ?, ?) " +
+            "ORDER BY at, account_id, content LIMIT ? OFFSET ?",
+          subject,
+          subjectId,
+          a.at,
+          a.account,
+          a.content,
+          limit + 1,
+          q.skip ?? 0,
+        )
+      : sql.exec<{ account: number; content: string; at: number }>(
+          "SELECT account_id AS account, content, at FROM reactions INDEXED BY reactions_by_content " +
+            "WHERE subject_kind = ? AND subject_id = ? AND content = ? AND (at, account_id) > (?, ?) " +
+            "ORDER BY at, account_id LIMIT ? OFFSET ?",
+          subject,
+          subjectId,
+          q.content,
+          a.at,
+          a.account,
+          limit + 1,
+          q.skip ?? 0,
+        )
+  ).toArray();
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -3435,6 +3470,69 @@ function selectOwnReactions(
     )
     .toArray()
     .flatMap((row) => Issues.REACTIONS.filter((r) => r === row.content));
+}
+
+/** Which of these issues and comments are shown here, and whether each is a pull request's. */
+function selectReactable(
+  sql: SqlStorage,
+  subject: "issue" | "issue-comment",
+  ids: readonly number[],
+): { readonly id: number; readonly isPull: number }[] {
+  if (ids.length === 0) return [];
+  return sql
+    .exec<{ id: number; isPull: number }>(
+      subject === "issue"
+        ? "SELECT number AS id, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
+            "AND number NOT IN (SELECT number FROM issues_hidden)"
+        : "SELECT c.comment_id AS id, i.is_pull AS isPull FROM issue_comments c JOIN issues i ON i.number = c.number " +
+            "WHERE c.comment_id IN (SELECT value FROM json_each(?)) AND c.deleted_at IS NULL " +
+            "AND c.number NOT IN (SELECT number FROM issues_hidden)",
+      JSON.stringify(ids),
+    )
+    .toArray();
+}
+
+/**
+ * Who reacted to each of `ids`: every reaction one has, with its first `most` people, until `all`
+ * people are named: a reaction past those has fewer than `most`, or none.
+ */
+function selectReactors(
+  sql: SqlStorage,
+  subject: Issues.ReactionSubject,
+  ids: readonly number[],
+  most: number,
+  all: number,
+): Issues.ReactorsVal[] {
+  if (ids.length === 0 || most === 0) return [];
+  let left = all;
+  return sql
+    .exec<{ id: number; content: string }>(
+      "SELECT subject_id AS id, content FROM reaction_counts WHERE subject_kind = ? " +
+        "AND subject_id IN (SELECT value FROM json_each(?)) AND n > 0",
+      subject,
+      JSON.stringify(ids),
+    )
+    .toArray()
+    .flatMap((row) =>
+      Issues.REACTIONS.filter((r) => r === row.content).map((content) => {
+        const limit = Math.min(most, left);
+        const people =
+          limit === 0
+            ? []
+            : sql
+                .exec<{ account: number; at: number }>(
+                  "SELECT account_id AS account, at FROM reactions INDEXED BY reactions_by_content " +
+                    "WHERE subject_kind = ? AND subject_id = ? AND content = ? ORDER BY at, account_id LIMIT ?",
+                  subject,
+                  row.id,
+                  content,
+                  limit,
+                )
+                .toArray();
+        left -= people.length;
+        return { subject, subjectId: row.id, content, people };
+      }),
+    );
 }
 
 /** The reactions `account` left on any of `ids`: a page's comments, in one read. */
@@ -4138,7 +4236,84 @@ function hideIssue(
   sql
     .exec("DELETE FROM issues WHERE number = ? RETURNING number", number)
     .toArray();
+  countAround(sql, number, row.state === "open", -1);
   return true;
+}
+
+/**
+ * The issues here that `number` blocks or is blocked by count it, open or not, in (1) or out (-1): at
+ * most MAX_DEPENDENCIES each way. The links stay, so one that's back is counted again.
+ */
+function countAround(
+  sql: SqlStorage,
+  number: number,
+  open: boolean,
+  delta: 1 | -1,
+): void {
+  for (const [count, link] of [
+    ["blocked_by", "SELECT blocked FROM issue_dependencies WHERE blocking"],
+    ["blocking", "SELECT blocking FROM issue_dependencies WHERE blocked"],
+  ] as const)
+    sql
+      .exec(
+        `UPDATE issues SET ${count}_total = ${count}_total + ?1, ${count}_open = ${count}_open + ?2 ` +
+          `WHERE number IN (${link} = ?3) RETURNING number`,
+        delta,
+        open ? delta : 0,
+        number,
+      )
+      .toArray();
+}
+
+/**
+ * What issue `number`, back now, blocks and is blocked by, counted from its links as they stand: what's
+ * at their other ends may have closed, or been deleted, while it was away.
+ */
+function recount(sql: SqlStorage, number: number): void {
+  const ends = (own: string, other: string, side: string, only: string) =>
+    `(SELECT COUNT(*) FROM issue_dependencies d CROSS JOIN issues o ON o.number = d.${other} ` +
+    `WHERE d.${own} = ?1${only === "" ? "" : " AND o.state = 'open'"}) + ` +
+    `(SELECT COUNT(*) FROM issue_dependencies_elsewhere e WHERE e.number = ?1 AND e.side = '${side}'${only})`;
+  const counts = (["blocked_by", "blocking"] as const).flatMap((side) => {
+    const [own, other] =
+      side === "blocked_by" ? ["blocked", "blocking"] : ["blocking", "blocked"];
+    return [
+      `${side}_total = ${ends(own, other, side, "")}`,
+      `${side}_open = ${ends(own, other, side, " AND e.open = 1")}`,
+    ];
+  });
+  sql
+    .exec(
+      `UPDATE issues SET ${counts.join(", ")} WHERE number = ?1 RETURNING number`,
+      number,
+    )
+    .toArray();
+}
+
+/** The open issues here that `number` blocks and nothing open blocks: at most MAX_DEPENDENCIES. */
+function selectUnblockedBy(sql: SqlStorage, number: number): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT i.number FROM issue_dependencies d CROSS JOIN issues i ON i.number = d.blocked " +
+        "WHERE d.blocking = ? AND i.state = 'open' AND i.blocked_by_open = 0 ORDER BY i.number",
+      number,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** Whether issue `number` has a dependency, here or elsewhere: a seek in each index. */
+function hasDependencies(sql: SqlStorage, number: number): boolean {
+  return (
+    hasDependenciesAway(sql, number) ||
+    sql
+      .exec(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM issue_dependencies WHERE blocked = ?1) " +
+          "OR EXISTS (SELECT 1 FROM issue_dependencies WHERE blocking = ?1)",
+        number,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -4176,6 +4351,8 @@ function restoreIssue(sql: SqlStorage, number: number): boolean {
       number,
     )
     .toArray();
+  countAround(sql, number, selectIssueRow(sql, number)?.state === "open", 1);
+  recount(sql, number);
   return true;
 }
 
@@ -4288,10 +4465,18 @@ function purgeHiddenStep(
     "DELETE FROM issue_asks WHERE (number, asker_id, account_id) IN (SELECT number, asker_id, account_id FROM issue_asks WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_subscriptions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_subscriptions WHERE number = ?1 LIMIT ?2) RETURNING number",
     "UPDATE issues SET parent = NULL, sub_position = NULL WHERE number IN (SELECT number FROM issues WHERE parent = ?1 LIMIT ?2) RETURNING number",
+    // Its links here count for nobody already (countAround). Those elsewhere drop once it's done (issues-deps-away.ts stateStep).
+    "DELETE FROM issue_dependencies WHERE (blocked, blocking) IN (SELECT blocked, blocking FROM issue_dependencies WHERE blocked = ?1 LIMIT ?2) RETURNING blocked",
+    "DELETE FROM issue_dependencies WHERE (blocked, blocking) IN (SELECT blocked, blocking FROM issue_dependencies WHERE blocking = ?1 LIMIT ?2) RETURNING blocked",
   ]) {
     const rows = sql.exec(statement, n, page).toArray().length;
     if (rows > 0) return { rows, bytes: 0, purged: null, more: true };
   }
+  // What the workflow runs it started kept of it.
+  const runs =
+    CiRunsSql.forgetIssue(sql, n, page) +
+    CiDispatchSql.forgetIssue(sql, n, page);
+  if (runs > 0) return { rows: runs, bytes: 0, purged: null, more: true };
   sql
     .exec(
       "UPDATE issues_hidden SET row = NULL, purge_at = NULL, purged_at = ? WHERE number = ? RETURNING number",
@@ -4734,6 +4919,8 @@ function withMentionedPage<
 
 export type { FinishedRow, Handed, LabelOrder, MentionHeard };
 export {
+  hasDependencies,
+  selectUnblockedBy,
   selectHidden,
   selectHiddenParent,
   hideIssue,
@@ -4778,6 +4965,7 @@ export {
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
+  selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,
   selectDependenciesAway,
@@ -4891,6 +5079,8 @@ export {
   selectEventData,
   selectOwnReactions,
   selectReacted,
+  selectReactable,
+  selectReactors,
   selectTimeline,
   selectTimelineWindow,
   selectLabelPicker,

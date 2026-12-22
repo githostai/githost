@@ -13,12 +13,15 @@ import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../../components/Button.astro";
 import CodespaceFactsLine from "../../../components/codespaces/CodespaceFactsLine.astro";
 import DeleteCodespaces from "../../../components/codespaces/DeleteCodespaces.astro";
+import LetGo from "../../../components/codespaces/LetGo.astro";
 import Confirm from "../../../components/Confirm.astro";
+import MachineLimitNote from "../../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import StateLabel from "../../../components/StateLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { actOnOwn, changeOwn, onlyHere, ownCodespace } from "../../../lib/account/codespaces";
+import { ownMachineLimit } from "../../../lib/account/machine-limit";
 import { formText } from "../../../lib/form";
 import { codespaceSettingsPath, codespacesPath, ownCodespacePath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
@@ -26,7 +29,7 @@ import { flash, load } from "../../../lib/page";
 const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 if (me.kind !== "user") return Astro.rewrite("/404");
-const c = await load(Astro, () => ownCodespace(services, Astro.params.name ?? ""));
+const [c, limit] = await Promise.all([load(Astro, () => ownCodespace(services, Astro.params.name ?? "")), ownMachineLimit(services)]);
 if (c instanceof Response) return c;
 const here = codespaceSettingsPath(c.name);
 /** Once access ended, what's on this disk and nowhere else: Delete says so, plainly. */
@@ -72,11 +75,13 @@ const note = flash(Astro.url);
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
     <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
+    <LetGo slot="actions" c={c} />
     {c.accessEnded === null && <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>}
   </PageHeader>
   <div class="stack cst">
     <CodespaceFactsLine c={c} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {c.accessEnded === null && <MachineLimitNote limit={limit} on={c.state === "Available" ? { as: "running", sleepsAt: null } : { as: "asleep", name: c.displayName }} />}
     {asking && due === null && <DeleteCodespaces of={[c]} action={here} cancel={here} />}
     {due !== null && (
       <Confirm level={2} title={`Delete ${c.displayName} now?`} action={here} value="save" confirm={`Save, and delete ${c.displayName}`} cancel={here}>

@@ -304,6 +304,35 @@ async function checkGuide(
   await guideAt(access, answer.subject.accountId, role);
 }
 
+/**
+ * Why a start in `role` would be refused for its file at the default branch's tip, in a sentence's words; null when it
+ * wouldn't. The engine's config 1, and the one file 1.
+ */
+async function wrongWith(
+  access: Repo.ContextAccess,
+  answer: CanAnswer,
+  role: string,
+): Promise<string | null> {
+  try {
+    const { commit, path } = await guideAt(
+      access,
+      answer.subject.accountId,
+      role,
+    );
+    const [own] = await textsAt(access, answer, commit, [path]);
+    if (own === null || own === undefined)
+      return (
+        "there's no " + path + " on " + access.context.entity.defaultBranch
+      );
+    roleOf(path, own);
+    return null;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 422)
+      return error.message;
+    throw error;
+  }
+}
+
 /** GET /starts/guide?role=: the guide for `role`, at the default branch's tip. */
 async function guide(
   access: Repo.ContextAccess,
@@ -450,6 +479,7 @@ export {
   roleNames,
   roleOf,
   roles,
+  wrongWith,
   GUIDE_MAX,
   MAX_IMPORTS,
 };

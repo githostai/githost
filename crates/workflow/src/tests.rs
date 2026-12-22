@@ -131,7 +131,7 @@ jobs:
     assert_eq!(t.needs, vec!["build".to_string()]);
     assert_eq!(t.cond.as_deref(), Some("always()"));
     assert_eq!(t.runs_on, json!(["self-hosted", "linux"]));
-    assert!(t.ignored.is_empty());
+    assert_eq!(t.environment, None);
     assert_eq!(job_permissions(&w, t), [("contents", "read"), ("metadata", "read")].map(|(k, v)| (k.to_string(), v.to_string())).into());
     assert_eq!(t.steps[0].default_name(), "Run echo ${{ needs.build.outputs.v }}");
 }
@@ -188,7 +188,7 @@ fn errors_name_file_and_line() {
 }
 
 #[test]
-fn unsupported_and_ignored() {
+fn containers_calls_and_job_keys() {
     let w = ok("on: push\njobs:\n  a:\n    runs-on: x\n    container: node:20\n    services:\n      db: {image: 'postgres:${{ matrix.v }}', ports: [5432]}\n    steps: [{run: x}]\n  b:\n    uses: ./.github/workflows/other.yml\n");
     assert_eq!(w.jobs[0].unsupported, None);
     assert_eq!(w.jobs[0].container, Some(json!("node:20")));
@@ -203,11 +203,31 @@ fn unsupported_and_ignored() {
     let c = w.on.workflow_call.unwrap();
     assert_eq!((c.inputs[0].kind.as_str(), &c.secrets[0], &c.outputs[0].0), ("number", &("KEY".to_string(), true), &"o".to_string()));
     let w = ok("on: push\npermissions: read-all\nconcurrency: x\njobs:\n  a:\n    runs-on: x\n    environment: prod\n    concurrency: y\n    steps: [{uses: actions/setup-node@v4}]\n");
-    assert_eq!(w.jobs[0].ignored, vec!["environment".to_string()]);
+    assert_eq!(w.jobs[0].environment, Some(Environment { name: "prod".into(), ..Default::default() }));
     assert_eq!(w.concurrency, Some(Concurrency { group: "x".into(), cancel_in_progress: None }));
     assert_eq!(w.jobs[0].concurrency, Some(Concurrency { group: "y".into(), cancel_in_progress: None }));
     assert!(matches!(&w.jobs[0].steps[0].kind, StepKind::Uses { action, .. } if !is_checkout(action)));
     assert!(is_checkout("actions/checkout@v4") && is_checkout("actions/checkout@main") && is_checkout("Actions/Checkout"));
+}
+
+#[test]
+fn environment_forms_and_evaluation() {
+    let of = |e: &str| ok(&format!("on: push\njobs:\n  a:\n    runs-on: x\n    environment: {e}\n    steps: [{{run: x}}]\n")).jobs.remove(0).environment.unwrap();
+    let mut s = expr::Scope::default();
+    s.set("github", json!({"ref_name": "main"}));
+    let e = of("{name: 'at-${{ github.ref_name }}', url: 'https://${{ steps.d.outputs.host }}'}");
+    assert_eq!(e.url.as_deref(), Some("https://${{ steps.d.outputs.host }}"));
+    assert_eq!(e.eval(&s), Ok(Some(("at-main".to_string(), true))));
+    assert_eq!(of("{name: prod, deployment: false}").eval(&s), Ok(Some(("prod".to_string(), false))));
+    assert_eq!(of("{name: prod, deployment: \"${{ github.ref_name == 'main' }}\"}").eval(&s), Ok(Some(("prod".to_string(), true))));
+    assert_eq!(of("\"${{ github.ref_name == 'x' && 'prod' || '' }}\"").eval(&s), Ok(None), "an empty name is none");
+    assert!(of(&"p".repeat(256)).eval(&s).unwrap_err().contains("at most 255"));
+    for (bad, why) in [("{url: x}", "needs a name"), ("[a]", "must be an environment's name"), ("{name: a, on: b}", "unknown key jobs.a.environment.on")] {
+        let e = errs(&format!("on: push\njobs:\n  a:\n    runs-on: x\n    environment: {bad}\n    steps: [{{run: x}}]\n"));
+        assert!(e.contains(why), "{e}");
+    }
+    let e = errs("on: push\njobs:\n  a:\n    uses: ./.github/workflows/x.yml\n    environment: prod\n");
+    assert!(e.contains("has no environment of its own"), "{e}");
 }
 
 #[test]

@@ -2565,6 +2565,66 @@ describe("usage notices", () => {
     expect(await state()).toEqual({ waits: [], queued: [] });
   });
 
+  it("holds machines past the plan's minutes, says why, and tells what waits once a plan has more", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const refused = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(t(), "GET", "/usage/machines", as("person"))),
+        "refused",
+      );
+    const admit = async (runnerId: string): Promise<number> => {
+      const res = await call(
+        t(),
+        "POST",
+        "/usage/minutes/admit",
+        repoSvc("admit"),
+        { runnerId },
+      );
+      await res.text();
+      return res.status;
+    };
+    expect(await refused()).toBeNull();
+    expect(await admit("before")).toBe(204);
+    await ok(t(), "POST", "/usage/ci/charge", repoSvc("usage"), {
+      chargeKey: "run:over",
+      period: new Date().toISOString().slice(0, 7),
+      seconds: 200_000,
+    });
+    const now = new Date();
+    expect(await refused()).toMatchObject({
+      message: expect.stringContaining(
+        "no agent or codespace starts",
+      ) as unknown,
+      limit: {
+        code: "ci_minutes_limit",
+        account: "mona",
+        setBy: "plan",
+        until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+        page: "http://127.0.0.1:8787/settings/billing",
+      },
+    });
+    expect(await admit("held")).toBe(403);
+    const waits = () =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) =>
+        s.storage.sql.exec("SELECT runner_id FROM machine_waits").toArray(),
+      );
+    expect(await waits()).toHaveLength(1);
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/plan",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        assigned: "open",
+        limits,
+      },
+    ]);
+    for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
+    expect(await waits()).toEqual([]);
+    expect(await refused()).toBeNull();
+    expect(await admit("held")).toBe(204);
+  });
+
   it("admits a container and records engine time within their rows, the same beside few machines running and many (#220)", async () => {
     const tenant = env.TenantDomain.getByName(t());
     const limit = async (limitMicros: number | null) => {
@@ -2614,7 +2674,7 @@ describe("usage notices", () => {
             repoSvc("admit"),
             { runnerId: "admitted-" + String(machines) },
           );
-          expect(res.status).toBe(limitMicros === null ? 200 : 403);
+          expect(res.status).toBe(limitMicros === null ? 204 : 403);
           await res.text();
         });
         expect(used.read, "admit " + String(machines)).toBeLessThanOrEqual(
@@ -9589,6 +9649,35 @@ describe("the audit log, read (GET /audit)", () => {
     expect(roles.entries).toEqual([]);
   });
 
+  it("keeps the first entry under a number, and says so when another comes as the same one", async () => {
+    await keepMade();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Sent again, as after an answer that was lost.
+      await keepMade();
+      expect(said).not.toHaveBeenCalled();
+      await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r901",
+        copies: [{ seq: 1, entry: made(901, 3_000), names: [] }],
+      });
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("r901 sent another entry as its 1,"),
+      );
+    } finally {
+      said.mockRestore();
+    }
+    const kept = (await ok(
+      t(),
+      "GET",
+      "/audit?why=repository-made",
+      as("person"),
+    )) as Audit.Page;
+    expect(kept.entries.map((e) => [e.origin, e.entry.at])).toEqual([
+      ["r902", 2_000],
+      ["r901", 1_000],
+    ]);
+  });
+
   it("pages by when each thing happened, whenever its entry got here, each once, and reads no more than the page", async () => {
     // Three at one moment and one after it, then one from between them and before, sent last.
     const copies = (from: number, ats: readonly number[]): object[] =>
@@ -12647,6 +12736,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       asksThing: null,
       asksMachine: null,
       asksMachineName: null,
+      answered: null,
+      answeredAt: null,
       goal: null,
       stopped: null,
     });
@@ -15541,6 +15632,128 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]) {
       expect(out[`1500 ${key}`]?.most).toBeLessThan(6200);
       expect(out[`6000 ${key}`]?.most).toBe(out[`1500 ${key}`]?.most);
+    }
+  });
+
+  it("finds what a person is assigned, mentioned in, asked to review or commented on, however old, on the first page (#359)", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const lines: Record<
+          string,
+          { most: number; found: number; total?: Reviews.Total | undefined }
+        > = {};
+        for (const size of [6000, 12000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM review_people");
+          // Account 7 is assigned, mentioned in, commented on and asked to review (a pull request) two each
+          // of the oldest entries.
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + x FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          for (const [number, roles] of [
+            [1, 1],
+            [2, 4],
+            [3, 8],
+            [4, 2],
+            [5, 13],
+            [8, 2],
+          ] as const)
+            sql.exec(
+              "INSERT INTO review_people (repo_id, number, account_id, roles) VALUES (?, ?, 7, ?)",
+              REPOS.orgRepo,
+              number,
+              roles,
+            );
+          // Account 8 is on 1,000 of the oldest, and assigned to two: the most that's read this way.
+          sql.exec(
+            "INSERT INTO review_people (repo_id, number, account_id, roles) " +
+              "SELECT repo_id, number, 8, CASE WHEN number <= 2 THEN 1 ELSE 8 END FROM reviews WHERE number <= 1000",
+          );
+          // Account 9 is on one more than that.
+          sql.exec(
+            "INSERT INTO review_people (repo_id, number, account_id, roles) " +
+              "SELECT repo_id, number, 9, 1 FROM reviews WHERE number <= 1001",
+          );
+          for (const [where, repoId] of [
+            ["one", REPOS.orgRepo],
+            ["across", null],
+          ] as const)
+            for (const [who, narrow] of [
+              ["assignee", { involvedId: 7 }],
+              ["mentions", { mentionedId: 7 }],
+              ["commenter", { commenterId: 7 }],
+              ["review-requested", { requestedId: 7 }],
+              ["busy", { involvedId: 8 }],
+              ["over", { involvedId: 9 }],
+            ] as const) {
+              const counted: ReturnType<SqlStorage["exec"]>[] = [];
+              Object.defineProperty(sql, "exec", {
+                configurable: true,
+                value: (q: string, ...b: unknown[]) => {
+                  const c = exec(q, ...b);
+                  counted.push(c);
+                  return c;
+                },
+              });
+              let a: Reviews.ReviewsAnswer;
+              try {
+                a = ReviewsOps.list(
+                  context,
+                  { kind: "all" },
+                  {
+                    filter: "all",
+                    state: "all",
+                    repoId,
+                    kind: null,
+                    q: "",
+                    cursor: null,
+                    limit: 30,
+                    narrow: { ...narrow, count: true },
+                  },
+                  Date.now(),
+                );
+              } finally {
+                Reflect.deleteProperty(sql, "exec");
+              }
+              lines[`${String(size)} ${where} ${who}`] = {
+                most: counted.reduce((n, c) => n + c.rowsRead, 0),
+                found: a.reviews.length,
+                total: a.total,
+              };
+            }
+        }
+        return lines;
+      },
+    );
+    const keys = ["one", "across"].flatMap((where) =>
+      ["assignee", "mentions", "commenter", "review-requested", "busy"].map(
+        (who) => where + " " + who,
+      ),
+    );
+    for (const key of keys) {
+      // Found whole on the first page, and counted exactly.
+      for (const size of [6000, 12000])
+        expect(out[`${String(size)} ${key}`], key).toMatchObject({
+          found: 2,
+          total: { count: 2, capped: false },
+        });
+      expect(out[`6000 ${key}`]?.most, key).toBeLessThan(6200);
+      expect(out[`12000 ${key}`]?.most, key).toBe(out[`6000 ${key}`]?.most);
+    }
+    // One entry past what's read this way: theirs are counted, and the order is walked as before.
+    for (const key of ["one over", "across over"]) {
+      expect(out[`6000 ${key}`]?.most, key).toBeLessThan(7100);
+      expect(out[`12000 ${key}`]?.most, key).toBe(out[`6000 ${key}`]?.most);
     }
   });
 
@@ -21460,6 +21673,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               machineName: null,
             },
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -21500,6 +21714,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           2,
         );

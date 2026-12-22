@@ -2245,6 +2245,104 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
         said["why"],
         "its last turn failed: There's no secret for its model that it can use."
     );
+    // Woken once it has one, it's told to carry on: resumed without a word, Claude Code would wait.
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "f2", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(
+        told.contains("no Claude key") && told.contains("Carry on from where you stopped"),
+        "{told}"
+    );
+    // Once it has answered, another wake has nothing of that to say.
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state"
+            && c.2["state"] == "asleep"
+            && c.2["cause"].is_null()
+    });
+    fake.push_job(json!({ "id": "f3", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f3", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(!told.contains("Carry on"), "{told}");
+}
+
+/// A usage limit that's still there once it was to reset: told to carry on, it fails again, and goes back to
+/// sleep saying the same, with the next time to try. Only githost wakes it, then.
+#[test]
+fn a_limit_still_there_after_the_wake_sleeps_again_and_says_the_same() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    let limited = |resets: i64| {
+        std::fs::write(
+            r.home.join("agents/finn/.fake-claude.json"),
+            json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 429,
+                "error": "rate_limit", "quotaLimits": { "status": "rejected", "resetsAt": resets },
+                "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                    "text": "You've hit your weekly limit" }] } } })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    let slept = |resets: i64| {
+        let (_, _, said) = fake.wait_call(60, |c| {
+            c.1 == "/api/runner/sessions/s-finn-1/state"
+                && c.2["state"] == "asleep"
+                && c.2["until"] == resets
+        });
+        assert_eq!(said["cause"], "limit", "{said}");
+    };
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    limited(1_900_000_000_000);
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "idle_timeout_minutes": 60 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    slept(1_900_000_000_000);
+    limited(1_900_000_100_000);
+    fake.push_job(json!({ "id": "f2", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    slept(1_900_000_100_000);
+    let rows = roster_of(&r);
+    assert!(
+        rows[0]["next"]
+            .to_string()
+            .contains("usage limit was reached"),
+        "{rows}"
+    );
+    assert_eq!(rows[0]["runs"], 2, "it was started again: {rows}");
+}
+
+/// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
+/// timeout, so its person hears, and saving another key wakes it (githost#744).
+#[test]
+fn an_agent_whose_key_claude_refuses_sleeps_and_says_so() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "3600")]);
+    let folder = c.folder("finn");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 401,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "API Error: 401 invalid x-api-key" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "credential", "{said}");
 }
 
 /// `ivy`, whose session does as `silent` says (fake-claude.ts), started with a message and never put to
@@ -3319,14 +3417,29 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
 }
 
 /// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
-/// as them has them, and an agent they let work there isn't given them.
+/// as them has them, and an agent they let work there isn't given them. It has its own, asked for by its
+/// session as it's launched, and is told by name which it isn't given. One whose secrets can't be read
+/// doesn't start.
 #[test]
-fn a_persons_secrets_are_for_what_runs_as_them_and_no_agent_in_their_codespace() {
+fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() {
     use std::os::unix::fs::PermissionsExt;
     let fake = Fake::start();
     fake.agent("wren", "unused-until-minted");
+    fake.agent("mara", "unused-until-minted");
     {
         let mut g = fake.state.0.lock().unwrap();
+        g.agents_secrets.insert(
+            "s-wren".into(),
+            (
+                200,
+                json!({
+                    "secrets": { "DB_URL": "postgres://its-own", "MINE": "wren's" },
+                    "left": [{ "name": "NPM_TOKEN", "why": "held-back" }]
+                }),
+            ),
+        );
+        g.agents_secrets
+            .insert("s-mara".into(), (503, json!({ "message": "away" })));
         g.standing_by = Some(json!({ "on": true, "choice": 1 }));
         g.codespace = Some(json!({
             "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
@@ -3391,12 +3504,36 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_no_agent_in_their_codespace()
     };
     let of_agent = read(&folder.join("env-seen.txt"));
     assert!(!of_agent.contains("made-up-value"), "{of_agent}");
+    for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
+        assert!(of_agent.lines().any(|l| l == own), "{of_agent}");
+    }
+    // What it was told, as its conversation has it.
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let g = fake.state.0.lock().unwrap();
+        let said = g.transcripts.get("s-wren").cloned().unwrap_or_default();
+        drop(g);
+        let said = String::from_utf8_lossy(&said).into_owned();
+        if said.contains("`NPM_TOKEN`") {
+            break;
+        }
+        assert!(Instant::now() < until, "{said}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "mara", "name": "mara", "email": "8+a@noreply.githost.test" }, "session": "s-mara", "repos": [] }));
+    let refused = ack_of(&fake, "j2", 60);
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused.to_string().contains("its secrets couldn't be read"),
+        "{refused}"
+    );
     let of_person = read(&seen);
     assert!(
         of_person.lines().any(|l| l == "MINE=made-up-value"),
         "{of_person}"
     );
     assert!(!of_person.contains("_SECRET_ENV="), "{of_person}");
+    assert!(!of_person.contains("its-own"), "{of_person}");
 }
 
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one
@@ -3812,6 +3949,51 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(!own.exists(), "a person's own conversation was kept");
+}
+
+/// What an agent was told and did is kept as its turn ends, not up to a minute later: a codespace killed soon after
+/// an answer has it (githost#742). Here the minute's save never comes.
+#[test]
+fn a_codespace_keeps_its_agents_conversation_as_each_turn_ends() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_SAVE_SECS", "3600"),
+            ("GITHOSTD_IDLE_SECS", "3600"),
+        ],
+    );
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "busyMs": 8_000 }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy" }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let saved = || {
+        let g = fake.state.0.lock().unwrap();
+        g.disk.values().map(|(_, version)| *version).max()
+    };
+    // The save its answer brings, before its turn has ended.
+    std::thread::sleep(Duration::from_secs(4));
+    let at_its_answer = saved();
+    let until = Instant::now() + Duration::from_secs(60);
+    while saved() == at_its_answer {
+        assert!(Instant::now() < until, "nothing kept after its turn");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Its container is told to stop while a retire waits for a clone: it says nothing, since any answer

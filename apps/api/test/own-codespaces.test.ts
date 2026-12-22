@@ -60,9 +60,9 @@ function listed(later: boolean) {
   };
 }
 
-/** The Account's answers to codespace calls, and the Repo's view with `inside` as given. */
+/** The Account's answers to codespace calls: what it makes is `made`. */
 function world(
-  inside: boolean,
+  made: object = VAL,
   acted: { done: true } | { done: false; why: string } = { done: true },
 ) {
   const account = (s: Sent): Answer | undefined => {
@@ -73,7 +73,9 @@ function world(
       return { status: 200, body: listed(later) };
     }
     if (s.method === "POST" && s.path === "/codespaces")
-      return { status: 200, body: [VAL] };
+      return { status: 200, body: [made] };
+    if (s.method === "PATCH" && s.path === "/codespaces/" + NAME)
+      return { status: 200, body: { ...VAL, ...Object(s.body) } };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME)
       return { status: 200, body: VAL };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME + "?internal=1")
@@ -92,7 +94,7 @@ function world(
   };
   const repo = (s: Sent): Answer | undefined =>
     s.method === "GET" && s.path === "/"
-      ? { status: 200, body: { ...REPO_VIEW, inside } }
+      ? { status: 200, body: REPO_VIEW }
       : undefined;
   return fakeWorld({ account, repo });
 }
@@ -102,7 +104,7 @@ const codespaceCalls = (w: ReturnType<typeof fakeWorld>) =>
 
 describe("a person's own codespaces through GitHub's Codespaces API", () => {
   it("makes one on a repository by id, as its person's Account makes it, in GitHub's shape", async () => {
-    const w = world(true);
+    const w = world();
     const answer = await call(w, "POST", "/api/v3/user/codespaces", {
       auth: "Bearer " + w.accounts.admin.token,
       body: {
@@ -139,7 +141,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       repoId: 501,
       ref: null,
       devcontainerPath: null,
-      setup: true,
+      setup: "if-yours",
       size: "standard-2",
       idleMinutes: 30,
       retentionMinutes: 43_200,
@@ -148,8 +150,8 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     });
   });
 
-  it("makes one on a repository by its path, and runs no setup where its person holds no role", async () => {
-    const w = world(false);
+  it("makes one on a repository by its path, and leaves whether its setup runs to the Account", async () => {
+    const w = world();
     const answer = await call(
       w,
       "POST",
@@ -161,13 +163,42 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(made?.body).toMatchObject({
       displayName: "pin",
       ref: "main",
-      setup: false,
+      setup: "if-yours",
       size: "standard-1",
     });
   });
 
+  it("says a setup was skipped, and how to run it, in the notice gh prints", async () => {
+    const notice = async (on: object): Promise<unknown> => {
+      const w = world({ ...VAL, on: { ...VAL.on, ...on } });
+      const { status, body } = await call(
+        w,
+        "POST",
+        "/api/v3/user/codespaces",
+        {
+          auth: "Bearer " + w.accounts.admin.token,
+          body: { repository_id: 501 },
+        },
+      );
+      expect(status).toBe(201);
+      expect(body).toHaveProperty("idle_timeout_notice");
+      return Reflect.get(Object(body), "idle_timeout_notice");
+    };
+    const devcontainerPath = ".devcontainer/devcontainer.json";
+    const said = await notice({ devcontainerPath });
+    expect(said).toContain("The setup in " + devcontainerPath + " wasn't run");
+    expect(said).toContain(
+      "/codespaces/new?repo=acceptance%2Fpin&ref=main with",
+    );
+    // It ran, or there was none to run.
+    expect(
+      await notice({ devcontainerPath, setupCommit: "a".repeat(40) }),
+    ).toBeNull();
+    expect(await notice({})).toBeNull();
+  });
+
   it("refuses what GitHub's create can't say, before asking anyone", async () => {
-    const w = world(true);
+    const w = world();
     for (const body of [
       {},
       { repository_id: "501" },
@@ -193,7 +224,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
   });
 
   it("makes none for an agent: it has no codespaces of its own", async () => {
-    const w = world(true);
+    const w = world();
     const answer = await call(w, "POST", "/api/v3/user/codespaces", {
       auth: "Bearer " + w.accounts.agent.token,
       body: { repository_id: 501 },
@@ -203,7 +234,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
   });
 
   it("reads, starts, stops and deletes one of its person's own by name, at their own Account", async () => {
-    const w = world(true);
+    const w = world();
     const auth = "Bearer " + w.accounts.admin.token;
     const one = await call(w, "GET", "/api/v3/user/codespaces/" + NAME, {
       auth,
@@ -242,8 +273,81 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     );
   });
 
+  it("renames one of its person's own and changes its size, as gh codespace edit asks, at their own Account", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const path = "/api/v3/user/codespaces/" + NAME;
+    const edit = (body: object) => call(w, "PATCH", path, { auth, body });
+    const both = await edit({ display_name: "quay", machine: "standard-1" });
+    expect(both.status, JSON.stringify(both.body)).toBe(200);
+    expect(both.body).toMatchObject({
+      name: NAME,
+      display_name: "quay",
+      machine: { name: "standard-1" },
+      repository: { full_name: "acceptance/pin" },
+    });
+    // What isn't given isn't sent, so it stays as it is.
+    expect((await edit({ display_name: "pier" })).body).toMatchObject({
+      display_name: "pier",
+      machine: { name: "standard-2" },
+    });
+    expect(
+      codespaceCalls(w).map((s) => [s.name, s.method + " " + s.path, s.body]),
+    ).toEqual([
+      [
+        "a101",
+        "PATCH /codespaces/" + NAME,
+        { displayName: "quay", size: "standard-1", evenIfDue: false },
+      ],
+      [
+        "a101",
+        "PATCH /codespaces/" + NAME,
+        { displayName: "pier", evenIfDue: false },
+      ],
+    ]);
+  });
+
+  it("refuses an edit that names no machine type, an agent's machine, and an agent, before asking anyone", async () => {
+    const w = world();
+    const path = "/api/v3/user/codespaces/" + NAME;
+    const auth = "Bearer " + w.accounts.admin.token;
+    const huge = { auth, body: { machine: "huge" } };
+    expect((await call(w, "PATCH", path, huge)).status).toBe(422);
+    const named = { auth, body: { display_name: "quay" } };
+    expect(
+      (await call(w, "PATCH", "/api/v3/user/codespaces/mona-scout-2t", named))
+        .status,
+    ).toBe(422);
+    const agent = {
+      auth: "Bearer " + w.accounts.agent.token,
+      body: { display_name: "quay" },
+    };
+    expect((await call(w, "PATCH", path, agent)).status).toBe(404);
+    expect(codespaceCalls(w)).toEqual([]);
+  });
+
+  it("answers machines_url with the machine types for one of its person's own, and 404 for any other", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const one = await call(w, "GET", "/api/v3/user/codespaces/" + NAME, {
+      auth,
+    });
+    const url: unknown = Reflect.get(Object(one.body), "machines_url");
+    const machines = await call(w, "GET", new URL(String(url)).pathname, {
+      auth,
+    });
+    expect(machines.status).toBe(200);
+    const sizes = expect.arrayContaining([
+      expect.objectContaining({ name: "standard-1" }),
+      expect.objectContaining({ name: "standard-2" }),
+    ]) as unknown;
+    expect(machines.body).toMatchObject({ machines: sizes });
+    const other = "/api/v3/user/codespaces/pier-abcdefgh23456789/machines";
+    expect((await call(w, "GET", other, { auth })).status).toBe(404);
+  });
+
   it("gives gh its connection on ?internal=true, never kept, and never to a fine-grained token", async () => {
-    const w = world(true);
+    const w = world();
     const read = (token: string) =>
       call(w, "GET", "/api/v3/user/codespaces/" + NAME + "?internal=true", {
         auth: "Bearer " + token,
@@ -271,7 +375,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
   });
 
   it("lists its person's own first, last used first, then their agents' machines, by one cursor", async () => {
-    const w = world(true);
+    const w = world();
     const auth = "Bearer " + w.accounts.admin.token;
     const first = await call(w, "GET", "/api/v3/user/codespaces?per_page=1", {
       auth,
@@ -323,7 +427,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
   });
 
   it("lists one repository's by its path, and none for an agent, which isn't asked", async () => {
-    const w = world(true);
+    const w = world();
     const repo = await call(
       w,
       "GET",
@@ -344,7 +448,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
   });
 
   it("starts none whose person's access to its repository has ended, and says so", async () => {
-    const w = world(true, { done: false, why: "access-ended" });
+    const w = world(VAL, { done: false, why: "access-ended" });
     const refused = await call(
       w,
       "POST",
@@ -360,8 +464,57 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     });
   });
 
+  it("answers a start past a limit for the month 402, as GitHub does, with the limit; a make is 403", async () => {
+    const message = "mona has used 1100 minutes of machine time and CI";
+    const over = {
+      type: "over-limit",
+      message,
+      planLimit: {
+        code: "ci_minutes_limit",
+        account: "mona",
+        plan: "free",
+        setBy: "plan",
+        used: 1100,
+        included: 1000,
+        refusedAt: 1100,
+        until: Date.UTC(2027, 0, 1),
+        page: "https://githost.test/settings/billing",
+      },
+    };
+    const over403 = fakeWorld({
+      repo: () => ({ status: 200, body: { ...REPO_VIEW, inside: true } }),
+      account: (s: Sent) =>
+        s.method === "POST" && /^\/codespaces(\/start)?$/.test(s.path)
+          ? { status: 403, body: over }
+          : s.method === "GET" && s.path === "/codespaces/" + NAME
+            ? { status: 200, body: VAL }
+            : undefined,
+    });
+    const auth = "Bearer " + over403.accounts.admin.token;
+    const body = {
+      message,
+      code: "ci_minutes_limit",
+      hint: over.planLimit.page,
+      plan_limit: { set_by: "plan", lifts_at: "2027-01-01T00:00:00.000Z" },
+    };
+    expect(
+      await call(
+        over403,
+        "POST",
+        "/api/v3/user/codespaces/" + NAME + "/start",
+        { auth },
+      ),
+    ).toMatchObject({ status: 402, body });
+    expect(
+      await call(over403, "POST", "/api/v3/user/codespaces", {
+        auth,
+        body: { repository_id: 501, machine: "standard-2" },
+      }),
+    ).toMatchObject({ status: 403, body });
+  });
+
   it("starts none that's locked since its token was revoked, and says where it's started", async () => {
-    const w = world(true, { done: false, why: "locked" });
+    const w = world(VAL, { done: false, why: "locked" });
     const refused = await call(
       w,
       "POST",
@@ -373,7 +526,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
   });
 
   it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
-    const w = world(true, { done: false, why: "not-found" });
+    const w = world(VAL, { done: false, why: "not-found" });
     const auth = "Bearer " + w.accounts.admin.token;
     expect(
       (
@@ -550,7 +703,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       "/api/v3/repos/acceptance/pin/codespaces",
     ]) {
       for (const who of ["narrow", "wide"] as const) {
-        const w = world(true);
+        const w = world();
         const refused = await call(w, "POST", path, {
           auth: "Bearer " + w.accounts[who].token,
           body: { repository_id: 501, ref: "main" },
@@ -558,7 +711,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
         expect(refused.status, path + " " + who).toBe(403);
         expect(codespaceCalls(w), path + " " + who).toEqual([]);
       }
-      const w = world(true);
+      const w = world();
       const made = await call(w, "POST", path, {
         auth: "Bearer " + w.accounts.adminToken.token,
         body: { repository_id: 501, ref: "main" },

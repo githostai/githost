@@ -272,6 +272,20 @@ function inFlight(sql: SqlStorage, session: string): boolean {
   );
 }
 
+/** Whether a job that ends `session` isn't done: a stop, or its agent's retire. */
+function isEnding(sql: SqlStorage, session: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          BY_SESSION +
+          " AND session = ? AND kind IN ('stop', 'retire') LIMIT 1",
+        session,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** How many jobs for `session` aren't done. */
 function countOpenFor(sql: SqlStorage, session: string): number {
   return sql
@@ -320,6 +334,25 @@ function busy(sql: SqlStorage): number {
     .one().n;
 }
 
+/**
+ * Places taken or about to be, counted up to `most`: sessions running or starting, and those asleep with a wake in
+ * line. Not one its person's Stop holds, which goes nowhere until they let it. For whoever picks a computer
+ * (said/said-actor.ts): unlike `busy`, a start counts from when it's queued. Read from the live sessions, each
+ * with its agent's own jobs, however many wait there.
+ */
+function taken(sql: SqlStorage, most: number): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM sessions s WHERE s.state != 'ended' AND (s.state = 'running' OR " +
+        "(s.state = 'starting' AND NOT EXISTS (SELECT 1 FROM jobs j INDEXED BY jobs_held WHERE j.held_at IS NOT NULL " +
+        "AND j.state != 'done' AND j.agent_id = s.agent_id AND j.session = s.session_id)) OR " +
+        "(s.state = 'asleep' AND EXISTS (SELECT 1 FROM jobs j INDEXED BY jobs_open_agent WHERE j.state != 'done' " +
+        "AND j.agent_id = s.agent_id AND j.session = s.session_id AND j.kind = 'wake' AND j.held_at IS NULL))) LIMIT ?)",
+      most,
+    )
+    .one().n;
+}
+
 /** Starts queued for a place, not taken yet, counted up to `most`: past that the answer is the same. */
 function countWaiting(sql: SqlStorage, most: number): number {
   return sql
@@ -340,7 +373,7 @@ function selectNext(
   sql: SqlStorage,
   now: number,
   room: number,
-  /** Only a stop or a retire: the rest are held (codespace/standing-by.ts). */
+  /** Only what ends something: the rest are held (jobs-ops.ts endsOnly), and one held isn't waited behind. */
   endsOnly = false,
 ): JobRow | undefined {
   // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
@@ -349,7 +382,11 @@ function selectNext(
     " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
     " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
     " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq" +
-    " AND earlier.held_at IS NULL)" +
+    " AND earlier.held_at IS NULL" +
+    (endsOnly
+      ? " AND (earlier.state = 'leased' OR earlier.kind IN ('stop', 'retire', 'remove'))"
+      : "") +
+    ")" +
     " ORDER BY seq LIMIT 1";
   // An end first: what's waiting to end a session is a few rows of its own index.
   const end = sql
@@ -361,7 +398,18 @@ function selectNext(
       now,
     )
     .toArray()[0];
-  if (end !== undefined || endsOnly) return end;
+  if (end !== undefined) return end;
+  if (endsOnly)
+    return sql
+      .exec<JobRow>(
+        "SELECT " +
+          COLUMNS +
+          " FROM jobs INDEXED BY jobs_roomless" +
+          " WHERE state != 'done' AND kind NOT IN ('start', 'wake', 'resume') AND kind = 'remove'" +
+          takeable,
+        now,
+      )
+      .toArray()[0];
   // Then the oldest; with no room, the oldest that needs none (NEEDS_ROOM, as jobs_roomless).
   return sql
     .exec<JobRow>(
@@ -376,6 +424,16 @@ function selectNext(
       now,
     )
     .toArray()[0];
+}
+
+/** A wake still in line says how its session was cut off, if it said nothing of that before. */
+function sayCut(sql: SqlStorage, id: string, how: string): void {
+  sql.exec(
+    "UPDATE jobs SET spec = json_set(spec, '$.cut', ?) WHERE job_id = ? AND state = 'queued' " +
+      "AND kind = 'wake' AND json_extract(spec, '$.cut') IS NULL",
+    how,
+    id,
+  );
 }
 
 function lease(sql: SqlStorage, seq: number, until: number): JobRow {
@@ -464,17 +522,25 @@ function renewHeld(sql: SqlStorage, now: number, until: number): JobRow[] {
     .sort((a, b) => a.seq - b.seq);
 }
 
-/** The jobs nobody has, oldest first (at most 20 a call): queued, or their lease lapsed, and not held by its person. */
-function selectTakeable(sql: SqlStorage, now: number): JobRow[] {
+/** The most selectTakeable reads. */
+const TAKEABLE = 20;
+
+/**
+ * The jobs nobody has past seq `after`, oldest first (at most TAKEABLE a call): queued, or their lease lapsed, and
+ * not held by its person.
+ */
+function selectTakeable(sql: SqlStorage, now: number, after = 0): JobRow[] {
   return sql
     .exec<JobRow>(
       "SELECT " +
         COLUMNS +
         " FROM " +
         OPEN +
-        " AND held_at IS NULL AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) " +
-        "ORDER BY seq LIMIT 20",
+        " AND seq > ? AND held_at IS NULL AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) " +
+        "ORDER BY seq LIMIT ?",
+      after,
       now,
+      TAKEABLE,
     )
     .toArray();
 }
@@ -538,8 +604,8 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
 }
 
 /**
- * How many open jobs give the runner something to do: every one, but for those its codespace holds until it
- * stands by and somebody has signed in. They'd keep it awake for as long as nobody did.
+ * How many open jobs give the runner something to do: every one, but for those held (jobs-ops.ts endsOnly).
+ * They'd keep its machine awake, and charged for, for as long as they are.
  */
 function countToDo(sql: SqlStorage, now: number, held: boolean): number {
   const open = countOpen(sql) - selectHeldStarts(sql).length;
@@ -552,7 +618,7 @@ function countToDo(sql: SqlStorage, now: number, held: boolean): number {
 function countQueued(
   sql: SqlStorage,
   now: number,
-  /** Only the jobs that end a session: the rest are held (codespace/standing-by.ts). */
+  /** Only the jobs that end a session: the rest are held (jobs-ops.ts endsOnly). */
   endsOnly = false,
 ): number {
   return sql
@@ -647,6 +713,7 @@ export {
   anyOpen,
   anyQueued,
   anyQueuedEnd,
+  sayCut,
   selectAgent,
   holdJob,
   holdOpen,
@@ -665,6 +732,8 @@ export {
   countOpen,
   countToDo,
   countOpenFor,
+  isEnding,
+  TAKEABLE,
   countQueued,
   inFlight,
   insertJob,
@@ -678,6 +747,7 @@ export {
   selectHeldStarts,
   selectJob,
   selectNext,
+  taken,
   selectNextLapse,
   selectQueuedStops,
   selectEndsBefore,

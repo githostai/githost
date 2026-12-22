@@ -6,6 +6,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import saidGithost from "../../migrations/session-place/0001-githost.sql";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
@@ -341,6 +342,21 @@ describe("a start in its person's codespaces (program#474)", () => {
       });
   });
 
+  it("is kept from a chat they connected, which is them (githost#583)", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    const chat = await principalSeal("person", "session", true);
+    const kept = await call(
+      "person",
+      chat,
+      "PUT",
+      "/places/" + String(ACCOUNTS.agent),
+      on("codespaces"),
+    );
+    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+    expect(await pick()).toMatchObject({ picked: true, id: "harbor" });
+  });
+
   it("tells an agent the same of a codespace's name as of one that isn't there, and never lands it on a computer of that name", async () => {
     await world();
     await codespaces({ harbor: ready });
@@ -495,7 +511,12 @@ describe("a start in its person's codespaces (program#474)", () => {
     });
     const { status, body } = await start();
     expect(status, JSON.stringify(body)).toBe(202);
-    expect(body).toMatchObject({ runner: "harbor", waits: "sign-in" });
+    // Said as what it is, a codespace of theirs, never as a computer (program#494).
+    expect(body).toMatchObject({
+      runner: "harbor",
+      place: "codespace",
+      waits: "sign-in",
+    });
   });
 
   it("is one person's word for one start too, and not an agent's where nobody chose", async () => {
@@ -580,7 +601,7 @@ describe("a start's pick, once it's chosen", () => {
 /** Its last session, as its own record has it once it's ended: where it ran, and whether a conversation began. */
 const ranOn = async (
   runner: string,
-  place: "computer" | "codespace" | null,
+  place: "computer" | "githost" | null,
 ): Promise<void> => {
   const { status, body } = await start();
   expect(status, JSON.stringify(body)).toBe(202);
@@ -596,6 +617,32 @@ const ranOn = async (
       .one();
   });
 };
+
+describe("a session kept before its place said githost (program#494)", () => {
+  for (const [was, is] of [
+    ["codespace", "githost"],
+    ["computer", "computer"],
+    [null, null],
+  ] as const)
+    it(`that had ${String(was)} has ${String(is)}`, async () => {
+      await world();
+      await keep(true);
+      const { body } = await start();
+      const id = String(field(body, "id"));
+      const now = await runInDurableObject(stubOf("agent"), (_i, state) => {
+        const { sql } = state.storage;
+        sql.exec("UPDATE Session SET place = ? WHERE id = ?", was, id);
+        sql.exec(saidGithost);
+        return sql
+          .exec<{ place: string | null }>(
+            "SELECT place FROM Session WHERE id = ?",
+            id,
+          )
+          .one().place;
+      });
+      expect(now).toBe(is);
+    });
+});
 
 /** Take r1 off, as its owner does. */
 const takeOff = async (): Promise<void> => {
@@ -631,22 +678,22 @@ describe("with nobody having chosen, the page and the start agree", () => {
     await keep(true);
     await takeOff();
     expect(await view()).toMatchObject({ next: on("githost") });
-    expect((await start()).body).toMatchObject({ place: "codespace" });
+    expect((await start()).body).toMatchObject({ place: "githost" });
   });
 
-  for (const place of ["codespace", null] as const)
+  for (const place of ["githost", null] as const)
     it(`that one that ran on githost stays there though there's a computer (place ${String(place)})`, async () => {
       await world();
       await keep(true);
       const own = String(field(await pick({ runner: "githost" }), "id"));
       await ranOn(own, place);
       expect(await view()).toMatchObject({ next: on("githost") });
-      expect((await start()).body).toMatchObject({ place: "codespace" });
+      expect((await start()).body).toMatchObject({ place: "githost" });
     });
 
   it("that one that ran on githost isn't sent to a computer when its credential is gone", async () => {
     await world();
-    await ranOn("c1", "codespace");
+    await ranOn("c1", "githost");
     const { status, body } = await start();
     expect(status).toBe(422);
     expect(body).toMatchObject({ type: "no-container" });
@@ -679,7 +726,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect((await choose(on("githost"))).body).toMatchObject({
       next: on("githost"),
     });
-    expect((await start()).body).toMatchObject({ place: "codespace" });
+    expect((await start()).body).toMatchObject({ place: "githost" });
   });
 
   it("that one whose computer was removed says so on the session it starts on githost (githost#237)", async () => {
@@ -688,7 +735,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
     await ranOn("r1", "computer");
     await takeOff();
     expect((await start()).body).toMatchObject({
-      place: "codespace",
+      place: "githost",
       overflowed: "removed",
     });
   });
@@ -786,6 +833,60 @@ describe("with nobody having chosen, the page and the start agree", () => {
     );
   });
 
+  it("that one stopped on a computer and started on githost is told where it was, and gets again what that conversation alone had (githost#742)", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    const SAID_AT = Date.UTC(2026, 11, 21, 12);
+    const stopped = await runInDurableObject(stubOf("agent"), (_i, state) => {
+      const { id } = state.storage.sql
+        .exec<{ id: string }>(
+          "UPDATE Session SET endedWhy = 'stopped', stopCause = 'stopped', message = 'Read the logs.' WHERE state = 'ended' RETURNING id",
+        )
+        .one();
+      state.storage.sql.exec(
+        "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, lastSaidAt) VALUES (?, ?, 10, 0, 1, ?)",
+        ACCOUNTS.agent,
+        id,
+        SAID_AT,
+      );
+      return id;
+    });
+    await choose(on("githost"));
+    expect((await start()).body).toMatchObject({ place: "githost" });
+    const [job, left] = await runInDurableObject(
+      stubOf("agent"),
+      (_i, state): [unknown, unknown[]] => [
+        JSON.parse(
+          state.storage.sql
+            .exec<{ job: string }>(
+              "SELECT job FROM SessionPrepare ORDER BY askedAt DESC LIMIT 1",
+            )
+            .one().job,
+        ),
+        state.storage.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'session/left'",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      ],
+    );
+    const spec = field(job, "spec");
+    expect(spec).toMatchObject({
+      kind: "start",
+      stopped_on: {
+        session: stopped,
+        transcript: true,
+        message: "Read the logs.",
+      },
+    });
+    expect(spec).not.toHaveProperty("moved_from");
+    expect(left).toMatchObject([
+      { session: stopped, next: { since: SAID_AT - 2 * 60_000 } },
+    ]);
+  });
+
   it("that a person chose a computer for, and it was removed, starts where nobody choosing would send it (githost#237)", async () => {
     await world();
     await keep(true);
@@ -794,7 +895,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
     await takeOff();
     expect(await view()).toMatchObject({ chosen: null, next: on("githost") });
     expect((await start()).body).toMatchObject({
-      place: "codespace",
+      place: "githost",
       overflowed: "removed",
     });
   });

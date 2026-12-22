@@ -19,6 +19,7 @@ import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
+import place0001 from "../../migrations/session-place/0001-githost.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -133,6 +134,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
   // That its person was told its Remote Control link is down: a column of SessionState, after session-waits.
   { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
+  // What Session.place says (githost/program#494): rows of Session, after everything that made its columns.
+  { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
 ];
 
 /**
@@ -183,7 +186,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -1629,7 +1632,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1807,7 +1810,14 @@ function selectMachineAsk(
       accountId,
     )
     .toArray()[0];
-  if (row === undefined || row.machineAsk === null) return null;
+  return row === undefined ? null : machineAskIn(row);
+}
+
+/** The start held on its person, in a row read already. */
+function machineAskIn(
+  row: Pick<Session.StateRow, "machineAsk">,
+): Session.MachineAsk | null {
+  if (row.machineAsk === null) return null;
   const parsed: unknown = JSON.parse(row.machineAsk);
   return Session.machineAskOf(parsed);
 }
@@ -2039,6 +2049,7 @@ function setMachineState(
 }
 
 export {
+  machineAskIn,
   selectMachineAsk,
   setMachineAsk,
   selectCompact,

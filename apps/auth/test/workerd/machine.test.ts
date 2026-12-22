@@ -129,9 +129,10 @@ async function append(
   start: number,
   text: string,
   final = false,
-  yes?: string,
+  /** Null: a plugin that names none. */
+  yes?: string | null,
 ): Promise<unknown> {
-  const under = yes ?? (await yesNow(session)) ?? "";
+  const under = yes === null ? null : (yes ?? (await yesNow(session)) ?? "");
   return (
     await call(
       AGENT,
@@ -142,8 +143,7 @@ async function append(
         "?start=" +
         String(start) +
         (final ? "&final=true" : "") +
-        "&yes=" +
-        under,
+        (under === null ? "" : "&yes=" + under),
       text,
     )
   ).body;
@@ -589,6 +589,25 @@ describe("an agent's session on a person's own machine", () => {
     expect(await append(session, held, LINE, false, "")).toEqual(changed);
     expect(await append(session, held, LINE, false, "ab12")).toEqual(changed);
 
+    // From a plugin too old to name one, and its readers hear so until a newer one sends (#752).
+    const old = async (): Promise<unknown> =>
+      (
+        (
+          await call(
+            AGENT,
+            await person(),
+            "GET",
+            "/transcripts/" + session,
+            null,
+          )
+        ).body as { pluginOld: boolean }
+      ).pluginOld;
+    expect(await old()).toBe(false);
+    expect(await append(session, held, LINE, false, null)).toEqual(changed);
+    expect(await old()).toBe(true);
+    await takes(first);
+    expect(await old()).toBe(false);
+
     // Choosing earlier conversations, or not, is no no.
     await machine("githost", true);
     await machine("githost");
@@ -601,6 +620,16 @@ describe("an agent's session on a person's own machine", () => {
     expect(second).not.toBe(first);
     expect(await append(session, held, LINE, false, first)).toEqual(changed);
     await takes(second);
+
+    // An old plugin, then a no: what stays there now is their choice, so its readers aren't sent to update it.
+    expect(await append(session, held, LINE, false, null)).toEqual(changed);
+    expect(await old()).toBe(true);
+    await machine("machine");
+    expect(await append(session, held, LINE, false, null)).toEqual({
+      refused: "not-chosen",
+    });
+    expect(await old()).toBe(false);
+    await machine("githost");
 
     // A no for this agent alone, taken back: the computer's yes never changed, this agent's answer did.
     await alone("machine");
@@ -771,7 +800,7 @@ describe("an agent's session on a person's own machine", () => {
         nativeId: NATIVE,
         machine: MACHINE,
       });
-    // A codespace start ended A's run, as moved, and went to sleep there.
+    // A start on githost ended A's run, as moved, and went to sleep there.
     const stub = env.AccountDomain.getByName(
       Account.objectName({ accountId: AGENT }),
     );
@@ -794,7 +823,7 @@ describe("an agent's session on a person's own machine", () => {
           message: null,
           renews: null,
           resumes: null,
-          place: "codespace",
+          place: "githost",
           metered: true,
         },
         Date.now(),
@@ -805,13 +834,13 @@ describe("an agent's session on a person's own machine", () => {
     expect(held.status).toBe(200);
     expect(held.body).toMatchObject({
       back: false,
-      held: { place: "codespace", state: "asleep" },
+      held: { place: "githost", state: "asleep" },
     });
     expect((await sessions()).filter((s) => s.state !== "ended")).toEqual([
       { id: "c0dec0dec0dec0dec0de", state: "asleep", endedWhy: null },
     ]);
 
-    // Someone ends the codespace's session: nothing holds the agent, and A begins again.
+    // Someone ends that session: nothing holds the agent, and A begins again.
     await runInDurableObject(stub, (_i, state) =>
       state.storage.sql.exec(
         "UPDATE Session SET state = 'ended', endedAt = ? WHERE id = 'c0dec0dec0dec0dec0de'",

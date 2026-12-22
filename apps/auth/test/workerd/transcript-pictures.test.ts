@@ -95,6 +95,48 @@ async function get(
   };
 }
 
+/** The rows written while `run` does its work, each an index's entry or a row, and an alarm set. */
+async function written(run: () => Promise<unknown>): Promise<number> {
+  const cursors: { readonly rowsWritten: number }[] = [];
+  let alarms = 0;
+  await inAgent((c) => {
+    const exec = c.sql.exec.bind(c.sql);
+    const setAlarm = c.storage.setAlarm.bind(c.storage);
+    Object.defineProperty(c.sql, "exec", {
+      configurable: true,
+      value: (query: string, ...bindings: unknown[]) => {
+        const cursor = exec(query, ...bindings);
+        cursors.push(cursor);
+        return cursor;
+      },
+    });
+    Object.defineProperty(c.storage, "setAlarm", {
+      configurable: true,
+      value: (at: number) => {
+        alarms++;
+        return setAlarm(at);
+      },
+    });
+  });
+  await run();
+  return cursors.reduce((n, c) => n + c.rowsWritten, alarms);
+}
+
+/** Pictures of an earlier session of the agent's, `n` of them, one gone past the most. */
+const earlier = (n: number): Promise<void> =>
+  inAgent((c) => {
+    for (let i = 0; i < n; i++)
+      PicturesSql.insert(
+        c.sql,
+        { ...REF, session: "earlier" },
+        "f" + String(i),
+        { objectKey: "k" + String(i), type: "image/png", bytes: 1 },
+        Date.now(),
+        Transcript.MAX_PICTURES,
+        0,
+      );
+  });
+
 const stored = async (): Promise<number> =>
   (await env.transcripts.list({ prefix: "transcripts/" })).objects.length;
 
@@ -220,18 +262,7 @@ describe("the pictures an agent looked at", () => {
     await put(png(1));
     await put(png(2));
     // The rest of what it may keep, each looked at after those two.
-    await inAgent((c) => {
-      for (let n = 0; n < Transcript.MAX_PICTURES - 2; n++)
-        PicturesSql.insert(
-          c.sql,
-          { ...REF, session: "earlier" },
-          "f" + String(n),
-          { objectKey: "k" + String(n), type: "image/png", bytes: 1 },
-          Date.now(),
-          Transcript.MAX_PICTURES,
-          0,
-        );
-    });
+    await earlier(Transcript.MAX_PICTURES - 2);
     await put(png(1));
     await put(png(3));
     expect((await get(png(1), "person")).status).toBe(200);
@@ -254,6 +285,20 @@ describe("the pictures an agent looked at", () => {
     expect((await put(png(2))).body).toEqual({ refused: "deleted" });
     await clearUp();
     expect(await stored()).toBe(0);
+  });
+
+  it("write at most the rows their routes and the retention pass declare", async () => {
+    // The dearest one: the first thing said in its session, past the agent's most, with no pass queued.
+    await earlier(Transcript.MAX_PICTURES);
+    const put201 = await written(async () => {
+      expect((await put(png(1))).body).toEqual({ kept: true });
+    });
+    // The dearest pass: all of them go at once, as their session's record is gone.
+    const pass = await written(clearUp);
+    // Measured: 10, of the 12 its route declares.
+    expect(put201).toBeLessThanOrEqual(12);
+    // Measured: 603 for 199 of them and the pass's own, of the 1,000 declared beside its other items.
+    expect(pass).toBeLessThanOrEqual(1000);
   });
 
   it("go when the conversation's days are over", async () => {

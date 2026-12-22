@@ -65,6 +65,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
+  "-/read/picture.ts": 4, // the agent and one picture it looked at, plus the shell's 2
   "-/ui.astro": 2,
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
@@ -158,7 +159,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tree.json.ts": 4, // a folder for a starting codespace's files: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/branches.json.ts": 4, // the branch picker's search: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/similar.ts": 5, // the shell's 2, the repository (2), the similar issues
-  "[owner]/[repo]/settings/actions.astro": 9, // the branches page's calls, plus the secrets' names, a page of variables and the computers offered, and the variable being changed or a write
+  "[owner]/[repo]/settings/actions.astro": 10, // the branches page's calls, plus the secrets' names, a page of variables, whether its workflows are shared (#578) and the computers offered, and the variable being changed or a write
   "[owner]/[repo]/settings/branches/index.astro": 5,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 9, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design); a save, its one PUT of the rule
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
@@ -326,16 +327,16 @@ export const CEILINGS: Record<string, number> = {
   "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
   // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
   // repositories' names and which the viewer still reads (3).
-  "codespaces/index.astro": 5,
+  "codespaces/index.astro": 6, // and whether a limit stops them (1)
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
-  "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
+  "codespaces/new.astro": 10, // the month's machine time (1), whether a limit is reached (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
-  "codespaces/[name].astro": 7, // its codespace (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
+  "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
   "codespaces/terminals.astro": 5,
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
-  "codespaces/[name]/settings.astro": 6,
+  "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
@@ -356,8 +357,9 @@ export const CEILINGS: Record<string, number> = {
   "settings/instance/organizations.astro": 14,
   // The shell's 2 and the sign-in info, then auth's one answer.
   "settings/instance/version.astro": 4,
-  // The shell's 2, the person's identities, the enabled providers.
-  "settings/sign-in.astro": 4,
+  // The shell's 2, the person's identities, the enabled providers, the browsers they're signed in on;
+  // and signing out everywhere with no linked account, whether they're a stand-in.
+  "settings/sign-in.astro": 6,
   "settings/index.astro": 2,
   // Every watch you keep (one Inbox DO read; the first 100), plus the shell's fixed calls; Unwatch adds its one write.
   "settings/watching.astro": 6, // +1 the repositories watched whole

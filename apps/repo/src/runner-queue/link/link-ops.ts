@@ -20,7 +20,6 @@
 // agents, inside their active hours (§8's ceiling), and 4 idle.
 import type { WebSocket } from "@cloudflare/workers-types";
 import type * as Ctx from "../runner-queue-context.ts";
-import { isHeld } from "../codespace/standing-by.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
@@ -193,17 +192,35 @@ function offer(context: Ctx.Context, now: number): void {
     .getWebSockets()
     .filter((ws) => !context.state.getTags(ws).includes(PUSH));
   if (waiting.length === 0) return;
-  const queued = JobsSql.countQueued(context.sql, now, isHeld(context));
+  const queued = JobsSql.countQueued(
+    context.sql,
+    now,
+    JobsOps.endsOnly(context),
+  );
   if (queued === 0) return;
   for (const ws of waiting) send(ws, { kind: "ready", queued });
 }
 
 /** Have a codespace's githostd that's waiting for work ask again: its take's answer has something new to say. */
 function callBack(context: Ctx.Context, now: number): void {
-  const queued = JobsSql.countQueued(context.sql, now, isHeld(context));
+  const queued = JobsSql.countQueued(
+    context.sql,
+    now,
+    JobsOps.endsOnly(context),
+  );
   for (const ws of context.state.getWebSockets())
     if (!context.state.getTags(ws).includes(PUSH))
       send(ws, { kind: "ready", queued });
+}
+
+/**
+ * The container ended, and any take its githostd had waiting is nobody's now, though api, which holds
+ * the wait, can't tell. Left open, it would take the next job said to be ready, for nobody, and that
+ * job would wait out LEASE_MS before the next container could have it.
+ */
+function hangUp(context: Ctx.Context): void {
+  for (const ws of context.state.getWebSockets())
+    if (!context.state.getTags(ws).includes(PUSH)) shut(ws, 4004, "ended");
 }
 
 /**
@@ -327,6 +344,7 @@ export {
   closed,
   connected,
   give,
+  hangUp,
   knock,
   nextWatch,
   offer,

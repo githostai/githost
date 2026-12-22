@@ -34,6 +34,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
+import * as NotifyStands from "../notify/notify-stands.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
@@ -256,10 +257,20 @@ interface Told {
   readonly told: Repo.Actor | null;
 }
 
+/**
+ * What an issue template set on an issue its filer may not triage. The timeline has no actor: it's the
+ * file's doing, and names it. The feed's event is the filer's act, so what it reaches is judged as
+ * theirs: an agent it assigns is only sent word of it, never woken by somebody who can't write here.
+ */
+interface ByTemplate {
+  readonly name: string;
+  readonly filer: Issues.Acting;
+}
+
 /** A timeline event and its Repo event, for an issue or a pull request's issue part; the timeline event's id. */
 function happened(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | Told | null,
+  acting: Issues.Acting | Told | ByTemplate | null,
   row: IssuesSql.IssueRow,
   data: Issues.EventData,
   type: Events.Type,
@@ -268,7 +279,11 @@ function happened(
   more: { readonly [key: string]: Events.Json } = {},
 ): number {
   const actor =
-    acting === null ? null : "told" in acting ? acting.told : acting.actor;
+    acting === null || "filer" in acting
+      ? null
+      : "told" in acting
+        ? acting.told
+        : acting.actor;
   const timeline = IssuesSql.insertEvent(
     access.context.sql,
     row.number,
@@ -295,7 +310,7 @@ function happened(
   }
   emit(
     access,
-    acting,
+    acting !== null && "filer" in acting ? acting.filer : acting,
     type,
     row.isPull !== 0
       ? { kind: "pull", id: String(row.number) }
@@ -355,13 +370,21 @@ function labelsNamed(
   return out;
 }
 
-/** Set an issue's labels to `want`, with a version and a timeline event per change. */
+/** What an event an issue template caused says of it. */
+const byTemplate = (by: ByTemplate | null): { template?: string } =>
+  by === null ? {} : { template: by.name };
+
+/**
+ * Set an issue's labels to `want`, with a version and a timeline event per change. `template`: the issue
+ * template that set them, which each event names (issues-from-template.ts).
+ */
 function setLabels(
   access: Repo.ContextAccess,
   acting: Issues.Acting | null,
   row: IssuesSql.IssueRow,
   want: readonly Issues.LabelVal[],
   now: number,
+  template: ByTemplate | null = null,
 ): void {
   const { sql, entity } = access.context;
   if (want.length > Issues.MAX_LABELS)
@@ -382,7 +405,7 @@ function setLabels(
     IssuesSql.deleteIssueLabel(sql, row.number, l.labelId);
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       { event: "unlabeled", label: { name: l.name, color: l.color } },
       row.isPull !== 0 ? "pulls.unlabeled" : "issues.unlabeled",
@@ -393,9 +416,13 @@ function setLabels(
     IssuesSql.insertIssueLabel(sql, row.number, l.labelId);
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
-      { event: "labeled", label: { name: l.name, color: l.color } },
+      {
+        event: "labeled",
+        label: { name: l.name, color: l.color },
+        ...byTemplate(template),
+      },
       row.isPull !== 0 ? "pulls.labeled" : "issues.labeled",
       now,
     );
@@ -414,8 +441,12 @@ function setAssignees(
   want: readonly Repo.AccountId[],
   now: number,
   handedFrom: Issues.HandedFrom | null = null,
+  template: ByTemplate | null = null,
 ): void {
-  const from = handedFrom === null ? {} : { handedFrom };
+  const from = {
+    ...(handedFrom === null ? {} : { handedFrom }),
+    ...byTemplate(template),
+  };
   const { sql } = access.context;
   const unique = [...new Set(want)];
   if (unique.length > Issues.MAX_ASSIGNEES)
@@ -438,7 +469,7 @@ function setAssignees(
     IssuesSql.deleteAssignee(sql, row.number, a);
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       { event: "unassigned", assignee: a, ...from },
       row.isPull !== 0 ? "pulls.unassigned" : "issues.unassigned",
@@ -449,7 +480,7 @@ function setAssignees(
     IssuesSql.insertAssignee(sql, row.number, a, actIdOf(sql, acting));
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       { event: "assigned", assignee: a, ...from },
       row.isPull !== 0 ? "pulls.assigned" : "issues.assigned",
@@ -467,6 +498,7 @@ function setIssueType(
   row: IssuesSql.IssueRow,
   name: Issues.TypeRef | null,
   now: number,
+  template: ByTemplate | null = null,
 ): void {
   const { sql } = access.context;
   const current =
@@ -477,7 +509,7 @@ function setIssueType(
   IssuesSql.update(sql, { number: row.number, updatedAt: now });
   happened(
     access,
-    acting,
+    template ?? acting,
     row,
     {
       event:
@@ -488,6 +520,7 @@ function setIssueType(
             : "issue_type_changed",
       typeName: next?.name ?? null,
       fromName: current?.name ?? null,
+      ...byTemplate(template),
     },
     next === undefined ? "issues.untyped" : "issues.typed",
     now,
@@ -732,6 +765,8 @@ interface IssueOpen {
   readonly mentions: readonly Repo.AccountId[];
   /** The members of the teams the body mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
+  /** What the template it was written from sets, for a filer who may not triage. */
+  readonly from?: Issues.FromTemplate | null | undefined;
 }
 
 /** What any new issue needs: issues turned on, a title, and text within bounds. */
@@ -806,6 +841,14 @@ function openIssue(
         );
       if (create.assignees !== undefined && create.assignees.length > 0)
         setAssignees(access, acting, row, create.assignees, now);
+    } else if (open.from !== undefined && open.from !== null) {
+      // The template's doing, not the filer's, and heard as the filer's (ByTemplate).
+      const { name, labels, assignees, type } = open.from;
+      const by: ByTemplate = { name, filer: acting };
+      const row = mustIssueRow(access, number);
+      if (type !== null) setIssueType(access, null, row, type, now, by);
+      setLabels(access, null, row, labels, now, by);
+      setAssignees(access, null, row, assignees, now, null, by);
     }
     return mustIssue(access, number);
   });
@@ -2322,11 +2365,23 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
     });
     // A deleted issue whose window has passed, or whose purge a person asked for (githost#551).
     const purged = IssuesSql.purgeHiddenStep(context.sql, now, SWEEP_PAGE);
-    // Gone for good: its Projects drop what they kept of it for a restore, and its owner's Tenant
-    // clears the words its feed kept.
+    // Gone for good: its Projects and everyone's Inboxes drop what they kept of it for a restore, and
+    // its owner's Tenant clears the words its feed kept.
     if (purged.purged !== null) {
       ProjectItemsOps.queueFacts(context.sql, purged.purged, now);
       ReplicationOps.recordReview(context, purged.purged, now);
+      // Its dependencies elsewhere drop their ends (issues-deps-away.ts stateStep).
+      if (IssuesSql.hasDependenciesAway(context.sql, purged.purged))
+        QueueSql.enqueue(
+          context.sql,
+          { type: "issues/dep-state", number: purged.purged },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        );
+      NotifyStands.enqueue(context.sql, {
+        number: purged.purged,
+        stands: "purged",
+        at: now,
+      });
     }
     const dueAt = [
       IssuesSql.selectNextSweepDue(context.sql),

@@ -18,7 +18,7 @@ import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -86,6 +86,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
+  readonly answeredAt?: number | undefined;
 }
 
 /**
@@ -294,7 +296,7 @@ interface SessionView {
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
+  /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -408,6 +410,11 @@ interface SessionStartBody {
   readonly fresh: boolean;
   /** Resume the last stopped session's conversation, if it can. */
   readonly resume: boolean;
+  /**
+   * False: asleep on a computer that went offline or that its person stopped, it doesn't wait for it, and starts now
+   * wherever else it may (githost#237). Left out, it waits first, unless `runner` names somewhere.
+   */
+  readonly wait?: boolean | undefined;
   /**
    * In githost's own container: its size from this start on (lib's agent-size.ts). Left out, it keeps
    * the size it has, the smallest for a new one. Refused for a start on a computer.
@@ -697,6 +704,16 @@ interface SessionStartOf {
   readonly remoteControlBy: number | null;
 }
 
+/**
+ * What GET /session/start-of is asked about on a machine several agents share: the session has to be the agent's
+ * live one, and there. Absent for an agent's own container, which holds no other.
+ */
+interface SessionStartOn {
+  readonly session: string;
+  /** The machine's runner, its asker's own. */
+  readonly runner: string;
+}
+
 /** GET /session/ends's answer, to its owner's runner: since when the agent shouldn't be running, each null if it may. */
 interface SessionEnds {
   readonly revokedAt: number | null;
@@ -742,6 +759,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** What each of those who wrote to it wrote last, of what waits: whom it asked may be among them. */
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
   readonly at: number;
@@ -1086,6 +1105,11 @@ interface TranscriptPage {
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
   readonly final: boolean;
+  /**
+   * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
+   * githost to take what it sends (githost/githost#752).
+   */
+  readonly pluginOld: boolean;
 }
 
 /**
@@ -1458,8 +1482,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
-    place:
-      row.place === "codespace" || row.place === "computer" ? row.place : null,
+    place: isPlace(row.place) ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1647,6 +1670,8 @@ type SessionStateRow = {
   readonly toldWaits: string | null;
   /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
   readonly linkTold: string | null;
+  /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
+  readonly machineAsk: string | null;
 };
 
 /**
@@ -1812,6 +1837,7 @@ export type {
   SessionToken as Token,
   SessionEnds as Ends,
   SessionStartOf as StartOf,
+  SessionStartOn as StartOn,
   SessionMovedBody as MovedBody,
   SessionWakeCheckBody as WakeCheckBody,
   SessionWokenAlso as WokenAlso,

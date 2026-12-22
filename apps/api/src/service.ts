@@ -861,7 +861,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   const under = underUser(s);
   if (under !== undefined) {
     const { login, what, rest } = under;
-    if (what === "sessions" && login.includes("/") && rest.length <= 3)
+    if (what === "sessions" && login.includes("/") && rest.length <= 4)
       return await SessionsOps.sessionsRoute(call, login, rest);
     if (what === "goal" && login.includes("/") && rest.length <= 1)
       return await GoalOps.goalRoute(call, login, rest);
@@ -1821,6 +1821,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       if (routing.request.method === "PUT")
         return await CiOps.putLogRetention(call, b, c);
       return await get(() => CiOps.getLogRetention(call, b, c));
+    }
+    if (
+      tail.length === 3 &&
+      tail[0] === "actions" &&
+      tail[1] === "permissions" &&
+      tail[2] === "access"
+    ) {
+      if (routing.request.method === "PUT")
+        return await CiOps.putAccess(call, b, c);
+      return await get(() => CiOps.getAccess(call, b, c));
     }
     if (
       tail[0] === "check-runs" ||

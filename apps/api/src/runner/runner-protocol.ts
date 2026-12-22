@@ -17,7 +17,7 @@
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
-//        a codespace's: {sandbox_refused?, unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
@@ -389,27 +389,51 @@ async function claudeLogin(
 
 /**
  * POST /api/runner/secrets: the codespace secrets a container's start gets (secrets-ops.ts), on the engine's
- * claim for that container alone. Answered no-store: boxes only the engine opens.
+ * claim for that container alone. In a person's own codespace, {session} asks for those of the agent whose
+ * session that is there. Answered no-store: boxes only the engine opens.
  */
 async function secrets(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
-  await call.request.body?.cancel();
+  const codespace = codespaceOf(call);
+  const { session } = await bodyOf(call.request);
+  const of = {
+    env: call.env,
+    directory: call.directory,
+    ...container,
+    codespace,
+  };
+  if (codespace !== null && session !== undefined)
+    return await agentSecrets(call, of, codespace, session);
   try {
-    const response = answer(
-      await SecretsOps.startSecrets({
-        env: call.env,
-        directory: call.directory,
-        ...container,
-        codespace: codespaceOf(call),
-      }),
-    );
+    const response = answer(await SecretsOps.startSecrets(of));
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);
     throw error;
   }
+}
+
+/** An agent's secrets in a person's own codespace: the codespace's queue says whose session it is (verify 1, 1). */
+async function agentSecrets(
+  call: ProtocolCall,
+  of: Parameters<typeof SecretsOps.forAgent>[0],
+  codespace: string,
+  session: unknown,
+): Promise<Response> {
+  if (typeof session !== "string" || !/^[\w-]{1,200}$/.test(session))
+    throw refuse(400, "session: a session's id");
+  const agentId = await agentOf(call, await verify(call), session);
+  const given = await SecretsOps.forAgent(of, { codespace, agentId, session });
+  if (given === undefined)
+    throw refuse(
+      409,
+      "no secrets are given to that session: it isn't its agent's live one here, or its person may not use this codespace now",
+    );
+  const response = answer(given);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 
 /**
@@ -729,10 +753,6 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       b["unpushed"] === undefined
         ? undefined
         : (machineUnpushedOf(b["unpushed"]) ?? null),
-    sandbox_refused:
-      typeof b["sandbox_refused"] === "string"
-        ? b["sandbox_refused"]
-        : undefined,
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,

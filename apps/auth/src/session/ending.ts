@@ -26,8 +26,8 @@ interface Ending {
   /** A short sentence a person reads, lower case: "lost contact with its machine". */
   readonly why: string;
   /**
-   * Until when it waits (ms), for `limit`: the session's `waitsUntil`, the same instant. The
-   * page says the time in the reader's zone.
+   * Until when it waits (ms): for `limit`, the session's `waitsUntil`, the same instant; for a monthly
+   * limit on its account's machines, as the month turns. The page says the time in the reader's zone.
    */
   readonly until: number | null;
   /** The runner's own words, at most MAX_DETAIL characters; null when none. */
@@ -60,6 +60,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/^ended on its machine$/, "closed"],
   // session-ops.ts MOVED_THERE: its person went on with it in another window.
   [/^moved to another window$/, "moved"],
+  // session-ops.ts MOVED_OFF: githost started it somewhere else, its computer being offline.
+  [/^moved: /, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
   [/budget (is )?spent|out of budget/i, "budget"],
@@ -131,20 +133,31 @@ const by = (who: string | null): string =>
   who === null || who === "" ? "" : " by " + who;
 
 /**
- * Where a session runs: `codespace` in githost's own container (GitHub's word), `computer` on a
- * person's. Its sentences name it so, and say "its machine" where that isn't known.
+ * Where a session runs: in githost's own container, in a person's own codespace, or on their computer.
  */
-type Place = "codespace" | "computer";
+const PLACES = ["githost", "codespace", "computer"] as const;
+type Place = (typeof PLACES)[number];
 
-/** The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. */
+const isPlace = (v: unknown): v is Place => PLACES.some((place) => place === v);
+
+/** What a sentence calls where it ran, after "its": "machine" where that isn't known. */
+const placeNoun = (place: Place | null): string =>
+  place === "githost" ? "container" : (place ?? "machine");
+
+/**
+ * The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. `asleep`:
+ * its session is kept, so what it lacked wakes it once it's there (githost#744), where an ended one is started
+ * again; left out where the reader doesn't know which.
+ */
 function sentence(
   cause: Cause,
   who: string | null,
   text: string,
   waking: boolean,
   place: Place | null,
+  asleep?: boolean,
 ): string {
-  const its = "its " + (place ?? "machine");
+  const its = "its " + placeNoun(place);
   switch (cause) {
     case "stopped":
       return "ended" + by(who);
@@ -191,7 +204,11 @@ function sentence(
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
-      return "Claude refused its key: save a new one, then start it again";
+      // Asleep, it had run on it: an API key, or a saved sign-in, which its start doesn't check.
+      return asleep === false
+        ? "Claude refused its key: save a new one, then start it again"
+        : "Claude refused its key or sign-in: save a new one" +
+            (asleep === true ? ", and it goes on by itself" : "");
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
@@ -219,10 +236,10 @@ function sentence(
     case "start-failed":
       return "couldn't start";
     case "moved":
-      return "went on in another window";
+      return text === "" ? "went on in another window" : "moved, since " + text;
     case "closed":
       // Only a person's own computer is closed by hand.
-      return "closed on its " + (place ?? "computer");
+      return "closed on its " + placeNoun(place ?? "computer");
     case "ended":
       return "its session ended on " + its;
   }
@@ -293,12 +310,13 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "no-machine": { words: null, act: "start" },
   "machine-minutes": {
-    words: "has used up its owner's runner minutes",
+    words:
+      "is waiting: its account has used this month's minutes on githost. It carries on when the month turns or the plan has more",
     act: "billing",
   },
   "machine-limit": {
     words:
-      "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
+      "is waiting: its account's cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
   "no-place": { words: null, act: "look" },
@@ -360,18 +378,46 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   ended: { words: null, act: "start" },
 };
 
+/** What's told of an agent asleep for want of what it calls Claude with: given it, it goes on by itself (githost#744). */
+const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
+  "key-refused": {
+    words:
+      "stopped: Claude refused its key or sign-in. Save a new one, and it goes on by itself",
+    act: "login",
+  },
+  "no-key": {
+    words:
+      "has no Claude secret it can use. Choose one for it in Settings › Codespaces, and it goes on by itself",
+    act: "start",
+  },
+};
+
 /**
- * What a person is told of an agent that stopped without being asked, from the table. The runner's
- * text never reaches the line; the name of a model nobody has does, since that's what they have to
- * put right.
+ * What a person is told of an agent that stopped without being asked, from the table; `asleep`, its session
+ * kept. The runner's text never reaches the line; the name of a model nobody has does, since that's what
+ * they have to put right.
  */
-function toldOf(ending: Pick<Ending, "cause" | "detail">): Told {
-  const told = TOLD[ending.cause];
+function toldOf(
+  ending: Pick<Ending, "cause" | "detail">,
+  asleep: boolean = false,
+): Told {
+  const told =
+    (asleep ? TOLD_ASLEEP[ending.cause] : undefined) ?? TOLD[ending.cause];
   const named =
     ending.cause === "no-model" ? noModel(ending.detail ?? "") : null;
   return named === null
     ? told
     : { ...told, words: "stopped: " + named + ". Start it again on another" };
+}
+
+/** Its account's machines are past a limit for the month: githost starts it as the month turns, or the limit is raised. */
+const isMonthly = (cause: Cause): boolean =>
+  cause === "machine-limit" || cause === "machine-minutes";
+
+/** When the month `now` is in ends, by UTC, as machine time is counted. */
+function monthEnd(now: number): number {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
 }
 
 /** The one act beside a cause: `waking`, githost starts it again by itself. */
@@ -387,11 +433,12 @@ function endingAt(
   text: string,
   until: number | null,
   waking: boolean,
+  asleep: boolean,
 ): Ending {
   return {
     cause,
-    why: sentence(cause, who, text, waking, place),
-    until: cause === "limit" && waking ? until : null,
+    why: sentence(cause, who, text, waking, place, asleep),
+    until: waking && (cause === "limit" || isMonthly(cause)) ? until : null,
     detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
     next: nextOf(cause, waking),
   };
@@ -490,9 +537,10 @@ function refusalInWords(text: string): Cause {
 /**
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
  * against it). Ended: by its cause. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
- * `waitsUntil`, or refused a wake (`wakeRefused`).
+ * `waitsUntil`, held by its account's limit for the month, which `now` is in, or refused a wake
+ * (`wakeRefused`).
  */
-function endingOf(f: EndingFacts): Ending | null {
+function endingOf(f: EndingFacts, now = Date.now()): Ending | null {
   const ending = endingAt.bind(undefined, f.place ?? null);
   if (f.state === "ended") {
     const why = f.endedWhy ?? "";
@@ -503,23 +551,22 @@ function endingOf(f: EndingFacts): Ending | null {
       causeRow(cause).asked ? tail(why) : why.replace(/^failed: /, ""),
       null,
       false,
+      false,
     );
   }
   if (f.exhausted && f.state !== "running")
-    return ending("budget", null, "", null, false);
+    return ending("budget", null, "", null, false, f.state === "asleep");
   if (f.queued === true && (f.state === "starting" || f.state === "asleep"))
-    return ending("no-place", null, "", null, true);
+    return ending("no-place", null, "", null, true, f.state === "asleep");
   if (f.state !== "asleep") return null;
   if (f.waitsUntil !== null)
-    return ending("limit", null, "", f.waitsUntil, true);
+    return ending("limit", null, "", f.waitsUntil, true, true);
   if (f.wakeRefused === null) return null;
-  return ending(
-    isCause(f.cause) ? f.cause : "wake-refused",
-    null,
-    f.wakeRefused.replace(/^failed: /, "").replace(LAST_TURN, ""),
-    null,
-    false,
-  );
+  const cause = isCause(f.cause) ? f.cause : "wake-refused";
+  const text = f.wakeRefused.replace(/^failed: /, "").replace(LAST_TURN, "");
+  return isMonthly(cause)
+    ? ending(cause, null, text, monthEnd(now), true, true)
+    : ending(cause, null, text, null, false, true);
 }
 
 /**
@@ -567,6 +614,8 @@ export {
   endingOf,
   folds,
   isCause,
+  isPlace,
   nextOf,
+  placeNoun,
   toldOf,
 };

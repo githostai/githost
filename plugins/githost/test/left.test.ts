@@ -161,8 +161,8 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await turn();
   assert.equal(count("come_back"), 0, "a window that wasn't left never asks");
 
-  // A start elsewhere ends this window's run: its next take hears it moved, and asks at once where
-  // the agent is held, in place of the next turn's end.
+  // A start elsewhere ends this window's run: its next take hears it moved, between turns, and asks
+  // at once where the agent is held.
   elsewhere = true;
   await tick();
   assert.equal(count("come_back"), 1, "asked once on leaving");
@@ -171,6 +171,10 @@ void test("a left window asks once a turn whether anything else holds the agent,
     heldWhere({ place: "codespace", state: "asleep", since: 0 }, 3 * HOUR),
     where,
   );
+  assert.equal(
+    heldWhere({ place: "githost", state: "asleep", since: 0 }, 3 * HOUR),
+    "a session in githost's own container (asleep for 3 hours)",
+  );
   const left = await turn();
   assert.ok(
     left.some((c) =>
@@ -178,10 +182,14 @@ void test("a left window asks once a turn whether anything else holds the agent,
     ),
     "the model hears it was left, and where it's held",
   );
-  assert.equal(count("come_back"), 1, "and not again at that turn's end");
+  assert.equal(
+    count("come_back"),
+    2,
+    "its first turn's end asks too: what held the agent may be long gone by then",
+  );
   // Still held elsewhere: it stays left, takes nothing, and the model isn't told again.
   const again = await turn();
-  assert.equal(count("come_back"), 2, "one call a turn");
+  assert.equal(count("come_back"), 3, "one call a turn");
   assert.ok(!again.some((c) => c.includes("live session")), "said once");
   const before = takes().length;
   await tick();
@@ -192,14 +200,14 @@ void test("a left window asks once a turn whether anything else holds the agent,
   knowsComeBack = false;
   elsewhere = false;
   await turn();
-  assert.equal(count("come_back"), 3);
+  assert.equal(count("come_back"), 4);
   await tick();
   assert.equal(takes().length, before, "still left");
 
   // Nothing holds the agent now: it begins here again, as the same run, at the next generation.
   knowsComeBack = true;
   await turn();
-  assert.equal(count("come_back"), 4);
+  assert.equal(count("come_back"), 5);
   assert.equal(count("begin_session"), 1, "come_back's answer begins it");
   await tick();
   assert.equal(takes().at(-1), 7, "it takes again, at the new generation");
@@ -210,5 +218,16 @@ void test("a left window asks once a turn whether anything else holds the agent,
     ),
     "the model hears it's back",
   );
-  assert.equal(count("come_back"), 4, "held here again, it asks nothing more");
+  assert.equal(count("come_back"), 5, "held here again, it asks nothing more");
+
+  // Left while a turn runs: asking as it leaves stands in for that turn's end.
+  await fire("turn.start");
+  elsewhere = true;
+  await tick();
+  assert.equal(count("come_back"), 6, "asked as it leaves");
+  await fire("turn.complete");
+  await settle();
+  assert.equal(count("come_back"), 6, "and not again at that turn's end");
+  await turn();
+  assert.equal(count("come_back"), 7, "the next turn's end asks");
 });

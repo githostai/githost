@@ -137,22 +137,31 @@ void test("a mention asks it to look now, and the line says what that does", () 
   // Stopped or out of budget, a mention can't reach it now.
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
-    "ines/planner is stopped. It reads this when ines starts it again.",
+    "ines/planner is stopped. It reads this when you start it again.",
   );
 });
 
 void test("stopped and out of budget: Start it… and Fund it… only for its person or chain", () => {
   assert.equal(
     words("ines/planner", read({ state: "stopped", manage: true }), null),
-    "ines/planner is stopped. It reads this when ines starts it again. Start it…",
+    "ines/planner is stopped. It reads this when you start it again. Start it…",
   );
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
-    "ines/planner is stopped. It reads this when ines starts it again.",
+    "ines/planner is stopped. It reads this when you start it again.",
   );
   assert.equal(
     words("ines/ledger-bot", read({ state: "exhausted", funder: "pat" }), null),
     "ines/ledger-bot is out of budget. It reads this once pat funds it.",
+  );
+  // Someone else's agent: it names who starts it.
+  assert.equal(
+    words(
+      "pat/planner",
+      read({ login: "pat/planner", owner: "pat", state: "stopped" }),
+      null,
+    ),
+    "pat/planner is stopped. It reads this when pat starts it again.",
   );
 });
 
@@ -295,11 +304,11 @@ void test("an assignment: read, on its way, or what it waits for, and nothing to
   // It won't start by itself: said at once.
   assert.equal(
     line({ state: "stopped", halted: true, manage: true }),
-    " is stopped. It reads this when ines starts it again. Start it…",
+    " is stopped. It reads this when you start it again. Start it…",
   );
   assert.equal(
     line({ state: "exhausted" }),
-    " is out of budget. It reads this once ines funds it.",
+    " is out of budget. It reads this once you fund it.",
   );
   assert.match(
     line({

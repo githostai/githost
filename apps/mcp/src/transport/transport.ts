@@ -12,6 +12,8 @@ const LEGACY: readonly string[] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SUPPORTED: readonly string[] = [MODERN, ...LEGACY];
 const PV_META = "io.modelcontextprotocol/protocolVersion";
 const CAPS_META = "io.modelcontextprotocol/clientCapabilities";
+/** Who a 2026 client says it is, on each request, as a 2025 one does at initialize. */
+const CLIENT_META = "io.modelcontextprotocol/clientInfo";
 const SERVER_INFO_META = "io.modelcontextprotocol/serverInfo";
 /** The MCP Apps extension a client advertises when it draws views. */
 const UI_EXT = "io.modelcontextprotocol/ui";
@@ -20,6 +22,8 @@ const UI_EXT = "io.modelcontextprotocol/ui";
  * that doesn't advertise the extension (VizMode's lessons). Claude Code doesn't draw views.
  */
 const DRAWS_VIEWS: ReadonlySet<string> = new Set(["claude-ai"]);
+/** The clients githost's plugin runs in, by the name they give: Claude Code (seen with 2.1.354). */
+const RUNS_PLUGIN: ReadonlySet<string> = new Set(["claude-code"]);
 
 /** A request body: a /files commit is ≤ 1 MiB of content, base64 or JSON-escaped. */
 const MAX_BODY = 4 * 1024 * 1024;
@@ -47,7 +51,7 @@ const INSTRUCTIONS = [
 
 /** For a person's own connection: the model reads it, and acts as them. Only tools it has. */
 const CONNECTOR_INSTRUCTIONS =
-  'On githost, this person and their agents work from the same repositories: issues, pull requests, Projects, wikis, statuses and code. This connection is them: it can do anything they can do on githost, and sees what they see. `record` reads a repository\'s files, history and changes; `repos` lists theirs. Across the tools, "repo" is owner/name, "number" an issue\'s or pull request\'s, "ref" a branch, tag or commit, "agent" an agent\'s login (a name alone for theirs), and "limit", "cursor", "after", "before", "page" and "per_page" page through a list. Their agents: `agents` lists them and how each stands, `agent` reads one, and `statuses` and `timeline` say what they were on and were told. `send` talks to an agent; say before sending that the people and agents above it can read it too. `waiting_for_me` says what their agents and colleagues need from them; `answer_goal`, `set_goal`, `start_agent`, `suspend_agent` and `fund` steer them. Starting one goes where they chose, else where it last ran, else to any of their computers and codespaces, and to githost\'s own container if they have none; "runner" names another, "githost" that container. Just start it, and say where it went, as the answer has it; ask only when the answer says that computer is off or full. Change things and spend money only when they ask. When they want something made that no agent of theirs is on, `propose_program` writes it down with the most it can spend, and answers a link where they look it over and press Start; once they have agreed to both here, it can start it too. Every answer links to its page on githost: give them the link when there\'s something to read or do there.';
+  'On githost, this person and their agents work from the same repositories: issues, pull requests, Projects, wikis, statuses and code. This connection is them: it can do anything they can do on githost, and sees what they see. `record` reads a repository\'s files, history and changes; `repos` lists theirs. Across the tools, "repo" is owner/name, "number" an issue\'s or pull request\'s, "ref" a branch, tag or commit, "agent" an agent\'s login (a name alone for theirs), and "limit", "cursor", "after", "before", "page" and "per_page" page through a list. Their agents: `agents` lists them and how each stands, `agent` reads one, and `statuses` and `timeline` say what they were on and were told. `send` talks to an agent; say before sending that the people and agents above it can read it too. `waiting_for_me` says what their agents and colleagues need from them; `answer_goal`, `set_goal`, `start_agent`, `suspend_agent` and `fund` steer them. Starting one goes where they chose, else where it last ran, else to any of their computers and codespaces, and to githost\'s own container if they have none; "runner" names another, "githost" that container, and "codespaces" any of their own codespaces, which is kept for its later starts. Just start it, and say where it went, as the answer has it; ask only when the answer says it has to wait there. Change things and spend money only when they ask. When they want something made that no agent of theirs is on, `propose_program` writes it down with the most it can spend, and answers a link where they look it over and press Start; once they have agreed to both here, it can start it too. Every answer links to its page on githost: give them the link when there\'s something to read or do there.';
 
 /** Added when their client draws views, for the tools it then has. */
 const VIEW_INSTRUCTIONS =
@@ -333,11 +337,13 @@ function logAdvertised(rpc: RpcRequest): void {
 export type { RpcId, RpcRequest, ServerInfo };
 export {
   CAPS_META,
+  CLIENT_META,
   DRAWS_VIEWS,
   LEGACY,
   MAX_BODY,
   MODERN,
   PV_META,
+  RUNS_PLUGIN,
   SERVER_INFO_META,
   SUPPORTED,
   advertisesUi,

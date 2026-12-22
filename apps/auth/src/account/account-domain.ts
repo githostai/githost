@@ -49,6 +49,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as NoticeSql from "../notice/notice-sql.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
@@ -364,7 +365,8 @@ class AccountDomain extends DurableObject<Env> {
       return await this.construct(request, rid, directory, signin);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
-    if (key === "POST /pitr") return await postPitr(this.ctx, request);
+    if (key === "POST /pitr")
+      return await postPitr(this.ctx, request, AuditSql.waitingSince);
     if (key === "POST /pitr/restart") return postPitrRestart(this.ctx);
     const context = this.initContext(directory, signin);
     if (context === undefined) throw notFound();
@@ -392,15 +394,23 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /verify/front":
         return await CredentialDomain.postVerifyFront(access, request);
       case "POST /sessions":
-        return await CredentialDomain.postSessions(access);
+        return await CredentialDomain.postSessions(access, request);
       case "POST /sessions/oidc":
-        return await CredentialDomain.postSessionsOidc(access);
+        return await CredentialDomain.postSessionsOidc(access, request);
       case "POST /browser/code":
         return await CredentialDomain.postBrowserCode(access, request);
       case "POST /browser/sessions":
         return await CredentialDomain.postBrowserSessions(access, request);
       case "DELETE /sessions/current":
         return await CredentialDomain.deleteSessionCurrent(access);
+      case "GET /web-sessions":
+        return CredentialDomain.getWebSessions(
+          access,
+          request,
+          url.searchParams,
+        );
+      case "DELETE /web-sessions/:id":
+        return CredentialDomain.deleteWebSession(access, params["id"] ?? "");
       case "DELETE /credentials":
         return await CredentialDomain.deleteCredentials(access);
       case "GET /tokens":
@@ -667,6 +677,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/start-secrets":
         return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/agent-secrets":
+        return await CodespaceDomain.postAgentSecrets(access, request);
       case "POST /codespaces/org-secrets":
         return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
@@ -718,6 +730,9 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      case "DELETE /proposals/:id":
+        ProposalOps.giveUp(access, params["id"] ?? "", Date.now());
+        return AccountOps.json({});
       case "PUT /proposals/:id/plan":
         return AccountOps.json(
           ProposalOps.press(
@@ -852,7 +867,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /session/limited":
         return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
-        return SessionDomain.getStartOf(access);
+        return SessionDomain.getStartOf(access, request);
       case "POST /session/moved":
         return await SessionDomain.postMoved(access, request);
       case "POST /session/disk":
@@ -1028,6 +1043,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /plan/usage":
         return AccountOps.json(await PlanOps.usageView(access));
+      case "GET /machines/limit":
+        return AccountOps.json(await MachineLimitOps.now(access));
       case "PUT /plan":
         return AccountOps.json(
           await PlanOps.setPlan(

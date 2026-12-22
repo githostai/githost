@@ -348,6 +348,7 @@ function specOf(v: unknown): JobSpec {
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
     moved_from: movedFromOf(v.moved_from),
+    stopped_on: movedFromOf(v.stopped_on),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
@@ -701,7 +702,6 @@ function parseReport(body: Json): Report {
       body.unpushed === undefined
         ? undefined
         : (machineUnpushedOf(body.unpushed) ?? null),
-    sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

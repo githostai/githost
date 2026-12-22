@@ -2445,15 +2445,15 @@ async function beganAt(file: ConversationFile): Promise<number | undefined> {
  * one line that's there says everything acknowledged well before it is too, however long ago that is, and
  * a wake where nothing was lost reads only the file's end. What was acknowledged before the conversation
  * began was never in it (somebody cleared it), unless it began as this session started, at `started`: then
- * the one before couldn't be gone on with. `shown`: rings that went in here already.
+ * the one before couldn't be gone on with. `known`: rings found elsewhere already.
  */
 export async function lostLines(
   acked: readonly AckedLine[],
   file: ConversationFile | undefined,
-  shown: ReadonlySet<string>,
+  known: ReadonlySet<string>,
   started: number,
 ): Promise<string[]> {
-  const found = new Set(shown);
+  const found = new Set(known);
   /** When the newest line that's there was acknowledged. */
   const last = (): number | undefined => {
     const there = acked.flatMap((a) => (found.has(a.line) ? [a.at] : []));
@@ -2509,17 +2509,16 @@ const SUMMARIZED =
 export async function lostNow(
   port: Pick<Port, "file" | "held">,
   acked: readonly AckedLine[],
-  shown: ReadonlySet<string>,
   started: number,
 ): Promise<string[] | undefined> {
   const file = await port.file();
   if (
     file !== undefined &&
-    (await lostLines(acked, file, shown, started)).length === 0
+    (await lostLines(acked, file, new Set(), started)).length === 0
   )
     return [];
   const held = await port.held().catch(() => undefined);
-  const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
+  const known = new Set((held ?? []).flatMap(ringsIn));
   const lost = await lostLines(acked, file, known, started);
   if (lost.length === 0) return lost;
   // A file from before this session started has the earlier conversation. One begun since may have only
@@ -2624,11 +2623,13 @@ export function leftText(name: string, where?: string): string {
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
-    held.place === "codespace"
-      ? "a session in a codespace"
-      : held.place === "computer"
-        ? "another window on a computer"
-        : "another session";
+    held.place === "githost"
+      ? "a session in githost's own container"
+      : held.place === "codespace"
+        ? "a session in a codespace"
+        : held.place === "computer"
+          ? "another window on a computer"
+          : "another session";
   if (typeof held.state !== "string") return where;
   if (typeof held.since !== "number") return `${where} (${held.state})`;
   const said = ago(held.since, now);
@@ -2650,9 +2651,23 @@ const RECHECK_TRIES = 3;
 /** What the person sees above their prompt while nothing can be taken, whatever the reason (githost#758). */
 export const DEAF_LINE =
   "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
+/**
+ * The same where Claude Code has given up on githost's server: it tries a few times, then never again
+ * by itself, and `$.mcp.connect` doesn't redial it, so only the person can (seen with 2.1.354).
+ */
+export const CUT_OFF_LINE =
+  DEAF_LINE +
+  " To reconnect, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+/** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
+const notConnected = (err: unknown): boolean =>
+  /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
 /** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
 export const DEAF_TEXT =
   "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
+/** The model's, with CUT_OFF_LINE: so it can tell somebody who asks why nothing arrives. */
+export const CUT_OFF_TEXT =
+  DEAF_TEXT +
+  " Claude Code has lost its connection to githost and won't reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
@@ -2732,8 +2747,10 @@ export class Courier {
   private leftUnheard = false;
   /** When the takes began to fail, with none working since. */
   private failingSince: number | undefined;
-  /** Nothing has been taken for DEAF_MS, and it's been said. */
-  private deaf = false;
+  /** The line the person sees, once nothing has been taken for DEAF_MS. */
+  private deaf: string | undefined;
+  /** Why the session couldn't be read, the last time it couldn't. */
+  private unreadFor: unknown;
   /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
   private hearing: string | undefined;
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
@@ -2774,7 +2791,8 @@ export class Courier {
         return;
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
-      if (this.session === undefined) throw new Unread();
+      if (this.session === undefined)
+        throw new Unread(undefined, { cause: this.unreadFor });
       const missed = !this.rechecked && !(await this.recheck());
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
@@ -2792,23 +2810,28 @@ export class Courier {
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
+      const cutOff = notConnected(err instanceof Unread ? err.cause : err);
       this.failures++;
       this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
       if (this.failures === 3)
         this.warn(
           "unreachable",
-          "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
-            (err instanceof Unread ? "" : ` (${String(err)})`),
+          "githost can't be reached, so messages and goals for this session wait until it can" +
+            (err instanceof Unread || cutOff
+              ? ""
+              : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
+      // Said again where the reason changes: only one of them is the person's to put right.
+      const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
       if (
-        !this.deaf &&
+        this.deaf !== line &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
       ) {
-        this.deaf = true;
-        this.hearing = DEAF_TEXT;
-        this.onDeaf?.(DEAF_LINE);
+        this.deaf = line;
+        this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
+        this.onDeaf?.(line);
       }
     } finally {
       this.busy = false;
@@ -2818,8 +2841,8 @@ export class Courier {
   /** A take worked: what was said of it not working is taken back, or said to be over. */
   private hears(): void {
     this.failingSince = undefined;
-    if (!this.deaf) return;
-    this.deaf = false;
+    if (this.deaf === undefined) return;
+    this.deaf = undefined;
     this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
     this.onDeaf?.(undefined);
     this.port.log("messages reach this session again");
@@ -2862,7 +2885,10 @@ export class Courier {
     let acked: readonly AckedLine[];
     try {
       this.acked ??= ackedOf(await this.port.recheck()) ?? [];
-      acked = this.acked;
+      // A turn may have started already, as after a crash, with what waited beside it. That's in the
+      // conversation because it was just given, and says nothing of what was there before.
+      const here = new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH)));
+      acked = this.acked.filter((a) => !here.has(a.line));
     } catch (err) {
       this.rechecked = err instanceof Refused || lacksTool(err);
       return this.rechecked;
@@ -2870,12 +2896,7 @@ export class Courier {
     if (acked.length > 0) {
       let lost: string[] | undefined;
       try {
-        lost = await lostNow(
-          this.port,
-          acked,
-          new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
-          this.started,
-        );
+        lost = await lostNow(this.port, acked, this.started);
       } catch (err) {
         this.rechecked = true;
         this.port.log(
@@ -2929,6 +2950,7 @@ export class Courier {
       if (/unknown tool/i.test(String(err))) return this.person();
       // Not reachable now: deliveries still go, with the session as last read
       // (each delivery reads it again).
+      this.unreadFor = err;
       if (err instanceof Refused)
         this.warn("session", `can't read the session: ${err.message}`);
     }
@@ -3581,6 +3603,9 @@ export interface On {
 /** githost hasn't said whose session this is yet: nothing is taken until it has. */
 class Unread extends Error {}
 
+/** A piece of the transcript that got no answer: githost, or its connection here, can't be reached. */
+export class Unreached extends Error {}
+
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
   /** The HTTP status githost refused with, and its kind (`type`), where its answer says. */
@@ -3601,14 +3626,14 @@ const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 /**
- * Whether a call failed because this githost doesn't have the tool: in githost's words, or in Claude
- * Code's, which refuses a tool the server didn't list before githost hears of it (githost#758). The
- * plugin is installed from main and can be ahead of the githost it talks to, so a tool that isn't there
- * yet may cost only what that tool does. `readSession` doesn't ask this: its answer lasts the whole
- * session, and it hasn't been seen whether Claude Code says the same before it has the server's list.
+ * Whether githost itself said it doesn't have the tool. Claude Code seldom lets it: it refuses a tool
+ * the server didn't list before githost hears, as `$.mcp.call: no connected MCP tool "<tool>" on a
+ * server named "githost"` (seen with 2.1.354, githost#758). That isn't matched here, as it may also be
+ * what it says while githost isn't connected yet. So a call that may be missing has to be harmless
+ * however it fails, as `recheck` is.
  */
 export const lacksTool = (err: unknown): boolean =>
-  /unknown tool|no tool "[^"]*" on a server named/i.test(String(err));
+  /unknown tool/i.test(String(err));
 
 /**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
@@ -5864,8 +5889,9 @@ export class Shipper {
     const next = this.running
       .then(() => noted)
       .then(() => this.shipNow(id))
+      .then(() => void this.told.delete("unreached"))
       .catch((e: unknown) => {
-        this.dock.log("githost: transcript: " + String(e));
+        this.failed(e);
       });
     this.running = next;
     return next;
@@ -6053,7 +6079,7 @@ export class Shipper {
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
-              this.dock.log("githost: transcript: " + String(e));
+              this.failed(e);
             });
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
@@ -6089,7 +6115,7 @@ export class Shipper {
         if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
         this.once(
           "not-chosen",
-          "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+          "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
       }
@@ -6383,6 +6409,16 @@ export class Shipper {
     return remote === have;
   }
 
+  /** Says why nothing was sent, in plain words where it's githost out of reach: once, until something gets through. */
+  private failed(e: unknown): void {
+    if (e instanceof Unreached)
+      this.once(
+        "unreached",
+        "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now",
+      );
+    else this.dock.log("githost: transcript: " + String(e));
+  }
+
   private once(key: string, text: string): void {
     if (this.told.has(key)) return;
     this.told.add(key);
@@ -6440,6 +6476,8 @@ export function dock($: Host): Dock {
           text,
           ...(last ? { last: true } : {}),
           ...(yes === undefined ? {} : { yes }),
+        }).catch((e: unknown) => {
+          throw e instanceof Refused ? e : new Unreached(String(e));
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,
@@ -6886,8 +6924,9 @@ async function comeBack($: Host): Promise<void> {
 const BACK = "come_back";
 let returning = false;
 /**
- * Whether leaving asked already, in place of the next turn's end, so a left window costs at most one
- * call a turn.
+ * Whether leaving asked already in the turn that's running, in place of that turn's end, so a left
+ * window costs at most one call a turn. Left between turns, the next turn's end still asks: it may be
+ * hours later, and what held the agent gone by then.
  */
 let askedOnLeaving = false;
 
@@ -7055,13 +7094,13 @@ export function register(on: On): void {
     if (courier === undefined) {
       const c = new Courier(port($));
       courier = c;
-      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onDeaf = (line) => {
         waitingLine = line;
         $.ui.invalidate("ui.render");
       };
+      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onLeft = () => {
-        askedOnLeaving = true;
+        askedOnLeaving = turning;
         void returnIfFree($);
       };
       const start = await startHere($).catch(() => undefined);

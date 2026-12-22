@@ -6,7 +6,7 @@
 // call moves the hash, never a deploy by itself.
 
 import * as Session from "../session/session.ts";
-import { describe, toolsFor } from "../tools/tools.ts";
+import { CLIENT_KINDS, describe, toolsFor } from "../tools/tools.ts";
 
 /** Hex characters of the list's hash a session id begins with. */
 const HASH_CHARS = 16;
@@ -20,16 +20,16 @@ const SESSION_ID = new RegExp(
 const hashes = new Map<boolean, Promise<string>>();
 
 /**
- * The hash of what a connector, or an agent, is offered: both of a connector's lists, with views and
- * without, since it's checked before the session that says which is read. The list doesn't depend on
+ * The hash of what a connector, or an agent, is offered: a connector's list for every kind of client,
+ * since it's checked before the session that says which is read. The list doesn't depend on
  * a grant (a tool the grant doesn't cover is refused when called); if it comes to, the grant belongs
  * in this hash.
  */
 function listHash(connector: boolean): Promise<string> {
   const known = hashes.get(connector);
   if (known !== undefined) return known;
-  const lists = (connector ? [false, true] : [false]).map((views) =>
-    toolsFor(connector, views).map((t) => describe(t, views)),
+  const lists = (connector ? CLIENT_KINDS : [undefined]).map((client) =>
+    toolsFor(client).map((t) => describe(t, client?.views ?? false)),
   );
   const hashed = crypto.subtle
     .digest("SHA-256", new TextEncoder().encode(JSON.stringify(lists)))

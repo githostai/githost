@@ -15,6 +15,7 @@ import type {
   WebSocket,
 } from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
+import goneMigration from "../migrations/gone/0001-gone.sql";
 import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
@@ -2050,6 +2051,8 @@ describe("the Inbox's edge", () => {
       shown: number,
       other: number,
       onItsPage: boolean = false,
+      /** The one message they wrote under, on the agent's row (githost#730). */
+      under?: string,
     ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
@@ -2100,6 +2103,7 @@ describe("the Inbox's edge", () => {
           text: "The first one.",
           repoId: null,
           ...(shownAt === undefined ? {} : { shownAt }),
+          ...(under === undefined ? {} : { answers: under }),
         }),
       );
       const heard = await ownRowsOf(stubOf(inbox), () => settle(agent));
@@ -2112,9 +2116,15 @@ describe("the Inbox's edge", () => {
     // Written on the agent's own page, which showed them what it had sent by then (githost#730).
     const there = await answer(2, 1, true);
     expect(there.left.toSorted()).toEqual(["later", "other0"]);
+    // Written under one question on the agent's row, which showed no other: that one, and what a session was handed.
+    const under = await answer(2, 1, false, "unseen");
+    expect(under.left).toEqual(["other0"]);
+    // Another agent's isn't answered by naming it.
+    const theirs = await answer(2, 1, false, "other0");
+    expect(theirs.left.toSorted()).toEqual(["other0", "unseen"]);
     // Past what one answer looks through, it costs the same however many are left unread.
-    const some = await answer(60, 0);
-    const many = await answer(60, 150);
+    const some = await answer(60, 0, false, "unseen");
+    const many = await answer(60, 150, false, "unseen");
     expect(many.heard).toEqual(some.heard);
     const most = declared(INBOX_ROUTES, "POST", "/answered");
     expect(many.heard.read).toBeLessThanOrEqual(most.read);
@@ -5512,6 +5522,62 @@ describe("the agents' channel and the wake", () => {
     second.ws.close(1000, "bye");
   });
 
+  it("says with a wake what each of them wrote last, and that someone closed it, and never a label (githost#666)", async () => {
+    for (const who of [A.stranger, A.member])
+      fake.roles.set(String(REPOS.personRepo) + ":" + String(who), "write");
+    const name = await fresh("agent");
+    await deliver(name, delivery(1, { event: "w1" }));
+    await settle(name);
+    const first = await openChannel(name);
+    await until(() => first.frames.length >= 2);
+    first.ws.close(1000, "bye");
+    await until(async () => (await openSockets(name)) === 0);
+    const actor = { accountId: A.member, kind: "User", ownerId: null } as const;
+    const words = JSON.stringify({
+      by: A.stranger,
+      at: 5_000,
+      words: "Use the second one.",
+      more: false,
+      passages: [],
+    });
+    // On #2, one wrote and the other then did something with no words. #3 was closed with none.
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w2",
+        state: {
+          v: 1,
+          now: { mention: "a", "wrote:comment:7": words },
+          was: { mention: "", "wrote:comment:7": "" },
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w3",
+        actor,
+        state: { v: 2, now: { assigned: "1" }, was: { assigned: "0" } },
+        at: 1_700_000_000_500,
+      }),
+    );
+    await deliver(
+      name,
+      delivery(3, {
+        event: "w4",
+        actor,
+        state: { v: 1, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    await settle(name);
+    const wake = said().at(-1);
+    const on = (number: number) => ({ repoId: REPOS.personRepo, number });
+    expect(wake?.kind === "wake" ? wake.wrote : undefined).toEqual([
+      { by: A.member, at: 1_700_000_000_003, on: on(3) },
+      { by: A.stranger, at: 5_000, on: on(2) },
+    ]);
+  });
+
   it("wakes again, without waiting out its backoff, for a later message from the same person", async () => {
     const name = await fresh("agent");
     await deliver(name, delivery(1, { event: "m1" }));
@@ -7567,6 +7633,25 @@ describe("who's asking", () => {
       expect(await message("person")).not.toHaveProperty("waits");
       await waits("stopped", 30);
       expect(await message("person")).toMatchObject({ waits: "stopped" });
+      // Held on a person, on their machine: they hear which, and anyone else only that it's held.
+      const held = (waits: string, personId: number, at: number) =>
+        ok(name, "POST", "/waits", auth("waits"), {
+          waits,
+          on: { machine: "harbor-3", personId },
+          at,
+        });
+      await held("codespace-sign-in", A.person, 40);
+      expect(await message("person")).toMatchObject({
+        waits: "codespace-sign-in",
+        waitsOn: "harbor-3",
+      });
+      await held("codespace-stopped", A.stranger, 50);
+      const other = await message("person");
+      expect(other).toMatchObject({ waits: "codespace-stopped" });
+      expect(other).not.toHaveProperty("waitsOn");
+      // What the person who stopped it sends lets the agent go on there: that waits for nothing.
+      await held("codespace-stopped", A.person, 60);
+      expect(await message("person")).not.toHaveProperty("waits");
     });
 
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {
@@ -9816,5 +9901,515 @@ describe("what each of the Inbox's uses costs", () => {
       );
     });
     expect(over.map(([k]) => k)).toEqual([]);
+  });
+});
+
+describe("an issue deleted, and brought back (githost#551)", () => {
+  beforeEach(() => {
+    fake = freshFake();
+  });
+
+  /** When issue 6 is deleted: a minute before the tests' clock. */
+  const T = CLOCK - 60_000;
+  const SECRET = "zanzibar";
+  const wrote = (words: string): string =>
+    JSON.stringify({
+      by: A.stranger,
+      at: 11_000,
+      words,
+      more: false,
+      passages: [],
+    });
+  const quote = (words: string): string =>
+    JSON.stringify({ from: "here", number: 2, title: "Billing", words });
+  /** News of issue 6, whose title and words have SECRET in them. */
+  const news = (
+    over: Partial<Inbox.Delivery> & { readonly event: string },
+  ): Inbox.Delivery => {
+    const d = delivery(6, { at: T - 1_000, ...over });
+    return {
+      ...d,
+      subject: { ...d.subject, title: "The " + SECRET + " leak" },
+    };
+  };
+  /** What the repository says became of issue 6. */
+  const stands = (
+    how: Inbox.Stands,
+    at: number,
+    over: Partial<Inbox.Delivery> = {},
+  ): Inbox.Delivery => {
+    const d = delivery(6, {
+      event: "gone." + String(at),
+      reason: null,
+      actor: null,
+      ...over,
+    });
+    return { ...d, subject: { ...d.subject, title: "" }, stands: how, at };
+  };
+
+  const parsed = (v: unknown): unknown =>
+    typeof v === "string" ? JSON.parse(v) : v;
+
+  /** Every row the Inbox stores, by table, but its queue, its marks and what the gone aspect keeps. */
+  const stored = (
+    name: string,
+    skip = /^(sqlite_|_|actor_queue|gone_|wake$|\w+_state$|streams?$)/,
+  ): Promise<Record<string, unknown[]>> =>
+    runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+      const { sql } = state.storage;
+      const tables = sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+        )
+        .toArray()
+        .map((r) => r.name)
+        .filter((t) => !skip.test(t) && !/^involved_fts_/.test(t));
+      return Object.fromEntries(
+        tables.flatMap((t) => {
+          const rows = sql.exec("SELECT * FROM " + t).toArray();
+          return rows.length === 0 ? [] : [[t, rows]];
+        }),
+      );
+    });
+
+  /** The agent's calls as session `id`. */
+  async function session(name: string, id: string) {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: id },
+    });
+    const post = async (path: string): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    return {
+      async take() {
+        const got = (await post("/deliveries/take")) as {
+          delivery: { deliveryId: string; threads: Inbox.Thread[] } | null;
+        };
+        return got.delivery;
+      },
+      ack: (id: string) => post("/deliveries/" + id + "/ack"),
+    };
+  }
+
+  /** An agent's Inbox that heard one comment on issue 6, and has another and a watch's answer waiting. */
+  async function heard(): Promise<string> {
+    const name = await fresh("agent");
+    const said = (
+      v: number,
+      words: string,
+      more: Record<string, string> = {},
+    ) =>
+      news({
+        event: "r" + String(REPOS.personRepo) + "." + String(v),
+        involved: {
+          kind: "issue",
+          key: "6",
+          title: "The " + SECRET + " leak",
+          authorId: A.stranger,
+          updatedAt: v,
+        },
+        state: {
+          v,
+          now: {
+            mention: "m" + String(v),
+            ["wrote:comment:" + String(v)]: wrote(words),
+            ...more,
+          },
+          was: { mention: "", ["wrote:comment:" + String(v)]: "" },
+        },
+      });
+    await deliver(name, said(11, "First " + SECRET));
+    await settle(name, 2 * 60_000);
+    const s = await session(name, "s-1");
+    const taken = await s.take();
+    await s.ack(taken?.deliveryId ?? "");
+    await deliver(name, said(12, "Second " + SECRET));
+    await deliver(
+      name,
+      news({
+        event: "o1",
+        reason: "watch_done",
+        state: {
+          v: 13,
+          now: {
+            done: JSON.stringify({
+              what: "closed",
+              how: "",
+              askedAt: 0,
+              why: SECRET + " is safe",
+            }),
+          },
+          was: { done: "" },
+        },
+      }),
+    );
+    await deliver(name, delivery(7, { event: "other", at: T - 1_000 }));
+    await settle(name, 2 * 60_000);
+    const { threads } = await threadsOf(name, "agent");
+    const own = threads.find(
+      (t) => t.reason === "mention" && t.subject.number === 6,
+    );
+    await ok(
+      name,
+      "PUT",
+      "/mutes/thread/" + String(own?.threadId),
+      as("agent"),
+      { label: "The " + SECRET + " leak", until: null },
+    );
+    return name;
+  }
+
+  it("leaves none of its words where anybody reads, and gives back exactly what was there", async () => {
+    const name = await heard();
+    // One more still settling, which the mute lets go of: news after it's lifted.
+    const before = await stored(name);
+    expect(Object.keys(before)).toEqual(
+      expect.arrayContaining([
+        "involved",
+        "involved_fts",
+        "mutes",
+        "session_acks",
+        "slots",
+        "threads",
+      ]),
+    );
+    expect(JSON.stringify(before)).toContain(SECRET);
+    const rows = await rowsOf(stubOf(name), () =>
+      ok(name, "POST", "/forwarded/deliveries", repoSvc("forward"), {
+        deliveries: [stands("deleted", T)],
+      }),
+    );
+    console.log("an issue set aside", JSON.stringify(rows));
+    const gone = await stored(name);
+    expect(JSON.stringify(gone)).not.toContain(SECRET);
+    expect((await threadsOf(name, "agent")).threads).toMatchObject([
+      { subject: { number: 7 } },
+    ]);
+    expect(await (await session(name, "s-2")).take()).toMatchObject({
+      threads: [{ subject: { number: 7 } }],
+    });
+    expect(gone.mutes).toMatchObject([{ label: "#6" }]);
+    // Told again, as by way of a retired agent, it's the same.
+    await deliver(name, stands("deleted", T));
+    await deliver(name, stands("restored", T + 5));
+    expect(await stored(name)).toEqual(before);
+    await settle(name, 2 * 60_000);
+    expect(await stored(name)).toEqual(before);
+    expect(
+      await ok(name, "GET", "/involved?q=" + SECRET, as("agent")),
+    ).toMatchObject({ items: [{ key: "6" }] });
+    // Once back, news of it is news.
+    await ok(
+      name,
+      "DELETE",
+      "/mutes/thread/" + String(Reflect.get(Object(before.mutes?.[0]), "key")),
+      as("agent"),
+    );
+  });
+
+  it("hands an agent the lines it hadn't heard once the issue is back, and wakes it for them", async () => {
+    const name = await fresh("agent");
+    const s = await session(name, "s-1");
+    await s.take();
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: now(),
+    });
+    await deliver(name, news({ event: "a1", at: T - 1 }));
+    await deliver(name, stands("deleted", T));
+    await settle(name, 2 * 60_000);
+    expect(said()).toEqual([]);
+    await deliver(name, stands("restored", T + 5));
+    await settle(name, 2 * 60_000);
+    expect(said()).toHaveLength(1);
+    expect(await (await session(name, "s-2")).take()).toMatchObject({
+      threads: [{ subject: { number: 6 } }],
+    });
+  });
+
+  it.each(["deleted", "purged"] as const)(
+    "lets go of news from before it was %s that comes after, and takes what's newer",
+    async (how) => {
+      const name = await fresh("stranger");
+      await deliver(name, stands(how, T));
+      for (const late of [
+        news({ event: "late", at: T }),
+        news({
+          event: "late.involved",
+          at: T - 1,
+          reason: null,
+          involved: {
+            kind: "issue",
+            key: "6",
+            title: "The " + SECRET + " leak",
+            authorId: 1,
+            updatedAt: 1,
+          },
+        }),
+      ])
+        await deliver(name, late);
+      await settle(name);
+      expect(JSON.stringify(await stored(name))).not.toContain(SECRET);
+      expect((await threadsOf(name, "stranger")).threads).toEqual([]);
+      // Its repository was brought back to an earlier time, and the issue with it.
+      await deliver(name, news({ event: "newer", at: T + 1 }));
+      await settle(name);
+      expect((await threadsOf(name, "stranger")).threads).toHaveLength(1);
+      // And an older word of what became of it changes nothing.
+      await deliver(name, stands("deleted", T - 5));
+      expect((await threadsOf(name, "stranger")).threads).toHaveLength(1);
+    },
+  );
+
+  it("changes nothing for an acknowledgment that comes after the issue is gone, or after it's back", async () => {
+    const name = await fresh("agent");
+    await deliver(name, news({ event: "a1" }));
+    await settle(name, 2 * 60_000);
+    const s = await session(name, "s-1");
+    const taken = await s.take();
+    expect(taken?.threads).toHaveLength(1);
+    const before = await stored(name);
+    await deliver(name, stands("deleted", T));
+    await s.ack(taken?.deliveryId ?? "");
+    expect(JSON.stringify(await stored(name))).not.toContain(SECRET);
+    await deliver(name, stands("restored", T + 5));
+    expect(await stored(name)).toEqual(before);
+  });
+
+  it("keeps nothing of one deleted for good, in its rows or its search's index", async () => {
+    const name = await heard();
+    await deliver(name, stands("deleted", T));
+    await deliver(name, stands("purged", T + 5));
+    await settle(name);
+    const words = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        return {
+          kept: sql.exec("SELECT * FROM gone_rows").toArray(),
+          index: sql
+            .exec<{ hex: string }>(
+              "SELECT hex(block) AS hex FROM involved_fts_data",
+            )
+            .toArray()
+            .map((r) => r.hex)
+            .join("\n"),
+        };
+      },
+    );
+    expect(words.kept).toEqual([]);
+    expect(words.index).not.toContain(
+      [...new TextEncoder().encode(SECRET)]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("")
+        .toUpperCase(),
+    );
+    await deliver(name, stands("restored", T + 6));
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      SECRET,
+    );
+  });
+
+  it("doesn't bring back what another issue's words said on its line", async () => {
+    const name = await fresh("stranger");
+    const REF = "referenced:7.2.11";
+    await deliver(
+      name,
+      news({
+        event: "x1",
+        reason: "subscribed",
+        state: {
+          v: 1,
+          now: { [REF]: quote("#6 is about the marmalade"), title: "t" },
+          was: { [REF]: "", title: "" },
+        },
+      }),
+    );
+    await settle(name);
+    expect(JSON.stringify(await stored(name))).toContain("marmalade");
+    await deliver(name, stands("deleted", T));
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      "marmalade",
+    );
+    await deliver(name, stands("restored", T + 5));
+    await settle(name);
+    expect((await threadsOf(name, "stranger")).threads).toMatchObject([
+      { change: { items: [{ kind: "edited", field: "title" }] } },
+    ]);
+  });
+
+  it("puts a line back with its repository as it is now, private since it was told", async () => {
+    const name = await fresh("stranger");
+    await deliver(name, news({ event: "m1" }));
+    await settle(name);
+    const repos = async () => {
+      const rows = await stored(name);
+      return [...(rows["threads"] ?? []), ...(rows["slots"] ?? [])].map((r) =>
+        isObject(r) ? parsed(r["repo"]) : null,
+      );
+    };
+    const open = { ...personRepo, visibility: "public" };
+    expect(await repos()).toEqual([open, open]);
+    await deliver(name, stands("deleted", T));
+    const repo = { ...personRepo, visibility: "private" as const };
+    await deliver(name, stands("restored", T + 5, { repo }));
+    expect(await repos()).toEqual([repo, repo]);
+  });
+
+  it("takes words back from what its sessions had acknowledged seeing, however long ago", async () => {
+    const name = await fresh("agent");
+    const s = await session(name, "s-1");
+    const REF = "referenced:7.2.11";
+    const say = (v: number, now: Record<string, string>, rewrite: boolean) =>
+      deliver(
+        name,
+        delivery(7, {
+          event: "q" + String(v),
+          state: {
+            v,
+            now,
+            was: Object.fromEntries(Object.keys(now).map((k) => [k, ""])),
+          },
+          ...(rewrite ? { reason: null, rewrite } : {}),
+        }),
+      );
+    await say(1, { [REF]: quote("All about the marmalade") }, false);
+    for (const v of [2, 3, 4]) {
+      await settle(name, 2 * 60_000);
+      await s.ack((await s.take())?.deliveryId ?? "");
+      await say(v, { mention: "m" + String(v) }, false);
+    }
+    const acks = async () => (await stored(name))["session_acks"];
+    const had = (await acks())?.[0];
+    expect(isObject(had) ? had["before"] : "").toContain("marmalade");
+    expect(isObject(had) ? had["earlier"] : "").toContain("marmalade");
+    await say(5, { [REF]: "" }, true);
+    expect(await acks()).toHaveLength(1);
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      "marmalade",
+    );
+  });
+
+  it("takes the title of what blocked an issue out of the lines stored with it (migrations/gone)", async () => {
+    const name = await heard();
+    const was = JSON.stringify({ number: 3, title: SECRET, how: "closed" });
+    const held = JSON.stringify({ unblocked: [was, 1, "assign"] });
+    const before = { seen: held, delivered: null };
+    const item = { kind: "unblocked", number: 3, title: SECRET, how: "closed" };
+    const kept = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql.exec("DELETE FROM threads");
+        sql.exec("DELETE FROM involved");
+        sql.exec(
+          "DELETE FROM slots WHERE json_extract(subject, '$.number') = 6",
+        );
+        sql.exec(
+          "UPDATE slots SET subject = '{}', now_facets = ?1, seen_facets = ?1, said_facets = ?1, change = ?2",
+          held,
+          JSON.stringify({
+            by: [],
+            items: [{ kind: "mentioned" }, item],
+            text: 'mentioned you, #3 "' + SECRET + '" closed',
+          }),
+        );
+        sql.exec(
+          "UPDATE session_acks SET before = ?, earlier = ?",
+          JSON.stringify(before),
+          JSON.stringify([
+            { at: 1, fired: "a", before },
+            { at: 2, fired: "b", before: { ...before, seen: "{}" } },
+          ]),
+        );
+        sql.exec("DROP TABLE gone_issues");
+        sql.exec("DROP TABLE gone_rows");
+        sql.exec(goneMigration);
+        return {
+          slots: sql
+            .exec<Record<string, string>>("SELECT * FROM slots")
+            .toArray(),
+          acks: sql
+            .exec<Record<string, string>>("SELECT * FROM session_acks")
+            .toArray(),
+        };
+      },
+    );
+    expect(JSON.stringify(kept)).not.toContain(SECRET);
+    const less = JSON.stringify({
+      unblocked: [JSON.stringify({ number: 3, how: "closed" }), 1, "assign"],
+    });
+    const { title: _title, ...left } = item;
+    expect(kept.slots).toMatchObject([
+      { now_facets: less, seen_facets: less, said_facets: less },
+    ]);
+    expect(JSON.parse(kept.slots[0]?.["change"] ?? "")).toEqual({
+      by: [],
+      items: [{ kind: "mentioned" }, left],
+      text: "mentioned you, #3 closed",
+    });
+    expect(kept.acks).toHaveLength(1);
+    expect(JSON.parse(kept.acks[0]?.["before"] ?? "")).toEqual({
+      ...before,
+      seen: less,
+    });
+    expect(JSON.parse(kept.acks[0]?.["earlier"] ?? "")).toEqual([
+      { at: 1, fired: "a", before: { ...before, seen: less } },
+      { at: 2, fired: "b", before: { ...before, seen: "{}" } },
+    ]);
+  });
+
+  it("lets go of what it kept a week past the last day the issue could come back", async () => {
+    const name = await heard();
+    const at = now();
+    await deliver(name, stands("deleted", at));
+    const kept = (): Promise<number> =>
+      runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT (SELECT COUNT(*) FROM gone_rows) + (SELECT COUNT(*) FROM gone_issues) AS n",
+            )
+            .one().n,
+      );
+    await settle(name, 91 * 86_400_000);
+    expect(await kept()).toBeGreaterThan(1);
+    await settle(name, 7 * 86_400_000);
+    expect(await kept()).toBe(0);
+  });
+
+  it("goes from a retired agent's Inbox to the one above it, retired since too, and up to its person's", async () => {
+    const person = await fresh("person");
+    const above = await fresh("orgAgent");
+    const agent = await fresh("agent");
+    const chain = { owner: A.person, version: 1 };
+    await chainOf(agent, { ...chain, chain: [A.orgAgent] });
+    await chainOf(above, { ...chain, chain: [] }, "orgAgent");
+    for (const [name, n] of [
+      [person, 1],
+      [above, 2],
+      [agent, 3],
+    ] as const)
+      await deliver(name, news({ event: "n" + String(n) }));
+    for (const name of [person, above, agent]) await settle(name);
+    for (const name of [agent, above])
+      await ok(name, "PUT", "/retired", auth("retire"), { at: 5 });
+    fake.heirs.set(A.agent, A.person);
+    fake.heirs.set(A.orgAgent, A.person);
+    await deliver(agent, stands("deleted", T));
+    for (const name of [person, above, agent])
+      expect(JSON.stringify(await stored(name)), name).not.toContain(SECRET);
+    // One that never said who's above it: whoever stands in for it hears.
+    await deliver(agent, stands("restored", T + 5));
+    expect((await threadsOf(person, "person")).threads).toHaveLength(1);
   });
 });

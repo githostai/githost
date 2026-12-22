@@ -628,11 +628,21 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
  * only where an older or the same version is held.
  */
 function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
+  rewriteKey(context, keyOf(d), stateOf(d), d.repo, t);
+}
+
+/** The same by the slot's key; `repo` as it is now, or null to leave it. */
+function rewriteKey(
+  context: Ctx.Context,
+  key: string,
+  st: Inbox.SlotState,
+  repo: Inbox.RepoRef | null,
+  t: number,
+): void {
   const sql = context.sql;
-  const key = keyOf(d);
   const row = SlotsSql.select(sql, key);
   if (row === undefined) return;
-  const st = stateOf(d);
+  WakeSql.forgetSeen(sql, key, (facet) => facet in st.now);
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
   const line = SlotsSql.selectLine(sql, key);
@@ -684,7 +694,7 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
         ? null
         : JSON.stringify({ by: was.by, items, text: lineOf(items) }),
     // As it is now: whether the settle asks for access is its visibility's to say.
-    repo: d.repo === null ? row.repo : JSON.stringify(d.repo),
+    repo: repo === null ? row.repo : JSON.stringify(repo),
     due: again ? t : null,
     ask: rowAsk(row, seen, now),
     t,
@@ -731,6 +741,33 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   if (!moved) return;
   answered(seen, now);
   SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+}
+
+/** Whether a facet keeps what another issue's words said of this one (`referenced:<source>`). */
+const isQuote = (k: string): boolean =>
+  k === "referenced" || k.startsWith("referenced:");
+
+/** What other issues' words said on a line is taken back, as when each of them is deleted. */
+function dropQuotes(context: Ctx.Context, key: string, t: number): void {
+  const row = SlotsSql.select(context.sql, key);
+  if (row === undefined) return;
+  WakeSql.forgetSeen(context.sql, key, isQuote);
+  const line = SlotsSql.selectLine(context.sql, key);
+  const names = [row.seen, row.now, line?.said ?? "{}"]
+    .flatMap((held) => Object.keys(SlotsSql.heldOf(held)))
+    .filter(isQuote);
+  if (names.length === 0) return;
+  rewriteKey(
+    context,
+    key,
+    {
+      v: Number.MAX_SAFE_INTEGER,
+      now: Object.fromEntries(names.map((k) => [k, ""])),
+      was: {},
+    },
+    null,
+    t,
+  );
 }
 
 /** The pushes waiting for an unread line say what it says now. */
@@ -1206,7 +1243,6 @@ function say(c: Inbox.Change): string {
       return (
         "Nothing blocks this now: #" +
         String(c.number) +
-        (c.title === "" ? "" : ' "' + c.title + '"') +
         (c.how === "closed" ? " closed" : " no longer blocks it")
       );
     case "edited":
@@ -1843,6 +1879,9 @@ function placed(
 /** A message's slot key, before its id: subjectKey's for a Message subject with no repository. */
 const MESSAGE_KEY = "0|Message|";
 
+/** The key of message `messageId`'s slot and thread. */
+const messageKey = (messageId: string): string => MESSAGE_KEY + messageId;
+
 /**
  * A session's end was heard (githost#279): what it acknowledged at or after it ended goes back to
  * waiting, so the next session is handed it and, while none runs, a wake is judged. Only a slot that
@@ -2357,7 +2396,7 @@ function messageState(
 ): Inbox.MessageState | undefined {
   const askerId = asker.id;
   // A message's slot and thread are keyed as subjectKey keys a Message subject with no repository.
-  const key = MESSAGE_KEY + messageId;
+  const key = messageKey(messageId);
   const slot = SlotsSql.select(context.sql, key);
   if (slot === undefined || slot.reason !== "message") return undefined;
   const sender = stored(slot.actor, actorOf);
@@ -2398,9 +2437,13 @@ export {
   addressedBy,
   deliverSlot as deliver,
   differing,
+  dropQuotes,
+  isQuote,
+  settleAt,
   quietSlot as quiet,
   lookSlot as look,
   mayWait,
+  messageKey,
   messageState,
   offer,
   pending,

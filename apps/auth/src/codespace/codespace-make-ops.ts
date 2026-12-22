@@ -14,7 +14,8 @@ import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
-import * as CredentialSql from "../credential/credential-sql.ts";
+import * as ConnectorOps from "../connector/connector-ops.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
@@ -25,31 +26,6 @@ import * as Codespace from "./codespace.ts";
 
 const refused = (status: number, type: string, message: string): HttpError =>
   new HttpError({ status, type, message });
-
-/** 403 `machine-limit` when this account's cloud machines have reached their limit for the month (1 call). */
-async function requireMachineTime(
-  context: Account.Context,
-  rid: string,
-): Promise<void> {
-  const { limitMicros, usedMicros, endsAt } = await TenantClient.machines(
-    await CodespaceToldOps.tenantAs(context, "usage", rid),
-    { tenantId: context.entity.accountId },
-  );
-  if (limitMicros === null || usedMicros < limitMicros) return;
-  throw refused(
-    403,
-    "machine-limit",
-    "Your cloud machines have reached their limit for the month, $" +
-      (limitMicros / 1e6).toFixed(2) +
-      ", so no codespace starts until " +
-      new Date(endsAt).toLocaleDateString("en-US", {
-        timeZone: "UTC",
-        month: "long",
-        day: "numeric",
-      }) +
-      " (UTC), or until the limit is raised",
-  );
-}
 
 /** 422 `too_many_codespaces` when `count` more would pass how many this person may keep. */
 function requireRoom(context: Account.Context, count: number): void {
@@ -127,19 +103,27 @@ async function askUse(
   return { repo, use };
 }
 
+/** Whether its setup runs with nobody asked: never a fork's, nor one that isn't theirs or their organization's. */
+const setupUnasked = (
+  repo: Repo.Val,
+  use: Extract<OrgCodespaces.Use, { may: true }>,
+): boolean => use.yours && repo.parentId === null;
+
 /** GET /codespaces/use: what making one on `repoId` would answer this person, before they press. */
 async function mayUse(
   access: Account.ContextAccess,
   repoId: number,
-): Promise<OrgCodespaces.Use> {
+): Promise<Codespace.Use> {
   CodespaceOps.requirePerson(access);
-  const { use } = await askUse(access.context, repoId, access.rid);
-  return use;
+  const { repo, use } = await askUse(access.context, repoId, access.rid);
+  if (!use.may) return use;
+  if (repo === undefined) return { may: false, why: "no-access" };
+  return { may: true, setupUnasked: setupUnasked(repo, use) };
 }
 
 /**
  * What they're opened on, where it's a repository this person may use codespaces on now (4 calls): the branch
- * by name, the commit whose setup they said to run, and the devcontainer.json found at the ref they chose, with
+ * by name, the commit whose setup runs, and the devcontainer.json found at the ref they chose, with
  * the image it names, as GitHub's Codespaces read it.
  */
 async function openedOn(
@@ -168,12 +152,13 @@ async function openedOn(
           repoId,
           { commit, path: body.devcontainerPath },
         );
+  const runs = body.setup === "if-yours" ? setupUnasked(repo, use) : body.setup;
   return {
     repoId,
     ownerId: repo.tenantId,
     ref,
     devcontainerPath: setup?.devcontainer.path ?? body.devcontainerPath,
-    setupCommit: body.setup ? commit : null,
+    setupCommit: runs ? commit : null,
     image: setup?.image ?? null,
     imageAsked: setup?.imageAsked ?? null,
   };
@@ -194,7 +179,7 @@ async function make(
   const before = madeBefore();
   if (before.length > 0) return before;
   requireRoom(context, body.count);
-  await requireMachineTime(context, rid);
+  await MachineLimitOps.requireRoom(context, rid);
   const on =
     body.repoId === null
       ? null
@@ -209,14 +194,9 @@ async function make(
     // it should be found by.
     const maker = AuditActs.makerOf(AuditActs.actorOf(access));
     const { madeWithId } = maker;
-    const { accountId } = context.entity;
     if (
       madeWithId !== null &&
-      CredentialSql.isEnded(
-        context.sql,
-        { accountId, tokenId: madeWithId },
-        now,
-      )
+      ConnectorOps.makerEnded(context, madeWithId, now)
     )
       throw refused(401, "bad_credentials", "Bad credentials");
     return Codespace.displayNames(
@@ -273,4 +253,4 @@ async function make(
   });
 }
 
-export { make, mayUse, requireMachineTime };
+export { make, mayUse };
