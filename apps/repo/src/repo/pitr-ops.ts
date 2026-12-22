@@ -172,7 +172,12 @@ async function recovered(
   return await startOver(context, ended.at - 1, ended, (now, change) => {
     AuditActs.byCaller(
       access,
-      { now, admin: true, from: { act: null, why: "restored" } },
+      {
+        now,
+        // Only an administrator can, whoever owns it.
+        admin: true,
+        from: { act: null, why: "restored" },
+      },
       change,
     );
   });

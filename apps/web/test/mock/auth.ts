@@ -770,6 +770,8 @@ export class AccountDomain {
             give: false,
             revoke: true,
             restore: true,
+            revokeAsAdmin: false,
+            restoreAsAdmin: false,
             retire: true,
             manages: true,
             startSwitch: true,

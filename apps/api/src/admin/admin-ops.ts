@@ -1,5 +1,5 @@
 // An administrator's sign-in links:
-// - `POST /api/admin/signin/links {login, hours?}` → 201 `{login, url, expiresAt}`: a one-time
+// - `POST /api/admin/signin/links {login, hours?, reason?}` → 201 `{login, url, expiresAt}`: a one-time
 //   sign-in link for an existing person, replacing any they had;
 // - `DELETE /api/admin/signin/links/<login>` → 204: revoke it (404 when they have none).
 // Both map onto auth's `/service/signin/links` routes. The caller authenticates once (caller-ops.ts:
@@ -19,6 +19,7 @@ import {
 } from "@githost/auth/service-client";
 import type { SignInLink } from "@githost/auth/service";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import type { Meter } from "@githost/lib/ratelimit";
 import { authenticate, type CallerRequest } from "../caller/caller-ops.ts";
 import { bearerOf, type Caller } from "../caller/caller.ts";
@@ -47,6 +48,8 @@ interface AdminCall {
 interface AdminWho {
   readonly caller: Caller;
   readonly req: CallerRequest;
+  /** Why, as the body's `reason` says: what whoever it happens to is told (githost#766). */
+  readonly reason: string | undefined;
 }
 
 /**
@@ -79,6 +82,29 @@ const unauthenticated = (): never => {
 const badRequest = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
 };
+
+/**
+ * `reason` in a body: why an administrator makes a change. Never required, since whoever it happens to is told either
+ * way, and hears that no reason was given. 400 where it isn't text.
+ */
+function reasonOfBody(body: unknown): string | undefined {
+  const reason = isRecord(body) ? body["reason"] : undefined;
+  if (reason === undefined || reason === null) return undefined;
+  return typeof reason === "string"
+    ? reasonOf(reason)
+    : badRequest("reason must be a string");
+}
+
+/** An administrator's request's, from a copy, so the route reads its body itself, and refuses one that doesn't parse. */
+async function reasonIn(request: Request): Promise<string | undefined> {
+  if (request.body === null || request.bodyUsed) return undefined;
+  return reasonOfBody(
+    await request
+      .clone()
+      .json()
+      .catch(() => undefined),
+  );
+}
 
 /**
  * Who is calling, a person on their own full credential: 401 for no credential or a refused one,
@@ -152,7 +178,7 @@ async function adminCaller(
       type: "forbidden",
       message: "Must be a site administrator",
     });
-  return { caller: who.caller, req };
+  return { caller: who.caller, req, reason: await reasonIn(request) };
 }
 
 /**
@@ -162,12 +188,15 @@ async function adminAccess(
   env: Bindings,
   caller: { readonly principal: { readonly id: number } },
   req: { readonly rid: string; readonly now: number },
+  reason?: string,
 ): Promise<{
   readonly AuthService: Bindings["AuthService"];
   readonly token: string;
+  readonly reason: string | undefined;
 }> {
   return {
     AuthService: env.AuthService,
+    reason,
     token: await serviceClaim(
       env.SERVICE_KEYS,
       {
@@ -187,13 +216,15 @@ async function adminAccess(
  */
 async function adminAccessOn(
   env: Bindings,
-  { caller, req }: AdminWho,
+  { caller, req, reason }: AdminWho,
 ): Promise<{
   readonly AuthService: Bindings["AuthService"];
   readonly token: string;
+  readonly reason: string | undefined;
 }> {
   return {
     AuthService: env.AuthService,
+    reason,
     token: await serviceClaim(
       env.SERVICE_KEYS,
       {
@@ -290,8 +321,11 @@ async function deleteSignInLinkOf(
   call: AdminCall,
   login: string,
 ): Promise<Response> {
-  const { caller, req } = await adminCaller(call);
-  await deleteSignInLink(await adminAccess(call.env, caller, req), login);
+  const { caller, req, reason } = await adminCaller(call);
+  await deleteSignInLink(
+    await adminAccess(call.env, caller, req, reason),
+    login,
+  );
   return new Response(null, { status: 204 });
 }
 
@@ -302,6 +336,7 @@ export {
   adminCaller,
   deleteSignInLinkOf,
   postSignInLink,
+  reasonOfBody,
   siteAdmin,
   siteAdminFree,
 };

@@ -1549,7 +1549,10 @@ void describe("server rendering", () => {
       "";
     const cut = await fetch(`${base}/grace`, {
       method: "POST",
-      body: new URLSearchParams({ action: "cut-off" }),
+      body: new URLSearchParams({
+        action: "cut-off",
+        step_in_why: "Her laptop was stolen",
+      }),
       headers: {
         ...as(SESSION),
         origin: base,
@@ -1701,9 +1704,31 @@ void describe("server rendering", () => {
     );
     assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
+    // She's told why, so it's asked for, and nothing happens until it's said (githost#766).
+    assert.match(
+      asked,
+      /name="step_in_why"[^>]*required[\s\S]*?Grace is told that you did this, and why/,
+    );
+    const unsaid = await fetch(`${base}/grace`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "revoke-person", step_in_why: " " }),
+      headers: {
+        ...as(SESSION),
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      unsaid.headers.get("location") ?? "",
+      /confirm=revoke-person&failed=Say\+why\./,
+    );
     const revoke = await fetch(`${base}/grace`, {
       method: "POST",
-      body: new URLSearchParams({ action: "revoke-person" }),
+      body: new URLSearchParams({
+        action: "revoke-person",
+        step_in_why: "Her laptop was stolen",
+      }),
       headers: {
         ...as(SESSION),
         origin: base,
@@ -8849,12 +8874,29 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
-    const link = await links({ action: "link", login: "grace", hours: "1" });
+    const link = await links({
+      action: "link",
+      login: "grace",
+      hours: "1",
+      step_in_why: "She lost her phone",
+    });
     assert.equal(link.status, 200);
     assert.match(link.headers.get("cache-control") ?? "", /no-store/);
     assert.match(await link.text(), /signin\/link\?code=onceonly/);
+    // Without why, there's no link: whoever's account it is would be told no reason (githost#766).
+    const unsaid = await (
+      await links({ action: "link", login: "grace", hours: "1" })
+    ).text();
+    assert.doesNotMatch(unsaid, /signin\/link\?code=/);
+    assert.match(unsaid, /Say why\./);
+    assert.match(unsaid, /id="link-login"[^>]*value="grace"/);
     // Refused, the page says why beside the form, with the login as it was typed.
-    const nobody = await links({ action: "link", login: "zed", hours: "24" });
+    const nobody = await links({
+      action: "link",
+      login: "zed",
+      hours: "24",
+      step_in_why: "She lost her phone",
+    });
     assert.equal(nobody.status, 200);
     const refused = await nobody.text();
     assert.match(
@@ -8862,7 +8904,11 @@ void describe("server rendering", () => {
       /<form[^>]*#links[^>]*class="set-add"[^>]*>\s*<div class="flash[^"]*"[\s\S]*No such/,
     );
     assert.match(refused, /id="link-login"[^>]*value="zed"/);
-    const ended = await links({ action: "unlink", login: "grace" });
+    const ended = await links({
+      action: "unlink",
+      login: "grace",
+      step_in_why: "She found her phone",
+    });
     assert.match(ended.headers.get("location") ?? "", /done=Revoked\+the/);
   });
 
@@ -9906,10 +9952,10 @@ void describe("server rendering", () => {
     assert.match(past, /No more organizations\./);
     assert.doesNotMatch(past, /These organizations have no owner/);
     assert.doesNotMatch(past, /page-header-desc/);
-    const name = (login: string) =>
+    const name = (login: string, step_in_why = "Its only owner has left") =>
       fetch(page, {
         method: "POST",
-        body: new URLSearchParams({ org: "orchard", login }),
+        body: new URLSearchParams({ org: "orchard", login, step_in_why }),
         headers: {
           cookie,
           origin: base,
@@ -9917,6 +9963,10 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
+    // It asks why, since the new owner is told (githost#766).
+    const unsaid = await name("grace", "");
+    assert.equal(unsaid.status, 200);
+    assert.match(await unsaid.text(), /Say why\./);
     const done = await name("grace");
     assert.equal(done.status, 303);
     assert.match(
