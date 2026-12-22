@@ -1305,8 +1305,9 @@ export interface CodeActions {
   /**
    * Where a pull request's line comments are in `head` now, `base` being its base branch's tip: each from the
    * commit and lines it was written on, a LEFT one's text from that commit's merge base with its own `base` (else
-   * the call's). In order; null for one whose lines changed or had a line added among them, whose file or
-   * commit is gone, whose line the pull's diff doesn't show, whose suggestion was `applied` (by a commit still
+   * the call's). `last` is where it was placed since, in the same terms, gone by only when that commit or base
+   * can't be read. In order; null for one whose lines changed or had a line added among them, whose file is
+   * gone or no commit of its own can be read, whose line the pull's diff doesn't show, whose suggestion was `applied` (by a commit still
    * in the pull, or its text is there), or past the 32 MiB of files one call reads. At most 300 comments (lines.rs). 422
    * when `base` and `head` are too far apart.
    */
@@ -1322,7 +1323,12 @@ export interface CodeActions {
         start?: number | null | undefined;
         line: number;
         last?:
-          | { commit: string; start: number | null; line: number }
+          | {
+              commit: string;
+              base?: string | null | undefined;
+              start?: number | null | undefined;
+              line: number;
+            }
           | null
           | undefined;
         applied?: { oid: string; text: string } | null | undefined;
