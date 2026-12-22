@@ -110,6 +110,7 @@ void describe("listed repositories", () => {
     });
     assert.equal("default_branch" in r, false);
     assert.equal("description" in r, false);
+    assert.equal("archived" in r, false);
   });
 
   void it("says the facts a listing carries, as GitHub's repository object does", () => {
@@ -125,6 +126,8 @@ void describe("listed repositories", () => {
         parentId: 41,
         updatedAt: Date.UTC(2026, 0, 3),
         pushedAt: null,
+        archived: true,
+        hasWiki: true,
       },
       {
         origin: ORIGIN,
@@ -137,5 +140,7 @@ void describe("listed repositories", () => {
     assert.equal(r.fork, true);
     assert.equal(r.updated_at, "2026-01-03T00:00:00Z");
     assert.equal(r.pushed_at, null);
+    assert.equal(r.archived, true);
+    assert.equal(r.has_wiki, true);
   });
 });
