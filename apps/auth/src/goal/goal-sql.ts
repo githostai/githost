@@ -145,7 +145,10 @@ function setState(
     .one();
 }
 
-/** Count a nudge the session's last turn followed, and whether work came of it. */
+/**
+ * Count a nudge the session's last turn followed, and whether that turn used a tool. A status or a
+ * claim uses one too, so it doesn't say the goal got any further (githost/githost#250).
+ */
 function countNudge(sql: SqlStorage, ref: Session.Ref, worked: boolean): void {
   sql
     .exec(

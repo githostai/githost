@@ -95,6 +95,7 @@ const tenantOf = (w: World): Tenant.Port => ({
     ),
   countImages: () => Promise.resolve(),
   chargeCi: () => Promise.resolve(),
+  addAgentCi: () => Promise.resolve(),
   places: unused,
   admitCi: () => Promise.resolve({ ok: true as const }),
   settle: () => Promise.resolve(),
