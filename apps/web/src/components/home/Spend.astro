@@ -22,10 +22,11 @@ const usual = usualOf(s);
 /** The bars: a week, ending today. */
 const week = s.days.slice(-7);
 const top = Math.max(...week.map((d) => d.usd));
-// Nothing counted and no budgets: nothing to say, so no part for it.
-const any = top > 0 || s.left_usd !== null;
-/** Whether today has an amount to show: one that would read $0.00 doesn't. */
-const today = s.today_usd >= 0.005;
+/** Whether an amount shows: one that would read $0.00 doesn't, in words or as a bar. */
+const shows = (amount: number) => amount >= 0.005;
+// Nothing to show and no budgets: nothing to say, so no part for it.
+const any = shows(top) || s.left_usd !== null;
+const today = shows(s.today_usd);
 /** When the budgets run out at the last hour's pace, said only within a week: past that it's no news. */
 const out = s.runs_out_at === null ? null : Date.parse(s.runs_out_at) - Date.now();
 const WEEK = 7 * 86_400_000;
@@ -41,7 +42,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
   <section class="sp" aria-labelledby="spend-h">
     <div class="sec-head"><h2 id="spend-h">Spend</h2></div>
     <div class="sheet padded sp-card">
-      {(top > 0 || usual !== null) && (
+      {(shows(top) || usual !== null) && (
         <div class="sp-top">
           <div>
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
@@ -49,9 +50,9 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
               ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {usd(usual.usd)} a day</p>
               : <p>A usual day is about {usd(usual.usd)}</p>)}
           </div>
-          {top > 0 && (
+          {shows(top) && (
             <div class:list={["sp-bars", usual?.high === true && "high"]} role="img" aria-label={`Spend a day: ${week.flatMap((d, i) => (i < week.length - 1 ? `${day(d.date, "long")} ${usd(d.usd)}` : today ? `today ${usd(d.usd)}` : [])).join(", ")}`}>
-              {week.map((d, i) => <span class:list={[i === week.length - 1 && "today"]}><i style={`height:calc((100% - 1rem) * ${(d.usd > 0 ? Math.max(0.04, d.usd / top) : 0).toFixed(3)})`} /><b>{day(d.date, "narrow")}</b></span>)}
+              {week.map((d, i) => <span class:list={[i === week.length - 1 && "today"]}><i style={`height:calc((100% - 1rem) * ${(shows(d.usd) ? Math.max(0.04, d.usd / top) : 0).toFixed(3)})`} /><b>{day(d.date, "narrow")}</b></span>)}
             </div>
           )}
         </div>

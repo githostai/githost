@@ -11,6 +11,8 @@ import type { Services } from "../services/request";
 import { openIssue, repoIssueWrites } from "../repo/collab-writes";
 import { goalRepo } from "./transcript-view";
 import * as Inbox from "../inbox/read";
+import { ApiError } from "../api-error";
+import { sendIdOf } from "../sent";
 import { sameReaders } from "./readers";
 import { onAccount } from "./sessions";
 
@@ -118,10 +120,16 @@ export async function writeToAgent(
       // list, only the one question the row shows was (githost#730).
       const shownAt = Number(field("shown"));
       const answers = field("answers");
-      const waits = await Inbox.message(s, { login }, text, {
-        ...(Number.isSafeInteger(shownAt) && shownAt > 0 ? { shownAt } : {}),
-        ...(/^[\w-]{1,64}$/.test(answers) ? { answers } : {}),
-      });
+      const waits = await Inbox.message(
+        s,
+        { login },
+        text,
+        {
+          ...(Number.isSafeInteger(shownAt) && shownAt > 0 ? { shownAt } : {}),
+          ...(/^[\w-]{1,64}$/.test(answers) ? { answers } : {}),
+        },
+        sendIdOf(form),
+      );
       return {
         done:
           waits === undefined
@@ -129,6 +137,7 @@ export async function writeToAgent(
             : `Sent to ${short}, who ${waits}.`,
       };
     } catch (e) {
+      if (e instanceof ApiError) return { failed: e.message };
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return {
         failed:
@@ -145,7 +154,7 @@ export async function writeToAgent(
       const n = Number(field("number"));
       if (!Number.isSafeInteger(n) || n < 1)
         return { failed: "That issue isn't there." };
-      await repoIssueWrites(s, repo, n).comment(body);
+      await repoIssueWrites(s, repo, n).comment(body, sendIdOf(form));
       return {
         done: `Commented on ${repo.full}#${String(n)}.`,
       };
@@ -159,9 +168,12 @@ export async function writeToAgent(
       labels: [],
       milestone: undefined,
       type: undefined,
+      sendId: sendIdOf(form),
     });
     return { done: `Opened ${repo.full}#${String(n)}, assigned to ${short}.` };
   } catch (e) {
+    // Its id had posted something before, or can't anymore (lib/repo/send-once.ts): said in full there.
+    if (e instanceof ApiError) return { failed: e.message };
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return {
       failed:
