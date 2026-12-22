@@ -1080,7 +1080,7 @@ async function profileOf(
       }),
     ),
     wantsFeed ? feedOf(feedAt) : Promise.resolve(null),
-    // Those below it, in tree order: the overview's "What needs you below it", and from those it made
+    // Those below it, in tree order: the overview's "Ready for you, below", and from those it made
     // itself, "Agents it started", its Revoke confirm and a stop's. One read of the whole subtree.
     tab === "overview"
       ? unlessRefused(
