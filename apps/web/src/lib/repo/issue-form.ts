@@ -121,11 +121,7 @@ export function wrongAnswers(
       if (f.required && given.length === 0)
         wrong.set(f.key, f.multiple ? "Choose at least one." : "Choose one.");
     } else if (f.required && text === "") wrong.set(f.key, "Fill this in.");
-    else if (
-      f.type !== "upload" &&
-      text !== "" &&
-      [...text].length < f.minLength
-    )
+    else if (f.type !== "upload" && text !== "" && text.length < f.minLength)
       wrong.set(f.key, `Write at least ${String(f.minLength)} characters.`);
   }
   return wrong;
