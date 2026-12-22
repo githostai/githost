@@ -148,7 +148,7 @@ void test("a lead that stopped with its goal not done is said to whoever set the
   const [t] = troublesOf(quiet, "mara", when);
   assert.equal(
     t!.detail,
-    "Nothing githost can see is holding shop-lead up. Write to shop-lead, or change shop-lead's goal.",
+    "githost sees nothing in the way. Write to shop-lead, or change the goal.",
   );
   assert.deepEqual(t!.act, { kind: "write", agent: "harbor/shop-lead" });
   assert.equal(

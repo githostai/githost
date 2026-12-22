@@ -426,8 +426,8 @@ export function troublesOf(
           title: `${who} stopped with ${n === 1 ? "its goal" : "their goals"} not done`,
           detail:
             agent === null
-              ? "Nothing githost can see is holding them up. Write to each of them, or change their goals."
-              : `Nothing githost can see is holding ${who} up. Write to ${who}, or change ${who}'s goal.`,
+              ? "githost sees nothing in their way. Write to each of them, or change their goals."
+              : `githost sees nothing in the way. Write to ${who}, or change the goal.`,
           agent,
           act: agent === null ? { kind: "agents" } : { kind: "write", agent },
         },
