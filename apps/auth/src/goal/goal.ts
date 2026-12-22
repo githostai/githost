@@ -251,10 +251,6 @@ function leadOf(reason: string): string {
     : line.slice(0, MAX_LEAD - 1).trimEnd() + "…";
 }
 
-/** Where an agent reads its goal and its last call whole: accounts.md's `GET …/goal`. */
-const readAt = (login: string): string =>
-  "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
-
 /**
  * That its goal was called done, and why, as the agent's Inbox says it on one line: whole where that fits,
  * else its lead and where the rest is. githost's plugin knows the line by its first words, and gives it room
@@ -267,14 +263,15 @@ function doneWords(reason: string, login: string): string {
     (line.length <= MAX_LEAD
       ? line
       : leadOf(reason) +
-        " (cut here: `last_call` in " +
-        readAt(login) +
-        " has it whole)")
+        " (cut here: " +
+        "`gh api users/" +
+        encodeURIComponent(login) +
+        "/goal --jq .last_call.reason` has it whole)")
   );
 }
 
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
-function briefOf(body: string, login: string): string | null {
+function briefOf(body: string): string | null {
   if (body.trim() === "") return null;
   if (body.length <= Session.MAX_MESSAGE) return body;
   const rest =
@@ -282,10 +279,16 @@ function briefOf(body: string, login: string): string | null {
     String(Session.MAX_MESSAGE) +
     " of " +
     String(body.length) +
-    " characters in: `goal.body` in " +
-    readAt(login) +
-    " has it whole.)";
+    " characters in. Read it whole before you begin: githost's `whoami` tool has it as `brief`.)";
   return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
+}
+
+/** Words a session was told, with its goal's `body` whole where they end in the start of it (briefOf). */
+function whole(message: string, body: string): string {
+  const cut = briefOf(body);
+  return cut !== null && cut !== body && message.endsWith(cut)
+    ? message.slice(0, message.length - cut.length) + body
+    : message;
 }
 
 /** The Not yet it still has to answer: its last call, where it hasn't said it's done or been given another since. */
@@ -303,8 +306,12 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
  * knows nothing of the goal has its brief after them, so what's wrong with the work is read first.
  */
-function notYetWords(reason: string, brief: string | null): string {
-  const said = "Not yet: " + reason;
+const notYetWords = (reason: string, brief: string | null): string =>
+  withBrief("Not yet: " + reason, brief) ?? "";
+
+/** Words said to it (null: none), and its goal's brief after them. */
+function withBrief(said: string | null, brief: string | null): string | null {
+  if (said === null || said.trim() === "") return brief ?? said;
   return brief === null
     ? said
     : said + "\n\nThe goal's brief, from when it was set:\n\n" + brief;
@@ -353,4 +360,6 @@ export {
   ofSession,
   standingNotYet,
   toSession,
+  whole,
+  withBrief,
 };

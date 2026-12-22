@@ -125,7 +125,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
                 <input type="radio" name="event" value="REQUEST_CHANGES" aria-keyshortcuts="R" required />
                 <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
                 <span class="rf-name">Request changes<kbd class="rf-key" aria-hidden="true">R</kbd></span>
-                <span class="rf-what">Changes for {sentenceName(pull.user, naming)} to make.{counts && " Merging waits for the next push."}</span>
+                <span class="rf-what">Changes for {sentenceName(pull.user, naming)} to make.</span>
               </label>
             )}
             {ask && !finishing && (
