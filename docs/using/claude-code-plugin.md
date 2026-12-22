@@ -160,7 +160,8 @@ As you install it, Claude Code (2.1.355) warns:
 It says this of every plugin whose hooks are code, githost's or anybody's, as it doesn't read what the code does.
 This is what githost's does:
 
-- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings.
+- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, just as
+  it does without the plugin.
 - **It adds to calls to two of githost's own tools.** When a `comment` names a picture on your computer, you're
   asked about the file by its name. Only once the call is allowed does the plugin read the picture and send it with
   the comment. In `commit_files`, it adds which session made the commit.
