@@ -725,6 +725,8 @@ type IssueEventData =
       readonly code: QueueRemoval;
       /** The hook's lines for BRANCH_PROTECTIONS, else null. */
       readonly detail: string | null;
+      /** CI_FAILURE, CI_TIMEOUT: the required checks its queued merge didn't pass, and what reported each. */
+      readonly checks?: readonly QueueCheck[];
       /** Who entered it was stopped: githost took it out. */
       readonly stopped?: IssueStoppedAgent;
     }
@@ -795,6 +797,19 @@ type IssueEventData =
 type IssueEventName = IssueEventData["event"];
 
 /** Why a pull left the merge queue: GitHub's MergeQueueEntry removal reasons. */
+/**
+ * A required check a pull request's queued merge didn't pass, as it left the queue: its check run (a workflow job's has
+ * its run) or its status's address. Kept with the event, since the queued merge is dropped as it leaves.
+ */
+type QueueCheck = {
+  readonly context: string;
+  /** Nothing had reported it there at all, as when its workflow doesn't run for the queue. */
+  readonly unreported?: true;
+  readonly checkId: number | null;
+  readonly runId: number | null;
+  readonly url: string | null;
+};
+
 type QueueRemoval =
   | "UNKNOWN_REMOVAL_REASON"
   | "MANUAL"
@@ -1347,6 +1362,7 @@ export type {
   IssueHandedFrom as HandedFrom,
   IssueStoppedAgent as StoppedAgent,
   IssueBypass as Bypass,
+  QueueCheck,
   QueueRemoval,
   IssueTimelineItem as TimelineItem,
   IssueTimelineCursor as TimelineCursor,

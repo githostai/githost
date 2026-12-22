@@ -137,13 +137,18 @@ export interface QueueEntry {
     contexts: GroupCheck[];
   } | null;
 }
-export interface GroupCheck {
+/** What reported a check of a queued merge, for where its name leads (lib/format.ts groupCheckHref). */
+export interface GroupCheckReport {
   name: string;
+  check_run_id: number | null;
+  /** The check run is a workflow's job. */
+  workflow: boolean;
+  /** The reporter's own page, http(s) only. */
+  url: string | null;
+}
+export interface GroupCheck extends GroupCheckReport {
   /** reported: the rule wants githost's runner and only a report of it exists, which doesn't count. */
   state: "success" | "failure" | "pending" | "missing" | "reported";
-  check_run_id: number | null;
-  workflow: boolean;
-  url: string | null;
   /** The source the rule wants: 15368, githost's runner, or null, any. */
   app_id: number | null;
   reported_by: string | null;
@@ -326,6 +331,8 @@ export interface IssueEvent {
   reason?: string | null;
   /** removed_from_merge_queue: what the removal's reason was about (a push hook's lines, the rules' hints). */
   detail?: string | null;
+  /** removed_from_merge_queue: the required checks its queued merge didn't pass; `missing`, nothing reported it there. */
+  checks?: (GroupCheckReport & { missing: boolean })[] | undefined;
   commit_id: string | null;
   /** head_ref_pushed and _force_pushed: the head the push moved (commit_id is the new one). */
   before?: string | undefined;
