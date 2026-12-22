@@ -230,8 +230,23 @@ node scripts/trial/up.ts --host trial.example.com --prefix trial
 
 It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
 Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
-trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. [Remove it](#removing-an-instance) when
-you're done, which takes the sign-in provider too, then delete the folder.
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial.
+
+- **Before it goes up:** the trial shares the account's images, its registry and Cloudflare's limit on API calls with the
+  instance people use, so don't put one up, or load it, during a deploy. Tell whoever deploys that instance when it goes up
+  and when it's gone.
+- **To build no images,** deploy a commit whose images the registry has already, such as the one the instance people use
+  runs. At any other commit, Docker builds what's missing here, which takes several GB of disk. `deploy.out` in the trial's
+  folder says which images it's building.
+- **If it stops on a TLS handshake failure,** the certificate for its new hostname hasn't been made yet. Wait a few minutes
+  and run the same command again.
+- **To see what it used,** run `scripts/trial/usage.ts` ([Cost](#what-an-instance-used)). For each of the trial's Workers, it
+  also has how requests ended (`success`, or such as `exceededMemory` or `exceededResources`) and the most memory in use at
+  the end of one. A [push hook](#push-hooks-run-in-the-worker-loader) runs in a Dynamic Worker of its own, so don't take
+  `<prefix>-hooks`' memory for the hook's. Cloudflare's figures run a few minutes behind.
+- **When you're done,** [remove it](#removing-an-instance), which takes the sign-in provider too. Then list what it has once
+  more, with `--remove` and no `--confirm`. That should find nothing. A Worker you put beside it yourself under another
+  prefix isn't in that list. Delete the folder last.
 
 To see an instance as people far from it do, give a new trial `--directory-in` with one of D1's location hints (`wnam`, `enam`,
 `weur`, `eeur`, `apac` or `oc`). Its directory's primary goes there, so a reader here is answered by

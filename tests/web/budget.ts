@@ -63,6 +63,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/starting.ts": 4, // whether a new repository's template files are there: the repository (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/read/picture.ts": 4, // the agent and one picture it looked at, plus the shell's 2
@@ -180,6 +181,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/fork.astro": 14, // the repository (2), the owners you may fork into (2), and making it: rest's createFork (7), plus the shell's
   "[owner]/[repo]/forks.astro": 9, // the repository (2) and a page of its forks (4: its name, the list, which the viewer reads, their names), plus the shell's
   "[owner]/[repo]/rules/[...id].astro": 6, // the repository (2) and its rules (1), plus the shell's
+  "[owner]/[repo]/starting.ts": 5, // a new repository's template again, or starting empty: the repository (2) and the press (1), plus the shell's
   "[owner]/[repo]/sync.ts": 5, // Sync fork: the repository (2) and the sync (1), plus the shell's
   // Watch or Unwatch: the session's calls, then at most your watches here and one write.
   "[owner]/[repo]/watch.ts": 6,
@@ -223,7 +225,7 @@ export const CEILINGS: Record<string, number> = {
   // Its calls are web's 21 for a site administrator, 20 for anyone else: whatever Home reads next takes a
   // call away first.
   "index.astro": 22, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts), and what the agents you lead asked you there, in their words (1, only when one did); somebody with no agents has their own pull requests and repositories instead (4, lib/home/mine.ts), so never with the orders
-  "new.astro": 6,
+  "new.astro": 12, // at most a refused post with first files for an organization: whom one may create for (2), the organization (1), the owner's name for the license (1), the create (1), the templates offered (5); a template named is 2 (4 under an old name) and offers none; plus the shell's 2
   "new/program.astro": 14, // the shell's 2, a proposal (1), whom it may belong to and where it could run (4), whether the lead's name is free (1), a repository they have (3) or whether a new one's name is free (1), and the press (1): what it makes is auth's, from its own queue
   "new/program/[id].astro": 11, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
