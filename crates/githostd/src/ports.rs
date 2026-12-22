@@ -603,7 +603,13 @@ mod tests {
         std::fs::create_dir_all(&versions).unwrap();
         let python = std::fs::canonicalize("/usr/bin/python3").unwrap();
         let claude = versions.join("2.1.348");
-        std::fs::copy(python, &claude).unwrap();
+        // By `cp`, never a copy of our own: another test's process may start while we'd have it open to write, hold it
+        // open, and make it too busy to run.
+        let copied = std::process::Command::new("cp")
+            .args([&python, &claude])
+            .status()
+            .unwrap();
+        assert!(copied.success());
         let mut it = std::process::Command::new(&claude)
             .args([
                 "-u",

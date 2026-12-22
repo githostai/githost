@@ -63,6 +63,8 @@ type AuditWhy =
   /** The roles an organization's agent was made with. Older entries: those its grant named, as that changed. */
   | "granted"
   | "repository-purged"
+  /** An organization or an account removed for good, with the keys and secrets it kept. */
+  | "account-purged"
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
   | "window-ended"
