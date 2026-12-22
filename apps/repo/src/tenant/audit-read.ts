@@ -1,4 +1,4 @@
-// `GET /audit`: the Tenant's audit log, newest first: its own entries (who may reach what here) and
+// `GET /audit`: the Tenant's audit log, the latest to happen first, whenever it got here: its own entries (who may reach what here) and
 // the copies the objects it owns sent it (a repository's making, rules and bypasses, an account's
 // tokens and agents; audit-copies.ts). Who reads it: the person whose Tenant it is, an org's owners,
 // and a site administrator (api's S(api, admin)); nobody else, since it names everyone's access
@@ -14,10 +14,17 @@
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { namedByIdsWithProjects } from "@githost/directory/read";
+import type { Migration } from "@githost/lib/migrate";
+import migration0001 from "../../migrations/audit-read/0001-by-when.sql";
 import * as ReachSql from "./reach/reach-sql.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
 import { contract, intParam, requiredIntParam } from "./tenant-parse.ts";
+
+/** The log's index on when, which its pages are read by. */
+const readMigrations: readonly Migration[] = [
+  { aspect: "audit-read", version: 1, name: "by-when", sql: migration0001 },
+];
 
 /** A filter's word: a `what` or a `why`, which are short fixed words. */
 const WORD = /^[a-z][a-z-]{0,39}$/;
@@ -49,6 +56,7 @@ async function list(
     what: wordParam(url, "what"),
     why: wordParam(url, "why"),
   });
+  if (page === null) return contract("before is the seq of an entry here");
   return { ...page, entries: await named(access.context, page.entries) };
 }
 
@@ -128,4 +136,4 @@ function projectOf(entry: Audit.Entry): number | undefined {
   return Number.isSafeInteger(id) ? id : undefined;
 }
 
-export { list };
+export { list, readMigrations as migrations };

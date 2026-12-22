@@ -3014,8 +3014,8 @@ function updateView(sql: SqlStorage, v: Projects.ViewVal, at: number): void {
 }
 
 /**
- * View `number` changed in place (its position kept): what's kept takes it as the table now holds
- * it, one row, not every view's, so a run of changes to a view doesn't read them all each time.
+ * View `number` changed or moved: what's kept takes it as the table now holds it, and where, one
+ * row, not every view's, so a run of changes to a view doesn't read them all each time.
  */
 function viewChanged(sql: SqlStorage, number: number): void {
   const k = kept.get(sql);
@@ -3028,20 +3028,48 @@ function viewChanged(sql: SqlStorage, number: number): void {
   k.views =
     now === undefined
       ? undefined
-      : k.views.map((x) => (x.number === number ? now : x));
+      : k.views
+          .map((x) => (x.number === number ? now : x))
+          .toSorted((a, b) =>
+            a.position === b.position
+              ? a.viewId - b.viewId
+              : a.position - b.position,
+          );
 }
 
 /**
- * Places view `number` after view `after` (first for null), numbering every view's position 1..n
- * in its new order: a Project has at most MAX_VIEWS, so the rows this touches are bounded.
+ * Places view `number` after view `after` (first for null), halfway between its new neighbors: one
+ * row, however many views there are. Two views between which no number is left, after some 50 moves
+ * into the same gap, have every view numbered 1..n again (≤ MAX_VIEWS), so the next move has room.
  */
 function moveView(sql: SqlStorage, number: number, after: number | null): void {
-  const order = keptViews(sql)
-    .filter((v) => v.number !== number)
-    .map((v) => v.number);
-  order.splice(after === null ? 0 : order.indexOf(after) + 1, 0, number);
+  const others = keptViews(sql).filter((v) => v.number !== number);
+  const at =
+    after === null ? 0 : others.findIndex((v) => v.number === after) + 1;
+  const before = others[at - 1]?.position;
+  const next = others[at]?.position;
+  const position =
+    before === undefined
+      ? (next ?? 1) - 1
+      : next === undefined
+        ? before + 1
+        : (before + next) / 2;
+  if (
+    (before === undefined || position > before) &&
+    (next === undefined || position < next)
+  ) {
+    sql.exec(
+      "UPDATE views SET position = ? WHERE number = ?",
+      position,
+      number,
+    );
+    viewChanged(sql, number);
+    return;
+  }
+  const order = others.map((v) => v.number);
+  order.splice(at, 0, number);
   sql.exec(
-    "UPDATE views SET position = (SELECT key + 1 FROM json_each(?) WHERE value = views.number)",
+    "UPDATE views SET position = o.key + 1 FROM json_each(?) AS o WHERE views.number = o.value",
     JSON.stringify(order),
   );
   viewsChanged(sql);
