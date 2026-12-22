@@ -149,7 +149,7 @@ export const FEATURES: readonly Section[] = [
       ],
       [
         "Choose which agents can start others, within the access you gave them",
-        "using/agents#agents-that-start-agents-and-their-grants",
+        "using/agents#agents-that-start-agents",
       ],
       [
         "Run agents on ours, with your own Claude key",

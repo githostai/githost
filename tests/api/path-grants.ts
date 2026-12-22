@@ -105,7 +105,7 @@ export async function run(t: Helpers): Promise<void> {
       expect(r.code !== 0, `refused: ${r.out}`);
       expect(
         r.out.includes(
-          `${w.name}'s grant allows writing projects/geo/, AGENTS.md only; this changes README.md`,
+          `${w.name}'s role here allows writing projects/geo/, AGENTS.md only; this changes README.md`,
         ),
         `the refusal names the grant and the path: ${r.out}`,
       );
@@ -241,9 +241,8 @@ export async function run(t: Helpers): Promise<void> {
   await check(
     "path grants: a lead with part of the repository starts a worker with part of that",
     async () => {
-      // The lead (an agent writing projects/geo/ only, above) makes a worker whose grant names
-      // projects/geo/tiles/, a writer of its own here, and mints its token: the worker is held to
-      // its grant and to its lead's.
+      // The lead (an agent writing projects/geo/ only) makes a worker that works here: it can't write past
+      // what its lead can, until an administrator gives it less still, projects/geo/tiles/.
       // The lead is a person's agent, not an acceptance agent: an acceptance agent's owner is a person
       // nobody signs in as, and only an agent's owner rotates its token (docs/api/auth.md), which a
       // lead that makes agents needs to be full-access.
@@ -271,75 +270,37 @@ export async function run(t: Helpers): Promise<void> {
       await ok("PUT", grantOf(lw.name), {
         body: { role: "write", paths: ["projects/geo/"] },
       });
-      const wide = await call("POST", "/api/v3/user/agents", {
-        auth: bearer(lw),
-        body: {
-          name: `pgx-${t.R}`,
-          grant: {
-            permissions: { contents: "write", metadata: "read" },
-            repositories: [`acceptance/${R}`],
-            paths: ["projects/"],
-          },
-        },
-      });
-      eq(
-        wide.status,
-        201,
-        `a lead with no agent grant of its own may give any: ${wide.text}`,
-      );
       const workerName = `pgwk-${t.R}`;
-      const made = await call<{ login: string }>(
+      const made = await call<{ login: string; token: string }>(
         "POST",
         "/api/v3/user/agents",
         {
           auth: bearer(lw),
-          body: {
-            name: workerName,
-            grant: {
-              permissions: {
-                contents: "write",
-                metadata: "read",
-              },
-              repositories: [`acceptance/${R}`],
-              paths: ["projects/geo/tiles/"],
-            },
-          },
+          body: { name: workerName, repositories: [`acceptance/${R}`] },
         },
       );
       eq(made.status, 201, `the worker: ${made.text}`);
       // An owned agent's login is `owner/name`: the full login in paths and messages.
       const worker = made.json.login;
-      const sub = await call("POST", "/api/v3/user/agents", {
-        // A full-access credential, as making an agent needs: its owner (the lead's person) rotates it
-        // in (docs/api/auth.md). The lead's own rotation is 403 "Only an agent's owner replaces its token".
-        auth: bearer(
-          await ok<{ token: string }>(
-            "POST",
-            `/api/v3/agents/${worker}/token`,
-            {
-              auth: bearer(lwOwner),
-            },
-          ),
-        ),
+      // Made with no limit named, it has its lead's.
+      const past = await call<{ message: string }>("POST", `${V}/files`, {
+        auth: bearer(made.json),
         body: {
-          name: `pgsub-${t.R}`,
-          grant: {
-            permissions: { contents: "write", metadata: "read" },
-            repositories: [`acceptance/${R}`],
-            paths: ["projects/geo/"],
-          },
+          branch: "tiles",
+          from: "main",
+          message: "x",
+          edits: [{ path: "projects/other/b.md", content: "b\n", base: null }],
         },
       });
-      // Grants don't nest (#105, docs/api/accounts.md "An agent's grant"): an agent's child may be
-      // wider than the agent, bounded only by a grant a person chose, and nobody chose one here. What
-      // the worker itself may write is still its own grant, below.
-      eq(
-        sub.status,
-        201,
-        `a worker's child may be wider than the worker: ${sub.text}`,
+      eq(past.status, 403, `past its lead's paths: ${past.text}`);
+      expect(
+        past.json.message.includes(
+          `${worker}'s role here allows writing projects/geo/ only`,
+        ),
+        `the refusal names its lead's limit: ${past.text}`,
       );
       await ok("PUT", grantOf(worker), {
-        body: { role: "write" },
+        body: { role: "write", paths: ["projects/geo/tiles/"] },
       });
       const tok = await ok<Token>(
         "POST",
@@ -368,16 +329,16 @@ export async function run(t: Helpers): Promise<void> {
       await put(W, "projects/geo/tiles/t.md", "t\n");
       await commit(W, "tiles");
       const inside = await push(W, wk, "tiles");
-      eq(inside.code, 0, `inside the worker's grant: ${inside.out}`);
+      eq(inside.code, 0, `inside the worker's paths: ${inside.out}`);
       await put(W, "projects/geo/a.md", "a, by the worker\n");
-      await commit(W, "outside the worker's grant");
+      await commit(W, "outside the worker's paths");
       const r = await push(W, wk, "tiles");
       expect(
         r.code !== 0 &&
           r.out.includes(
-            `${worker}'s agent grant allows writing projects/geo/tiles/ only; this changes projects/geo/a.md`,
+            `${worker}'s role here allows writing projects/geo/tiles/ only; this changes projects/geo/a.md`,
           ),
-        `the worker's refusal names its grant: ${r.out}`,
+        `the worker's refusal names its paths: ${r.out}`,
       );
       await git(W, "reset", "-q", "--hard", "HEAD~1");
       // main moves on outside the worker's paths; merging it in goes through.
@@ -406,7 +367,7 @@ export async function run(t: Helpers): Promise<void> {
       eq(
         files.status,
         403,
-        `POST /files outside the worker's grant: ${files.text}`,
+        `POST /files outside the worker's paths: ${files.text}`,
       );
     },
   );
@@ -415,7 +376,7 @@ export async function run(t: Helpers): Promise<void> {
     "path grants: merging and entering the merge queue are judged on the pull request's changes",
     async () => {
       // The lead opens two pull requests: one changes README.md, the other projects/geo/ only.
-      // The geo writer can't merge or queue the first (the 403 names the path and the grant), and
+      // The geo writer can't merge or queue the first (the 403 names the path and its role), and
       // merges the second.
       const pr = async (branch: string, path: string) => {
         await git(W, "checkout", "-q", "-B", branch, "origin/main");
@@ -444,8 +405,8 @@ export async function run(t: Helpers): Promise<void> {
       });
       eq(m.status, 403, `merging README.md: ${m.text}`);
       expect(
-        m.text.includes("README.md") && m.text.includes(`${w.name}'s grant`),
-        `the refusal names the path and the grant: ${m.text}`,
+        m.text.includes("README.md") && m.text.includes(`${w.name}'s role`),
+        `the refusal names the path and the role: ${m.text}`,
       );
       const q = await call("PUT", `${V}/pulls/${out}/queue`, {
         auth: bearer(w),

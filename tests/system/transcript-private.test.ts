@@ -318,6 +318,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     const runnerToken = runner.token;
     const made = await did(asSam(), "POST", "/api/v3/user/agents", {
       name: "scribe",
+      repositories: [REPO],
     });
     agentId = Number(field(made, "id"));
     const started = await ask(asSam(), `/api/v3/users/${AGENT_PATH}/sessions`, {

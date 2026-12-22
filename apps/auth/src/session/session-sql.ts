@@ -61,7 +61,7 @@ const sessionMigrations: readonly Migration[] = [
     name: "removed",
     sql: overflowed0002,
   },
-  // The limit its starter's grant set, held for the session's life: a column of Session, an aspect of its own.
+  // The limit its starter's own set, held for the session's life: a column of Session, an aspect of its own.
   { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },
   // The open sessions and the last end, by indexes of Session's: an aspect of its own.
   { aspect: "session-open", version: 1, name: "indexes", sql: open0001 },
@@ -601,7 +601,7 @@ function insertSession(
 }
 
 /**
- * The limit the live session's starter set (its grant's models and effort as the session began):
+ * The limit the live session's starter set (its own models and effort as the session began):
  * undefined with no live session, or none set. One row, as selectLive finds it.
  */
 function selectLiveLimit(
@@ -1243,7 +1243,7 @@ interface SessionPrepare {
   readonly session: string;
   readonly byId: number;
   readonly byLogin: string;
-  /** The starter's owner (an agent's), null for a person: where the Repo finds its grant. */
+  /** The starter's owner (an agent's), null for a person: where the Repo finds its standing. */
   readonly byOwner: number | null;
   /** The role whose guide is still to be read; undefined once read, or when there's none. */
   readonly role:
@@ -1254,7 +1254,7 @@ interface SessionPrepare {
   /** A recast asked at this time, whose line and wake follow its guide; undefined for a start. */
   readonly recast: { readonly at: number; readonly was: string } | undefined;
   /**
-   * What the agent that started it may start agents on (its grant's `models` and `effort`), for what
+   * What the agent that started it may start agents on (its own `models` and `effort`), for what
    * the start is filled in with; undefined where nothing limits it, as for a person's start.
    */
   readonly limit?: Session.ModelLimit | undefined;

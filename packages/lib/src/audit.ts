@@ -59,7 +59,7 @@ type AuditWhy =
   | "withdrawn-above"
   /** What an agent another agent made was given of its maker's roles, at its making (docs/contributing/access.md). */
   | "made-by-agent"
-  /** The rows an organization's agent's grant names, as it was made or its grant replaced. */
+  /** The roles an organization's agent was made with. Older entries: those its grant named, as that changed. */
   | "granted"
   | "repository-purged"
   | "repository-transferred"

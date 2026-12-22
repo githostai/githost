@@ -94,9 +94,11 @@ interface Order<T> {
  * or by a time (a repository never pushed stands at 0), then id, in `direction`. Each source's
  * cursor is `<sort>.<direction>.<id>.<key>`.
  */
-function repoOrder(order: Feed.RepoOrder): Order<Directory.RepoEntry> {
+function repoOrder<T extends Directory.RepoEntry>(
+  order: Feed.RepoOrder,
+): Order<T> {
   const { sort, direction } = order;
-  const keyOf = (r: Directory.RepoEntry): string | number => {
+  const keyOf = (r: T): string | number => {
     switch (sort) {
       case "name":
         return r.name.toLowerCase();

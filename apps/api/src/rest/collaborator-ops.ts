@@ -87,7 +87,7 @@ interface Found {
   readonly origin: string;
 }
 
-/** One limit on writes, by whose it is: the account's own grant or role, or a link of its chain's. */
+/** One limit on writes, by whose it is: the account's own role, or a link of its chain's. */
 interface Limit {
   readonly id: number;
   readonly refs: readonly string[] | null;
@@ -178,12 +178,12 @@ async function roleOfLogin(
   const viewerRank = roleOf(viewer);
   if (viewerRank < 0) {
     const view = await deps.repo.get({ repoId: repo.id });
-    // Roles are asked as the caller, never as the visitor its token or grant leaves it here.
+    // Roles are asked as the caller, never as the visitor its token leaves it here.
     if (view.visitor === true)
       throw new HttpError({
         status: 403,
         type: "forbidden",
-        message: "This token or grant doesn't include this repository",
+        message: "This token doesn't include this repository",
       });
   }
   if (account === undefined) throw notFound();
@@ -195,7 +195,7 @@ async function roleOfLogin(
     });
   const roleAt = (rank: number): Role | null =>
     rank < 0 ? null : (ROLES[rank] ?? null);
-  // An agent asking of itself hears its own role with its chain and grant counted already
+  // An agent asking of itself hears its own role with its chain counted already
   // (reach-ops.ts rolesSeen), and its chain's only when it writes.
   const self = account.id === viewer;
   const own = roleOf(account.id);
@@ -207,26 +207,15 @@ async function roleOfLogin(
       (low, link) => (link.rank < (low?.rank ?? own) ? link : low),
       undefined,
     );
-  const grant = reach?.grant ?? null;
-  // Outside its grant's repositories a person's agent has no role, whatever someone gave it here.
-  const within =
-    grant === null ||
-    grant.repos === "all" ||
-    grant.repos === "roles" ||
-    grant.repos.includes(repo.id);
-  const rank = within ? (capped?.rank ?? own) : -1;
-  const limits: Limit[] = [
-    ...(grant === null
-      ? []
-      : [{ id: account.id, refs: grant.refs, paths: grant.paths }]),
-    ...roles
-      .filter((r) => asked.includes(r.accountId))
-      .map((r) => ({
-        id: r.accountId,
-        refs: r.refs ?? null,
-        paths: r.paths ?? null,
-      })),
-  ].filter((l) => l.refs !== null || l.paths !== null);
+  const rank = capped?.rank ?? own;
+  const limits: Limit[] = roles
+    .filter((r) => asked.includes(r.accountId))
+    .map((r) => ({
+      id: r.accountId,
+      refs: r.refs ?? null,
+      paths: r.paths ?? null,
+    }))
+    .filter((l) => l.refs !== null || l.paths !== null);
   return {
     account,
     role: roleAt(rank),

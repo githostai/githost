@@ -54,6 +54,7 @@ import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
+import { useLimit } from "./workspace/useLimit.ts";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import { useSeen } from "./workspace/useSeen.ts";
@@ -934,6 +935,9 @@ function useStanding(
   const [missed, setMissed] = useState(0);
   useEffect(() => {
     let over = false;
+    // One that's up is never refused for a month's limit, so that means it's asleep too.
+    const went = (r: MachineRefusal): boolean =>
+      r.kind === "limit" || isDown(whose, r);
     const look = async (): Promise<void> => {
       const res = await fetch(machineUrl(whose, "lately", { within: "60" }), {
         credentials: "same-origin",
@@ -948,7 +952,7 @@ function useStanding(
       // One that says the machine is down or its computer offline is an answer too.
       if (
         res?.ok === true ||
-        (r !== undefined && (r.kind === "offline" || isDown(whose, r)))
+        (r !== undefined && (r.kind === "offline" || went(r)))
       )
         setMissed(0);
       else setMissed((n) => n + 1);
@@ -972,7 +976,7 @@ function useStanding(
               ? had
               : { kind: "offline", computer: r.computer, since: Date.now() },
           );
-        else if (isDown(whose, r))
+        else if (went(r))
           setUp((had) =>
             had.kind === "down" ||
             (had.kind === "starting" && Date.now() - had.since < START_MS)
@@ -1176,7 +1180,7 @@ function Open({
   now,
   pushes,
   imageMissing,
-  limited,
+  limited: limitedFirst,
   crashes = [],
   agents = [],
   codespaceName,
@@ -1191,6 +1195,7 @@ function Open({
     arrivedOn,
     onShut,
   );
+  const limited = useLimit(whose.codespace, limitedFirst, limit !== null);
   /** What a cost limit does to this codespace: it has stopped it, or will. */
   const limitedAs: Limited =
     limit === null || limit.stopped
@@ -1331,7 +1336,7 @@ function Open({
             It can open again when the month turns, or when the limit is raised.
           </p>
         )}
-        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+        {limit === null && up.kind === "up" && limited !== undefined && (
           <LimitNote
             words={limitWords(limited, { as: "running", sleepsAt: null })}
           />

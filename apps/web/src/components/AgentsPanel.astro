@@ -107,10 +107,10 @@ const QUIET_MS = 90 * 86_400_000;
                   <IdentityMark name={a.login} kind="Bot" size={32} />
                   <div class="set-row-main">
                     <p class="set-row-h"><a href={agentPath(a.login)} class="set-name"><Login name={a.login} /></a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
-                    {/* Facts, named and in ink (.set-facts). A revoked agent keeps its grants, so no count or activity reads as nothing: when it was created. */}
+                    {/* Facts, named and in ink (.set-facts). A revoked agent keeps its roles, so no count or activity reads as nothing: when it was created. */}
                     <dl class="set-facts">
                       {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
-                      {/* Only the repositories it was added to. In its organization's its grant is its role, and an agent that an agent made acts with its maker's: neither is counted, so a 0 isn't "none" and isn't said. */}
+                      {/* Only the repositories it was added to. A role on all of its owner's isn't counted, so a 0 isn't "none" and isn't said. */}
                       {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
                       {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
                         : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
@@ -132,13 +132,13 @@ const QUIET_MS = 90 * 86_400_000;
               </div>
               {target === a && confirm === "revoke" && !a.revoked && (
                 <Confirm level={3} id="revoke" neutral title={`Revoke ${a.login}?`} action={back} value="revoke" confirm={`Revoke ${a.login}`} cancel={back}>
-                  Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running. Any agents it made are revoked with it, each restored on its own. Its account, grants and history stay.
+                  Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running. Any agents it made are revoked with it, each restored on its own. Its account, roles and history stay.
                   <input slot="fields" type="hidden" name="login" value={a.login} />
                 </Confirm>
               )}
               {target === a && confirm === "restore" && a.revoked && (
                 <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm={`Restore ${a.login}`} cancel={back} neutral>
-                  Its grants work again with the new token it gets now, shown once. Its old tokens and sessions stay ended.
+                  It has its roles again, and gets a new token now, shown once. Its old tokens and sessions stay ended.
                   <input slot="fields" type="hidden" name="login" value={a.login} />
                 </Confirm>
               )}

@@ -739,15 +739,10 @@ describe("a collaborator's role", () => {
     );
   });
 
-  it("says what a role leaves out: the branches writes are kept to, whose role caps an agent, and no role outside its grant", async () => {
+  it("says what a role leaves out: the branches writes are kept to, and whose role caps an agent", async () => {
     const asked = async (reach: {
       readonly roles: Record<number, string>;
       readonly refs?: Record<number, string[]>;
-      readonly grant?: {
-        repos: number[] | "all";
-        refs: string[] | null;
-        paths: string[] | null;
-      };
     }) => {
       const w = fakeWorld({
         reach: {
@@ -764,17 +759,16 @@ describe("a collaborator's role", () => {
       return r.body;
     };
     const bot = ["refs/heads/bot/**"];
-    // Its own grant, its role here and its owner's role each keep it to less.
+    // Its role here and its owner's role each keep it to less.
     expect(
       await asked({
         roles: { 101: "write", [SCOUT_ID]: "write" },
-        refs: { 101: ["refs/heads/m/**"] },
-        grant: { repos: [501], refs: bot, paths: ["docs/"] },
+        refs: { 101: ["refs/heads/m/**"], [SCOUT_ID]: bot },
       }),
     ).toMatchObject({
       permission: "write",
       limits: [
-        { login: "mona/scout", ref_patterns: bot, paths: ["docs/"] },
+        { login: "mona/scout", ref_patterns: bot, paths: null },
         { login: "mona", ref_patterns: ["refs/heads/m/**"], paths: null },
       ],
       limited_by: null,
@@ -783,20 +777,12 @@ describe("a collaborator's role", () => {
     expect(
       await asked({
         roles: { 101: "write", [SCOUT_ID]: "admin" },
-        grant: { repos: "all", refs: null, paths: null },
       }),
     ).toMatchObject({
       permission: "write",
       limits: [],
       limited_by: { login: "mona", role_name: "write" },
     });
-    // A grant that leaves the repository out: no role, whatever someone gave it here.
-    expect(
-      await asked({
-        roles: { 101: "admin", [SCOUT_ID]: "write" },
-        grant: { repos: [999], refs: bot, paths: null },
-      }),
-    ).toMatchObject({ permission: "none", role_name: "none", limits: [] });
   });
 
   it("gives an agent another agent made its own role: the agents above cap nothing, their person does", async () => {
@@ -1358,22 +1344,17 @@ describe("what the caller's credential may do", () => {
     });
   });
 
-  it("tells an agent what its token and its grant both allow, its full token's too", async () => {
+  it("tells an agent on a fine-grained token what that allows: its roles limit it too, repository by repository", async () => {
     const w = fakeWorld();
-    const as = async (token: string) =>
-      told((await call(w, "GET", PIN, { auth: "Bearer " + token })).headers);
-    // Twice: the second is served on the cached seal, with what auth said beside it.
-    for (const _ of [1, 2]) {
-      expect(await as(w.accounts.granted.token)).toMatchObject({
-        scopes: null,
-        permissions: "contents=write,issues=read,metadata=read",
-      });
-      // The lower of the two where both name one, and nothing only one of them names.
-      expect(await as(w.accounts.grantedToken.token)).toMatchObject({
-        scopes: null,
-        permissions: "contents=read,issues=read,metadata=read",
-      });
-    }
+    const auth = "Bearer " + w.accounts.agentToken.token;
+    // Twice: the second is served on the cached seal.
+    for (const _ of [1, 2])
+      expect(told((await call(w, "GET", PIN, { auth })).headers)).toMatchObject(
+        {
+          scopes: null,
+          permissions: "contents=read,issues=write,actions=write,metadata=read",
+        },
+      );
   });
 
   it("names what a refused request takes, beside what the token has", async () => {

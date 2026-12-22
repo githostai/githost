@@ -98,12 +98,6 @@ const TOKEN_PERMISSIONS = [
   // GitHub's deployments and their statuses (repo's deployments aspect).
   "deployments",
 ] as const;
-/**
- * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
- * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
- */
-const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
 const JOB_PERMISSIONS = [
   "contents",
@@ -499,24 +493,6 @@ function permissionsOfToken(
   }
   if (token.agentsOrg !== null) out.push(["agents", "write"]);
   return out;
-}
-
-/**
- * What an agent may do with `token` (null: a full one) inside its grant's permissions: what both allow, at the
- * lower level. Named and ordered as permissionsOfToken has it.
- */
-function permissionsWithin(
-  token: Pick<ClaimsToken, "scopes" | "agentsOrg"> | null,
-  grantScopes: ClaimsToken["scopes"],
-): readonly (readonly [string, "read" | "write"])[] {
-  const granted = permissionsOfToken({ scopes: grantScopes, agentsOrg: null });
-  if (token === null) return granted;
-  const held = new Map(permissionsOfToken(token));
-  return granted.flatMap(([name, level]) => {
-    const own = held.get(name);
-    if (own === undefined) return [];
-    return [[name, own === "read" ? own : level] as const];
-  });
 }
 
 /**
@@ -1333,7 +1309,7 @@ function parsePrincipal(
         : undefined;
   // Absent is not stopped; there and unreadable is refused, never read as absent.
   const stopped = parseStopped(value.stopped);
-  // As its owner is: without one, nothing says where an agent's grant is.
+  // As its owner is: without one, nothing says where an agent's standing is.
   const owner =
     kind === "agent"
       ? isId(value.owner)
@@ -2348,10 +2324,8 @@ export {
   SEALED_KINDS,
   SEAL_PREFIX,
   SEAL_VERSION,
-  GRANT_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
-  permissionsWithin,
   keepIdOf,
   viaOf,
   viaAppOf,
