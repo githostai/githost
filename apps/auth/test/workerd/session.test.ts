@@ -5231,7 +5231,7 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(after).toMatchObject({
       id,
       message: "Try the smaller file.",
-      goal: before.goal,
+      goal: before.goal as unknown,
     });
     expect(Number(after.goalVersion)).toBe(Number(before.goalVersion) + 1);
   });
