@@ -400,6 +400,16 @@ describe("what a stand-in never has", () => {
     expect(
       (await at(id, admin, "PUT", "/site-admin", { siteAdmin: true })).status,
     ).toBe(422);
+    // Nor by any code that writes the row itself, changed or made.
+    await runInDurableObject(stub(id), (_instance, state) => {
+      for (const change of [
+        "UPDATE Account SET siteAdmin = 1",
+        "INSERT INTO Account (accountId, login, type, name, bio, siteAdmin, createdAt, standIn) VALUES (1, 'x', 'User', '', '', 1, 1, 1)",
+      ])
+        expect(() => state.storage.sql.exec(change)).toThrow(
+          /never administers the site/,
+        );
+    });
     const own = await sealOf(id, (await given(id, admin)).token);
     const consent = await serviceSeal("auth", "consent", { on: own });
     const app = await at(id, consent, "POST", "/connector/codes", {

@@ -11,3 +11,8 @@ CREATE TRIGGER stand_in_never_admin BEFORE UPDATE OF siteAdmin ON Account
   WHEN new.standIn = 1 AND new.siteAdmin = 1 BEGIN
   SELECT RAISE(ABORT, 'a stand-in never administers the site');
 END;
+
+CREATE TRIGGER stand_in_never_made_admin BEFORE INSERT ON Account
+  WHEN new.standIn = 1 AND new.siteAdmin = 1 BEGIN
+  SELECT RAISE(ABORT, 'a stand-in never administers the site');
+END;
