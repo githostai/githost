@@ -35,7 +35,6 @@
     "tweetnacl": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "catalog:",
     "@githost/auth": "workspace:*",
     "@githost/directory": "workspace:*",
     "@githost/engine": "workspace:*",
@@ -43,6 +42,7 @@
     "@githost/lib": "workspace:*",
     "@githost/repo": "workspace:*",
     "@githost/rest": "workspace:*",
+    "@cloudflare/workers-types": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "axe-core": "catalog:",
