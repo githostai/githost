@@ -1305,7 +1305,7 @@ async function pickRunner(
       heldTo === null ||
       (heldTo.place === "codespaces"
         ? isCodespace(load) && may(load)
-        : // One chosen that isn't here any more is still the only one it's kept to.
+        : // One chosen that isn't here anymore is still the only one it's kept to.
           heldTo.runner === null ||
           (load === chosen && (may(load) || !isCodespace(load)))),
   );

@@ -817,7 +817,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
       // Deleted since: there's no name left to say.
       refused:
         on !== null && repo === undefined
-          ? "Its repository isn't there any more"
+          ? "Its repository isn't there anymore"
           : opened.refused,
       devcontainer: opened.devcontainer,
     },

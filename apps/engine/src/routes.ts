@@ -375,7 +375,12 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
 ])[] = [
   ["GET", "/api/runner", 1, "The runner's view, as this Container's runner."],
   ["POST", "/api/runner/*", 1, "githostd's jobs, reports and session tokens."],
-  ["PUT", "/api/runner/*", 1, "githostd's transcript appends."],
+  [
+    "PUT",
+    "/api/runner/*",
+    1,
+    "githostd's transcript appends, their pictures, and what its agents changed.",
+  ],
   [
     "POST",
     "/claude/*",

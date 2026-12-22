@@ -332,6 +332,22 @@ async function stands(
   return response.json<Credential.Standing>();
 }
 
+/** `POST /tokens/link-stands`: whether a sign-in link this administrator made still works (S(auth, sign-in)). */
+async function linkStands(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.LinkMadeBody,
+): Promise<Credential.LinkStands> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tokens/link-stands",
+    { json: body },
+  );
+  return response.json<Credential.LinkStands>();
+}
+
 /** `POST /tokens/made-with`: whether an owner's tokens that made these agents ended since (auth `tree`). */
 async function madeWith(
   access: Client.AccountAccess,
@@ -504,6 +520,7 @@ export {
   listTokens,
   getApp,
   listTokenAgents,
+  linkStands,
   readTokenLine,
   addTokenAgent,
   tellEnding,

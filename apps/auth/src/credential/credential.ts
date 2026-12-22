@@ -687,6 +687,18 @@ interface CredentialTokenLine {
   readonly tokens: readonly string[];
 }
 
+/** POST /tokens/link-stands, at the administrator who made a sign-in link: when, and the line of the token it was made with. */
+interface CredentialLinkMadeBody {
+  readonly madeAt: number;
+  /** Empty where they were signed in themselves. */
+  readonly tokens: readonly string[];
+}
+
+/** Its answer: whether the link still works. */
+interface CredentialLinkStands {
+  readonly stands: boolean;
+}
+
 /** POST /tokens/:tokenId/agents: the agent the token made or issued a token for. */
 /** The warnings before an agent's tokens run out: a week before, and the day before. */
 type CredentialEndingWarning = "week" | "day";
@@ -944,6 +956,8 @@ export type {
   CredentialTokenRunnerBody as TokenRunnerBody,
   CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
+  CredentialLinkMadeBody as LinkMadeBody,
+  CredentialLinkStands as LinkStands,
   CredentialTokenLine as TokenLine,
   CredentialApp as App,
   CredentialTokenAgentAdded as TokenAgentAdded,
