@@ -1,6 +1,6 @@
 // auth's public routes (routes.ts PUBLIC_ROUTES): the credential endpoints on the apex, reached by
 // Cloudflare route. Each sheds first, as its row says, before any object is called: "address" by
-// the client's address (AnonLimiter), "credential" by the presented session's hash
+// the client's address (SignInLimiter), "credential" by the presented session's hash
 // (CredentialLimiter), or by address when none is presented. A shed request goes back to the
 // sign-in page with `busy`. A route whose body isn't ported answers 501.
 import { addressKey } from "@githost/lib/client-ip";
@@ -51,7 +51,7 @@ async function shed(
   const credential =
     route.shed === "credential" ? presented(request) : undefined;
   return credential === undefined
-    ? !(await allowed(limitOn(env.LimitDomain, "AnonLimiter"), address))
+    ? !(await allowed(limitOn(env.LimitDomain, "SignInLimiter"), address))
     : !(await allowed(
         limitOn(env.LimitDomain, "CredentialLimiter"),
         "session:" + (await sha256b64url(credential)),

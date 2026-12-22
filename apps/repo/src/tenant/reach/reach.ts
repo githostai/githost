@@ -649,6 +649,8 @@ interface Source {
   readonly kind: "owner" | "org" | "team" | "direct" | "all";
   /** The team's slug, for `team` only. */
   readonly team?: string;
+  /** For `org` only: they own it. A member's base role can be Admin too, so the role doesn't say. */
+  readonly owns?: true;
   readonly role: Role;
 }
 
@@ -921,8 +923,8 @@ interface InvitationListed extends Invitation {
   readonly answerable: boolean;
   /**
    * For an invited agent, in one repository's list as its admins read it: the role there of the person it works for,
-   * from every source, which holds it once it's accepted (githost#825); null, none. Left out where nobody can say who
-   * that person is.
+   * from every source, which holds it once it's accepted (githost#825); null, none, a public repository's read left out,
+   * since an agent works only where its person has a role. Left out where nobody can say who that person is.
    */
   readonly personRole?: Role | null | undefined;
 }

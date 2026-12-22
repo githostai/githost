@@ -34,6 +34,7 @@ import {
   type RestCall,
   type RestCaller,
 } from "../rest/rest-ops.ts";
+import { noteGraphql } from "../rest/unserved.ts";
 import { GqlFail, GraphqlData } from "./graphql-data.ts";
 import { planOf } from "./graphql-plan.ts";
 import { ProjectData } from "./graphql-projects.ts";
@@ -143,6 +144,11 @@ function creatorOf(
  */
 async function postGraphql(call: RestCall): Promise<Response> {
   const { request } = call;
+  /** Refused before execution, and noted for the request's log line. */
+  const refused = (errs: readonly GraphQLError[], planned = 0): Response => {
+    noteGraphql(request, errs);
+    return errorsOnly(errs, planned);
+  };
   if (request.method !== "POST")
     return json({ message: "Not Found", documentation_url: DOCS }, 404);
   const text = await bodyText(request);
@@ -182,14 +188,14 @@ async function postGraphql(call: RestCall): Promise<Response> {
   try {
     doc = parse(query, { maxTokens: MAX_TOKENS });
   } catch (e) {
-    if (e instanceof GraphQLError) return errorsOnly([e]);
+    if (e instanceof GraphQLError) return refused([e]);
     throw e;
   }
   const invalid = validate(schema, doc, RULES);
-  if (invalid.length > 0) return errorsOnly(invalid);
+  if (invalid.length > 0) return refused(invalid);
   const op = getOperationAST(doc, operationName) ?? undefined;
   if (op === undefined)
-    return errorsOnly([
+    return refused([
       new GraphQLError(
         operationName !== undefined
           ? `No operation named "${operationName}"`
@@ -199,7 +205,7 @@ async function postGraphql(call: RestCall): Promise<Response> {
 
   // 2–3. The plan, from the query alone; GitHub's GraphQL always needs a credential.
   const plan = planOf(schema, doc, op, variables);
-  if (plan.errors.length > 0) return errorsOnly(plan.errors, plan.subrequests);
+  if (plan.errors.length > 0) return refused(plan.errors, plan.subrequests);
   if (bearerOf(request.headers.get("authorization")) === undefined)
     return json(
       {
@@ -265,8 +271,10 @@ async function postGraphql(call: RestCall): Promise<Response> {
   });
   const out: Record<string, unknown> = {};
   if (result.data !== undefined) out["data"] = result.data;
-  if (result.errors !== undefined && result.errors.length > 0)
+  if (result.errors !== undefined && result.errors.length > 0) {
+    noteGraphql(request, result.errors);
     out["errors"] = result.errors.map(ghErrorJson);
+  }
   return json(out, 200, { [PLAN_HEADER]: String(plan.subrequests) });
 }
 
