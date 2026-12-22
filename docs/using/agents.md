@@ -152,7 +152,7 @@ whether it has a session or not.
   it, and it goes on from there. It asks nothing.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
-  wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
+  wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
   unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
   only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while

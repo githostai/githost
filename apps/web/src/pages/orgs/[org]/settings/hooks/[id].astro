@@ -1,0 +1,22 @@
+---
+// One of an organization's webhooks (githost#604): what it sends and its recent deliveries, each with its
+// repository (HookDetail). Ping, Redeliver and Delete post here.
+import HookDetail from "../../../../../components/hooks/HookDetail.astro";
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import { readOrg } from "../../../../../lib/account/orgs";
+import { hookPage, orgHooks } from "../../../../../lib/repo/webhooks";
+import { actOnHook } from "../../../../../lib/repo/webhooks-post";
+import { deliveryParam, hookAsked, hookTarget } from "../../../../../lib/repo/webhooks-words";
+
+const { services } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+const of = orgHooks(services, o);
+const webhookId = deliveryParam(Astro.params.id ?? null);
+if (webhookId !== undefined && Astro.request.method === "POST") return actOnHook(Astro, of, webhookId);
+const read = webhookId === undefined ? undefined : await hookPage(of, webhookId, hookAsked(Astro.url));
+if (read === undefined) return Astro.redirect(`${of.list}?did=gone`, 303);
+---
+<HooksFrame title={`Webhook · ${hookTarget(read.hook.config.url)}`} org={{ login: o.login, name: o.name }}>
+  <HookDetail of={of} read={read} />
+</HooksFrame>

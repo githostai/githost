@@ -5009,6 +5009,65 @@ describe("a person's own codespace", () => {
     expect(f.boots).toHaveLength(boots);
   });
 
+  /** A `boot/forget` as its queue may hold one from before, due `ms` from now. */
+  const forgetWaits = (ms: number): Promise<void> =>
+    runInDurableObject(
+      env.RunnerQueueDomain.getByName(CS),
+      (_: RunnerQueueDomain, state: DurableObjectState) => {
+        QueueSql.enqueue<ForgetActor.Message>(
+          state.storage.sql,
+          { type: "boot/forget" },
+          {
+            priority: Queue.PRIORITY_BACKGROUND,
+            scheduled: Date.now() + ms,
+          },
+        );
+      },
+    );
+
+  for (const [how, result] of [
+    ["its work kept", { ok: true }],
+    ["its work not kept", { ok: false, error: "the push was refused" }],
+  ] as const)
+    it(`keeps its machine and its disk when an agent there is retired, ${how}`, async () => {
+      const f = await fresh(CS);
+      await ready();
+      await putOk({ start: true });
+      const ran = async (
+        body: RunnerQueue.EnqueueBody,
+        answer: RunnerQueue.JobResult,
+      ): Promise<void> => {
+        await ok(CS, "POST", "/jobs", session("session"), body);
+        await later(0);
+        const id = String(Reflect.get(Object(await takeOne()), "id"));
+        await ok(CS, "POST", `/jobs/${id}/ack`, seal, answer);
+      };
+      const started = job("a-1", 901);
+      await ran(started, { ok: true });
+      await ran(
+        { ...started, spec: { ...started.spec, kind: "retire" } },
+        result,
+      );
+      await later(ForgetActor.KEEP_MS);
+      expect(f.sent.at(-1)).toMatchObject({ session: "a-1", state: "ended" });
+      expect(f.forgets).toEqual([]);
+    });
+
+  it("keeps its disk whatever its queue held, until its person deletes it", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await forgetWaits(0);
+    await later(0);
+    expect(f.forgets).toEqual([]);
+    // Dropped, and not queued again.
+    await later(ForgetActor.KEEP_MS);
+    expect(f.forgets).toEqual([]);
+    await forgetWaits(ForgetActor.KEEP_MS);
+    await ok(CS, "POST", "/revoke", person);
+    await later(0);
+    expect(f.forgets).toHaveLength(1);
+  });
+
   it("asks its forget again until the engine takes it", async () => {
     const f = await fresh(CS);
     await putOk();

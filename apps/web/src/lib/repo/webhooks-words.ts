@@ -1,4 +1,4 @@
-// The words a repository's Settings › Webhooks pages use (githost#722), apart from the reads (webhooks.ts)
+// The words the Settings › Webhooks pages use (githost#722), apart from the reads (webhooks.ts)
 // so they can be tested alone.
 import type * as Webhooks from "@githost/repo/webhooks";
 
@@ -98,4 +98,16 @@ export function bodyText(payload: string | null): string | undefined {
 export function deliveryParam(v: string | null): number | undefined {
   if (v === null || !/^[1-9][0-9]{0,15}$/.test(v)) return undefined;
   return Number(v);
+}
+
+/** What a hook's page is asked for: a page of its deliveries, and one of them opened. */
+export function hookAsked(url: URL): {
+  readonly cursor: string | undefined;
+  readonly open: number | undefined;
+} {
+  const cursor = url.searchParams.get("cursor") ?? "";
+  return {
+    cursor: cursor === "" ? undefined : cursor,
+    open: deliveryParam(url.searchParams.get("delivery")),
+  };
 }

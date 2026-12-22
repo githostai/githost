@@ -159,38 +159,72 @@ export function valueOf(
   }
 }
 
+/** A posted value to compare: a multiple select's options in one order, whichever the form sent them in. */
+const norm = (v: string, multiple: boolean): string =>
+  multiple
+    ? v
+        .split(",")
+        .filter((x) => x !== "")
+        .sort()
+        .join(",")
+    : v.replace(/\r\n?/g, "\n").trim();
+
+/** What a form that wasn't saved posted, for the form drawn again to hold. */
+export interface Unsaved {
+  readonly posted: Posted;
+  readonly was: Posted;
+}
+
+/**
+ * A field as the form drawn again holds it: what was typed there, and `theirs` when someone else
+ * changed it since the form was first drawn. One nobody typed in shows what's stored.
+ */
+export function fieldAgain(
+  { field, value }: OwnField,
+  { posted, was }: Unsaved,
+): { readonly value: string; readonly theirs: boolean } {
+  const multiple = field.dataType === "MULTI_SELECT";
+  const same = (a: string, b: string) =>
+    norm(a, multiple) === norm(b, multiple);
+  const typed = posted(field.fieldId, multiple);
+  const shown = was(field.fieldId, multiple);
+  if (same(typed, shown)) return { value, theirs: false };
+  return { value: typed, theirs: !same(value, shown) && !same(value, typed) };
+}
+
 /**
  * Set every field whose posted value differs from what the page showed (`was`), in one write.
- * Returns the names of the fields changed, or why nothing was.
+ * Returns the names of the fields changed, or why nothing was: with `now`, because someone else
+ * changed one of those since, and what the item holds instead.
  */
 export async function saveItemFields(
   s: Services,
   at: ItemFields,
   posted: Posted,
   was: Posted,
-): Promise<{ readonly changed: readonly string[] } | { readonly bad: string }> {
+): Promise<
+  | { readonly changed: readonly string[] }
+  | { readonly bad: string; readonly now?: ItemFields }
+> {
   const values: { fieldId: number; value: ValueOf }[] = [];
+  const holds: typeof values = [];
   const changed: string[] = [];
   for (const { field } of at.fields) {
     const multiple = field.dataType === "MULTI_SELECT";
-    // A multiple select's options in one order, whichever the form sent them in.
-    const norm = (v: string) =>
-      multiple
-        ? v
-            .split(",")
-            .filter((x) => x !== "")
-            .sort()
-            .join(",")
-        : v.trim();
-    const raw = norm(posted(field.fieldId, multiple));
-    if (raw === norm(was(field.fieldId, multiple))) continue;
+    const raw = norm(posted(field.fieldId, multiple), multiple);
+    const shown = was(field.fieldId, multiple);
+    if (raw === norm(shown, multiple)) continue;
     const value = valueOf(field, raw);
     if (value !== null && "bad" in value) return { bad: `${value.bad}.` };
     values.push({ fieldId: field.fieldId, value });
+    holds.push({
+      fieldId: field.fieldId,
+      value: shown === "" ? null : { raw: shown },
+    });
     changed.push(field.name);
   }
   if (values.length === 0) return { changed };
-  await onProject(s, "project item fields", (a) =>
+  const w = await onProject(s, "project item fields", (a) =>
     ProjectsClient.patchItem(a, at.project.id, at.item.itemId, {
       values,
       named: [],
@@ -198,7 +232,16 @@ export async function saveItemFields(
       draft: null,
       position: null,
       expect: null,
+      holds,
     }),
   );
-  return { changed };
+  if ("changed" in w) return { changed };
+  const now = ownOf(w.conflict);
+  const theirs = now.fields
+    .filter((f) => fieldAgain(f, { posted, was }).theirs)
+    .map((f) => f.field.name);
+  return {
+    bad: `someone changed ${theirs.length === 0 ? "it" : listed(theirs)} after you opened this. What you typed is still here, with what it says now. Save again to put yours in its place.`,
+    now,
+  };
 }
