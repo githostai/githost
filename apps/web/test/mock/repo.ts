@@ -837,10 +837,34 @@ function legacyRepo(request: Request): Response {
 }
 
 /** A streamed action's bytes: the blob, its oid and size in the headers. */
+/** A web page an agent made (githost/githost#773): it remembers a count, and tries what its frame doesn't allow. */
+const WEB_PAGE = `\uFEFF<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Tally</title>
+<script src="https://cdn.example.com/chart.js"></script>
+</head>
+<body>
+<h1>Tally</h1>
+<form id="add"><button>Add one</button></form>
+<p>Count: <output id="n"></output></p>
+<p><a href="https://recipes.example.com/soup">Soup</a> <button id="again">Start over</button></p>
+<script>
+let n = Number(localStorage.getItem("n") ?? 0);
+const draw = () => { document.getElementById("n").textContent = String(n); };
+document.getElementById("add").onsubmit = (e) => { e.preventDefault(); n++; localStorage.n = n; draw(); };
+document.getElementById("again").onclick = () => location.reload();
+draw();
+</script>
+</body>
+</html>
+`;
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
+    p.path !== "tally.html" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -850,7 +874,7 @@ function blob(p: Record<string, unknown>): Response {
       ? new Uint8Array([
           0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
         ])
-      : new TextEncoder().encode(README);
+      : new TextEncoder().encode(p.path === "tally.html" ? WEB_PAGE : README);
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",

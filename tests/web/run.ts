@@ -17558,6 +17558,10 @@ jobs:
       await asked(`${atlas}/archive/main.zip`, 200);
       await asked(`${atlas}/compare/main...main`, 301);
       await asked(`${atlas}/raw?path=README.md`, 200);
+      // A web page's own window, and what its frame loads: each sends any other file to its page, and so does a web
+      // page this version hasn't, once it's been looked for.
+      await asked(`${atlas}/open?path=none.html`, 303);
+      await asked(`${atlas}/frame?path=none.html`, 303);
       // A variable repo refuses: the page's reads, the write, and the page again.
       await at(`${atlas}/settings/actions`, [], async () => {
         await b.post(`${atlas}/settings/actions`, {
