@@ -165,6 +165,8 @@ const run = (g: Given = {}) =>
               refs: [],
               paths: [],
               countsAs: null,
+              named: false,
+              blocked: false,
               cappedBy: null,
               version: 1,
               ended: false,

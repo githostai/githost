@@ -399,6 +399,12 @@ async function routes(n: number): Promise<void> {
       ),
     ),
     use("GET", "/reach/members", get("/reach/members")),
+    use("GET", "/reach/people", get(`/reach/people?repoId=${R}&limit=100`)),
+    use(
+      "GET",
+      "/reach/people/by-role",
+      get(`/reach/people/by-role?repoId=${R}`),
+    ),
     // GitHub's public members, to a stranger signed out.
     use("GET", "/reach/public-members", () =>
       anonymous("GET", "/reach/public-members"),
@@ -473,6 +479,16 @@ async function routes(n: number): Promise<void> {
       get("/reach/invitations", await signedIn(MEMBER + 2)),
     ),
     "GET /reach/invitations, a member",
+  );
+  // The members' page: each is on teams, which an agent's row doesn't read.
+  await measure(
+    n,
+    use(
+      "GET",
+      "/reach/people",
+      get(`/reach/people?repoId=${R}&limit=100&after=1.p`),
+    ),
+    "GET /reach/people, members",
   );
 
   const api = await admin("admin");
@@ -946,6 +962,40 @@ it("each use that reads up to a cap, at it", async () => {
     const rows = await ownRowsOf(stub(), u.act);
     capped.set(u.method + " " + u.path + what, { use: u, rows });
   }
+  // Who has access, among 2,200 readers; then with ROLE_WINDOW agents ahead of them, each with a row of its own.
+  const page = get(`/reach/people?repoId=${String(REPO)}&limit=100`);
+  const byRole = get(`/reach/people/by-role?repoId=${String(REPO)}`);
+  const list = async (what: string): Promise<void> => {
+    for (const u of [
+      use("GET", "/reach/people", page),
+      use("GET", "/reach/people/by-role", byRole),
+    ])
+      capped.set(u.method + " " + u.path + what, {
+        use: u,
+        rows: await ownRowsOf(stub(), u.act),
+      });
+  };
+  await list("");
+  const agents = ids(AGENT + 1_000, 500);
+  await put(
+    `INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES ${values(
+      agents.map((id) => [
+        id,
+        "a" + String(id),
+        "Bot",
+        "",
+        ORG,
+        JSON.stringify([PERSON]),
+      ]),
+    )}`,
+    `INSERT INTO agent_standing (account_id, version, state) VALUES ${values(
+      agents.map((id) => [id, 1, "live"]),
+    )}`,
+    `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES ${values(
+      agents.map((id) => [REPO, id, "write", pathOf(id), 1]),
+    )}`,
+  );
+  await list(", agents");
 });
 const capped = new Map<string, { readonly use: Use; readonly rows: Rows }>();
 
@@ -984,6 +1034,9 @@ const PAGED: ReadonlySet<string> = new Set([
   "GET /reach/invitations",
   "GET /reach/invitations, a member",
   "GET /reach/members",
+  "GET /reach/people",
+  "GET /reach/people, members",
+  "GET /reach/people/by-role",
   "GET /reach/public-members",
   "GET /reach/repos/:repoId/grants",
   "GET /reach/repos/:repoId/returning",

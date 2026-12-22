@@ -18,6 +18,7 @@ import {
   watchMatchOf,
 } from "../inbox-json.ts";
 import type { Role } from "../../repo/actions.ts";
+import { isAskKind } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 
 const threadsMigrations: readonly Migration[] = [
@@ -61,6 +62,7 @@ type ThreadRow = {
   readonly change: string | null;
   readonly text: string | null;
   readonly waits: number;
+  readonly asks: string | null;
 };
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
@@ -79,7 +81,7 @@ const SELECTED =
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.retired_mention_at AS retiredMentionAt, t.watch, " +
   "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text, " +
   WAITS +
-  " AS waits ";
+  " AS waits, s.ask AS asks ";
 
 const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
 
@@ -141,6 +143,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
     ...(r.waits === 0 ? {} : { waits: true }),
+    ...(r.asks !== null && isAskKind(r.asks) ? { asks: r.asks } : {}),
   };
 }
 
@@ -530,7 +533,11 @@ function listThreads(
   const scoped = scopeTerm(scope, "t");
   const where = ["t.done = 0", scoped.sql];
   const args: (string | number)[] = [...scoped.args];
-  if (!q.all) where.push("t.unread = 1");
+  // What's ready is what's unread and what still waits on its reader though they've read it (asks.ts).
+  if (!q.all)
+    where.push(
+      q.ready === true ? "(t.unread = 1 OR s.ask IS NOT NULL)" : "t.unread = 1",
+    );
   if (q.participating) {
     where.push("t.reason IN (SELECT value FROM json_each(?))");
     args.push(JSON.stringify(PARTICIPATING));
@@ -554,7 +561,7 @@ function listThreads(
   if (q.ready === true) {
     where.push(
       "t.reason <> 'message' AND " +
-        "(t.reason = 'account' OR t.reason IN (SELECT value FROM json_each(?))) AND NOT " +
+        "(t.reason = 'account' OR s.ask IS NOT NULL OR t.reason IN (SELECT value FROM json_each(?))) AND NOT " +
         WAITS,
     );
     args.push(JSON.stringify(READY_FOR_YOU));
