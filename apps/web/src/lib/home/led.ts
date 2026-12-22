@@ -78,6 +78,44 @@ export const waitsSince = (
   a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
 ): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
 
+/** What an agent waits on the viewer for, by how it stands. */
+export interface Wait {
+  readonly kind: "question" | "done" | "stopped";
+  /** Since when; null where a stop doesn't say. */
+  readonly since: number | null;
+  /** What a line says of it, after its name. */
+  readonly says: string;
+}
+
+/**
+ * What an agent waits on the viewer for, or null where it doesn't. One somebody stopped was a choice, and one that
+ * goes on by itself needs nobody.
+ */
+export function waitOf(
+  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped" | "goal">,
+): Wait | null {
+  if (a.stopped !== null)
+    return a.stopped.chosen || a.stopped.until !== null
+      ? null
+      : {
+          kind: "stopped",
+          since: a.stopped.since,
+          says: `stopped: ${a.stopped.why}`,
+        };
+  const since = waitsSince(a);
+  if (since === null) return null;
+  if (a.asksYou !== null)
+    return { kind: "question", since, says: "asked you something" };
+  return {
+    kind: "done",
+    since,
+    says:
+      a.goal === null
+        ? "says it's done"
+        : `says its goal is done: “${a.goal.sentence}”`,
+  };
+}
+
 /** What its session is on isn't one: its words name that issue already. */
 function goalOf({ held: h }: Listing.Listed): LedGoal | null {
   return h === null || h.state === "cleared"
@@ -103,11 +141,12 @@ function stoppedOf(
       };
 }
 
-/** Each owner's, as one list: whoever spoke last first, at most LED_SHOWN, and whether there are more. */
+/** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
 export function ledOf(
   pages: readonly Listing.Led[],
   viewer: string | null,
   viewerId: number | null = null,
+  shown = LED_SHOWN,
 ): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
@@ -172,8 +211,8 @@ export function ledOf(
             : b.saidAt - a.saidAt,
     );
   return {
-    agents: all.slice(0, LED_SHOWN),
-    more: all.length > LED_SHOWN || pages.some((p) => p.more),
+    agents: all.slice(0, shown),
+    more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
   };
 }

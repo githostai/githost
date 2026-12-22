@@ -18051,6 +18051,8 @@ jobs:
       await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
         adaRuns,
       ]);
+      // What a subagent of one did: the same.
+      await asked(`/-/read/subagent?${sid}&call=1`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.

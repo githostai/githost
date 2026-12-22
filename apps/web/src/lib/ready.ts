@@ -56,3 +56,50 @@ export function readyKindOf(reason: string): ReadyKind | undefined {
       return undefined;
   }
 }
+
+/** The reason that first asked each thing, by what still stands (the Inbox's `asks`). */
+const ASKED_BY: Readonly<Record<string, string>> = {
+  review: "review_requested",
+  mention: "mention",
+  assigned: "assign",
+  approval: "approval_requested",
+  key: "key_ask",
+  transcripts: "transcript_ask",
+  invitation: "invitation",
+  build: "ci_activity",
+};
+
+/**
+ * What still stands, in words that name nobody, for a thread whose newest news is something else: the person
+ * who last wrote there isn't the one who asked.
+ */
+const STANDS: Readonly<Record<string, string>> = {
+  review: "Your review is asked for",
+  changes: "Changes are asked of you",
+  approved: "Approved, and yours to merge",
+  approval: "Waits for your approval",
+  mention: "You were asked here",
+};
+
+/**
+ * What a thread still asks, where its own reason no longer says so (a review asked for, then a comment);
+ * undefined where the reason says it, or nothing is asked.
+ */
+export function standing(t: {
+  readonly reason: string;
+  readonly asks: string | null;
+}): string | undefined {
+  if (t.asks === null || ASKED_BY[t.asks] === t.reason) return undefined;
+  // Your team, mentioned, is a mention, and its reason says whose.
+  if (t.asks === "mention" && t.reason === "team_mention") return undefined;
+  return STANDS[t.asks];
+}
+
+/**
+ * Whether a thread belongs under Ready for you: unread, or somebody still waits on its reader though they've
+ * read it (githost#793). An assignment or a mention that asks nothing is information once it's read.
+ */
+export const stillReady = (t: {
+  readonly unread: boolean;
+  readonly asks: string | null;
+}): boolean => t.unread || t.asks !== null;

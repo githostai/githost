@@ -13,6 +13,10 @@ declare namespace App {
     kept?: import("./lib/kept-words").Kept;
     /** A form's post with words in it: the account they were kept for (`as`), the one that sent it, and whether those differ (middleware.ts). */
     writing?: { as: string | null; account: number | null; another: boolean };
+    /** A form that's posted once (lib/sent.ts): its id, for the page that draws it again (components/SendId.astro). */
+    sending?: string;
+    /** One that nobody can tell was posted, for pages/-/unsure.astro. */
+    unsure?: import("./lib/kept-words").Unsure;
     /** An issue an admin deleted (githost#551), for pages/-/issue-deleted.astro. */
     issueDeleted?: {
       readonly deleted: import("@githost/repo/issues").Deleted;

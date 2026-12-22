@@ -71,11 +71,14 @@ export const CEILINGS: Record<string, number> = {
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/read/picture.ts": 4, // the agent and one picture it looked at, plus the shell's 2
+  "-/read/subagent.ts": 4, // the agent and what one of its subagents did, plus the shell's 2
   "-/ui.astro": 2,
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
+  "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
+  "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/unanswered.astro": 2, // a page part of githost didn't answer: counted in the page it stands for; asked for directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
@@ -235,7 +238,7 @@ export const CEILINGS: Record<string, number> = {
   "new.astro": 12, // at most a refused post with first files for an organization: whom one may create for (2), the organization (1), the owner's name for the license (1), the create (1), the templates offered (5); a template named is 2 (4 under an old name) and offers none; plus the shell's 2
   "new/program.astro": 14, // the shell's 2, a proposal (1), whom it may belong to and where it could run (4), whether the lead's name is free (1), a repository they have (3) or whether a new one's name is free (1), and the press (1): what it makes is auth's, from its own queue
   "new/program/[id].astro": 12, // the shell's 2; the proposal (1), then the issue, the session, the budget and the goal (4) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
-  "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
+  "notifications/index.astro": 23, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1); and there the agents that wait on them by how they stand (5, lib/inbox/agents-wait.ts, Home's read)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
   "orgs/[org]/agents.astro": 19, // for someone outside it, the org (2) and lib/account/org-at-work.ts (3) alone; for a member, an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), for its owners what stopped by itself (6), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
@@ -679,6 +682,8 @@ export function budgetRecorder(pagesDir: string) {
           f !== "-/unanswered.astro" &&
           f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
           f !== "-/kept.astro" &&
+          f !== "-/unsure.astro" &&
+          f !== "-/sent.astro" &&
           f !== "-/deleted-org/[org].astro" &&
           f !== "-/edit-conflict.astro" &&
           f !== "-/issue-deleted.astro"
