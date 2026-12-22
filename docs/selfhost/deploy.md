@@ -557,28 +557,69 @@ rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. On
 
 An instance costs what it uses at Cloudflare's prices (Workers Paid, December 2026):
 
-| Item                              | Included / month | Then                                                              |
-| --------------------------------- | ---------------- | ----------------------------------------------------------------- |
-| Workers plan                      |                  | $5 / month minimum                                                |
-| Worker requests                   | 10 M             | $0.30 / M                                                         |
-| Worker CPU                        | 30 M CPU-ms      | $0.02 / M CPU-ms                                                  |
-| DO requests                       | 1 M              | $0.15 / M                                                         |
-| DO duration                       | 400,000 GB-s     | $12.50 / M GB-s                                                   |
-| DO SQLite rows read / written     | 25 B / 50 M      | $0.001 / M, $1.00 / M                                             |
-| DO storage                        | 5 GB-month       | $0.20 / GB-month                                                  |
-| R2 storage                        | 10 GB-month      | $0.015 / GB-month ($0.0185 for new subscriptions from 2027-01-01) |
-| R2 Class A (put, multipart parts) | 1 M              | $4.50 / M                                                         |
-| R2 Class B (get, head)            | 10 M             | $0.36 / M                                                         |
-| R2 egress                         |                  | free                                                              |
-| Container memory                  | 25 GiB-hours     | $0.0000025 / GiB-s ($0.009 / GiB-hour)                            |
-| Container CPU (active use only)   | 375 vCPU-minutes | $0.000020 / vCPU-s ($0.072 / vCPU-hour)                           |
-| Container disk                    | 200 GB-hours     | $0.00000007 / GB-s                                                |
-| Container egress (NA/EU)          | 1 TB             | $0.025 / GB                                                       |
+| Item                                 | Included / month    | Then                                                              |
+| ------------------------------------ | ------------------- | ----------------------------------------------------------------- |
+| Workers plan                         |                     | $5 / month minimum                                                |
+| Worker requests                      | 10 M                | $0.30 / M                                                         |
+| Worker CPU                           | 30 M CPU-ms         | $0.02 / M CPU-ms                                                  |
+| DO requests                          | 1 M                 | $0.15 / M                                                         |
+| DO duration                          | 400,000 GB-s        | $12.50 / M GB-s                                                   |
+| DO SQLite rows read / written        | 25 B / 50 M         | $0.001 / M, $1.00 / M                                             |
+| DO storage                           | 5 GB-month          | $0.20 / GB-month                                                  |
+| R2 storage                           | 10 GB-month         | $0.015 / GB-month ($0.0185 for new subscriptions from 2027-01-01) |
+| R2 Class A (put, multipart parts)    | 1 M                 | $4.50 / M                                                         |
+| R2 Class B (get, head)               | 10 M                | $0.36 / M                                                         |
+| R2 egress                            |                     | free                                                              |
+| D1 rows read / written               | 25 B / 50 M         | $0.001 / M, $1.00 / M                                             |
+| D1 storage                           | 5 GB                | $0.75 / GB-month                                                  |
+| Queue operations                     | 1 M                 | $0.40 / M                                                         |
+| KV reads / writes, lists and deletes | 10 M / 1 M of each  | $0.50 / M, $5.00 / M                                              |
+| Workers Logs taken in / kept         | 50 GB / 10 GB-month | $0.25 / GB, $0.10 / GB-month                                      |
+| Container memory                     | 25 GiB-hours        | $0.0000025 / GiB-s ($0.009 / GiB-hour)                            |
+| Container CPU (active use only)      | 375 vCPU-minutes    | $0.000020 / vCPU-s ($0.072 / vCPU-hour)                           |
+| Container disk                       | 200 GB-hours        | $0.00000007 / GB-s                                                |
+| Container egress (NA/EU)             | 1 TB                | $0.025 / GB                                                       |
 
-**Container memory is what drives the cost.** A Container is billed for its memory while it's awake,
-busy or not: a `standard-2` costs about $0.055 an hour for memory, plus CPU while it works. Ten
-`standard-2` engines kept awake all month would cost about $400. The idle time and the size are what
-you can change.
+### What an instance used
+
+A small instance fits in the plan's $5 a month. These are measured on a trial instance, at the prices above and
+**before** what the plan includes:
+
+|                                                                     | Used   | At that rate all month |
+| ------------------------------------------------------------------- | ------ | ---------------------- |
+| **Standing idle,** 12 hours                                         | $0.002 | $0.12                  |
+| **20 agents at work,** 30 minutes, and the hour of tidying up after | $0.91  |                        |
+
+**Idle** means that nobody used it. It still answered about 3,500 requests, nearly all from scanners looking for files
+such as `.env`, which any public address draws. Its Containers were asleep the whole time, so they cost nothing.
+
+**At work,** each agent went round as fast as it could: push a branch, fetch, open an issue, comment, list the
+issues and connect to MCP, and every third time also clone and race the others to push `main`. They made 4,226 rounds
+on one repository. 4,658 pushes landed, 981 lost the race and were refused, as they should be, and nothing failed. That's
+about **$0.22 for a thousand rounds**:
+
+| What                                            | Cost  | Share |
+| ----------------------------------------------- | ----- | ----- |
+| Durable Object rows written                     | $0.66 | 72%   |
+| Containers (the engine, repacking)              | $0.07 | 8%    |
+| R2 operations                                   | $0.07 | 8%    |
+| Worker requests and CPU                         | $0.06 | 6%    |
+| Durable Object requests, duration and rows read | $0.05 | 6%    |
+
+All of it was within what the plan includes. The closest to running out was Container memory, at 26% of a month's.
+
+**What it leaves out:** storage (1.7 GB in R2 at most) and logs. The agents ran on a computer of their own, so
+**agents and CI jobs that run in Containers aren't in these figures**. A Container is billed for its memory while it's
+awake, busy or not: a `standard-2` costs about $0.055 an hour for memory, as much as 250 of the rounds above, plus CPU
+while it works. Ten kept awake all month would cost about $400. The idle time and the size are what you can change.
+
+**How it was taken:** in December 2026 at 5d1c048b727, with read replicas on, from Cloudflare's own usage analytics. To take
+it again, put up [a trial](#a-trial-instance) with `--acceptance`, leave it alone, load it, and read each stretch:
+
+```sh
+node scripts/trial/load.ts --host trial.example.com --dir ~/.config/githost/trial --agents 20 --minutes 30
+CF_ANALYTICS_TOKEN=… node scripts/trial/usage.ts --host trial.example.com --prefix trial --from <time> --to <time>
+```
 
 ## Plans and limits (off by default)
 
