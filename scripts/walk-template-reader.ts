@@ -163,4 +163,26 @@ export default async function walk(w: Walk): Promise<void> {
     "a blank issue has none",
     blank.labels.length === 0 && blank.assignees.length === 0,
   );
+
+  // Whom the template assigned hears it from the template, on an issue ines filed; read or not.
+  await page
+    .context()
+    .addCookies([{ name: "githost_session", value: seed.session, url: base }]);
+  const row = page.locator(".nt-row", { hasText: "The lamp on pier 4" });
+  for (let left = 30; left > 0; left--) {
+    await page.goto(`${base}/notifications`);
+    if ((await row.count()) > 0) break;
+    await page.waitForTimeout(3_000);
+  }
+  const heard = async (): Promise<string> =>
+    (await row.first().innerText()).replace(/\s+/g, " ");
+  const assigned =
+    /The A light is out template assigned you to The lamp on pier 4.*Filed by ines/;
+  const unread = await heard();
+  check("her notification names the template", assigned.test(unread), unread);
+  await looks("reader-notified");
+  await row.first().getByRole("button", { name: "Mark as read" }).click();
+  await page.waitForLoadState();
+  const after = (await row.count()) > 0 ? await heard() : "gone";
+  check("and still does once read", assigned.test(after), after);
 }

@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import * as IssuesFromTemplate from "../src/issues/issues-from-template.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
+import * as EventsSql from "../src/events/events-sql.ts";
+import * as NotifyRecord from "../src/notify/notify-record.ts";
+import type * as Notify from "../src/notify/notify.ts";
 import { FOLDER } from "../src/issues/issues-templates.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -12,9 +15,11 @@ import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
 import {
   acting,
+  AGENT,
   OTHER,
   OWNER,
   PERSON,
+  queued,
   T0,
   withCollab,
 } from "./fixtures/collab-world.ts";
@@ -209,5 +214,120 @@ describe("an issue filed from a template", () => {
       expect(out.assignees, name).toEqual([]);
       expect(out.calls, name).toHaveLength(asked);
     }
+  });
+
+  it("only sends an agent it assigns word of it, as the filer's act, and starts nothing", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      IssuesOps.openIssue(
+        access,
+        acting(OTHER, "read"),
+        {
+          create: { title: "It broke" },
+          mentions: [],
+          from: {
+            name: "Bug report",
+            labels: [],
+            assignees: [AGENT],
+            type: null,
+          },
+        },
+        T0,
+      );
+      const event = EventsSql.selectAfter(sql, 0, 100).find(
+        (e) => e.type === "issues.assigned",
+      );
+      if (event === undefined) throw new Error("no assignment recorded");
+      const told: Notify.DeliveryItem["delivery"][] = [];
+      NotifyRecord.record(access.context, event, {
+        put: (dest, item) => {
+          if (
+            item.type === "inbox/delivery" &&
+            dest === "inbox:" + String(AGENT)
+          )
+            told.push(item.delivery);
+        },
+      });
+      return {
+        actor: event.actor?.accountId,
+        payload: event.payload,
+        told: told.map((d) => ({
+          reach: d.reach,
+          reason: d.reason,
+          actor: d.actor,
+        })),
+        starts: queued(access).filter((q) => q.type === "issues/assign-start")
+          .length,
+      };
+    });
+    expect(out.actor).toBe(OTHER);
+    expect(out.payload).toMatchObject({
+      template: "Bug report",
+      reach: { "*": "send" },
+    });
+    expect(out.told).toEqual([
+      {
+        reach: "send",
+        reason: "assign",
+        // The Inbox says the template assigned it, on an issue they filed.
+        actor: {
+          accountId: OTHER,
+          kind: "User",
+          ownerId: null,
+          template: "Bug report",
+        },
+      },
+    ]);
+    expect(out.starts).toBe(0);
+  });
+
+  it("writes a fixed number of rows for each label and assignee", async () => {
+    const rows = await withCollab((access) => {
+      const { sql } = access.context;
+      const labels = Array.from({ length: 10 }, (_, i) =>
+        IssuesSql.insertLabel(
+          sql,
+          access.context.entity.repoId,
+          { name: "label " + String(i), color: "ededed", description: null },
+          T0,
+        ),
+      );
+      const cursors: {
+        readonly rowsRead: number;
+        readonly rowsWritten: number;
+      }[] = [];
+      const metered = new Proxy(sql, {
+        get(target, key) {
+          if (key !== "exec") return Reflect.get(target, key) as unknown;
+          return (query: string, ...bindings: unknown[]) => {
+            const cursor = target.exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          };
+        },
+      });
+      IssuesOps.openIssue(
+        { ...access, context: { ...access.context, sql: metered } },
+        acting(OTHER, "read"),
+        {
+          create: { title: "It broke" },
+          mentions: [],
+          from: {
+            name: "Bug report",
+            labels,
+            assignees: [PERSON, AGENT, OWNER],
+            type: null,
+          },
+        },
+        T0,
+      );
+      return {
+        read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      };
+    });
+    // Measured 2026-12-21: 841 read and 133 written; with neither, 46 and 21 (issues-routes.ts `each`).
+    expect(rows.written).toBeLessThanOrEqual(21 + 19 + 13 * 9);
+    expect(rows.read).toBeLessThanOrEqual(1_000);
   });
 });

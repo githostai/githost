@@ -256,10 +256,20 @@ interface Told {
   readonly told: Repo.Actor | null;
 }
 
+/**
+ * What an issue template set on an issue its filer may not triage. The timeline has no actor: it's the
+ * file's doing, and names it. The feed's event is the filer's act, so what it reaches is judged as
+ * theirs: an agent it assigns is only sent word of it, never woken by somebody who can't write here.
+ */
+interface ByTemplate {
+  readonly name: string;
+  readonly filer: Issues.Acting;
+}
+
 /** A timeline event and its Repo event, for an issue or a pull request's issue part; the timeline event's id. */
 function happened(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | Told | null,
+  acting: Issues.Acting | Told | ByTemplate | null,
   row: IssuesSql.IssueRow,
   data: Issues.EventData,
   type: Events.Type,
@@ -268,7 +278,11 @@ function happened(
   more: { readonly [key: string]: Events.Json } = {},
 ): number {
   const actor =
-    acting === null ? null : "told" in acting ? acting.told : acting.actor;
+    acting === null || "filer" in acting
+      ? null
+      : "told" in acting
+        ? acting.told
+        : acting.actor;
   const timeline = IssuesSql.insertEvent(
     access.context.sql,
     row.number,
@@ -295,7 +309,7 @@ function happened(
   }
   emit(
     access,
-    acting,
+    acting !== null && "filer" in acting ? acting.filer : acting,
     type,
     row.isPull !== 0
       ? { kind: "pull", id: String(row.number) }
@@ -356,8 +370,8 @@ function labelsNamed(
 }
 
 /** What an event an issue template caused says of it. */
-const byTemplate = (name: string | null): { template?: string } =>
-  name === null ? {} : { template: name };
+const byTemplate = (by: ByTemplate | null): { template?: string } =>
+  by === null ? {} : { template: by.name };
 
 /**
  * Set an issue's labels to `want`, with a version and a timeline event per change. `template`: the issue
@@ -369,7 +383,7 @@ function setLabels(
   row: IssuesSql.IssueRow,
   want: readonly Issues.LabelVal[],
   now: number,
-  template: string | null = null,
+  template: ByTemplate | null = null,
 ): void {
   const { sql, entity } = access.context;
   if (want.length > Issues.MAX_LABELS)
@@ -390,7 +404,7 @@ function setLabels(
     IssuesSql.deleteIssueLabel(sql, row.number, l.labelId);
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       { event: "unlabeled", label: { name: l.name, color: l.color } },
       row.isPull !== 0 ? "pulls.unlabeled" : "issues.unlabeled",
@@ -401,7 +415,7 @@ function setLabels(
     IssuesSql.insertIssueLabel(sql, row.number, l.labelId);
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       {
         event: "labeled",
@@ -426,7 +440,7 @@ function setAssignees(
   want: readonly Repo.AccountId[],
   now: number,
   handedFrom: Issues.HandedFrom | null = null,
-  template: string | null = null,
+  template: ByTemplate | null = null,
 ): void {
   const from = {
     ...(handedFrom === null ? {} : { handedFrom }),
@@ -454,7 +468,7 @@ function setAssignees(
     IssuesSql.deleteAssignee(sql, row.number, a);
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       { event: "unassigned", assignee: a, ...from },
       row.isPull !== 0 ? "pulls.unassigned" : "issues.unassigned",
@@ -465,7 +479,7 @@ function setAssignees(
     IssuesSql.insertAssignee(sql, row.number, a, actIdOf(sql, acting));
     happened(
       access,
-      acting,
+      template ?? acting,
       row,
       { event: "assigned", assignee: a, ...from },
       row.isPull !== 0 ? "pulls.assigned" : "issues.assigned",
@@ -483,7 +497,7 @@ function setIssueType(
   row: IssuesSql.IssueRow,
   name: Issues.TypeRef | null,
   now: number,
-  template: string | null = null,
+  template: ByTemplate | null = null,
 ): void {
   const { sql } = access.context;
   const current =
@@ -494,7 +508,7 @@ function setIssueType(
   IssuesSql.update(sql, { number: row.number, updatedAt: now });
   happened(
     access,
-    acting,
+    template ?? acting,
     row,
     {
       event:
@@ -827,13 +841,13 @@ function openIssue(
       if (create.assignees !== undefined && create.assignees.length > 0)
         setAssignees(access, acting, row, create.assignees, now);
     } else if (open.from !== undefined && open.from !== null) {
-      // The template's doing, not the filer's: no actor, so nobody's authority but the file's, and an
-      // agent it assigns is told but never started on a stranger's word.
+      // The template's doing, not the filer's, and heard as the filer's (ByTemplate).
       const { name, labels, assignees, type } = open.from;
+      const by: ByTemplate = { name, filer: acting };
       const row = mustIssueRow(access, number);
-      if (type !== null) setIssueType(access, null, row, type, now, name);
-      setLabels(access, null, row, labels, now, name);
-      setAssignees(access, null, row, assignees, now, null, name);
+      if (type !== null) setIssueType(access, null, row, type, now, by);
+      setLabels(access, null, row, labels, now, by);
+      setAssignees(access, null, row, assignees, now, null, by);
     }
     return mustIssue(access, number);
   });
