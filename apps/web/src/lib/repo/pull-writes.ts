@@ -46,7 +46,8 @@ const lineOf = (c: LineComment): PullsClient.WireLineComment => {
     body: c.body,
     path: c.path,
     line: c.line,
-    side: c.side,
+    // A whole file has no side.
+    ...(c.line === null ? {} : { side: c.side }),
     ...(commitOid !== undefined ? { commitOid } : {}),
   };
 };

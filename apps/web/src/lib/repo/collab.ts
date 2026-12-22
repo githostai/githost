@@ -1365,6 +1365,7 @@ export function lineCommentOf(
     original_line: c.originalLine,
     side: c.side,
     subject_type: c.subject,
+    outdated: c.outdated,
     reactions: reactionsOf(
       c.reactions,
       mineOn(viewer, "review-comment", c.commentId),
@@ -1390,11 +1391,15 @@ export function pendingOf(
   p: Pulls.PendingReviewVal,
   who: People,
   now: number,
+  head: string,
 ): PendingReview {
   const r = p.review;
   // Repo keeps no time on a draft, so the page shows none (ReviewThread); `now` only orders the
   // drafts after the posted comments.
   const at = iso(now);
+  // Nor does it look at a draft's line again after a push, so one written against an earlier head isn't
+  // placed on a line. A draft on a whole file has no line to lose.
+  const earlier = r.commitOid !== "" && r.commitOid !== head;
   return {
     review: {
       id: r.reviewId,
@@ -1417,6 +1422,7 @@ export function pendingOf(
       original_line: c.line,
       side: c.side ?? "RIGHT",
       subject_type: c.line === null ? "file" : "line",
+      outdated: earlier && c.line !== null,
       reactions: NO_REACTIONS,
     })),
   };
