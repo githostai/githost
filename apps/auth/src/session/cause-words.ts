@@ -9,9 +9,13 @@ export const causeOfMany = (cause: string): string =>
     .replaceAll(/\bit worked\b/g, "they worked")
     .replaceAll(/\bit\b/g, "them");
 
-/** A stop's cause, lower case: "ran out of budget". */
-export function causeWords(cause: string): string {
+/**
+ * A stop's cause, lower case: "ran out of budget". `until`: when githost starts it again by itself, or null
+ * where it's known that it won't; left out, the words claim neither (githost#470).
+ */
+export function causeWords(cause: string, until?: number | null): string {
   if (cause === "creator-left") return "the person it worked for left";
+  if (cause === "limit" && until !== null) return "out of Claude usage";
   const ending = Ending.endingOf({
     state: "ended",
     endedWhy: "",
