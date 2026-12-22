@@ -1,7 +1,11 @@
 import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { setZoneSource } from "../src/lib/format.ts";
-import { type LimitSeen, limitWords } from "../src/lib/limit-words.ts";
+import { dayAndTime, setZoneSource } from "../src/lib/format.ts";
+import {
+  type LimitSeen,
+  limitWords,
+  reachedWhileOpen,
+} from "../src/lib/limit-words.ts";
 
 const YEAR = new Date().getUTCFullYear();
 /** The end of this year's November: a month that ends in the year the test runs. */
@@ -104,4 +108,20 @@ void test("the list says it once for all of them", () => {
     limitWords(mine, { as: "new" }).line,
     "You've used November's machine minutes, so a new codespace can't start until Nov 30 at 4:00 PM.",
   );
+});
+
+void test("a page open as the limit is reached says when the codespace sleeps, and where the limit is", () => {
+  const at = Date.UTC(2026, 11, 22, 5, 46);
+  const words = reachedWhileOpen(at, { as: "running", sleepsAt: at + 600_000 });
+  strictEqual(
+    words.line,
+    "Your cloud machines have reached this month's limit. This codespace saves its files and goes to sleep at about 9:56 PM, so push anything you'll need. It can't start again until " +
+      dayAndTime(Date.UTC(2027, 0, 1)) +
+      ".",
+  );
+  deepStrictEqual(words.link, {
+    text: "See the limit",
+    href: "/settings/billing",
+  });
+  strictEqual(words.who, null);
 });
