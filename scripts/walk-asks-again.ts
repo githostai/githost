@@ -263,7 +263,10 @@ export default async function walk(w: Walk): Promise<void> {
     });
     await cell("Notes", 0).fill("What mara wrote");
     await page.keyboard.press("Enter");
-    await page.getByText("Someone changed this meanwhile.").waitFor();
+    await page
+      .locator("[data-pj-flash]")
+      .getByText("Someone changed this meanwhile.")
+      .waitFor();
     const said = await flash();
     check(
       "a table: with somebody else's change, both versions are said",
@@ -287,12 +290,69 @@ export default async function walk(w: Walk): Promise<void> {
     }
 
     // Her session ends as she saves a cell: what she typed is there to try again once she's back.
+    // A list ticked slowly, while a cell's answer comes; then ticked and unticked before its own does.
+    await page.goto(`${base}${path}/settings/fields/new`);
+    await page.getByLabel("Name", { exact: true }).fill("Areas");
+    await page.locator("input[name=type][value=MULTI_SELECT]").check();
+    await page.locator("#pfn-options").fill("Docks\nTides\nSafety");
+    await page.getByRole("button", { name: "Add field" }).click();
+    await page.waitForURL((u) => !u.pathname.endsWith("/fields/new"));
+    fields.push(
+      ...(await api<Field[]>("GET", `${at}/fields`)).filter(
+        (f) => f.name === "Areas",
+      ),
+    );
+    await api("PATCH", `${at}/views/1`, {
+      visible_fields: ["Title", "Notes", "Next step", "Areas"].map(field),
+    });
+    const areas = async (): Promise<string> =>
+      JSON.stringify(
+        await api("GET", `${at}/items?fields=${String(field("Areas"))}`),
+      );
+    await page.goto(table);
+    fast = await slow(/\/projects\/\d+\/views\/1/);
+    const list = page.locator(".pjm-list:popover-open");
+    const tick = (name: string) =>
+      list.locator(`input[data-name="${name}"]`).click();
+    await cell("Notes", 1).fill("before the list");
+    await page.locator(".pjm-b").first().click();
+    await tick("Docks");
+    await page.waitForTimeout(4_500);
+    check(
+      "a list: half ticked, it stays open as another's answer comes",
+      (await list.count()) === 1 &&
+        (await list.locator('input[data-name="Docks"]').isChecked()),
+    );
+    await shot("list-half-ticked");
+    await tick("Tides");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await page.locator(".pjm-b").first().click();
+    await tick("Docks");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(8_000);
+    const ticked = await areas();
+    check(
+      "a list: unticked again before its answer, that is what's saved",
+      ticked.includes("Tides") && !ticked.includes("Docks"),
+      await flash(),
+    );
+    await fast();
+
     await page.goto(table);
     const cookies = await page.context().cookies();
     await cell("Next step", 1).fill("typed as it ended");
     await page.context().clearCookies();
     await page.keyboard.press("Enter");
-    await page.getByText("Your session ended").waitFor();
+    await page
+      .locator("[data-pj-flash]")
+      .getByText("Your session ended")
+      .waitFor();
+    check(
+      "a table: and it says what she typed",
+      (await flash()).includes("You typed “typed as it ended”."),
+      await flash(),
+    );
     await four("cell-session-ended");
     await page.context().addCookies(cookies);
     const again = page.getByRole("button", { name: "Try again" });
@@ -308,6 +368,13 @@ export default async function walk(w: Walk): Promise<void> {
       await api("PATCH", `${at}/items/${String(items[0])}`, {
         fields: [{ id: field("Notes"), value }],
       });
+    };
+    const inView = async (
+      l: ReturnType<typeof page.locator>,
+    ): Promise<boolean> => {
+      const at = await l.boundingBox();
+      const tall = page.viewportSize()?.height ?? 0;
+      return at !== null && at.y >= 0 && at.y + at.height <= tall;
     };
     const issue = String(Object.values(seed.issues)[0]);
     await page.goto(`${base}/harbor/host/issues/${issue}`);
@@ -341,6 +408,14 @@ export default async function walk(w: Walk): Promise<void> {
         (await saved()).includes(`Theirs meanwhile, ${name}`),
       );
       await four(name);
+      const go = page.getByRole("link", { name: "Go to Notes" });
+      if ((await go.count()) > 0) {
+        await page.setViewportSize({ width: 390, height: 900 });
+        await go.click();
+        check(`${name}: its link leads to the field`, await inView(box));
+        await shot(`${name}-gone-to`);
+        await page.setViewportSize({ width: 1440, height: 900 });
+      } else check(`${name}: the field is in view`, await inView(box));
       if ((await save.count()) === 0) continue;
       await save.click();
       await page.waitForLoadState();

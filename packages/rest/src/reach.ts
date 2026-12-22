@@ -16,10 +16,12 @@
 // works here and whose it is, the same in every case: when it reads them depends on its budget,
 // which is its owner's business.
 //
+// Asked about an issue the agent was assigned (githost#756), it says too whether the agent has read that.
+//
 // Subrequests, fixed (REACH_CALLS): the repository and the agent by name (one directory batch), the
 // agent's Account (1), the names of its owner and creator with the repository's Tenant (one
-// directory batch), the Tenant (1), and the goal's title (1, only for an issue goal in this
-// repository).
+// directory batch), the Tenant (1), the goal's title (1, only for an issue goal in this repository),
+// and whether it read its assignment (1, only where an issue was asked about).
 import type { AccountAccess } from "@githost/auth/client";
 import { getReach as accountReach } from "@githost/auth/session-client";
 import type * as Session from "@githost/auth/session";
@@ -38,8 +40,8 @@ import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "./deps.ts";
 import { signedIn } from "./names.ts";
 
-/** Its subrequests past the caller's: two directory batches, the Account, the Tenant, the title. */
-const REACH_CALLS = 5;
+/** Its subrequests past the caller's: two directory batches, the Account, the Tenant, the title, the assignment. */
+const REACH_CALLS = 6;
 
 /** The Account and Tenant objects on the front's `reach` service claim, acting on the viewer's seal. */
 interface ReachAccess {
@@ -68,6 +70,33 @@ interface AgentReach {
   readonly owner: string;
   readonly funder: string;
   readonly manage: boolean;
+  /** Its session is on its way up: it reads what's waiting as it starts. */
+  readonly starting: boolean;
+  /** `stopped` because someone stopped it, so it stays so until it's started again. */
+  readonly halted: boolean;
+  /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
+  readonly held: ReachHeld | null;
+  /**
+   * Whether it has read its newest assignment to the issue asked about: `at` null while it hasn't. Null
+   * where that isn't kept (it took the issue itself); left out where no issue was asked about.
+   */
+  readonly read?:
+    | { readonly at: string | null; readonly session: string | null }
+    | null
+    | undefined;
+}
+
+/** A start held on the agent's person: their codespace isn't ready for it, or their computer is off. */
+interface ReachHeld {
+  /** The person, by login; "" where that couldn't be read. */
+  readonly person: string;
+  readonly on: "codespace" | "computer";
+  readonly reason: Session.MachineAskReason;
+  /** Which one: to that person alone. */
+  readonly machine: {
+    readonly name: string;
+    readonly display_name: string;
+  } | null;
 }
 
 /** What someone outside is told, alike in every case. */
@@ -109,6 +138,8 @@ async function agentReach(
   access: ReachAccess,
   here: { readonly owner: string; readonly name: string },
   login: string,
+  /** The issue or pull request there whose assignment to the agent is asked about. */
+  about?: number,
 ): Promise<AgentReach | OutsideReach> {
   const viewer = signedIn(deps);
 
@@ -133,6 +164,7 @@ async function agentReach(
   const named = [
     agentView.ownerId,
     ...(agentView.creatorId === null ? [] : [agentView.creatorId]),
+    ...(agentView.held === null ? [] : [agentView.held.person]),
   ];
   const [people, owned, tenants] = await batch(deps.directory, [
     accountsByIdsQuery(named.filter((id) => !isAgentId(id))),
@@ -168,15 +200,24 @@ async function agentReach(
     return { login: whole, state: "uncertain", owner };
 
   const g = agentView.session?.goal ?? null;
-  let goal: AgentReach["goal"] = null;
   // A goal in words isn't shown here: its words are for those who answer for the agent.
-  if (g !== null && "repo" in g && lc(g.repo) === lc(full)) {
-    const title = await IssuesClient.get(deps.collab, repo.id, g.number).then(
-      (issue) => issue.title,
-      () => null,
-    );
-    goal = { repo: g.repo, number: g.number, title };
-  }
+  const on =
+    g !== null && "repo" in g && lc(g.repo) === lc(full)
+      ? { repo: g.repo, number: g.number }
+      : null;
+  const [title, assigned] = await Promise.all([
+    on === null
+      ? null
+      : IssuesClient.get(deps.collab, repo.id, on.number).then(
+          (issue) => issue.title,
+          () => null,
+        ),
+    about === undefined
+      ? null
+      : IssuesClient.getAssigned(deps.collab, repo.id, about, agent.id),
+  ]);
+  const goal = on === null ? null : { ...on, title };
+  const { held } = agentView;
 
   const creator =
     agentView.creatorId !== null && isAgentId(agentView.creatorId)
@@ -194,8 +235,42 @@ async function agentReach(
     // Whose budget it spends: the agent that made it, else its person or organization.
     funder: creator ?? owner,
     manage: agentView.manage,
+    starting: agentView.session?.state === "starting",
+    halted: agentView.halted,
+    held:
+      held === null
+        ? null
+        : {
+            person: loginOf(held.person) ?? "",
+            on: held.on,
+            reason: held.reason,
+            machine:
+              held.machine === null
+                ? null
+                : {
+                    name: held.machine.name,
+                    display_name: held.machine.displayName,
+                  },
+          },
+    ...(about === undefined
+      ? {}
+      : {
+          read:
+            assigned === null
+              ? null
+              : {
+                  at:
+                    assigned.heard === null
+                      ? null
+                      : new Date(assigned.heard.at).toISOString(),
+                  // Its sessions are for whoever may read them.
+                  session: agentView.sees
+                    ? (assigned.heard?.session ?? null)
+                    : null,
+                },
+        }),
   };
 }
 
-export type { AgentReach, OutsideReach, ReachAccess, ReachState };
+export type { AgentReach, OutsideReach, ReachAccess, ReachHeld, ReachState };
 export { REACH_CALLS, agentReach, stateOf };

@@ -18,7 +18,7 @@ import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import TitleText from "../TitleText.astro";
 import ItemFields from "./ItemFields.astro";
-import { ownOf } from "../../lib/projects/item-fields";
+import { fieldAgain, fieldAnchor, ownOf } from "../../lib/projects/item-fields";
 import { keyName, keyOn } from "../../lib/projects/moves";
 import { issuePath, profilePath, pullPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
@@ -58,13 +58,16 @@ const typed = refused?.op === "draft" || refused?.op === "convert" ? refused.typ
 const was = draft === undefined ? "" : await draftMark(draft);
 // Its own fields, set together here by a writer, read by anyone else.
 const own = ownOf(framed);
+// The first of them somebody else changed too: well below the message that says so.
+const unsaved = refused?.unsaved;
+const clash = unsaved === undefined ? undefined : own.fields.find((f) => fieldAgain(f, unsaved).theirs)?.field;
 // Anyone signed in may try; the issue's repository decides, and a refusal comes back with the words.
 const commenting = facts !== undefined && Astro.locals.me !== null;
 const unposted = commenting && refused?.op === "comment" ? refused.typed.body : "";
 // Its title and text, edited as its own page edits them; the repository decides who may.
 const editable = commenting && framed.text !== undefined;
 const reediting = editable && refused?.op === "edit" ? refused.typed : undefined;
-const unsaved = draft !== undefined && typed !== undefined && (typed.title !== draft.title || typed.body !== draft.body);
+const edited = draft !== undefined && typed !== undefined && (typed.title !== draft.title || typed.body !== draft.body);
 // Its Assignees, as an issue's sidebar picks them: whom the writer may assign, ticked for whoever is.
 const whoQ = (Astro.url.searchParams.get(WHO_Q) ?? "").slice(0, 100);
 const offered = draft !== undefined && can.write ? await draftOffered(Astro.locals.services, framed.project.id, whoQ) : undefined;
@@ -79,7 +82,7 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
     <a class="pj-pane-close" href={close} aria-label="Close the panel" data-pj-pane-close><Icon name="x" /></a>
   </header>
   <h2 class="pj-pane-h" id="pj-pane-h"><TitleText text={title} /></h2>
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} class="pj-pane-flash">{note.text}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} class="pj-pane-flash">{note.text}{clash !== undefined && <> <a href={`#${fieldAnchor(clash.fieldId)}`}>Go to {clash.name}</a></>}</Flash>}
 
   {editing && draft !== undefined ? (
     <>
@@ -101,7 +104,7 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
           </form>
         </details>
       )}
-      <form method="post" action={action} class="pj-pane-form stack" data-pj-draft data-unsaved={unsaved ? "" : undefined}>
+      <form method="post" action={action} class="pj-pane-form stack" data-pj-draft data-unsaved={edited ? "" : undefined}>
         <input type="hidden" name="back" value={back} />
         <input type="hidden" name="was" value={was} />
         <input type="hidden" name="expect" value={item.updatedAt} />
@@ -204,7 +207,7 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
     <section class="pj-pane-sec" aria-labelledby="pj-pane-fields-h">
       <h3 id="pj-pane-fields-h" class="pj-pane-sub">Fields</h3>
       {can.write ? (
-        <ItemFields at={own} action={action} hidden={[["back", back], ["op", "fields"]]} unsaved={refused?.unsaved} />
+        <ItemFields at={own} action={action} hidden={[["back", back], ["op", "fields"]]} unsaved={unsaved} />
       ) : (
         <dl class="pj-pane-dl">
           {own.fields.map(({ field: f, value }) => (

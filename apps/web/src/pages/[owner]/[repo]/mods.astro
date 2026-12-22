@@ -85,7 +85,7 @@ const groups = [
         {groups.map((g) => (
           <section class="mods-sec" aria-labelledby={`mods-${g.id}`}>
             <div class="sec-head"><h2 id={`mods-${g.id}`}>{g.title} <span class="count-quiet">{g.mods.length}</span></h2></div>
-            <ul class="sheet">{g.mods.map((m) => <ModRow mod={m} allRuns={allRuns} file={file} />)}</ul>
+            <ul class="sheet">{g.mods.map((m) => <ModRow mod={m} repo={name} allRuns={allRuns} file={file} />)}</ul>
           </section>
         ))}
         {shown !== null && <ModSecrets secrets={shown} file={file} here={here} confirming={confirming} />}

@@ -149,7 +149,7 @@ function assignedSaid(c: ChangedItem): string {
 const fieldsOf = (fields: readonly FieldVal[]): ReadonlyMap<number, FieldVal> =>
   new Map(fields.map((f) => [f.fieldId, f]));
 
-/** "Status to Done, Priority to High" (`to`), or "Status is Done, Priority is High" (`is`): the values an item holds now. */
+/** "Status to Done, Priority to High" (`to`), or "Status is now Done, Notes now says “…”" (`is`): the values an item holds now. */
 function holds(
   item: ItemVal,
   fields: ReadonlyMap<number, FieldVal>,
@@ -160,9 +160,13 @@ function holds(
     .map((fieldId) => {
       const f = fields.get(fieldId);
       const key = keyOn(item, fieldId);
-      const value = keyName(f, key);
-      // Somebody's own words, apart from the sentence they're in.
-      return `${f?.name ?? "a field"} ${verb} ${key.startsWith("t:") ? `“${value}”` : value}`;
+      const name = f?.name ?? "a field";
+      // Somebody's own words stand apart from the sentence they're in.
+      const text = key.startsWith("t:");
+      const value = text ? `“${keyName(f, key)}”` : keyName(f, key);
+      if (verb === "to") return `${name} to ${value}`;
+      if (key === "none") return `${name} is now empty`;
+      return text ? `${name} now says ${value}` : `${name} is now ${value}`;
     })
     .join(", ");
 }
@@ -219,7 +223,7 @@ function conflictOf(
   const is =
     shown.length === 0
       ? "The view shows it as it is now."
-      : `Its ${holds(now.item, fields, shown, "is")} now.`;
+      : `${holds(now.item, fields, shown, "is")}.`;
   const title = `“${itemTitle(now.item)}”`;
   return {
     kind: form.again ? "stood" : "conflict",
