@@ -441,6 +441,15 @@ interface CountAnswer extends Withheld {
   readonly unread: number;
 }
 
+/** What `POST /subjects/read` leaves, and for one subject the line it read. */
+interface SubjectsReadAnswer extends CountAnswer {
+  /**
+   * The one subject's thread, now read, so its reader can mark it unread again; null for none, one
+   * marked done, one still unread (`asOf`), or several subjects named.
+   */
+  readonly thread: number | null;
+}
+
 /** Mark read: everything up to `lastReadAt`, optionally in one repository. */
 interface ReadBody {
   readonly lastReadAt: number;
@@ -748,12 +757,19 @@ type WakeMessage =
     }
   | {
       /**
-       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
-       * often as it's tried, and nothing has listened since.
+       * Nothing has listened for a while; or it was woken as often as it's tried, and nothing has listened
+       * since. `took`: it listens again after a wake or a gone.
        */
-      readonly kind: "took" | "gone" | "gave-up";
+      readonly kind: "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
+    }
+  | {
+      readonly kind: "took";
+      readonly agentId: number;
+      readonly at: number;
+      /** It's the agent's live window, named by its generation: its session's own. */
+      readonly window?: true | undefined;
     }
   /** Lines only others asked for wait: let in if a budget covers the agent. */
   | { readonly kind: "cover"; readonly agentId: number; readonly at: number };
@@ -1082,6 +1098,7 @@ export type {
   ThreadsQuery,
   ThreadsAnswer,
   CountAnswer,
+  SubjectsReadAnswer,
   ReadBody,
   SubjectsReadBody,
   Taken,

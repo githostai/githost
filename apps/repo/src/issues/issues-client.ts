@@ -13,6 +13,7 @@ import {
   skipOf,
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Sends from "../sends/sends.ts";
 import type * as Issues from "./issues.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -126,11 +127,11 @@ async function finishedIssues(
 async function openIssue(
   access: CollabAccess,
   repoId: number,
-  create: Issues.Create & Mentions,
-): Promise<Issues.Val> {
-  return (
-    await callRepo(access, repoId, "POST", "/issues", create)
-  ).json<Issues.Val>();
+  create: Issues.Create & Mentions & Sends.Carries,
+): Promise<Sends.Answered<Issues.Val>> {
+  return (await callRepo(access, repoId, "POST", "/issues", create)).json<
+    Sends.Answered<Issues.Val>
+  >();
 }
 
 /** The same from a program's start, on S(auth, program): one its person opened `since` with these words is answered again. */
@@ -803,13 +804,14 @@ async function commentOn(
   access: CollabAccess,
   repoId: number,
   number: number,
-  comment: { readonly body: string } & Mentions & {
+  comment: { readonly body: string } & Mentions &
+    Sends.Carries & {
       /** How mentioned agents hear it: account id to "now" or "send" (judged by the Repo). */
       readonly reach?: { readonly [accountId: string]: Issues.ReachChoice };
       /** The author can't go on until whom it mentions answer (githost/githost#653). */
       readonly asks?: true | undefined;
     },
-): Promise<Issues.CommentVal> {
+): Promise<Sends.Answered<Issues.CommentVal>> {
   return (
     await callRepo(
       access,
@@ -818,7 +820,23 @@ async function commentOn(
       issuePath(number) + "/comments",
       comment,
     )
-  ).json<Issues.CommentVal>();
+  ).json<Sends.Answered<Issues.CommentVal>>();
+}
+
+/** `POST /sends/:id/settle`: what the caller's send made; null for nothing, and then nothing ever will be. */
+async function settleSend(
+  access: CollabAccess,
+  repoId: number,
+  id: string,
+): Promise<Sends.Settled> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "POST",
+      "/sends/" + encodeURIComponent(id) + "/settle",
+    )
+  ).json<Sends.Settled>();
 }
 
 /** `GET /issues/:n/timeline`: a page of items after `cursor` (a previous page's `next`). */
@@ -1346,6 +1364,7 @@ export {
   listComments,
   listLastComments,
   commentOn,
+  settleSend,
   listTimeline,
   listRepoComments,
   listEvents,
