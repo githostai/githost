@@ -469,7 +469,16 @@ function sessions(
           ],
         }),
       },
-      budget: SESSION_FIXTURES.budgetView.answer,
+      // Its machine was up nine hours, one below it ran beside it, and counting began after its budget did.
+      budget: {
+        ...SESSION_FIXTURES.budgetView.answer,
+        time: {
+          machineMs: 31 * 3_600_000,
+          ciSeconds: 42 * 60,
+          own: { machineMs: 9 * 3_600_000, ciSeconds: 42 * 60 },
+          since: Date.UTC(2026, 11, 22, 18, 0, 0),
+        },
+      },
     },
     // scout's one session waits for budget: its $5 spent.
     [`a${String(AGENT + 2)}`]: {

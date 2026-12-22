@@ -19,6 +19,7 @@ import { atRest, NOT_STARTED, questionWords, type AgentState, goesAlong } from "
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
+import type { TimeUsed } from "../../lib/account/time-used";
 import LostComputer from "./LostComputer.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
@@ -107,8 +108,10 @@ interface Props {
   level?: 1 | 2 | 3 | undefined;
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
+  /** What it used besides model calls (time-used.ts): said under its spend, which doesn't count it. */
+  timeUsed?: TimeUsed | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -261,6 +264,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
+          {timeUsed !== null && (
+            <p class="ah-time">{timeUsed.machine !== null && <a href={sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && " · "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</p>
+          )}
           {outran !== null && (() => {
             const spent = usd(outran.spent / 1_000_000);
             const at = <Time at={outran.seen.at} format="words" />;
@@ -389,6 +395,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
   .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  .ah-spend p.ah-time { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); max-width: 18rem; margin-left: auto; }
+  .ah-time a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; }
   /* In ink, as the next: each is there only when there's something to know. */
   .ah-spend p.ah-low { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); }
   /* Said in ink, not muted: it's there only when the spend has outrun the work. */
@@ -414,7 +422,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     /* Its money under its names, its acts across the whole width below. */
     .ah-side { display: contents; }
     .ah-spend { grid-column: 2; text-align: left; }
-    .ah-spend p.ah-outran { margin-left: 0; }
+    .ah-spend :is(p.ah-outran, p.ah-time) { margin-left: 0; }
     .ah-acts { grid-column: 1 / -1; justify-content: flex-start; }
     .ah-spend .ah-meter { max-width: 10rem; }
   }

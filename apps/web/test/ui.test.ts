@@ -1941,6 +1941,16 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("under what an agent spent, its page says how long machines were up and how much CI it set going (githost#456)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const res = await fetch(`${base}/agents/ada/builder-1`, { headers });
+    assert.equal(res.status, 200);
+    assert.match(
+      await res.text(),
+      /<p class="ah-time"[^>]*><a href="\/agents\/ada\/builder-1\/sessions"[^>]*>Machines up 31 hours<\/a> · 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/p>/,
+    );
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
