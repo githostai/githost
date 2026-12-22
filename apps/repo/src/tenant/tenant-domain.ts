@@ -1679,6 +1679,10 @@ class TenantDomain extends DurableObject<Env> {
           return json(ReachOps.teamsWhich(context, { ids: body.ids }));
         if (!isStrs(body.slugs))
           return contract("slugs must be a list of slugs, or ids of ids");
+        if (body.opens !== undefined) {
+          if (!isId(body.opens)) return contract("opens must be a repository");
+          return json(ReachOps.teamsThatOpen(access, body.slugs, body.opens));
+        }
         return json(ReachOps.teamsWhich(context, { slugs: body.slugs }));
       }
       case "POST /reach/teams/expand": {

@@ -6339,11 +6339,26 @@ describe("who can be asked to review", () => {
     expect(await teams()).toEqual([
       { teamId: docs, slug: "docs", name: "Docs" },
     ]);
+    // Named by slug for a request over REST, the same teams, and only to somebody who can open it themselves.
+    const which = { slugs: ["core", "docs"], opens: REPOS.orgRepo };
+    const named = async (): Promise<unknown> =>
+      ok(o, "POST", "/reach/teams/which", as("person"), which);
+    expect(await named()).toEqual({
+      teams: [{ teamId: docs, slug: "docs", name: "Docs" }],
+    });
+    await ok(o, "PUT", "/reach/members/" + String(A.member), as("person"), {
+      role: "member",
+    });
+    expect(
+      (await call(o, "POST", "/reach/teams/which", as("member"), which)).status,
+    ).toBe(404);
     await base("read");
-    expect(await teams()).toEqual([
+    const both = [
       { teamId: core, slug: "core", name: "Core" },
       { teamId: docs, slug: "docs", name: "Docs" },
-    ]);
+    ];
+    expect(await teams()).toEqual(both);
+    expect(await named()).toEqual({ teams: both });
   });
 });
 

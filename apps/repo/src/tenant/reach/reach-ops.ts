@@ -3738,13 +3738,46 @@ function approvers(
   };
 }
 
+/** Whether every member of the org can open a repository, whatever teams they're in. */
+function membersOpen({ sql }: Tenant.Context, repoId: number): boolean {
+  return (
+    ReachSql.selectBase(sql) !== null ||
+    DirectorySql.selectRepo(sql, repoId)?.visibility === "public"
+  );
+}
+
+/** Of ≤ MAX_WHICH slugs, the org's teams that can open a repository, for a caller who can (404 for anyone else). */
+function teamsThatOpen(
+  access: Tenant.ContextAccess,
+  slugs: readonly string[],
+  repoId: number,
+): TeamsWhichAnswer {
+  const { context } = access;
+  requireRepo(context, repoId);
+  const reader = TenantAuth.principalOf(access);
+  if (
+    TenantAuth.rankWithin(access, reader, repoId, {
+      public: true,
+      direct: true,
+    }) === 0
+  )
+    refuse(404, "not-found", "Not Found");
+  const { teams } = teamsWhich(context, { slugs });
+  return {
+    teams: membersOpen(context, repoId)
+      ? teams
+      : teams.filter(
+          (t) =>
+            ReachSql.selectTeamGrant(context.sql, repoId, t.teamId) !==
+            undefined,
+        ),
+  };
+}
+
 /** The org's teams whose members can open a repository: all of them where every member can, else those given a role on it. */
 function teamsHere(context: Tenant.Context, repoId: number): AskableTeam[] {
   const { sql } = context;
-  const all =
-    ReachSql.selectBase(sql) !== null ||
-    DirectorySql.selectRepo(sql, repoId)?.visibility === "public";
-  const teams = all
+  const teams = membersOpen(context, repoId)
     ? ReachSql.listTeams(sql, 0, MAX_ASKED_TEAMS)
     : ReachSql.repoTeams(sql, repoId, 0, MAX_ASKED_TEAMS);
   return teams.map((t) => ({ teamId: t.teamId, slug: t.slug, name: t.name }));
@@ -4462,6 +4495,7 @@ export {
   roles,
   rolesSeen,
   mentioned,
+  teamsThatOpen,
   teamsWhich,
   expandTeams,
   INVITATION_MS,

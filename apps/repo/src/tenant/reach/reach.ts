@@ -480,10 +480,14 @@ interface MentionedAnswer {
 
 /**
  * `POST /reach/teams/which`: at most MAX_WHICH team slugs, or team ids (a pull request's requested
- * teams, named for its readers); more is 422, never truncated.
+ * teams, named for its readers); more is 422, never truncated. With `opens`, a repository the caller can open (404
+ * otherwise): only the teams that can open it too, as GET /reach/assignable offers them for a review.
  */
 type TeamsWhichBody =
-  | { readonly slugs: readonly string[] }
+  | {
+      readonly slugs: readonly string[];
+      readonly opens?: number | undefined;
+    }
   | { readonly ids: readonly number[] };
 
 /** The teams among those asked that this org has; an unknown slug or id is left out. */
