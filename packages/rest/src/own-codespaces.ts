@@ -377,7 +377,7 @@ async function act(
       status: 409,
       type: "locked",
       message:
-        "The token that made this codespace was revoked, so it's stopped. Start it from its page: " +
+        "This codespace stays stopped until you start it from its page: " +
         deps.origin +
         "/codespaces/" +
         encodeURIComponent(name),

@@ -173,10 +173,11 @@ const TOKEN_MS = 60 * 60_000;
 /** How many of them one codespace keeps, live or not: githostd asks for another only as one ends. */
 const TOKENS_KEPT = 5;
 /**
- * What it may do in the codespace's repository, as far as its person may: what a day's work there takes,
- * workflow files included. Not what makes a credential that would outlast it or changes who may do what
- * (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't that repository's
- * (Projects). GitHub's leaves those out too.
+ * What it may do in each repository its person can reach, as far as they may there: what a day's work takes,
+ * workflow files included. Not what makes a repository or a credential that would outlast it, or invites people
+ * or changes their roles (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't a
+ * repository's (Projects). GitHub's leaves those out too. An agent of their own they may give a role where they
+ * write, as any credential of theirs that writes there may (repo's cannotBring).
  */
 const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
   metadata: "read",
@@ -237,12 +238,19 @@ interface CodespaceSettings {
   readonly retentionMinutes: number;
 }
 
-/** Why one stays stopped until its person starts it: the token that made it was revoked, `at`. */
-interface CodespaceLock {
+/**
+ * Why one stays stopped until its person starts it: `at`, they signed out everywhere, or the token that made it was
+ * revoked. `stood`: whether its agents could work there until then; `wasUp`: whether it was up.
+ */
+type CodespaceLock = {
   readonly at: number;
-  /** That token's name. */
-  readonly token: string;
-}
+  readonly stood: boolean;
+  readonly wasUp: boolean;
+} & (
+  | { readonly why: "signed-out" }
+  /** By that token's name; "" where it isn't known. */
+  | { readonly why: "token"; readonly token: string }
+);
 
 /** A codespace, as its person reads it. */
 interface CodespaceVal extends CodespaceSettings {
@@ -279,8 +287,7 @@ interface CodespaceVal extends CodespaceSettings {
   /** Since when its person may not use codespaces on its repository; null while they may. */
   readonly accessEndedAt: number | null;
   /**
-   * Since when it's stopped until its person starts it, and the name of the token that made it, whose revoke
-   * did that; null: it isn't.
+   * Since when it's stopped until its person starts it, and what did that; null: it isn't.
    */
   readonly locked: CodespaceLock | null;
   /** Where its unpushed work was kept once its person's access ended (CodespaceKeep); null: nowhere, or not yet. */
@@ -423,9 +430,9 @@ type CodespaceActed = { readonly name: string } & (
 );
 
 /**
- * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: it was
- * made with no repository; its person can't read that repository any more; or codespaces aren't allowed on
- * it, `by` the organization that decided so where one did.
+ * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: its
+ * person can't read its repository any more, or codespaces aren't allowed on it, `by` the organization that
+ * decided so where one did.
  */
 type CodespaceCredential =
   | {
@@ -435,7 +442,7 @@ type CodespaceCredential =
     }
   | {
       readonly token: null;
-      readonly why: "no-repository" | "no-access";
+      readonly why: "no-access";
     }
   | {
       readonly token: null;
@@ -565,6 +572,9 @@ type CodespaceRow = {
   readonly accessEndedAt: number | null;
   readonly lockedAt: number | null;
   readonly lockedWith: string | null;
+  readonly lockedBy: "token" | "signed-out" | null;
+  readonly lockedStood: number | null;
+  readonly lockedUp: number | null;
   readonly savedAs: string | null;
   readonly keepId: string | null;
   readonly keepFailed: string | null;
@@ -632,9 +642,16 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     locked:
-      row.lockedAt === null || row.lockedWith === null
+      row.lockedAt === null
         ? null
-        : { at: row.lockedAt, token: row.lockedWith },
+        : {
+            at: row.lockedAt,
+            stood: row.lockedStood === 1,
+            wasUp: row.lockedUp === 1,
+            ...(row.lockedBy === "signed-out"
+              ? { why: "signed-out" }
+              : { why: "token", token: row.lockedWith ?? "" }),
+          },
     savedAs: row.savedAs,
     save:
       row.keepId === null

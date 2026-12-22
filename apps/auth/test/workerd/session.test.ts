@@ -2794,7 +2794,7 @@ describe("an agent revoked or retired while its session runs", () => {
     for (const via of ["api", "mcp", "web"])
       expect((await front(token, via)).status, via).toBe(401);
     // The newest is the one that works.
-    const next = text(await runnersToken(id), "token");
+    let next = text(await runnersToken(id), "token");
     expect((await front(token)).status).toBe(401);
     expect((await front(next)).status).toBe(200);
     // Locked, or its repository lost: not while that stands.
@@ -2822,6 +2822,16 @@ describe("an agent revoked or retired while its session runs", () => {
         )
       ).body,
     ).toEqual({ refused: "no-session" });
+    // A lock ends what was given before it, for good.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.transactionSync(() => {
+        CodespaceSql.lockAll(state.storage.sql, Date.now());
+      });
+    });
+    await personSql("UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL");
+    expect((await front(next)).status).toBe(401);
+    next = text(await runnersToken(id), "token");
+    expect((await front(next)).status).toBe(200);
     await personSql("UPDATE CodespaceSave SET expiresAt = 1");
     expect((await front(next)).status).toBe(401);
     expect(
@@ -2832,7 +2842,9 @@ describe("an agent revoked or retired while its session runs", () => {
 
   it("asks again a day after a try that left some of it, and is done once it's saved", async () => {
     const { id } = await retiredAsleep();
-    const kept = (result: "failed" | "nothing"): readonly Inbound.KeptWork[] => [
+    const kept = (
+      result: "failed" | "nothing",
+    ): readonly Inbound.KeptWork[] => [
       {
         repo: "work",
         repository: "mona/work",
@@ -2849,7 +2861,7 @@ describe("an agent revoked or retired while its session runs", () => {
       moveOf(id, 2, "ended", {
         why,
         cause: "retired",
-        saved: false,
+        work: "later",
         kept: kept("failed"),
       }),
     );
@@ -2864,13 +2876,15 @@ describe("an agent revoked or retired while its session runs", () => {
     );
     expect(await retires()).toHaveLength(1);
     // The same answer told twice asks once.
-    await move(moveOf(id, 2, "ended", { why, cause: "retired", saved: false }));
+    await move(
+      moveOf(id, 2, "ended", { why, cause: "retired", work: "later" }),
+    );
     expect(await retires()).toHaveLength(1);
     await move(
       moveOf(id, 3, "ended", {
         why: "retired",
         cause: "retired",
-        saved: true,
+        work: "saved",
         kept: kept("nothing"),
       }),
     );
@@ -2882,24 +2896,49 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await runnersToken(id)).toEqual({ refused: "ended" });
   });
 
-  it("says its work went with its codespace, when that's deleted first", async () => {
+  it.each([
+    ["left", "retired; its folder was kept: it's on another host"],
+    [
+      "none",
+      "retired; its folder wasn't in its codespace any more when that next started",
+    ],
+    [
+      "gone",
+      "retired; its codespace was deleted before what it hadn't pushed was saved",
+    ],
+  ])("has nothing more to ask for once its work is %s", async (work, says) => {
     const { id } = await retiredAsleep();
-    await inAccount(AGENT, async (c) => {
-      await SessionOps.tellRetire(
-        {
-          ...c,
-          env: {
-            ...c.env,
-            RunnerQueueDomain: answering(
-              c.env.RunnerQueueDomain,
-              409,
-              "revoked",
-            ),
+    // An answer that says nothing of the work changes nothing of that.
+    await move(moveOf(id, 2, "ended", { why: "retired", cause: "retired" }));
+    expect(await newest()).toMatchObject({ savesLater: true });
+    const why = "retired; its folder was kept: it's on another host";
+    await move(moveOf(id, 3, "ended", { why, cause: "retired", work }));
+    expect(await newest()).toMatchObject({ savesLater: false, endedWhy: says });
+    expect(await retires()).toEqual([]);
+  });
+
+  it("says its work went with its codespace, when that's deleted first, and not for another refusal", async () => {
+    const { id } = await retiredAsleep();
+    const refusedAs = (status: number, type: string) =>
+      inAccount(AGENT, async (c) => {
+        await SessionOps.tellRetire(
+          {
+            ...c,
+            env: {
+              ...c.env,
+              RunnerQueueDomain: answering(
+                c.env.RunnerQueueDomain,
+                status,
+                type,
+              ),
+            },
           },
-        },
-        { session: id },
-      );
-    });
+          { session: id },
+        );
+      });
+    await refusedAs(403, "forbidden");
+    expect(await newest()).toMatchObject({ savesLater: true });
+    await refusedAs(409, "revoked");
     expect(await newest()).toMatchObject({
       savesLater: false,
       endedWhy:
@@ -6732,16 +6771,6 @@ describe("the wake check", () => {
     expect(await waitsTold()).toEqual(["budget"]);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
     expect(await waitsTold()).toEqual(["budget"]);
-    // An operator's retell tells it again as it stands, changed or not, for an Inbox that missed it.
-    const retold = await call(
-      AGENT,
-      await serviceSeal("api", "standing", { for: ACCOUNTS.person }),
-      "POST",
-      "/session/retell",
-      {},
-    );
-    expect(retold.status).toBe(204);
-    expect(await waitsTold()).toEqual(["budget", "budget"]);
   });
 
   it("stopped and started again, says so in the directory, where a comment that mentions it reads it (githost#200)", async () => {

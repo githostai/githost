@@ -26,14 +26,16 @@ import Menu from "../../components/Menu.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
+import StoppedBySignOut from "../../components/codespaces/StoppedBySignOut.astro";
 import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
-import { actOnOwn, ownCodespaces, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
-import { NOBODY_HELD } from "../../lib/held-agents";
+import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
+import { backWords } from "../../lib/sign-out-words";
 import { keyAt, keyLinks } from "../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -55,9 +57,14 @@ if (Astro.request.method === "POST") {
   const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
   const act = formText(form, "action");
   const names = form.getAll("name").filter((n) => typeof n === "string");
-  if (!isAct(act)) return back({ failed: "That isn't something this page does." });
+  const puts = act === "put-back";
+  if (!puts && !isAct(act)) return back({ failed: "That isn't something this page does." });
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
+    if (puts) {
+      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up: form.get("up") === "1" });
+      return back(did.ok ? { done: did.said } : { failed: did.said });
+    }
     const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
@@ -86,7 +93,7 @@ const letIn = note?.kind === "ok" ? q.get("let") : null;
 const wentOn = (c: OwnCodespace): string | undefined =>
   c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting")
     ? // Named as the line above names them, once they aren't held any more.
-      (/(?:^|, and )([^,]+ (?:goes|go) on)(?: in |\.$)/.exec(note?.text ?? "")?.[1] ?? "The agents you stopped here go on")
+      whoWentOn(note?.text ?? "")
     : undefined;
 const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
 /**
@@ -101,6 +108,9 @@ const moving = (since >= 0 && since < FOLLOW_MS) || rows.some((c) => MOVING.has(
 /** How they all stand, for whoever hears the page and not sees it: said as it changes. */
 const stands = rows.length === 1 ? rows.map((c) => `${c.displayName}: ${standingWord(c.standing)}`).join("") : [...Map.groupBy(rows, (c) => c.standing)].map(([s, of]) => `${String(of.length)} ${standingWord(s).toLowerCase()}`).join(", ");
 const selecting = q.get("select") === "1";
+/** Those signing out everywhere stopped, on their own above the rest; choosing several, they're in the list with the others. */
+const stoppedOut = selecting ? [] : rows.filter((c) => c.locked?.why === "signed-out");
+const rest = rows.filter((c) => !stoppedOut.includes(c));
 /** What's asked about first, and of which: only those this page shows. */
 const ask = q.get("ask");
 const of = ask === null ? [] : page.rows.filter((c) => q.getAll("name").includes(c.name));
@@ -135,7 +145,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
       <Fragment slot="actions">
         {page.rows.length > 1 && !selecting && <Button href={`${here}?select=1`} variant="invisible">Select</Button>}
         <Button href={terminalsPath()} icon="terminal">All terminals</Button>
-        <Button href={newCodespacePath()} variant="primary" icon="plus">New codespace</Button>
+        <Button href={newCodespacePath()} variant={stoppedOut.length > 0 ? "default" : "primary"} icon="plus">New codespace</Button>
       </Fragment>
     )}
   </PageHeader>
@@ -167,8 +177,9 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
         )}
         {idle > 0 && <p class="cs-next">{idle} standing by, with no agents there. <a href={agentsPath()}>Start an agent</a></p>}
         </div>
+        {stoppedOut.length > 0 && <StoppedBySignOut of={stoppedOut} action={here} asking={(name) => asking("delete", name)} />}
         <section aria-labelledby="cs-h">
-          <h2 id="cs-h" class="sr-only">Codespaces</h2>
+          <h2 id="cs-h" class="sr-only">{stoppedOut.length > 0 ? "Other codespaces" : "Codespaces"}</h2>
           <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
             {selecting && (
               <form method="post" action={here} id="cs-many" class="cs-many" data-cs-many>
@@ -180,8 +191,8 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                 <Button href={here} size="sm" variant="invisible">Cancel</Button>
               </form>
             )}
-            <ul class="set-sheet set-rows">
-              {rows.map((c) => (
+            {rest.length > 0 && <ul class="set-sheet set-rows">
+              {rest.map((c) => (
                   <li class="set-row cs-row">
                     <div class="set-row-main cs-main" data-live-part={`about:${c.name}`} data-standing={c.standing}>
                       <p class="cs-title">{selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}{c.accessEnded === null ? <a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> : <span class="cs-name">{c.displayName}</span>} <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
@@ -221,7 +232,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                     </div>}
                   </li>
               ))}
-            </ul>
+            </ul>}
           </Pagination>
         </section>
       </>

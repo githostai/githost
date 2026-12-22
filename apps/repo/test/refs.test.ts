@@ -79,6 +79,9 @@ async function withWriter(
     tenantId: owner,
     kind: "User",
     firstOwner: null,
+  }).catch((error: unknown) => {
+    // Made by a test before this one.
+    if (!String(error).includes("already constructed")) throw error;
   });
   await placeRepo(env.directory, repoId, owner);
   await tenant(
@@ -1869,5 +1872,170 @@ describe("refs", () => {
       body: "{}",
     });
     expect(kept.status).toBe(404);
+  });
+
+  describe("saved work under ended/ in a public repository (githost#776)", () => {
+    const SAVED = "refs/heads/ended/helper/20261221T000000Z";
+    /** Every way /refs and /log could say a save is here, as `init` reads them. */
+    const told = async (
+      stub: DurableObjectStub<RepoDomain>,
+      init: RequestInit,
+    ) => {
+      const read = async <T>(path: string): Promise<T> => {
+        const res = await stub.fetch("https://repo" + path, init);
+        expect(res.status, path).toBe(200);
+        return res.json<T>();
+      };
+      const names = async (query: string): Promise<string[]> =>
+        (await read<RefPage>("/refs?" + query)).items.map((r) =>
+          r.name.replace("refs/heads/", ""),
+        );
+      const counted = await read<Refs.ListPage>(
+        "/refs?prefix=refs/heads/&contains=ended&count=1",
+      );
+      const ofRef = await read<LogPage>("/log?limit=1&ref=" + SAVED);
+      return {
+        list: await names("prefix=refs/heads/"),
+        down: await names("prefix=refs/heads/&order=desc"),
+        under: await names("prefix=refs/heads/ended/"),
+        recent: await names("prefix=refs/heads/&order=recent"),
+        recentCut: await names("prefix=refs/heads/&order=recent&limit=1"),
+        leads: await names("leads=ended/helper/20261221T000000Z/README.md"),
+        contains: counted.items.length,
+        total: counted.total,
+        counts: (await read<Refs.Counts>("/refs/counts")).branches,
+        branches: (await read<Refs.BranchPage>("/refs/branches")).items.map(
+          (b) => b.name,
+        ),
+        unprotected: (
+          await read<Refs.BranchPage>("/refs/branches?protected=false")
+        ).items.map((b) => b.name),
+        named: (
+          await stub.fetch(
+            "https://repo/refs/branches?name=ended/helper/20261221T000000Z",
+            init,
+          )
+        ).status,
+        log: (await read<LogPage>("/log?after=0")).items.map((u) =>
+          u.ref.replace("refs/heads/", ""),
+        ),
+        ofRef: [ofRef.items.length, ofRef.next !== null],
+      };
+    };
+    const save = (stub: DurableObjectStub<RepoDomain>): Promise<void> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state: DurableObjectState) => {
+          const by = pushBy(7, 11);
+          RefsSql.apply(
+            state.storage.sql,
+            [
+              { name: "refs/heads/dev", old: ZERO_OID, new: A },
+              { name: "refs/heads/main", old: ZERO_OID, new: A },
+            ],
+            by,
+            1,
+            true,
+          );
+          RefsSql.apply(
+            state.storage.sql,
+            [{ name: SAVED, old: ZERO_OID, new: B }],
+            by,
+            2,
+            true,
+          );
+        },
+      );
+    const saved = SAVED.replace("refs/heads/", "");
+    const whole = {
+      list: ["dev", saved, "main"],
+      down: ["main", saved, "dev"],
+      under: [saved],
+      recent: ["main", saved, "dev"],
+      recentCut: ["main"],
+      leads: [saved],
+      contains: 1,
+      total: 1,
+      counts: 3,
+      branches: ["dev", saved, "main"],
+      unprotected: ["dev", saved, "main"],
+      named: 200,
+      log: ["dev", "main", saved],
+      ofRef: [1, true],
+    };
+    const without = {
+      list: ["dev", "main"],
+      down: ["main", "dev"],
+      under: [],
+      recent: ["main", "dev"],
+      recentCut: ["main"],
+      leads: [],
+      contains: 0,
+      total: 0,
+      counts: 2,
+      branches: ["dev", "main"],
+      unprotected: ["dev", "main"],
+      named: 404,
+      log: ["dev", "main"],
+      ofRef: [0, false],
+    };
+
+    it("is listed, counted, logged and found by name only for people who can write there", async () => {
+      const stub = await fresh("refs-saved", "public");
+      await withWriter(1, "refs-saved", 1776);
+      await save(stub);
+      expect(await told(stub, { headers: await owner() })).toEqual(whole);
+      expect(await told(stub, { headers: await signedIn(1776) })).toEqual(
+        whole,
+      );
+      expect(await told(stub, { headers: await signedIn(99) })).toEqual(
+        without,
+      );
+      expect(await told(stub, {})).toEqual(without);
+    });
+
+    it("is shown to whoever reads a repository that isn't public", async () => {
+      const stub = await fresh("refs-saved-inside", "internal");
+      await save(stub);
+      expect(await told(stub, { headers: await signedIn(99) })).toEqual(whole);
+    });
+
+    it("is stepped over, not read, however much of it there is", async () => {
+      const stub = await fresh("refs-saved-many", "public");
+      await save(stub);
+      const seeded = async (n: number): Promise<void> =>
+        runInDurableObject(
+          stub,
+          (_instance: RepoDomain, state: DurableObjectState) => {
+            for (let i = 0; i < n; i++)
+              state.storage.sql.exec(
+                "INSERT INTO refs (name, oid) VALUES (?, ?)",
+                SAVED + "-" + String(i),
+                B,
+              );
+          },
+        );
+      const paths = [
+        "/refs?prefix=refs/heads/",
+        "/refs?prefix=refs/heads/&order=desc",
+        "/refs?prefix=refs/heads/&order=recent",
+        "/refs?prefix=refs/heads/&contains=e&count=1",
+        "/refs/branches",
+        "/refs/branches?protected=false",
+        "/refs/counts",
+      ];
+      const reads = async (): Promise<number[]> => {
+        const out: number[] = [];
+        for (const path of paths)
+          out.push(
+            (await rowsOf(stub, () => stub.fetch("https://repo" + path))).read,
+          );
+        return out;
+      };
+      await reads();
+      const few = await reads();
+      await seeded(500);
+      expect(await reads()).toEqual(few);
+    });
   });
 });

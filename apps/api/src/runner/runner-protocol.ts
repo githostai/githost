@@ -22,8 +22,8 @@
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
-//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
-//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
+//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for every
+//        repository they can reach; or {token: null, why: no-access | not-allowed, by: login or null}; 503 when it can't be asked
 //   POST /api/runner/keep/:id {clones: [{path, repository?|url?, own?, kept: {ref, sha}} | {…, nothing} | {…, failed} | {…, unkept}], failed?}
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
@@ -79,6 +79,7 @@ import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
+import * as Inbound from "@githost/lib/inbound";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
@@ -654,6 +655,7 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     swept,
     reclaimed,
     saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    work: Inbound.retiredWorkOf(b["work"]),
     // Cut, not dropped: a long reason still says the save failed.
     save_failed:
       typeof b["save_failed"] === "string"

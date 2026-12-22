@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type * as Inbound from "@githost/lib/inbound";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
@@ -519,6 +520,8 @@ interface JobResult {
     | undefined;
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
+  /** A retire's: what became of the agent's work (Inbound.RetiredWork); absent from a githostd older than it. */
+  readonly work?: Inbound.RetiredWork | undefined;
   /**
    * In a container: why the agent's folder couldn't be saved before this was answered, so what's only
    * in it goes with the container.

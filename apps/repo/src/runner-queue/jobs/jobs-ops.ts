@@ -51,10 +51,14 @@ const STOP_BOUND_MS = 25 * 60_000;
 /** Most stops and retires finished in one pass of a message. */
 const ENDS_PAGE = 20;
 
+/** When the ends that waited in a codespace could first be done: it's unlocked, and up; 0 if it never was either. */
+const waitedUntil = (row: CodespaceSql.Val | undefined): number =>
+  Math.max(row?.unlockedAt ?? 0, row?.upAt ?? 0);
+
 /**
  * A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). A retire in a
- * codespace that's locked or resting waits, since only its machine can keep the agent's work, and has that long from
- * an unlock.
+ * codespace that's locked or isn't up waits, since only its machine can keep the agent's work, and has that long
+ * from when it came up.
  */
 function settleOverdue(
   context: Ctx.Context,
@@ -68,10 +72,11 @@ function settleOverdue(
       : undefined;
   if (
     job.kind === "retire" &&
-    (row?.locked === true || MachineOps.isResting(context))
+    row !== undefined &&
+    (row.locked || row.upAt === null || MachineOps.isResting(context))
   )
     return [];
-  const since = Math.max(job.createdAt, row?.unlockedAt ?? 0);
+  const since = Math.max(job.createdAt, waitedUntil(row));
   if (now - since < STOP_BOUND_MS) return [];
   return finish(
     context,
@@ -815,23 +820,26 @@ function finish(
     case "retire": {
       const codespace = context.entity.kind === "codespace";
       const gone = codespace && context.entity.revokedAt !== null;
+      const ran =
+        (SessionsSql.selectSession(sql, j.session)?.nativeId ?? null) !== null;
       const said = {
         kept: leftOf(result),
         cause: "retired" as const,
         why: result.ok
-          ? "retired"
+          ? "retired" +
+            // It ran there, and its folder has gone: a disk put back as it was before, or a person's own doing.
+            (codespace && result.work === "none" && ran
+              ? "; its folder wasn't in its codespace any more"
+              : "")
           : gone
             ? "retired; its codespace was deleted"
             : "retired; its folder was kept: " +
               (result.error ?? "the runner couldn't keep its work"),
-        // A clone left out by design (`skipped`) is never saved, so there's nothing left to try for.
-        saved:
-          codespace && !gone
-            ? result.ok ||
-              (result.kept !== undefined &&
-                result.kept.length > 0 &&
-                !result.kept.some((k) => k.result === "failed"))
-            : undefined,
+        work: !codespace
+          ? undefined
+          : gone
+            ? ("gone" as const)
+            : (result.work ?? (result.ok ? "saved" : "later")),
       };
       const after = move(context, j.session, "ended", now, said);
       if (after === undefined && codespace)
@@ -957,14 +965,14 @@ function stopsDone(context: Ctx.Context, now: number): boolean {
 }
 
 /**
- * STOP_BOUND_MS after a codespace is unlocked: the next page of the ends that waited while it was locked, and
- * weren't done since, fail as unanswered ones. Whether there may be more. Locked again since, they wait on, and that
- * lock's end sees to them.
+ * STOP_BOUND_MS after a codespace is unlocked or comes up: the next page of the ends that waited for that, and
+ * weren't done since, fail as unanswered ones. Whether there may be more. Locked or down since, they wait on, and
+ * the next time it's up sees to them.
  */
 function settleWaited(context: Ctx.Context, now: number): boolean {
   const row = CodespaceSql.select(context.sql);
-  const at = row?.unlockedAt ?? null;
-  if (row === undefined || row.locked || at === null) return false;
+  const at = waitedUntil(row);
+  if (row === undefined || row.locked || at === 0) return false;
   if (now - at < STOP_BOUND_MS) return false;
   // Asleep again, they wait for its next start, and githostd answers for them there.
   if (MachineOps.isResting(context)) return false;

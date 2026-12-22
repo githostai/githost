@@ -351,7 +351,7 @@ void describe("the claims seal", () => {
       assert.ok(seal.startsWith(SEAL_PREFIX));
       assert.deepEqual(
         await getAuthClaims(requestWith(seal), { keys: await keys(), self }),
-        { iss: key.iss, claims: sub },
+        { iss: key.iss, claims: sub, signedAt: T0 },
       );
     }
   });
@@ -825,8 +825,21 @@ void describe("service claims nest the principal", () => {
           keys: await keys(),
           self: "repo",
         }),
-        { iss: "git", claims },
+        { iss: "git", claims, signedAt: T0 },
       );
+    // A front's call says when the principal's own seal was signed, not the call's.
+    at(T0 + 20_000);
+    const late = await sign(git, {
+      kind: "service",
+      purpose: "fetch",
+      on: seal,
+    });
+    const opened = await getAuthClaims(requestWith(late), {
+      keys: await keys(),
+      self: "repo",
+    });
+    assert.equal(opened?.signedAt, T0);
+    at(T0);
     // A runner's seal is the principal ring's too.
     const runnerSeal = await sign(auth, runner);
     assert.deepEqual(

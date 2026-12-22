@@ -56,10 +56,14 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   });
 }
 
-/** Its machine has ended: what waited for that is seen to, if it's locked or something was to end there. */
+/**
+ * Its machine has ended: what waited for that is seen to, if it's locked, was unlocked meanwhile, or something was
+ * to end there.
+ */
 function isOff(context: Ctx.Context, now: number): void {
   if (
     StandingBy.isLocked(context) ||
+    wanted(context) ||
     (context.entity.kind === "codespace" &&
       JobsSql.anyQueuedEnd(context.sql, now))
   )
@@ -83,6 +87,7 @@ async function start(context: Ctx.Context): Promise<void> {
     CodespaceSql.setCrashes(context.sql, 0);
     want(context, now);
   });
+  if (StandingBy.isEnding(context)) return;
   // Up already, it takes what goes on now.
   LinkOps.offer(context, now);
   await MachineOps.noteStillUp(context, now);
@@ -177,6 +182,12 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
     MachineOps.noteStopping(context);
     if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
+    // Before it's asked, so its end can't come first.
+    if (
+      StandingBy.isLocked(context) &&
+      context.entity.machineState !== "Queued"
+    )
+      CodespaceSql.setEnding(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
@@ -184,16 +195,38 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   return false;
 }
 
-/** In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. */
-function isUp(context: Ctx.Context): void {
+/**
+ * In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. The
+ * first time since it came up, what waited to end there has its bound from now.
+ */
+function isUp(context: Ctx.Context, now: number): void {
+  // The one that was up as it was locked: they wait for the next.
+  if (StandingBy.isEnding(context)) return;
+  if (CodespaceSql.select(context.sql)?.upAt === null) {
+    CodespaceSql.setUp(context.sql, now);
+    if (JobsSql.anyQueuedEnd(context.sql, now))
+      UnansweredActor.queueOverdue(context, now);
+  }
   if (wanted(context)) CodespaceSql.setStopped(context.sql, null);
   unwant(context);
+}
+
+/** What its machine said to being asked to stop: none was there, so nothing is to end before its next one works. */
+async function stopHeard(
+  context: Ctx.Context,
+  answer: Response,
+): Promise<void> {
+  if (!StandingBy.isEnding(context)) return;
+  const said: unknown = await answer.clone().json();
+  if (Reflect.get(Object(said), "stopping") === false)
+    CodespaceSql.setEnded(context.sql);
 }
 
 /** Its machine didn't take the stop made at `at`: what that held goes on, and it's started again if it crashes. */
 function notStopped(context: Ctx.Context, at: number): void {
   context.storage.transactionSync(() => {
     CodespaceSql.setStopped(context.sql, null);
+    CodespaceSql.setEnded(context.sql);
     CodespaceSql.setCrashes(context.sql, 0);
     JobsSql.letGoFrom(context.sql, at);
     HeldOps.queueSweep(context);
@@ -299,5 +332,6 @@ export {
   ready,
   setLocked,
   start,
+  stopHeard,
   stopping,
 };

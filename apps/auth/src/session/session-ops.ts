@@ -627,14 +627,13 @@ function compactNow(context: Account.Context): Session.Compact {
  * the listed mark is set, and the one session/listed message queued if it wasn't. SessionState is
  * written only when it's told or a mark changes. Call it in the transaction of the change, or from
  * session/told for a runner's move (sessionMoved). Whether its home is told, which queues the stream's
- * delivery. `always`: its home is told its run as it stands, changed or not; `copies`, and so are its
- * Inbox and the directory why a message would wait (retellStanding).
+ * delivery. `always`: its home is told its run as it stands, changed or not.
  */
 function recompact(
   context: Account.Context,
   /** A session of the agent as the change left it: the open one when it's live (SessionSql.isLive). */
   known?: Session.Val,
-  always?: boolean | "copies",
+  always?: boolean,
 ): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
@@ -666,7 +665,6 @@ function recompact(
     row,
     waitsOf(context, stopped, marked, standing(ask, open)),
     marked,
-    always === "copies",
   );
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
   // over. Not at a sleep, or one that can't come up would be news again after each wake.
@@ -682,7 +680,6 @@ function recompact(
   // Why its run isn't working changes without a move when a sleeping session's wake is refused.
   const told =
     always === true ||
-    always === "copies" ||
     row.toldState === null ||
     ends ||
     moved ||
@@ -764,11 +761,9 @@ function tellWaitsIfChanged(
   row: Session.StateRow,
   { why: waits, on }: Waits,
   marked: boolean,
-  /** Told as it stands, changed or not: an operator's retell (retellStanding). */
-  always: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
-  if (!always && waits === row.toldWaits) return;
+  if (waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
   // Someone stopped it: nobody is asked for money for it any more.
@@ -787,25 +782,12 @@ function tellWaitsIfChanged(
   // from the directory it resolves the name in. What changes as it works (its budget, its computer) doesn't
   // go there: that would be a write to the one shared database for every agent's sleep.
   const stoppedNow = waits === "stopped";
-  if (always || stoppedNow !== (row.toldWaits === "stopped"))
+  if (stoppedNow !== (row.toldWaits === "stopped"))
     QueueSql.enqueue(
       context.sql,
       { type: "session/stop-mark", stopped: stoppedNow, at: now },
       { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
     );
-}
-
-/**
- * POST /session/retell (api `standing`, for a site administrator): the agent's run told its home, and
- * why a message to it would wait told its Inbox, as they stand, changed or not. How an operator makes
- * those copies again, as after a deploy that added one (githost#200): nothing else changes.
- */
-function retellStanding(access: Account.ContextAccess): void {
-  const { context } = access;
-  if (context.entity.type !== "Bot") return;
-  context.storage.transactionSync(() =>
-    recompact(context, undefined, "copies"),
-  );
 }
 
 /** The run its home knows of before it's told one: none, on no computer. */
@@ -3972,6 +3954,10 @@ async function stopAgent(
 const GONE_UNSAVED_WHY =
   "retired; its codespace was deleted before what it hadn't pushed was saved";
 
+/** And once that codespace has started, and the agent's folder wasn't in it. */
+const NOT_THERE_WHY =
+  "retired; its folder wasn't in its codespace any more when that next started";
+
 const SAVES_LATER_WHY =
   "retired; what it hadn't pushed is saved when its codespace next starts";
 
@@ -4327,8 +4313,10 @@ async function tellStop(
   // Its runner's hour, or the day a session left on a computer that's gone waits for it (leaveLost).
   const endsAt = Session.endsBy(session);
   const overdue = Session.isOverdue(session, Date.now());
+  let asked = false;
   try {
     await queueStop({ context, rid: crypto.randomUUID() }, session, message.by);
+    asked = true;
     if (!overdue && stillOpen())
       QueueSql.enqueue(
         context.sql,
@@ -4344,6 +4332,9 @@ async function tellStop(
     const ended = context.storage.transactionSync(() => {
       if (!stillOpen()) return false;
       endOverdue(context, session, now);
+      // Its codespace may not have heard, or may be gone: asked until it answers for the work there.
+      if (!asked && savesThere(context, session))
+        askSaved(context, session, now);
       return true;
     });
     if (ended && context.entity.type === "Bot") {
@@ -4452,8 +4443,12 @@ async function tellRetire(
     done = true;
   } catch (error) {
     done = isFinalRefusal(error);
-    // Its codespace is gone, and what was only there with it.
-    if (done && session.savesLater)
+    // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
+    if (
+      session.savesLater &&
+      error instanceof HttpError &&
+      error.type === "revoked"
+    )
       SessionSql.clearSavesLater(context.sql, session, GONE_UNSAVED_WHY);
     console.error(
       done ? "session/retire: refused" : "session/retire: failed",
@@ -7578,9 +7573,9 @@ async function sessionMoved(
 const SAVE_AGAIN_MS = 24 * 3600_000;
 
 /**
- * In the caller's transaction: what a retire's answer says of the agent's work in a person's codespace. Saved, there's
- * nothing left to. Not all of it, it's asked for again a day on: it waits there for the codespace's next start, and
- * ends once it's saved or the codespace is deleted.
+ * In the caller's transaction: what a retire's answer says of the agent's work in a person's codespace. While some of
+ * it is still to save it's asked for again a day on, which waits there for the codespace's next start. That ends once
+ * it's saved, or never can be. An answer that says nothing of it leaves that as it was.
  */
 function noteSaved(
   context: Account.Context,
@@ -7593,22 +7588,35 @@ function noteSaved(
   const { sql } = context;
   if (ended && body.kept !== null && body.kept.length > 0)
     SessionSql.setKept(sql, session, body.kept);
-  if (body.saved === false && savesThere(context, session)) {
+  const work = Inbound.retiredWorkOf(body.work);
+  if (work === undefined) return;
+  if (work === "later") {
+    if (!savesThere(context, session)) return;
     SessionSql.setSavesLater(sql, session, body.why ?? SAVES_LATER_WHY);
-    QueueSql.enqueue(
-      sql,
-      { type: "session/retire", session: session.id },
-      {
-        priority: Queue.PRIORITY_FOREGROUND,
-        scheduled: now + SAVE_AGAIN_MS,
-      },
-    );
+    askSaved(context, session, now + SAVE_AGAIN_MS);
   } else if (session.savesLater)
     SessionSql.clearSavesLater(
       sql,
       session,
-      body.saved === true ? (body.why ?? "retired") : GONE_UNSAVED_WHY,
+      work === "gone"
+        ? GONE_UNSAVED_WHY
+        : work === "none"
+          ? NOT_THERE_WHY
+          : (body.why ?? "retired"),
     );
+}
+
+/** In the caller's transaction: its codespace is asked, at `at`, to save what a retired agent left there. */
+function askSaved(
+  context: Account.Context,
+  session: Session.Ref,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/retire", session: session.id },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+  );
 }
 
 /**
@@ -9501,7 +9509,6 @@ export {
   tellLeft,
   tellWaits,
   markStopped,
-  retellStanding,
   tellStop,
   tellCut,
   tellWaited,

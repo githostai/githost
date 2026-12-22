@@ -257,7 +257,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start {names, letGo?, evenIfLocked?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
+/** POST /codespaces/start {names, letGo?, evenIfLocked?, asBefore?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -276,6 +276,7 @@ async function postAct(
         await CodespaceActOps.start(access, names, {
           letGo,
           evenIfLocked: fields["evenIfLocked"] === true,
+          asBefore: fields["asBefore"] === true,
         }),
       );
     case "POST /codespaces/stop":

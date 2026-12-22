@@ -116,6 +116,10 @@ async function tell(
   }
   context.storage.transactionSync(() => {
     const entity = RunnerSql.setMachine(context.sql, state, idleMinutes);
+    if (context.entity.kind === "codespace" && isDown(state)) {
+      CodespaceSql.setEnded(context.sql);
+      CodespaceSql.setUp(context.sql, null);
+    }
     if (entity !== undefined)
       context.entity = {
         ...context.entity,

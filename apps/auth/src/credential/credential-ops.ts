@@ -17,7 +17,6 @@ import {
   type Credential as ClaimsCredential,
   type IssuerName,
   type Principal,
-  type Principal as ClaimsPrincipal,
 } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import * as Audit from "@githost/lib/audit";
@@ -625,8 +624,8 @@ async function verifySessionToken(
 }
 
 /**
- * Verify what a codespace's terminal uses (kind `m`, codespace-credential-ops.ts): its person's, limited to the
- * codespace's one repository, while the codespace is there and may use it. Both are read at each use, so
+ * Verify what a codespace's terminal uses (kind `m`, codespace-credential-ops.ts): its person's, in every
+ * repository they can reach, while the codespace is there and they may be in it. Both are read at each use, so
  * deleting the codespace ends it. Never full, so it's refused wherever a limited token is. Its requests charge
  * the person's own buckets, and what it does is shown as theirs, as what they type on any computer is.
  */
@@ -653,14 +652,13 @@ async function verifyCodespaceToken(
     entity.retiredAt !== null ||
     found === undefined ||
     found.expiresAt <= params.now ||
-    found.codespace.on === null ||
     Codespace.shutBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
   const limits: Credential.Limits = {
     permissions: Codespace.TOKEN_MAY,
-    repositories: [found.codespace.on.repoId],
+    repositories: "all",
     refs: null,
     paths: null,
   };
@@ -798,7 +796,7 @@ async function sealKeep(
     ref,
     expiresAt,
   }: { readonly id: string; readonly ref: string; readonly expiresAt: number },
-  credential: Extract<ClaimsPrincipal["credential"], { readonly kind: "keep" }>,
+  credential: Extract<Principal["credential"], { readonly kind: "keep" }>,
 ): Promise<Credential.Verified> {
   const { entity } = context;
   const refs = [ref, ref + "-*"];
@@ -3143,7 +3141,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off, the codespaces their tokens made locked. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, their codespaces locked. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -3159,7 +3157,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
-    CodespaceActOps.lock(context, ended, now);
+    CodespaceActOps.lockAll(context, now);
     return ended.length;
   });
 }

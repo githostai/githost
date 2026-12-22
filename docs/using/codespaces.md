@@ -10,10 +10,14 @@ A codespace is a computer of yours in the cloud: a dev container with Claude Cod
 work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it.
 Owning the organization or administering the site doesn't open it, and none of your agents can open it through githost.
 
-In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
-your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
-organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that.
+In its terminals, `git` and `gh` are you, in every repository you can reach. An agent githost starts there works as
+itself, under its own name and roles. Making a repository or a token, and inviting people or changing their roles,
+are done on githost's pages.
+
+The Codespaces secrets for its repository are set in its terminals too: your own that you've chosen it for,
+whichever of your agents each is for, and the repository's and its organization's, if you can write to it. They're
+set each time it starts, but for a saved Claude login: you sign in to Claude there yourself, and a saved one would
+be used in place of that.
 
 An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
 use there, and it's told their names: any that's held back, and a repository's or an organization's when the
@@ -150,14 +154,19 @@ after, and always within 30 days. Before it's done, the question names each code
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
-## When the token that made one is revoked
+## When you sign out everywhere, or revoke a token
 
-Revoking a token stops the codespaces it made, and so does **Sign out everywhere** for every one your tokens
-made. Whatever runs there stops, its terminals close, and your agents don't work there. Its files stay. Your
-codespaces page shows it as **Stopped**, with the token's name and when it was revoked, and its own page has
-**Start**. Nothing else starts it, `gh` included. Once you do, it's like any other codespace of yours; let your agents
-work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
-asleep one if that's longer.
+**Sign out everywhere** stops all your codespaces, and revoking a token stops the ones it made. Whatever runs there
+stops, its terminals close, and your agents don't work there. Its files stay. Nothing starts it again but you, on
+githost's pages: `gh` answers with the page's address.
+
+- **After signing out everywhere,** Your codespaces lists what it stopped at the top, with when each was made. If
+  someone else got into your account, delete any you didn't make first. **Put them back as they were** then starts those that
+  were running, leaves the others asleep, and lets agents in where they were before. **Put back** does it for one.
+- **After revoking a token,** the codespaces it made say so in the list, with the token's name. Each starts from its
+  own page only, with **Start**. No agent works there until you choose **Let agents work here**.
+
+Stopped either way, it's kept for seven days at least, and as long as you keep an asleep one if that's longer.
 
 ## An organization's code
 

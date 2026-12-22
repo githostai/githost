@@ -2,6 +2,7 @@
 // reconcile.
 // Every move the runner made, rather than one githost asked for, is told to the agent's Account
 // through the outbox.
+import type * as Inbound from "@githost/lib/inbound";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
@@ -45,8 +46,8 @@ interface MoveOptions {
   readonly cut?: string | undefined;
   /** Stopping because a person asked its runner to stop everything it runs: their account (githost#245). */
   readonly by?: number | undefined;
-  /** A retire's answer in a codespace: whether all of the agent's work was saved. */
-  readonly saved?: boolean | undefined;
+  /** A retire's answer in a codespace: what became of the agent's work there. */
+  readonly work?: Inbound.RetiredWork | undefined;
 }
 
 function tellOf(
@@ -73,7 +74,7 @@ function tellOf(
       incident: o.incident ?? null,
       cut: o.cut,
       by: o.by,
-      saved: o.saved,
+      work: o.work ?? null,
     },
     now,
   );

@@ -1347,9 +1347,6 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 /// Why githost gives a codespace's person no credential, in words.
 fn persons_refusal(why: &str, by: Option<&str>) -> String {
     match (why, by) {
-        ("no-repository", _) => {
-            "this codespace's repository is gone, or you can no longer read it".into()
-        }
         ("no-access", _) => "you no longer have access to this codespace's repository".into(),
         ("not-allowed", Some(by)) => format!("{by} doesn't allow codespaces on this repository"),
         ("not-allowed", None) => "the repository's owner doesn't allow codespaces on it".into(),
@@ -6885,6 +6882,11 @@ impl Runner {
         if !v["unanswered"].is_null() {
             return Ok(v);
         }
+        // Still running, so nothing of it was looked at.
+        if v["ok"] == json!(false) {
+            v["work"] = json!("later");
+            return Ok(v);
+        }
         let folder = self
             .state
             .lock()
@@ -6893,16 +6895,20 @@ impl Runner {
             .get(login)
             .cloned();
         let Some(mut f) = folder else {
+            v["work"] = json!("none");
             v["note"] = json!("no folder on this runner");
             return Ok(v);
         };
         // Its session ended here before this job, and not all its work was saved then.
         if !f.kept && self.cfg.codespace() && v["kept"].is_null() {
-            let Some((after, kept)) = self.save_again(job, &f) else {
+            let Some((after, kept, work)) = self.save_again(job, &f) else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
             f = after;
             v["kept"] = json!(kept);
+            v["work"] = json!(work);
+        } else if f.kept {
+            v["work"] = json!("saved");
         }
         if !f.kept {
             v["ok"] = json!(false);
@@ -6919,6 +6925,7 @@ impl Runner {
         };
         if !left.is_empty() {
             v["ok"] = json!(false);
+            v["work"] = json!("later");
             v["error"] = json!(format!(
                 "{login}'s folder isn't all back from its saved memory, so it stays at {}",
                 f.workdir.display()
@@ -7173,10 +7180,34 @@ impl Runner {
         (kept, all)
     }
 
+    /// The clones in `workdir` that weren't back from its saved memory in time, `missing`, each as not kept.
+    fn not_back_kept(&self, workdir: &Path, missing: &[PathBuf]) -> Vec<ended::Kept> {
+        let whys = self.not_back.lock().unwrap_or_else(PoisonError::into_inner);
+        missing
+            .iter()
+            .map(|p| {
+                let why = whys
+                    .get(p)
+                    .cloned()
+                    .unwrap_or_else(|| "it wasn't back in time".into());
+                ended::Kept {
+                    repo: p.strip_prefix(workdir).unwrap_or(p).display().to_string(),
+                    ..ended::Kept::folder_failed(format!(
+                        "it couldn't be put back from the agent's saved folder, where what was saved of it still is: {why}"
+                    ))
+                }
+            })
+            .collect()
+    }
+
     /// A retired agent's folder in a codespace whose last try didn't save all its work: tried again, with what
     /// githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
     /// off by the codespace's stop, so it's left to the next start.
-    fn save_again(&self, job: &Job, folder: &EndedFolder) -> Option<(EndedFolder, Vec<Value>)> {
+    fn save_again(
+        &self,
+        job: &Job,
+        folder: &EndedFolder,
+    ) -> Option<(EndedFolder, Vec<Value>, &'static str)> {
         let login = &job.agent.login;
         let missing = self.clones_back_to_end(&folder.workdir)?;
         let mut kept: Vec<Value> = folder.saved.clone();
@@ -7185,7 +7216,7 @@ impl Runner {
             .filter_map(|k| k["repo"].as_str().map(str::to_string))
             .collect();
         let session = job.session.as_deref().unwrap_or_default();
-        let (now_kept, all) = match self.token_for(session) {
+        let (saved_now, all) = match self.token_for(session) {
             Ok(t) => self.save_clones(
                 &job.agent,
                 &folder.workdir,
@@ -7202,9 +7233,13 @@ impl Runner {
             ),
         };
         self.tokens.lock().unwrap().remove(session);
+        let mut now_kept = self.not_back_kept(&folder.workdir, &missing);
+        now_kept.extend(saved_now);
+        let all = all && missing.is_empty();
+        let work = ended::work_of(&now_kept, all);
         let now_kept: Vec<Value> = now_kept.iter().map(|k| json!(k)).collect();
         let folder = EndedFolder {
-            kept: all && missing.is_empty(),
+            kept: all,
             saved: kept
                 .iter()
                 .chain(&now_kept)
@@ -7217,7 +7252,7 @@ impl Runner {
         self.with_state(|st| {
             st.ended.insert(login.clone(), folder.clone());
         });
-        Some((folder, kept))
+        Some((folder, kept, work))
     }
 
     /// End a session for good: stop it, stop what it left running, keep its unpushed work, close
@@ -7262,31 +7297,8 @@ impl Runner {
             &[],
             Duration::from_secs(5),
         ));
-        let mut kept = Vec::new();
+        let mut kept = self.not_back_kept(&s.workdir, &missing);
         let mut all_kept = missing.is_empty();
-        for p in &missing {
-            let why = self
-                .not_back
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(p)
-                .cloned()
-                .unwrap_or_else(|| "it wasn't back in time".into());
-            kept.push(ended::Kept {
-                repo: p.strip_prefix(&s.workdir).unwrap_or(p).display().to_string(),
-                url: None,
-                result: "failed",
-                ref_name: None,
-                sha: None,
-                notes: vec![format!(
-                    "it couldn't be put back from the agent's saved folder, where what was saved of it still is: {why}"
-                )],
-                bundle: None,
-                bundle_bytes: None,
-                elsewhere: false,
-                remote: None,
-            });
-        }
         match &token {
             Ok(t) => {
                 // A clone still without its objects (the container came up for this stop, with no
@@ -7319,6 +7331,7 @@ impl Runner {
         if s.agent.remote_control {
             self.let_go_of_login(session);
         }
+        let work = ended::work_of(&kept, all_kept);
         // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
         self.say_unpushed(&s);
         self.looked.lock().unwrap().remove(session);
@@ -7352,7 +7365,7 @@ impl Runner {
             let _ = std::fs::remove_dir_all(self.home.join("sessions").join(dir));
             self.remove_tmp(dir);
         }
-        let mut v = json!({ "ok": true, "kept": kept, "swept": swept, "uncounted": uncounted });
+        let mut v = json!({ "ok": true, "kept": kept, "work": work, "swept": swept, "uncounted": uncounted });
         Report::ended(cause, why.to_string()).put(&mut v);
         Ok(v)
     }

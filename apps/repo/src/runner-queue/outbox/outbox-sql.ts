@@ -8,7 +8,7 @@ import migration0005 from "../../../migrations/runner-queue/outbox/0005-link.sql
 import cut0001 from "../../../migrations/runner-queue/outbox-cut/0001-cut.sql";
 import stop0001 from "../../../migrations/runner-queue/outbox-stop/0001-by.sql";
 import cause0001 from "../../../migrations/runner-queue/outbox-cause/0001-cause.sql";
-import saved0001 from "../../../migrations/runner-queue/outbox-saved/0001-saved.sql";
+import work0001 from "../../../migrations/runner-queue/outbox-work/0001-work.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { linkOfRow } from "../sessions/sessions-sql.ts";
@@ -35,9 +35,9 @@ const causeMigrations: readonly Migration[] = [
   { aspect: "outbox-cause", version: 1, name: "cause", sql: cause0001 },
 ];
 
-/** The outbox's `saved`, in an aspect of its own. */
-const savedMigrations: readonly Migration[] = [
-  { aspect: "outbox-saved", version: 1, name: "saved", sql: saved0001 },
+/** The outbox's `work`, in an aspect of its own. */
+const workMigrations: readonly Migration[] = [
+  { aspect: "outbox-work", version: 1, name: "work", sql: work0001 },
 ];
 
 /** A move as the outbox holds it, before the runner's id is added on the way out. */
@@ -66,8 +66,8 @@ interface OutboxMove {
   readonly cut?: string | null | undefined;
   /** Who asked for a stopping move of the runner itself (stopSessions); absent or null for any other. */
   readonly by?: number | null | undefined;
-  /** A retire's end in a codespace: whether all of the agent's work was saved; absent for any other. */
-  readonly saved?: boolean | undefined;
+  /** A retire's end in a codespace: what became of the agent's work there; null for any other. */
+  readonly work: string | null;
 }
 
 type OutboxRow = {
@@ -88,17 +88,17 @@ type OutboxRow = {
   readonly incident: string | null;
   readonly cut: string | null;
   readonly by: number | null;
-  readonly saved: number | null;
+  readonly work: string | null;
 };
 
 const COLUMNS =
   "seq, session, agent_id AS agentId, state, why, cause, native_id AS nativeId, workdir, kept, until, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut, by_id AS by, saved";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut, by_id AS by, work";
 
 function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
   return sql
     .exec<{ readonly seq: number }>(
-      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, incident, cut, by_id, saved) " +
+      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, incident, cut, by_id, work) " +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       move.session,
       move.agentId,
@@ -119,7 +119,7 @@ function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
       move.incident,
       move.cut ?? null,
       move.by ?? null,
-      move.saved === undefined ? null : Number(move.saved),
+      move.work,
     )
     .one().seq;
 }
@@ -137,7 +137,6 @@ function selectUnsent(sql: SqlStorage, limit: number): OutboxMove[] {
       kept: r.kept === null ? null : readKept(r.kept),
       remoteControlLink: linkOfRow(r.remoteControlLink),
       ran: r.ran === null ? null : (ranOnOf(JSON.parse(r.ran)) ?? null),
-      saved: r.saved === null ? undefined : r.saved !== 0,
     }));
 }
 
@@ -224,7 +223,7 @@ export {
   cutMigrations,
   stopMigrations,
   causeMigrations,
-  savedMigrations,
+  workMigrations,
   outboxMigrations as migrations,
   clearSend,
   deleteThrough,

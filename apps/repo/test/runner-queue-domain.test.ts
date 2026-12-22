@@ -75,6 +75,8 @@ interface Fakes {
   readonly idles: Ctx.Boot[];
   /** Whether the engine takes the next idle limits. */
   idleTaken: boolean;
+  /** What the machine says to being asked to stop. */
+  downSays: (() => Response) | undefined;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
   /** What the next boots answer. */
@@ -117,6 +119,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     forgets: [],
     idles: [],
     idleTaken: true,
+    downSays: undefined,
     booted: { kind: "up", error: null },
     forgot: true,
     failSends: false,
@@ -197,8 +200,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     set booted(v: Ctx.Booted) {
       f.booted = v;
     },
+    set downSays(v: (() => Response) | undefined) {
+      f.downSays = v;
+    },
     ports: {
       async machine(runner, op) {
+        if (op === "down" && f.downSays !== undefined) return f.downSays();
         return Response.json({ runner, op });
       },
       async forget(runner) {
@@ -1570,6 +1577,7 @@ describe("the outbox", () => {
             incident: null,
             kept: kept(n),
             until: null,
+            work: null,
           });
         // As queueSend does: the mark, and the send.
         if (OutboxSql.markSend(sql))
@@ -5460,15 +5468,35 @@ describe("a person's own codespace", () => {
     });
     await later(0);
     expect(gone("a-1")).toMatchObject([
-      { why: "retired; its folder was kept: it wasn't all kept", saved: false },
+      {
+        why: "retired; its folder was kept: it wasn't all kept",
+        work: "later",
+      },
     ]);
     // Asked again, its agent's record hears what became of it, though the session ended before.
     await end("retire", "a-1", 901);
     await later(0);
     await answer(await takeOne(), { ok: true });
     await later(0);
-    expect(gone("a-1").at(-1)).toMatchObject({ why: "retired", saved: true });
+    expect(gone("a-1").at(-1)).toMatchObject({ why: "retired", work: "saved" });
     expect(gone("a-1")).toHaveLength(2);
+    // What its githostd says became of the work goes on as it said it, whatever each clone's result.
+    const skipped = { repo: "work", result: "skipped", notes: ["unreadable"] };
+    for (const [work, ok_, why] of [
+      ["later", false, "retired; its folder was kept: it wasn't all kept"],
+      ["left", false, "retired; its folder was kept: it wasn't all kept"],
+      ["none", true, "retired; its folder wasn't in its codespace any more"],
+    ] as const) {
+      await end("retire", "a-1", 901);
+      await later(0);
+      await answer(await takeOne(), {
+        ok: ok_,
+        work,
+        ...(ok_ ? {} : { error: "it wasn't all kept", kept: [skipped] }),
+      });
+      await later(0);
+      expect(gone("a-1").at(-1), work).toMatchObject({ why, work });
+    }
   });
 
   it("opened after a Stop, comes up with its agents' work still held, and lets one go or all (program#474)", async () => {
@@ -5849,6 +5877,42 @@ describe("a person's own codespace", () => {
       });
     });
 
+    it("gives a retire that waited its whole bound from when its machine is up, and no longer", async () => {
+      const f = await running();
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      await ask(end("retire", "a-1", 901));
+      const age = (column: string, table: string) =>
+        runInDurableObject(
+          env.RunnerQueueDomain.getByName(CS),
+          (_: RunnerQueueDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(
+              `UPDATE ${table} SET ${column} = ${column} - ?`,
+              JobsOps.STOP_BOUND_MS + 60_000,
+            );
+          },
+        );
+      await age("created_at", "jobs");
+      await later(JobsOps.STOP_BOUND_MS + 60_000);
+      await putOk({ start: true });
+      await later(0);
+      // On its way up, and then up: asked again, it has its time still.
+      await ask(end("retire", "a-1", 901));
+      expect(await takeOne()).toMatchObject({ kind: "retire" });
+      await ask(end("retire", "a-1", 901));
+      expect(ends(f, "a-1")).toEqual([]);
+      // Never answered.
+      await age("up_at", "codespace");
+      await later(JobsOps.STOP_BOUND_MS + 60_000);
+      expect(ends(f, "a-1")).toMatchObject([
+        {
+          why: "retired; its folder was kept: its runner didn't answer within 25 minutes",
+          work: "later",
+        },
+      ]);
+    });
+
     it("stays as it was when a settings change doesn't say", async () => {
       const f = await lockedAndDown();
       const boots = f.boots.length;
@@ -5857,6 +5921,73 @@ describe("a person's own codespace", () => {
       await later(0);
       expect(f.boots).toHaveLength(boots);
     });
+
+    it("ends before it comes up again, when it's started as it goes down", async () => {
+      const f = await running();
+      await putOk({ locked: true, press: false });
+      await enter("down", A.person, A.person);
+      const boots = f.boots.length;
+      await putOk({ locked: false, press: true, letGo: true, start: true });
+      await ask(job("b-1", 902));
+      await later(0);
+      // Asked for, but not in a way that calls the stop off, however long that takes; and it's handed nothing.
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(f.boots.at(-1)).not.toHaveProperty("pressed");
+      expect(await takeOne()).toBeNull();
+      await later(60 * 60_000);
+      expect(f.machines.at(-1)).not.toMatchObject({ state: "Failed" });
+      const before = f.boots.length;
+      await gone();
+      await later(0);
+      expect(f.boots).toHaveLength(before + 1);
+      expect(f.boots.at(-1)).toMatchObject({ pressed: true });
+      expect(await takeOne()).not.toBeNull();
+    });
+
+    /** Unlocked and started, its next machine takes what waits there. */
+    const nextWorks = async (f: Fakes): Promise<void> => {
+      const boots = f.boots.length;
+      await putOk({
+        locked: false,
+        press: true,
+        letGo: true,
+        start: true,
+      });
+      await ask(job("b-1", 902));
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(f.boots.at(-1)).toMatchObject({ pressed: true });
+      expect(await takeOne()).not.toBeNull();
+    };
+
+    it("has its next machine work at once, when it had failed before it was locked", async () => {
+      const f = await running();
+      const t = Date.now() - 60 * 60_000;
+      await ok(CS, "POST", "/ended", seal, {
+        cut: "exit 137",
+        failed: true,
+        crash: { savedAt: t + 5 },
+        ran: { start: t, from: t, to: t + 40 * 60_000 },
+      });
+      expect(f.machines.at(-1)).toMatchObject({ state: "Failed" });
+      // Its Account asks no stop of one that's down.
+      await putOk({ locked: true, press: false });
+      await nextWorks(f);
+    });
+
+    it.each([
+      ["says none is there", () => Response.json({ stopping: false })],
+      ["is refused", () => new Response(null, { status: 404 })],
+    ])(
+      "has its next machine work at once, when its stop %s",
+      async (_, says) => {
+        const f = await running();
+        await putOk({ locked: true, press: false });
+        f.downSays = says;
+        await (await enter("down", A.person, A.person)).body?.cancel();
+        await nextWorks(f);
+      },
+    );
 
     it("isn't started again by itself when it stops unexpectedly", async () => {
       const f = await running();
@@ -5944,6 +6075,7 @@ describe("a person's own codespace", () => {
       within("PUT /codespace, unlocked", unlocked, declared);
       await later(0);
       await report();
+      await takeOne();
       await runInDurableObject(
         env.RunnerQueueDomain.getByName(CS),
         (_: RunnerQueueDomain, state: DurableObjectState) => {
@@ -5952,7 +6084,7 @@ describe("a person's own codespace", () => {
             JobsOps.STOP_BOUND_MS,
           );
           state.storage.sql.exec(
-            "UPDATE codespace SET unlocked_at = unlocked_at - ?1",
+            "UPDATE codespace SET unlocked_at = unlocked_at - ?1, up_at = up_at - ?1",
             JobsOps.STOP_BOUND_MS,
           );
         },
