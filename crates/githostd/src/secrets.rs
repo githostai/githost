@@ -4,6 +4,10 @@
 //! child githostd starts without an explicit environment (git for clones and memory, a session's
 //! environment probe) inherits them; githostd hands them on only where it means to (runner.rs
 //! `base_env`, the session's `CLAUDE_ENV_FILE`, the machine door's shell).
+//!
+//! An agent working in a person's codespace has its own too. That machine wasn't started for it, so
+//! githostd asks for them as its session is launched there (`OfAgent`), and they go in that
+//! session's `CLAUDE_ENV_FILE` alone.
 
 /// The environment variable naming the agent's secrets, space-separated.
 const AGENTS_ENV: &str = "GITHOST_SECRET_ENV";
@@ -99,8 +103,53 @@ pub fn persons(pass_env: &[String]) -> Secrets {
         .unwrap_or_default()
 }
 
+/// What an agent's session in a person's codespace is given of the secrets chosen for it.
+#[derive(serde::Deserialize)]
+pub struct OfAgent {
+    pub secrets: std::collections::BTreeMap<String, String>,
+    /// Those it isn't given there.
+    #[serde(default)]
+    pub left: Vec<Left>,
+}
+
+/// A secret chosen for an agent that it isn't given in a person's codespace, and why, as githost
+/// says it: `held-back` or `other-organization`.
+#[derive(serde::Deserialize)]
+pub struct Left {
+    pub name: String,
+    pub why: String,
+}
+
+/// What an agent is told of the secrets it isn't given, so it doesn't look for them or take one for
+/// missing by mistake. None when it has them all.
+pub fn left_words(left: &[Left]) -> Option<String> {
+    let of = |held: bool| {
+        let names: Vec<String> = left
+            .iter()
+            .filter(|l| (l.why == "held-back") == held)
+            .map(|l| format!("`{}`", l.name))
+            .collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    let held = of(true).map(|names| {
+        format!("Held back, which agents in a person's codespace can't use yet: {names}.")
+    });
+    let elsewhere = of(false).map(|names| {
+        format!(
+            "Of an organization that doesn't own this codespace's repository, so not given here: {names}."
+        )
+    });
+    let said: Vec<String> = held.into_iter().chain(elsewhere).collect();
+    (!said.is_empty()).then(|| {
+        format!(
+            "Some secrets chosen for you aren't set in this codespace. {}",
+            said.join(" ")
+        )
+    })
+}
+
 /// Those of `all` that aren't reserved (`reserved`), each said by name when dropped.
-fn usable(all: &Secrets, pass_env: &[String]) -> Secrets {
+pub fn usable(all: &Secrets, pass_env: &[String]) -> Secrets {
     all.iter()
         .filter(|(k, _)| {
             let r = reserved(k, pass_env);
@@ -118,6 +167,26 @@ fn usable(all: &Secrets, pass_env: &[String]) -> Secrets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_is_told_by_name_what_it_isnt_given_and_nothing_when_it_has_them_all() {
+        let left = |name: &str, why: &str| Left {
+            name: name.into(),
+            why: why.into(),
+        };
+        assert_eq!(left_words(&[]), None);
+        assert_eq!(
+            left_words(&[
+                left("NPM_TOKEN", "held-back"),
+                left("ORG", "other-organization"),
+                left("PYPI", "held-back"),
+            ])
+            .unwrap(),
+            "Some secrets chosen for you aren't set in this codespace. Held back, which agents in a \
+             person's codespace can't use yet: `NPM_TOKEN`, `PYPI`. Of an organization that doesn't own \
+             this codespace's repository, so not given here: `ORG`."
+        );
+    }
 
     #[test]
     fn a_secret_is_a_variable_name_githostd_does_not_set() {

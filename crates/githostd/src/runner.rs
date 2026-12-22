@@ -64,6 +64,10 @@ pub struct Session {
     /// the transcript's size when it was launched, and whether a turn has ended past it.
     #[serde(default)]
     pub launched_size: u64,
+    /// In a person's codespace, the secrets chosen for it that it isn't given there, as its
+    /// conversation was last told.
+    #[serde(default)]
+    pub secrets_left: Vec<String>,
     #[serde(default)]
     pub turned: bool,
     /// githostd stopped its process itself (asleep when idle, a budget without the plugin, a login
@@ -867,6 +871,9 @@ pub struct Runner {
     /// In a person's own codespace, theirs, with a stand-in for each held back: for what runs as them
     /// (`door_env`), never an agent's session.
     persons_secrets: Vec<(String, String)>,
+    /// There too, each agent's own, by its session, as githost gave them at its launch
+    /// (`agents_secrets`).
+    given: Mutex<BTreeMap<String, Vec<(String, String)>>>,
     /// The machine door, in a container whose start set its key (machine_door.rs).
     machine_door: Mutex<Option<Arc<crate::machine_door::Door>>>,
     /// A person's visit to the machine (an `open` job): when it was taken, and whose machine.
@@ -2059,6 +2066,7 @@ impl Runner {
             visit: Mutex::default(),
             secrets,
             persons_secrets,
+            given: Mutex::default(),
             sandbox_helper: Mutex::default(),
             mcp: Mutex::default(),
             unresumable: Mutex::default(),
@@ -2634,12 +2642,47 @@ impl Runner {
             .collect()
     }
 
+    /// In a person's codespace, what the agent whose session it is was given of its own secrets.
+    fn given_to(&self, session: &str) -> Vec<(String, String)> {
+        let given = self.given.lock().unwrap_or_else(PoisonError::into_inner);
+        given.get(session).cloned().unwrap_or_default()
+    }
+
+    /// In a person's codespace, ask githost for the agent's own secrets, at each launch: the machine
+    /// wasn't started for it, so they aren't in the runner's environment as they are on its own. One
+    /// that can't be read fails the launch, as a machine of its own wouldn't start. Answers what to
+    /// tell the agent of those it isn't given there, when its conversation hasn't been told.
+    fn agents_secrets(&self, s: &Session) -> Res<Option<String>> {
+        if !self.cfg.codespace() {
+            return Ok(None);
+        }
+        let answer = self.api.agents_secrets(&s.session)?;
+        let given = answer.secrets.into_iter().collect();
+        let given = crate::secrets::usable(&given, &self.cfg.pass_env);
+        self.given
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(s.session.clone(), given);
+        let left: Vec<String> = answer.left.iter().map(|l| l.name.clone()).collect();
+        let new = self.transcript_path(s).is_none();
+        let told = self.with_state(|st| {
+            st.sessions
+                .get_mut(&s.session)
+                .map(|x| std::mem::replace(&mut x.secrets_left, left.clone()))
+        });
+        let known = !new && told.is_some_and(|t| t == left);
+        Ok((!known)
+            .then(|| crate::secrets::left_words(&answer.left))
+            .flatten())
+    }
+
     /// What a shell from the machine door runs with: what Claude Code's session runs with (its
     /// settings' `env` over the runner's plain environment) when it works as one (`door_owner`), or the
     /// plain one.
     fn door_env(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
         let mut env = self.base_env();
         let owner = self.door_owner(asked)?;
+        let given = owner.as_ref().map(|s| self.given_to(&s.session));
         let settings = owner.and_then(|s| {
             std::fs::read(self.files_dir(&s).join("settings.json"))
                 .ok()
@@ -2658,7 +2701,11 @@ impl Runner {
             }
         }
         // Every secret, the sign-in ones too, over whatever stand-in the session's settings had.
-        for (k, v) in self.sign_in_secrets() {
+        for (k, v) in self
+            .sign_in_secrets()
+            .into_iter()
+            .chain(given.unwrap_or_default())
+        {
             env.retain(|(n, _)| *n != k);
             env.push((k, v));
         }
@@ -2995,11 +3042,15 @@ impl Runner {
         }
         // The agent's secrets Claude Code would sign in with: for its commands alone, in a file of
         // the session's temporary folder (never saved, removed when the session ends) that Claude
-        // Code sources before each Bash command.
-        let sign_in = self.sign_in_secrets();
-        if !sign_in.is_empty() {
-            let f = self.secrets_dir(s, &tmp).join("secrets.sh");
-            crate::util::write_private(&f, exports(&sign_in).as_bytes())
+        // Code sources before each Bash command. In a person's codespace all of its secrets go there:
+        // the daemon's environment is everybody's.
+        let mut sourced = self.sign_in_secrets();
+        sourced.extend(self.given_to(&s.session));
+        let f = self.secrets_dir(s, &tmp).join("secrets.sh");
+        if sourced.is_empty() {
+            let _ = std::fs::remove_file(&f);
+        } else {
+            crate::util::write_private(&f, exports(&sourced).as_bytes())
                 .map_err(|e| format!("the session's secrets file: {e}"))?;
             env.insert("CLAUDE_ENV_FILE".into(), f.display().to_string().into());
         }
@@ -3220,6 +3271,11 @@ impl Runner {
                 self.set_login(|l| l.others = true);
             }
         }
+        let left = self.agents_secrets(s)?;
+        let prompt = match left {
+            Some(left) if !prompt.is_empty() => format!("{prompt}\n\n{left}"),
+            _ => prompt,
+        };
         let (settings, mcp) = self.files(s)?;
         self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
@@ -4962,6 +5018,7 @@ impl Runner {
             crashed: false,
             stopped_here: false,
             launched_size: 0,
+            secrets_left: Vec::new(),
             turned: false,
             unheard: None,
             started: now(),
@@ -5864,6 +5921,7 @@ impl Runner {
             crashed: false,
             stopped_here: false,
             launched_size: 0,
+            secrets_left: Vec::new(),
             turned: false,
             unheard: None,
             started: now(),
@@ -6617,6 +6675,10 @@ impl Runner {
             );
         });
         self.tokens.lock().unwrap().remove(session);
+        self.given
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session);
         for dir in [Some(session), s.files_of.as_deref()].into_iter().flatten() {
             let _ = std::fs::remove_dir_all(self.home.join("sessions").join(dir));
             self.remove_tmp(dir);
@@ -7911,6 +7973,7 @@ impl Runner {
                 crashed: false,
                 stopped_here: false,
                 launched_size: 0,
+                secrets_left: Vec::new(),
                 turned: false,
                 unheard: None,
                 started: now(),

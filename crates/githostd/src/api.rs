@@ -301,6 +301,17 @@ impl Client {
         serde_json::from_value(v).map_err(|e| format!("credential: {e}"))
     }
 
+    /// In a person's codespace, the secrets of the agent whose session it is, which the engine opens
+    /// (`POST gateway.internal/agent-secrets/<session>`).
+    pub fn agents_secrets(&self, session: &str) -> Res<crate::secrets::OfAgent> {
+        let v = self
+            .post(&format!("/agent-secrets/{session}"), &serde_json::json!({}))
+            .map_err(|e| format!("its secrets couldn't be read: {e}"))?;
+        // Never with what it holds: only that it isn't of a known form.
+        serde_json::from_value(v)
+            .map_err(|_| "its secrets couldn't be read: an answer of no known form".into())
+    }
+
     /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
     /// this runner.
     pub fn opened(&self) -> Res<Option<crate::own_codespace::Opened>> {

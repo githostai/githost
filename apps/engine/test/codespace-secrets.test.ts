@@ -95,6 +95,56 @@ afterEach(() => {
   console.error = originals.error;
 });
 
+void describe("CodespaceSecrets.forAgent", () => {
+  const withLeft = (secrets: unknown[], left: unknown[]): Response =>
+    Response.json({ secrets, left, more: false, remoteControl: false });
+
+  void it("opens an agent's own, asked for by its session, and names what it isn't given with why", async () => {
+    const left = [
+      { name: "NPM_TOKEN", why: "held-back" },
+      { name: "ORG", why: "other-organization" },
+    ];
+    const one = await entry("DB_URL", "a101", "postgres://v", "user");
+    const wrong = { ...one, name: "MOVED" };
+    const { githost, asked } = githostWith(() =>
+      withLeft(
+        [one, wrong, { ...one, name: "NODE_EXTRA_CA_CERTS" }],
+        [...left, 7],
+      ),
+    );
+    assert.deepEqual(
+      await CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+      { secrets: { DB_URL: "postgres://v" }, left },
+    );
+    assert.deepEqual(asked, [
+      {
+        method: "POST",
+        path: "/api/runner/secrets",
+        owner: "101",
+        codespace: "runner-c",
+      },
+    ]);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0] ?? "", /MOVED NODE_EXTRA_CA_CERTS$/);
+    assert.ok(!logged.join("").includes("postgres://v"));
+  });
+
+  void it("fails rather than answer none: githost's refusal as it is, anything else to be tried again", async () => {
+    for (const [answer, status] of [
+      [() => Response.json({}, { status: 409 }), 409],
+      [() => Response.json({}, { status: 500 }), 503],
+      [() => new Response("not JSON"), 503],
+      [() => Promise.reject(new Error("away")), 503],
+    ] as const) {
+      const { githost } = githostWith(answer);
+      await assert.rejects(
+        CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+        { status, type: "secrets-unread" },
+      );
+    }
+  });
+});
+
 void describe("CodespaceSecrets.forStart", () => {
   void it("asks nothing and adds nothing without KEYS_PRIVATE_KEYS", async () => {
     const { githost, asked } = githostWith(() => answered([]));

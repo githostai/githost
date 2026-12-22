@@ -14,7 +14,11 @@
 // - A box that doesn't open, or one for no scope, is left out and named in the log. A list that can't be had
 //   starts the container without secrets: its programs then fail as they would without them, and nothing leaks.
 //
+// An agent working in a person's own codespace isn't what that machine was started for, so githostd asks for its
+// secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session.
+//
 // Subrequests: one, at a start.
+import { HttpError } from "@githost/lib/http-error";
 import { refusedInMachine, secretName } from "@githost/lib/secret-names";
 import { openBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
@@ -119,6 +123,101 @@ function entriesOf(answer: unknown): {
   return { entries, remoteControl: answer.remoteControl !== false };
 }
 
+/** Whether a secret of `name` can't go in as a variable, for its name or for Remote Control. */
+const kept = (name: string, remoteControl: boolean): boolean =>
+  refused(name) !== null ||
+  (remoteControl && NOT_UNDER_REMOTE_CONTROL.has(name));
+
+/** A plain secret's value; undefined for one that can't go in: no box, no scope, or one that doesn't open. */
+const opened = async (e: Entry, opens: string): Promise<string | undefined> =>
+  e.box === null || !SCOPE.test(e.scope)
+    ? undefined
+    : await openBox(opens, boxContext(e.scope, e.name), e.box);
+
+/** What an agent's session in a person's own codespace is given, as githostd asks for it (agent-egress.ts). */
+interface AgentsSecrets {
+  readonly secrets: Readonly<Record<string, string>>;
+  /** Chosen for it, and not given there: each with why, as api says it. */
+  readonly left: readonly { readonly name: string; readonly why: string }[];
+}
+
+/**
+ * The secrets of the agent whose session it is, in a person's own codespace. The codespace's githostd keeps them for
+ * that session alone. Throws as githost refused, or a 503 when it didn't answer: the agent's start fails then, as in
+ * a container of its own, since nothing would say they're missing.
+ */
+async function forAgent(
+  githost: AgentGithost.Githost,
+  of: AgentGithost.CodespaceOf,
+  session: string,
+  opens: string | undefined,
+): Promise<AgentsSecrets> {
+  if (opens === undefined || opens.trim() === "")
+    return { secrets: {}, left: [] };
+  const unread = (status: number, said: string): HttpError =>
+    new HttpError({
+      status,
+      type: "secrets-unread",
+      message: "its secrets couldn't be read: githost " + said,
+    });
+  let response: Response;
+  try {
+    response = await AgentGithost.callAs(
+      githost,
+      of,
+      "POST",
+      "/api/runner/secrets",
+      { session },
+    );
+  } catch {
+    throw unread(503, "didn't answer");
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw unread(
+      response.status >= 400 && response.status < 500 ? response.status : 503,
+      "answered " + String(response.status),
+    );
+  }
+  let answer: unknown;
+  let read: ReturnType<typeof entriesOf>;
+  try {
+    answer = await response.json();
+    read = entriesOf(answer);
+  } catch {
+    throw unread(503, "gave an answer of no known form");
+  }
+  const secrets: Record<string, string> = {};
+  const unopened: string[] = [];
+  for (const e of read.entries) {
+    const value =
+      e.standIn !== null || kept(e.name, read.remoteControl)
+        ? undefined
+        : await opened(e, opens);
+    if (value === undefined) unopened.push(e.name);
+    else secrets[e.name] = value;
+  }
+  if (unopened.length > 0)
+    console.log(
+      "codespace-secrets: left out of session " +
+        session +
+        " in " +
+        JSON.stringify(AgentGithost.saidOf(of)) +
+        ": " +
+        unopened.join(" "),
+    );
+  const left: { name: string; why: string }[] = [];
+  if (isRecord(answer) && Array.isArray(answer.left))
+    for (const l of answer.left)
+      if (
+        isRecord(l) &&
+        typeof l.name === "string" &&
+        typeof l.why === "string"
+      )
+        left.push({ name: l.name, why: l.why });
+  return { secrets, left };
+}
+
 /** The secrets of the start, opened. */
 async function forStart(
   githost: AgentGithost.Githost,
@@ -164,25 +263,17 @@ async function forStart(
     if (
       e.standIn !== null &&
       SCOPE.test(e.scope) &&
-      refused(e.name) === null &&
-      !(read.remoteControl && NOT_UNDER_REMOTE_CONTROL.has(e.name))
+      !kept(e.name, read.remoteControl)
     ) {
       held.push(e.standIn);
       // A machine holding a person's held-back secret holds a way to use it: it opens for that person alone.
       if (e.level === "user") userOf = Number(e.scope.slice(1));
       continue;
     }
-    if (
-      e.standIn !== null ||
-      e.box === null ||
-      !SCOPE.test(e.scope) ||
-      refused(e.name) !== null ||
-      (read.remoteControl && NOT_UNDER_REMOTE_CONTROL.has(e.name))
-    ) {
-      left.push(e.name);
-      continue;
-    }
-    const value = await openBox(opens, boxContext(e.scope, e.name), e.box);
+    const value =
+      e.standIn !== null || kept(e.name, read.remoteControl)
+        ? undefined
+        : await opened(e, opens);
     if (value === undefined) {
       left.push(e.name);
       continue;
@@ -263,12 +354,13 @@ function ofPerson(
   };
 }
 
-export type { StartSecrets };
+export type { AgentsSecrets, StartSecrets };
 export {
   NONE,
   NOT_UNDER_REMOTE_CONTROL,
   ofPerson,
   besides,
   boxContext,
+  forAgent,
   forStart,
 };
