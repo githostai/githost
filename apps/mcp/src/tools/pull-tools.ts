@@ -297,7 +297,7 @@ const pullRequest: Tool = {
   name: "pull_request",
   title: "A pull request",
   description:
-    "A pull request: title, body, state, head and base, mergeability and whose move it is, requested reviewers, the size of its diff, and what reviewers wrote: `reviews` (who, the verdict, their words) and `line_comments` (the file and line, what was said there, and whether it's resolved), both newest first, 20 of each. A `next` beside either means there are more: pass it back as `reviews_cursor` or `line_comments_cursor`, and the answer has that list's next page. Its conversation is `issue` with the same number. Reading it marks its notification read, if you have one.",
+    "A pull request: title, body, state, head and base, mergeability and whose move it is, requested reviewers, the size of its diff, and what reviewers wrote: `reviews` (who, the verdict, their words) and `line_comments` (the file and line, what was said there, and whether it's resolved), both newest first, 20 of each. A `next` beside either means there are more: pass it back as `reviews_cursor` or `line_comments_cursor`, and the answer has that list's next page. Its conversation is `issue` with the same number: when `comments` isn't 0, read that too, which marks its notification read, if you have one. With no comments, this does.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -335,6 +335,7 @@ const pullRequest: Tool = {
     const repoId = names.repo.id;
     // A page of one list reads that list alone.
     const first = reviewsFrom === undefined && linesFrom === undefined;
+    const asOf = Date.now();
     const [pull, reviews, threads] = await Promise.all([
       ctx.call("repo", (token) =>
         PullsClient.get(collab(ctx, token), repoId, number),
@@ -362,18 +363,22 @@ const pullRequest: Tool = {
       ...pullIds(pull),
       ...reviewIds(reviews?.items ?? [], threads?.items ?? []),
     ]);
-    await ctx.call(
-      "repo",
-      (token) =>
-        InboxClient.markSubjectsRead(
-          { InboxDomain: ctx.bindings.InboxDomain, token },
-          { accountId: ctx.principal.id },
-          {
-            subjects: [{ repoId, type: "PullRequest", number }],
-          },
-        ),
-      INBOX_PURPOSE,
-    );
+    // What its notification is about may be in the conversation, which this doesn't give, or newer than
+    // the page asked for: read there, or here with nothing said there.
+    if (first && pull.issue.comments === 0)
+      await ctx.call(
+        "repo",
+        (token) =>
+          InboxClient.markSubjectsRead(
+            { InboxDomain: ctx.bindings.InboxDomain, token },
+            { accountId: ctx.principal.id },
+            {
+              subjects: [{ repoId, type: "PullRequest", number }],
+              asOf,
+            },
+          ),
+        INBOX_PURPOSE,
+      );
     return toolResult(false, {
       ...pullView(pull, named, pageOf(ctx, names, number, true)),
       ...(reviews === undefined
