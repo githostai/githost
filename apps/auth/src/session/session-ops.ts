@@ -1427,12 +1427,18 @@ async function keptDays(
   return kept.days;
 }
 
-/** Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). */
+/**
+ * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
+ * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
+ */
 async function enqueueWake(
   access: RunnerAccess,
   session: Session.Val,
   by: Pick<Principal, "id" | "login">,
-  cut?: string,
+  {
+    asked,
+    cut,
+  }: { readonly asked: boolean; readonly cut?: string | undefined },
 ): Promise<void> {
   const { context } = access;
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
@@ -1454,9 +1460,7 @@ async function enqueueWake(
       },
       agentId: agent.accountId,
       ownerId: agent.ownerId,
-      ...(by.id === agent.accountId
-        ? {}
-        : { asked: { by: by.id, at: Date.now() } }),
+      ...(asked ? { asked: { by: by.id, at: Date.now() } } : {}),
     },
   );
   // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
@@ -1484,7 +1488,9 @@ async function wakeIfAsleep(
   const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
   if (spentAt !== null) return;
   try {
-    await enqueueWake(access, session, by);
+    await enqueueWake(access, session, by, {
+      asked: by.id !== access.context.entity.accountId,
+    });
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   }
@@ -1889,11 +1895,11 @@ async function startAs(
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     // Failed because its Claude Code kept crashing: started again where it stopped, with its memory,
     // as its page's Start it again does (githost#240).
     if (live !== undefined && Session.keptCrashing(live))
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
     // then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
@@ -1903,7 +1909,7 @@ async function startAs(
         resumes: null,
         asked: false,
       });
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     }
     if (
       live !== undefined &&
@@ -1915,7 +1921,7 @@ async function startAs(
       if (body.runner === null && now < movesAt(live)) {
         if (body.goal !== null || body.message !== null) throw waitsFirst(live);
         moveLater(context, live);
-        return { ...(await wakeHeld(access, live, by)), waits: "offline" };
+        return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
       }
       movesFrom = live;
     } else if (live !== undefined) throw busy();
@@ -2082,7 +2088,9 @@ async function startAs(
     },
     agentId: accountId,
     ownerId: agent.ownerId,
-    asked: { by: by.id, at: now },
+    // Only their own act lets an agent go on in a codespace they stopped: a hook's start, or githost
+    // starting it again in their name, waits there.
+    ...(was.asked ? { asked: { by: by.id, at: now } } : {}),
     ...(container === null
       ? {}
       : {
@@ -3322,8 +3330,9 @@ async function wakeHeld(
   access: Account.ContextAccess,
   live: Session.Val,
   by: Pick<Principal, "id" | "login">,
+  was: { readonly asked: boolean },
 ): Promise<Session.Started> {
-  await enqueueWake(access, live, by);
+  await enqueueWake(access, live, by, was);
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
     ...viewFor(access, woken),
@@ -4530,7 +4539,7 @@ async function wakeSession(
     if (moved !== undefined) return;
   }
   try {
-    await enqueueWake(access, live, by);
+    await enqueueWake(access, live, by, { asked: true });
   } catch (error) {
     throw refusalOf(error);
   }
@@ -6782,7 +6791,7 @@ async function wakeFromQueue(
       { context, rid: crypto.randomUUID() },
       live,
       { id: agent.accountId, login: agent.login },
-      cut,
+      { asked: false, cut },
     );
     return "woken";
   } catch (error) {
