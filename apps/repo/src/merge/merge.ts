@@ -235,6 +235,20 @@ interface UpdateBranch {
   readonly expected?: Repo.Oid | undefined;
 }
 
+/** A branch here brought up to a base branch in another repository of its network (forks/update-branch). */
+interface UpdateFromBase extends UpdateBranch {
+  readonly branch: string;
+  readonly base: { readonly repoId: number; readonly branch: string };
+}
+
+/** The pull's head is in a fork, which updates it: what to ask it for, as the same caller. */
+interface Elsewhere {
+  readonly elsewhere: {
+    readonly repoId: number;
+    readonly update: UpdateFromBase;
+  };
+}
+
 /** The head branch updated: its new tip, and how. */
 interface UpdatedBranch {
   readonly oid: Repo.Oid;
@@ -312,7 +326,9 @@ export type {
   RequiredCheck,
   AutoMergeEnable,
   MergeBox,
+  Elsewhere,
   UpdateBranch,
   UpdatedBranch,
+  UpdateFromBase,
 };
 export { MAX_CONFLICT_PATHS };

@@ -233,9 +233,9 @@ try {
   if ((await until(login, 60, () => printed() > 0)) === null)
     throw new Error("its first turn never ended");
   const ended = Date.now();
-  const done = await until(login, FOLLOWS_SECS, (w) => w === "Done for now");
+  const done = await until(login, FOLLOWS_SECS, (w) => w === "Resting");
   check(
-    `its turn over, it's Done for now (after ${String(done?.toFixed(1) ?? "more than " + String(FOLLOWS_SECS))} s)`,
+    `its turn over, it's Resting (after ${String(done?.toFixed(1) ?? "more than " + String(FOLLOWS_SECS))} s)`,
     done !== null,
   );
   check(
@@ -245,7 +245,7 @@ try {
   const calls = standIn.answers.length;
   check(
     `and stays so for ${String(WATCH_SECS)} s`,
-    (await until(login, WATCH_SECS, (w) => w !== "Done for now")) === null,
+    (await until(login, WATCH_SECS, (w) => w !== "Resting")) === null,
   );
   console.log(
     `${clock()}  calls to the model meanwhile: ${String(standIn.answers.length - calls)}`,
@@ -276,8 +276,8 @@ try {
     busy !== null,
   );
   await until(login, 60, () => printed() > 1);
-  const over = await until(login, FOLLOWS_SECS, (w) => w === "Done for now");
-  check("and Done for now once that's over", over !== null);
+  const over = await until(login, FOLLOWS_SECS, (w) => w === "Resting");
+  check("and Resting once that's over", over !== null);
 } catch (e) {
   failed = true;
   console.error(e);
