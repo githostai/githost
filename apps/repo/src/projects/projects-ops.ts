@@ -181,6 +181,8 @@ interface ProjectPorts {
     ownerId: number,
     teams: readonly Projects.TeamCollaborator[],
   ) => Promise<void>;
+  /** The directory's whole row and its teams, as the Project is now. */
+  readonly indexAll: (p: Listing) => Promise<void>;
   /** The directory forgets the Project. */
   readonly indexRelease: (id: number) => Promise<void>;
   /** The directory links or unlinks a repository. */
@@ -189,6 +191,15 @@ interface ProjectPorts {
     repoId: number,
     linked: boolean,
   ) => Promise<void>;
+}
+
+/** All the directory keeps of a Project: what its lists and its teams' pages show. */
+interface Listing {
+  readonly project: Projects.ProjectVal;
+  readonly items: number;
+  readonly fields: number;
+  readonly newest: StatusFacts;
+  readonly teams: readonly Projects.TeamCollaborator[];
 }
 
 /** Who asks: a principal by its claims, or no one (a signed-out reader). */
@@ -564,12 +575,118 @@ function stillChecking(
   return Projects.checkCursor(checks + 1, after);
 }
 
+/**
+ * How long the directory is given before the alarm tells it again: 2 seconds, then 8, 32 and so on as
+ * its tries fail, to 10 minutes, for as long as it takes. The first come quickly because a list may be
+ * showing what isn't so.
+ */
+const relistIn = (tries: number): number =>
+  Math.min(2_000 * 4 ** tries, 600_000);
+/** After this many failed tries (about 3 minutes), the log says a Project's lists have been behind. */
+const RELIST_LONG = 4;
+
+/** A telling under way, and whether another was under way in any of its time. */
+interface Telling {
+  alone: boolean;
+}
+
+/** The tellings under way in each Project, by the SqlStorage its Domain holds for its life. */
+const tellingBy = new WeakMap<SqlStorage, Set<Telling>>();
+
+/**
+ * Tell the directory what just changed here, by `send`: whether it took it. Called with no `await`
+ * since the change, so the mark that the directory is behind is written with the change itself. The
+ * mark goes once the directory has answered, unless another telling overlapped this one, since which of
+ * the two arrived last isn't known, or the directory was behind already: this one says only its own
+ * part, and only `whole` says all that was missed. A mark that's left is the alarm's to clear (relist), so a change that's
+ * saved is never answered as a failure because a list couldn't be told.
+ */
+async function tell(
+  sql: SqlStorage,
+  send: () => Promise<void>,
+  whole = false,
+): Promise<boolean> {
+  const under = tellingBy.get(sql) ?? new Set<Telling>();
+  tellingBy.set(sql, under);
+  const mine: Telling = { alone: under.size === 0 };
+  for (const other of under) other.alone = false;
+  under.add(mine);
+  try {
+    const at = Date.now() + relistIn(0);
+    const telling = whole
+      ? ProjectsSql.setRelisting(sql, at)
+      : ProjectsSql.setUnlisted(sql, at);
+    await send();
+    if (mine.alone && (whole || telling === 1))
+      ProjectsSql.setListed(sql, telling);
+    return true;
+  } catch (error) {
+    console.error(
+      "the directory wasn't told of a Project's change; its alarm tells it again:",
+      error,
+    );
+    return false;
+  } finally {
+    under.delete(mine);
+  }
+}
+
+/**
+ * The alarm set before a change is written, for an object lost while the directory is told: it may be
+ * long before a request comes to set one.
+ */
+async function alarmFirst(ctx: ProjectContext): Promise<void> {
+  const at = Date.now() + relistIn(0);
+  const set = await ctx.storage.getAlarm();
+  if (set === null || set > at) await ctx.storage.setAlarm(at);
+}
+
+/** When the alarm tells the directory again; null while the directory has what's here. */
+const relistNext = (sql: SqlStorage): number | null =>
+  ProjectsSql.selectUnlisted(sql)?.at ?? null;
+
+/**
+ * The directory told all it keeps of this Project, as it is now, when it may not have it and it's time
+ * (the object's alarm). 1 subrequest.
+ */
+async function relist(
+  sql: SqlStorage,
+  ports: Pick<ProjectPorts, "indexAll">,
+  now: number,
+): Promise<void> {
+  const behind = ProjectsSql.selectUnlisted(sql);
+  const project = ProjectsSql.selectProject(sql);
+  if (behind === undefined || behind.at > now || project === undefined) return;
+  const told = await tell(
+    sql,
+    () =>
+      ports.indexAll({
+        project,
+        items: ProjectsSql.countOpenItems(sql),
+        fields: ProjectsSql.countFields(sql),
+        newest: ProjectsSql.newestStatus(sql),
+        teams: ProjectsSql.selectTeamCollaborators(sql),
+      }),
+    true,
+  );
+  if (told) return;
+  const tries = behind.tries + 1;
+  ProjectsSql.setListFailed(sql, now + relistIn(tries));
+  if (tries >= RELIST_LONG)
+    console.error(
+      `the directory's row of Project ${String(project.id)} has been behind for ${String(tries)} tries, and may show what it no longer says`,
+    );
+}
+
 /** The directory's counts, as the Project holds them now (after an item or a field comes or goes). */
 async function recount(ctx: ProjectContext): Promise<void> {
-  await ctx.ports.indexCounts(projectOf(ctx).id, {
-    items: ProjectsSql.countOpenItems(ctx.sql),
-    fields: ProjectsSql.countFields(ctx.sql),
-  });
+  const { id } = projectOf(ctx);
+  await tell(ctx.sql, () =>
+    ctx.ports.indexCounts(id, {
+      items: ProjectsSql.countOpenItems(ctx.sql),
+      fields: ProjectsSql.countFields(ctx.sql),
+    }),
+  );
 }
 
 /**
@@ -1013,7 +1130,7 @@ function checkTitle(title: string): string {
 async function patch(
   ctx: ProjectContext,
   p: Projects.ProjectPatch,
-): Promise<Projects.ProjectVal> {
+): Promise<Projects.ProjectSaved> {
   const onlyState =
     p.title === null &&
     p.shortDescription === null &&
@@ -1056,9 +1173,10 @@ async function patch(
           : null,
     updatedAt: ctx.now,
   };
+  await alarmFirst(ctx);
   ProjectsSql.updateProject(ctx.sql, next, ctx.now);
-  await ctx.ports.indexSet(next);
-  return next;
+  const listed = await tell(ctx.sql, () => ctx.ports.indexSet(next));
+  return { ...next, listed };
 }
 
 /**
@@ -2248,7 +2366,6 @@ async function contentChanged(
       ctx.storage.transactionSync(() => {
         ProjectsSql.takeBack(ctx.sql, item);
       });
-    // What was kept goes once it's counted, so a count that fails is made when it's told again.
     await recount(ctx);
     ProjectsSql.dropDeleted(ctx.sql, repoId, number, kept.deletedAt);
   }
@@ -2329,7 +2446,6 @@ async function contentDeleted(
     if (told.purged)
       ProjectsSql.dropDeleted(ctx.sql, repoId, number, deletedAt);
   });
-  // Each time it's told, so one that failed here is counted when it's told again.
   await recount(ctx);
 }
 
@@ -2605,12 +2721,12 @@ function archiveSoon(sql: SqlStorage, now: number): void {
  * An item someone restored stays until the filter stops matching it; matched again after that, it goes.
  * A filter that no longer applies whole (its field deleted since) archives nothing. A person it names
  * matches by account, so a card whose copy has their old login goes too (githost#679). The
- * directory for those accounts: 1 subrequest, when the filter names people; its counts: 1, when it
- * archived any.
+ * directory for those accounts: 1 subrequest, when the filter names people. Its counts are told by
+ * the same alarm (relist), when it archived any.
  */
 async function archiveDue(
   sql: SqlStorage,
-  ports: Pick<ProjectPorts, "indexCounts" | "accounts">,
+  ports: Pick<ProjectPorts, "accounts">,
   now: number,
 ): Promise<void> {
   const due = archiveNext(sql);
@@ -2666,10 +2782,7 @@ async function archiveDue(
   );
   if (pass.length === 0) return;
   ProjectsSql.touchProject(sql, now);
-  await ports.indexCounts(project.id, {
-    items: ProjectsSql.countOpenItems(sql),
-    fields: ProjectsSql.countFields(sql),
-  });
+  ProjectsSql.setUnlisted(sql, now);
 }
 
 /**
@@ -4163,6 +4276,7 @@ async function updateTeamCollaborators(
     ctx,
     ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
   );
+  await alarmFirst(ctx);
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
@@ -4171,7 +4285,9 @@ async function updateTeamCollaborators(
     },
   );
   const teams = ProjectsSql.selectTeamCollaborators(ctx.sql);
-  await ctx.ports.teamsTold(project.id, project.ownerId, teams);
+  await tell(ctx.sql, () =>
+    ctx.ports.teamsTold(project.id, project.ownerId, teams),
+  );
   return {
     ...framed(ctx),
     collaborators: collaboratorsBut(ctx, gone),
@@ -5267,10 +5383,9 @@ function checkStatusUpdate(
 /** A status update written: the Project touched, and the directory told the newest as it is now (1). */
 async function statusWritten(ctx: ProjectContext): Promise<void> {
   ProjectsSql.touchProject(ctx.sql, ctx.now);
-  await ctx.ports.indexStatus(
-    projectOf(ctx).id,
-    ProjectsSql.newestStatus(ctx.sql),
-    ctx.now,
+  const { id } = projectOf(ctx);
+  await tell(ctx.sql, () =>
+    ctx.ports.indexStatus(id, ProjectsSql.newestStatus(ctx.sql), ctx.now),
   );
 }
 
@@ -5339,6 +5454,7 @@ async function deleteStatusUpdate(
 }
 
 export type {
+  Listing,
   ProjectCaller,
   ProjectContext,
   ProjectPorts,
@@ -5362,6 +5478,8 @@ async function checkOwners(
 
 export {
   refusal,
+  relist,
+  relistNext,
   checkOwners,
   updateTeamCollaborators,
   grid,
