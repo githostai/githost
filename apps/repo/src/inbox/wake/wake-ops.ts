@@ -526,6 +526,8 @@ function checkWake(
     lost = row.tries >= WAKE_TRIES && due < soonest;
   }
   const tries = row.tries + 1;
+  const again =
+    tries < WAKE_TRIES ? at + REWAKE_MS * 2 ** (tries - 1) : undefined;
   // Only the newest line's time is kept: one key, however many lines have come.
   const kept = said.filter((k) => k !== GAVE_UP && !k.startsWith(NEWEST));
   const newest = Math.max(w.newest, newestSaid(said));
@@ -546,12 +548,11 @@ function checkWake(
       ...(w.asked === undefined ? {} : { asked: w.asked }),
       reasons: w.reasons,
       newest: w.newest,
+      ...(again === undefined ? {} : { again }),
       at,
     },
     before: row,
-    next:
-      at +
-      (tries < WAKE_TRIES ? REWAKE_MS * 2 ** (tries - 1) : GAVE_UP_AFTER_MS),
+    next: again ?? at + GAVE_UP_AFTER_MS,
   };
 }
 

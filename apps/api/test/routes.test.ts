@@ -3780,6 +3780,31 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
+    route: "/api/v3/user/:account_id",
+    name: "a person, an organization and an agent by id, as by name",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      const auth = "Bearer " + w.accounts.admin.token;
+      for (const login of ["mona", "acceptance", "mona%2Fscout"]) {
+        const named = await call(w, "GET", "/api/v3/users/" + login, { auth });
+        const { id } = named.body as { id: number };
+        const r = await call(w, "GET", "/api/v3/user/" + String(id), { auth });
+        expect(r.status, login).toBe(200);
+        expect(r.body, login).toEqual(named.body);
+      }
+      for (const none of ["999999999", "0", "12x"])
+        expect(
+          (await call(w, "GET", "/api/v3/user/" + none, { auth })).status,
+          none,
+        ).toBe(404);
+      w.sent.length = 0;
+      await call(w, "GET", "/api/v3/user/101", { auth });
+      return w;
+    },
+  },
+  {
+    method: "GET",
     route: "/api/events",
     name: "one actor's events in one repository, from a cursor",
     exact: false,
@@ -5998,6 +6023,7 @@ describe("each route's subrequest bound", () => {
       "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
       "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
       "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,
+      "/api/v3/user/:account_id": CALLER + Users.BOUNDS.getUserById,
       // auth's app at the person's account, the person from the directory (apps-ops.ts).
       "/api/v3/apps/:slug": CALLER + 2,
       "/api/v3/users/:agent/reach": CALLER + Reach.BOUNDS.getReach,

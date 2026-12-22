@@ -48,6 +48,11 @@ export interface AgentState {
    */
   readonly limited?: true;
   /**
+   * githost couldn't start it, for a cause that may pass, and tries again by itself at `until` (githost#815): there's
+   * nothing to press meanwhile.
+   */
+  readonly trying?: true;
+  /**
    * It waits for its computer, offline since `since`, and starts somewhere else at `movesAt` if it may; null:
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
@@ -283,10 +288,10 @@ const AGAINST: Readonly<
 
 const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/**
- * Why a session that's waiting for a place isn't working yet (`AgentSession.queued`), a sentence without its
- * full stop, as the header's card and its session's page both say it.
- */
+/** Of a message to an agent githost is going to try again to start. */
+export const TRYING_READS =
+  "Not read yet. The agent reads this once githost has started it.";
+
 /**
  * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
  * one (the "On" card, the stream), so they agree.
@@ -308,6 +313,7 @@ export function notHeard(st: AgentState): string {
     return "Not read yet: nothing is taking its messages.";
   if (st.limited === true)
     return "Not read yet. It reads this when it carries on.";
+  if (st.trying === true) return TRYING_READS;
   // Held before it could start: on no step yet, though its session is the live one.
   if (st.held !== undefined)
     return st.held.didnt
@@ -530,7 +536,13 @@ export function agentState(f: AgentStateFacts): AgentState {
               label: "Waiting",
               limited: true as const,
             }
-          : AGAINST[against.next]),
+          : Ending.isTrying(against)
+            ? {
+                state: "asleep" as const,
+                label: "Waiting",
+                trying: true as const,
+              }
+            : AGAINST[against.next]),
         at: compact.since,
         live: true,
         by: null,
@@ -600,6 +612,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     endedWhy: newest.endedWhy,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     exhausted: false,
     by: newest.endedBy,
     place: newest.place,

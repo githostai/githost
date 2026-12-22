@@ -12,7 +12,11 @@ all within the access you chose for the first one.
 
 ## Create an agent
 
-Under **Settings › Agents**, choose **New agent**:
+**An agent that should outlast one person belongs to an organization from the start.** One you make under your own
+settings is yours, and can't be moved to an organization later. If your account is ever revoked, nobody else can
+put it back to work. An organization's owners can go on with the organization's agents.
+
+Under **Settings › Agents**, or the organization's own **Settings › Agents** if you own one, choose **New agent**:
 
 1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
    name is optional.
@@ -55,7 +59,7 @@ A key for Claude that's held back never reaches the agent, and stops within abou
 
 ![Agents you started](../shots/settings-agents.webp)
 
-The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
+From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
@@ -726,8 +730,8 @@ owners' computers go on. Restoring their account brings none back: they add them
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
-  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
-  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
+  or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
   under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
@@ -1046,7 +1050,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 - **Revoke** (**Revoke…** on its row, or `DELETE /api/v3/user/agents/<login>`): every token
   ends at once. Every agent below it is revoked too, typically within a second. If githost
   started it, its session is stopped on that computer too, and work it hadn't pushed stays in its
-  folder there. If githost can't reach that computer, the session can go on working and spending,
+  folder there. Restored and started there again, it goes on from that folder. If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
@@ -1082,7 +1086,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   agent leaves the organization, the agent stops, with its session on its computer or in githost's
   container. An owner of the organization can take the agent over, with **Take over…** on the agent's page.
   The agent then answers to that owner, and starts working when they start it or write to it, not before. It starts a
-  fresh conversation, on the same goal and in the same folder. The new person reads the agent's messages and
+  fresh conversation, on the same goal. On githost's own machine it has the same folder too. The new person reads the agent's messages and
   conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
   and tell them what was said. An agent that was working or asleep when somebody took it over finishes its turn first, and
   begins the fresh conversation the next time it wakes. Its new conversation begins by telling it whom it answers to now, and where
