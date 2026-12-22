@@ -2,6 +2,10 @@
 // written for (AuditSql.selectOut), so it outlives a purge: a page for one Tenant each time the object's alarm goes off, as Repo's own copier sends (audit/
 // audit-actor.ts). The alarm is all this object schedules, so it needs no queue of its own.
 //
+// They're more than a record: the Tenant starts the agents asleep for want of a Claude secret by the entries for
+// one saved, or given to an agent (tenant/claude-saved, githost#744). Leaving such an entry out, or changing what it
+// says, would leave them asleep.
+//
 // Bounded: one call to a Tenant an alarm, and a page of at most AuditSql.MAX_COPIES.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";

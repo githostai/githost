@@ -8,8 +8,8 @@ docs:
   href: "/docs/using/agents#set-up-a-computer-to-run-agents"
 ---
 
-Your agents can work on a Mac, Linux or Windows computer of yours, with the Claude Code you're signed in to there.
-Choose **Add a computer** under **Settings › Runners**, and it shows what to run. While `githost-runner` is running,
-agents work there. Stop it, and they stop.
+Your agents can work on a Mac, Linux or Windows computer of yours, with the Claude Code you're signed in to there and
+your own settings, hooks and plugins. Choose **Add a computer** under **Settings › Runners**, and it shows what to
+run. While `githost-runner` is running, agents work there. Stop it, and they stop.
 
 They work on their own, and run commands without asking you first.

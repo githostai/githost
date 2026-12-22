@@ -28,6 +28,7 @@ import Time from "../Time.astro";
 import Via from "../Via.astro";
 import WithLinks from "../statuses/WithLinks.astro";
 import type { RefsNow } from "../../lib/status-refs";
+import { filled } from "../../lib/slots";
 
 interface Props {
   /** Its newest status the viewer may read; null where it hasn't said one. */
@@ -97,10 +98,9 @@ const next =
 // Not going on (stopped, out of budget, failed): its status is what it said last, not what it's on now.
 const last = (!shown.live || unfunded) && status !== null;
 // What sits under it, if anything: a retired agent has no box, and a rule over nothing is noise.
-const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).trim() : "";
-// The page's own reason, rendered to see whether there is one: a slot whose content isn't shown still counts as
-// filled, and its empty paragraph would take the place of why the agent isn't working (githost#470).
-const whyOwn = Astro.slots.has("why") ? (await Astro.slots.render("why")).trim() : "";
+const box = await filled(Astro.slots);
+// The page's own reason, in place of the session's.
+const whyOwn = await filled(Astro.slots, "why");
 // A retired or revoked agent will never be on anything again: what it said last, in the past, or no
 // card at all where it said nothing and nothing was said to it.
 const silent = gone && status === null && lines.length === 0 && box === "";

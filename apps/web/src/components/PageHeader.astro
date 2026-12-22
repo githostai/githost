@@ -10,6 +10,7 @@
  * </PageHeader>
  */
 import TitleText from "./TitleText.astro";
+import { filled } from "../lib/slots";
 
 interface Props {
   title: string;
@@ -29,10 +30,8 @@ interface Props {
   id?: string;
 }
 const { title, description, mono = false, named = false, wordActions = false, id, code = false } = Astro.props;
-// Rendered to see whether there's anything in them: a slot whose content isn't shown still counts as
-// filled, and the empty row holds its place under a title that isn't shown (an archived repository's lists).
-const filled = async (slot: string) => (Astro.slots.has(slot) ? (await Astro.slots.render(slot)).trim() : "");
-const [actions, more] = [await filled("actions"), await filled("description")];
+// An empty row holds its place under a title that isn't shown (an archived repository's lists).
+const [actions, more] = [await filled(Astro.slots, "actions"), await filled(Astro.slots, "description")];
 ---
 <div class:list={["page-header", { "word-actions": wordActions }]}>
   <div class="page-header-title">

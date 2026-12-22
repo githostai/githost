@@ -93,6 +93,14 @@ void test("a comment's excerpt reads as words, whole or cut short", () => {
     excerpt("## Walked\n\n> it was **wrong**\n\nNow _right_, ***really***."),
     "Walked it was wrong Now right, really.",
   );
+  assert.equal(
+    excerpt(
+      "I ran both.\n\n| Case | Now |\n|---|---|\n| One | passes |\n\nDone.",
+    ),
+    "I ran both. (table) Done.",
+  );
+  assert.equal(excerpt("I ran both.\n\n| Failure…"), "I ran both. (table)…");
+  assert.equal(excerpt("either a | b"), "either a | b");
   // A name's underscores, a lone star and a list in brackets are what was written.
   assert.equal(
     excerpt("`merge_commit_sha` and head_repo_id, 2 * 3 * 4, [x] done"),
