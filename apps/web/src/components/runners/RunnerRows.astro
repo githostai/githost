@@ -7,7 +7,8 @@ import Icon from "../Icon.astro";
 import Label from "../Label.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
-import { RUNNER_KIND, runnerState, type Runner } from "../../lib/sessions";
+import { runnerState } from "../../lib/runner-state";
+import { RUNNER_KIND, type Runner } from "../../lib/sessions";
 
 interface Props {
   runners: Runner[];
