@@ -99,10 +99,16 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     unavailable: { v: "default", icon: "stop", word: "Not available" },
   },
   // A runner, by what somebody can do with it: standing by means an agent started there runs. Full is calm:
-  // the next one waits its turn. The API keeps GitHub's words, online and offline.
+  // the next one waits its turn. With no Claude Code sign-in found there, agents most likely can't work, so it isn't
+  // green: its own page says what to do. The API keeps GitHub's words, online and offline.
   runner: {
     online: { v: "success", icon: "dot-fill", word: "Standing by" },
     full: { v: "default", icon: "dot-fill", word: "Full" },
+    "no-sign-in": {
+      v: "attention",
+      icon: "alert",
+      word: "No Claude sign-in found",
+    },
     offline: { v: "default", icon: "dot-fill", word: "Offline" },
   },
   // A codespace of a person's own, by its standing (lib/codespace-words.ts). Awake and able to work is

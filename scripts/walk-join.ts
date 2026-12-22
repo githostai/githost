@@ -163,6 +163,37 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: NAME }).first().click();
   await page.waitForLoadState("load");
   await four("runner");
+  // It reports with nobody signed in to Claude Code there: not green, and what to do about it.
+  const reported = await fetch(new URL("/api/runner/report", base), {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${String(got["token"])}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      sessions: [],
+      folders: [],
+      disk_free: 120e9,
+      budgets: true,
+      claude_signed_in: false,
+      conditions: [
+        "Couldn't find a Claude Code sign-in on this computer: if agents don't work here, run `claude auth login` there",
+      ],
+    }),
+  });
+  check("its report is taken", reported.ok, reported.status);
+  await page.reload();
+  await says("its page says so first", /Status No Claude sign-in found/i);
+  check(
+    "what to run reads as code",
+    (await page.locator(".rv-says code").innerText()) === "claude auth login",
+  );
+  await four("runner-signed-out");
+  const its = page.url();
+  await open("/settings/runners");
+  await says("so does the list", /No Claude sign-in found/i);
+  await four("runners-signed-out");
+  await page.goto(its);
   await page.getByRole("link", { name: /^Remove computer/ }).click();
   await page.waitForLoadState("load");
   await four("runner-remove");
