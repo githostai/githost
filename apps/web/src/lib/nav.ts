@@ -548,7 +548,7 @@ export function userSettingsNav(
     },
     {
       key: "runners",
-      label: "Runners",
+      label: "Computers",
       icon: "device-desktop",
       href: settingsPath("runners"),
       enabled: viewer.human !== false,

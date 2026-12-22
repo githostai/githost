@@ -1,4 +1,4 @@
-// Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
+// Adding a computer with a code, as Settings → Computers makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
 // takes these from a person signed in themselves (here) or on their own full-access token (the API, or a
 // browser it opened; neither is shown the words, so its yes brings them typed), and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").

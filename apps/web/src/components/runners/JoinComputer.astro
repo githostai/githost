@@ -188,7 +188,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
     )}
     {(refused || gone) && (
       <form method="post" action={list} class="set-foot">
-        <Button href={list}>Back to Runners</Button>
+        <Button href={list}>{yours ? "Back to Computers" : "Back to Runners"}</Button>
         <Button type="submit" name="action" value="join" variant="primary">Make a new code</Button>
       </form>
     )}

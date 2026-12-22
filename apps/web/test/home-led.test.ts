@@ -308,7 +308,7 @@ void test("those waiting for the viewer's answer come first, the longest waiting
   );
 });
 
-void test("one waiting for the viewer carries what it waits for, its machine's names too, and nobody else's ask (githost#157)", () => {
+void test("one waiting for the viewer carries what it waits for, its machine's names too; anyone else's held start is said and isn't work, and nobody else's question is (githost#157, #763)", () => {
   const ask = (account: number) => ({
     account,
     at: 30,
@@ -321,7 +321,28 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
   const led = ledOf(
     [
       {
-        agents: [row(1, 10, { asks: ask(7) }), row(2, 20, { asks: ask(8) })],
+        agents: [
+          row(1, 10, { asks: ask(7) }),
+          row(2, 20, {
+            run: { ...row(2, 20).run, state: "starting" },
+            asks: {
+              ...ask(8),
+              on: "computer",
+              thing: "offline",
+              machine: "laptop",
+              machineName: "laptop",
+            },
+          }),
+          row(3, 5, {
+            asks: {
+              ...ask(8),
+              on: "message",
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
+          }),
+        ],
         more: false,
         quiet: 0,
       },
@@ -343,7 +364,25 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
           machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
         },
       ],
-      [2, null],
+      [3, null],
+      [
+        2,
+        {
+          id: 8,
+          since: 30,
+          on: "computer",
+          repoId: null,
+          thing: "offline",
+          machine: { name: "laptop", displayName: "laptop" },
+        },
+      ],
+    ],
+  );
+  assert.deepEqual(
+    led.agents.slice(1).map((a) => [a.asksYou, a.working]),
+    [
+      [null, true],
+      [null, false],
     ],
   );
 });
