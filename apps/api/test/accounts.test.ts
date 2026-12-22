@@ -2,10 +2,14 @@
 // claims each call carries and what only api adds (201, 204, 401 before any Domain). What each
 // answers is @githost/rest's, tested there.
 import { describe, expect, it } from "vitest";
-import { claimAt, fakeWorld } from "./fakes.ts";
+import { claimAt, type FakeWorld, fakeWorld } from "./fakes.ts";
 import { askedOfRepo, call } from "./http.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { planLimitResponse } from "../src/rest/rest-http.ts";
+
+/** What the Tenants were sent, past who may know of the repository, which is asked first (rest/silent-http.ts). */
+const changesOf = (w: FakeWorld) =>
+  w.sent.filter((s) => s.to === "tenant" && s.path !== "/projects/standing");
 
 describe("REST v3 repository and account writes", () => {
   it("refuses people named on a create, which it can't add, rather than dropping them", async () => {
@@ -129,11 +133,7 @@ describe("REST v3 repository and account writes", () => {
       { auth, body: { permission: "push" } },
     );
     expect(twoSegments.status).toBe(204);
-    expect(
-      w.sent
-        .filter((s) => s.to === "tenant")
-        .map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(changesOf(w).map((s) => s.method + " " + s.path)).toEqual([
       "PUT /reach/access/501/101",
       "POST /reach/invitations",
       "PUT /reach/access/501/" + String(2 ** 40 + 1025),
@@ -169,7 +169,7 @@ describe("REST v3 repository and account writes", () => {
       { auth },
     );
     expect([removed.status, removed.body]).toEqual([204, null]);
-    const tenant = w.sent.filter((s) => s.to === "tenant");
+    const tenant = changesOf(w);
     expect(tenant.map((s) => s.method + " " + s.path)).toEqual([
       "PUT /reach/access/501/101",
       "PUT /reach/access/501/101",
@@ -443,7 +443,7 @@ describe("an unknown login names no private repository", () => {
         status,
         status,
       ]);
-      expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
+      expect(changesOf(w)).toEqual([]);
     }
   });
 });
