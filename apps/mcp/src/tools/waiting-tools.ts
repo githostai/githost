@@ -74,7 +74,8 @@ const readyFor = (ctx: ToolContext): Promise<ReadyShape> =>
           READS_PURPOSE,
         ),
       accountId: ctx.principal.id,
-      names: (ids) => namesOf({ directory: ctx.directory }, [], ids),
+      names: (ids, repoIds) =>
+        namesOf({ directory: ctx.directory }, repoIds, ids),
     },
     {},
   );

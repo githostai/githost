@@ -15,7 +15,7 @@
 //
 // Calls: the Inbox's GET /ready, then the merged reads' readable for the page's repositories (≤ 20,
 // within MAX_READABLE), none when no ask names one, beside the names of the caller and of whoever
-// asked or mentioned them, none when nobody did (3).
+// asked or mentioned them and of the repositories they're invited to, none when there's nobody and none (3).
 
 import { passageFor, subjectLinks } from "@githost/github-shapes/notifications";
 import { iso } from "@githost/github-shapes/time";
@@ -169,8 +169,13 @@ export interface ReadyPort {
   readonly readable: (ids: readonly number[]) => Promise<ReadableAnswer>;
   /** The caller. */
   readonly accountId: number;
-  /** Accounts' logins, to say who asked and quote the words that mention the caller. Undefined where a front shows neither. */
-  readonly names: ((ids: readonly number[]) => Promise<Names>) | undefined;
+  /**
+   * Accounts' logins, to say who asked and quote the words that mention the caller, and the names of
+   * repositories the caller is invited to, for the page that asks. Undefined where a front shows none of it.
+   */
+  readonly names:
+    | ((ids: readonly number[], repoIds: readonly number[]) => Promise<Names>)
+    | undefined;
 }
 
 /** Which of `ids` the caller reads now: one merged read, or none for none. */
@@ -202,7 +207,7 @@ export async function listReady(
       ready: (asked) => inboxReady(deps.inbox, { accountId }, asked),
       readable: (ids) => readable(deps.reads, { names: [], ids }),
       accountId,
-      names: (ids) => namesOf(deps, [], ids),
+      names: (ids, repoIds) => namesOf(deps, repoIds, ids),
     },
     q,
   );
@@ -235,10 +240,15 @@ export async function readyThrough(
       ...a.mentions.map((m) => m.by),
     ]),
   );
+  const invitedTo = answer.groups.flatMap((g) =>
+    g.kind === "invitation" && g.repoId !== null ? [g.repoId] : [],
+  );
   const [{ found, unread }, names] = await Promise.all([
     readableAmong(port, ids),
     // The caller's own login picks the passage that mentions them: asked only when somebody is to be named.
-    people.length === 0 ? undefined : port.names?.([port.accountId, ...people]),
+    people.length === 0 && invitedTo.length === 0
+      ? undefined
+      : port.names?.([port.accountId, ...people], invitedTo),
   ]);
   const said: Said = {
     reader: names?.accounts.get(port.accountId)?.login,
@@ -259,6 +269,9 @@ export async function readyThrough(
     if (r === undefined) {
       const invited = g.kind === "invitation";
       if (!invited && !unread.has(g.repoId)) return [];
+      // The caller can't read it yet, so it isn't given as a repository; its name is only for the page that asks.
+      const to = invited ? names?.repos.get(g.repoId) : undefined;
+      const invitedName = to === undefined ? null : to.owner + "/" + to.name;
       return [
         {
           kind: g.kind,
@@ -267,7 +280,7 @@ export async function readyThrough(
             askShape(
               origin,
               invited ? { ...a, mentions: [] } : hidden(origin, a),
-              null,
+              invitedName,
               said,
             ),
           ),

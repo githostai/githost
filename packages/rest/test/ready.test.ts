@@ -38,6 +38,11 @@ void describe("listReady", () => {
       ],
     );
     assert.equal(ready.more, true);
+    // It opens the page that asks her, though she can't read the repository yet (#388).
+    assert.equal(
+      ready.groups[3]?.asks[0]?.subject.html_url,
+      ORIGIN + "/hubber/secret/invitations",
+    );
     assert.deepEqual(ready.groups[4]?.asks[0]?.subject, {
       title: "",
       type: "Issue",
