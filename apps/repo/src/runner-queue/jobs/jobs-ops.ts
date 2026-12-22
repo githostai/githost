@@ -771,7 +771,9 @@ function finish(
         }),
       );
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
-      ForgetActor.queueForget(context, result.ok, now);
+      // The container was the agent's alone, and goes with it. A codespace is its person's.
+      if (context.entity.kind === "container")
+        ForgetActor.queueForget(context, result.ok, now);
       break;
   }
   JobsSql.pruneDone(sql, j.seq);
