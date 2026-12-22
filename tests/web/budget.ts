@@ -145,7 +145,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
   "[owner]/[repo]/history.astro": 6, // a thing's kept versions (githost#416): the repository (2), its versions (1) and the people who made them (1), plus the shell's fixed calls; a restore or a delete is the repository (2) and the write (1) before a redirect
   "[owner]/[repo]/invitations.astro": 6, // the caller's pending repository invitations (one call); answering is one more, then a redirect
-  "[owner]/[repo]/search.astro": 10, // the repository (2), and a code or commit search (1 a repository it names, 5 at most) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
+  "[owner]/[repo]/search.astro": 12, // the repository (2), and a code or commit search (1 a repository it names, 5 at most, and 2 for an owner's list) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
   // +1 pending invitations, to those who manage access. A refused add or change (an old tab's, 409;
   // an organization's own agent, 422) spends its directory lookup and its Tenant call, then draws the
   // page again with what was typed: 12 at most, the same for any repository.
@@ -220,8 +220,8 @@ export const CEILINGS: Record<string, number> = {
   // call away first.
   "index.astro": 21, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,
-  "new/program.astro": 22, // opened, 6 to 10: the shell's 2, a proposal (1), whom it may belong to, where it could run (2), whether the lead's name is free (1), a repository they have (3); the press's first part adds up to 9 (lib/account/start-program.ts: the repository, its files and the issue, each written down), and one after a lost answer looks that one up instead
-  "new/program/[id].astro": 16, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2). The press's second part, before there's a lead to read: the press (1), the lead and its record (2, or 6 when an earlier answer was lost and it's looked up), where it runs and, for a lead an earlier press made or one not given its role as it was made, its access (1 or 2), an earlier session (1, on a press after one that made the lead), the session and its record (2)
+  "new/program.astro": 14, // the shell's 2, a proposal (1), whom it may belong to and where it could run (4), whether the lead's name is free (1), a repository they have (3) or whether a new one's name is free (1), and the press (1): what it makes is auth's, from its own queue
+  "new/program/[id].astro": 11, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
@@ -330,7 +330,7 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
   "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
-  "codespaces/[name].astro": 5, // its codespace (1), and while it isn't running its repository's name (2), with the shell's 2
+  "codespaces/[name].astro": 7, // its codespace (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
   "codespaces/terminals.astro": 5,

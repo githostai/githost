@@ -953,7 +953,59 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // A start pressed whose hold another request has taken by the time the first thing it made is written down.
+  // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
+  // yet, 2 its repository made, 3 stopped on a protected branch, 4 stopped on the lead's name.
+  const start = /^\/proposals\/([1-4])\1{31}$/.exec(path);
+  if (method === "GET" && start !== null) {
+    const which = Number(start[1]);
+    const had = which === 3;
+    const why =
+      which === 3
+        ? "The files couldn't be added to ada/field-guide, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here."
+        : "There's an agent named ada/lead already. Give this one another name.";
+    return json(
+      JSON.stringify({
+        id: path.split("/")[2],
+        words:
+          "I want a field guide to our valley's birds.\nMy walking group is mostly over seventy, so large type.",
+        understood: null,
+        repository: null,
+        lead: null,
+        budget: null,
+        client: null,
+        version: 2,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+        plan: {
+          words:
+            "I want a field guide to our valley's birds.\nMy walking group is mostly over seventy, so large type.",
+          understood: null,
+          repository: {
+            ownerId: 101,
+            owner: "ada",
+            name: had ? "field-guide" : "valley-birds",
+            visibility: "private",
+            repoId: had ? 7 : null,
+          },
+          files: [
+            "AGENTS.md",
+            "roles/program-lead.md",
+            "roles/worker.md",
+            "roles/project-lead.md",
+          ],
+          lead: "lead",
+          budget: 20_000_000,
+          place: { place: "githost", runner: null },
+        },
+        pressedAt: Date.now(),
+        made: which === 2 || which === 4 ? { repoId: 8, commit: "none" } : {},
+        stopped: which < 3 ? null : { at: which === 3 ? "files" : "lead", why },
+        doneAt: null,
+        state: which < 3 ? "starting" : "stopped",
+      }),
+    );
+  }
+  // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
     const plan: unknown =
@@ -962,28 +1014,21 @@ async function runnerRoutes(
         : null;
     return json(
       JSON.stringify({
-        hold: "held",
-        proposal: {
-          ...(typeof plan === "object" ? plan : {}),
-          id: path.split("/")[2],
-          client: null,
-          version: 1,
-          createdAt: Date.now(),
-          expiresAt: Date.now() + 86_400_000,
-          plan,
-          pressedAt: Date.now(),
-          made: {},
-          doneAt: null,
-          state: "starting",
-        },
+        ...(typeof plan === "object" ? plan : {}),
+        id: path.split("/")[2],
+        client: null,
+        version: 1,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+        plan,
+        pressedAt: Date.now(),
+        made: {},
+        stopped: null,
+        doneAt: null,
+        state: "starting",
       }),
     );
   }
-  if (method === "POST" && /^\/proposals\/[0-9a-f]{32}\/made$/.test(path))
-    return json(
-      JSON.stringify({ type: "not-held", message: "Another request has it" }),
-      409,
-    );
   // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")

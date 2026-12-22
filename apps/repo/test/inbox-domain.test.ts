@@ -5525,9 +5525,13 @@ describe("the agents' channel and the wake", () => {
     await closed;
     await until(async () => (await openSockets(name)) === 0);
     // Closing that channel isn't the agent having listened until now, so there's no quiet minute.
-    await deliver(name, delivery(1, { event: "z1" }));
+    const news = delivery(1, { event: "z1" });
+    await deliver(name, news);
     await settle(name, 35_000);
-    expect(fake.wakes).toMatchObject([{ kind: "wake", agentId: A.agent }]);
+    // With when it happened, so a session that gave up on it isn't woken for it again (#240).
+    expect(fake.wakes).toMatchObject([
+      { kind: "wake", agentId: A.agent, newest: news.at },
+    ]);
   });
 
   it("wakes a session that sleeps again without listening on the backoff, never at once", async () => {

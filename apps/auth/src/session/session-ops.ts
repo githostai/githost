@@ -19,6 +19,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import { causeOfWire, causeRow, isCause } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
@@ -234,6 +235,25 @@ function parseStartBody(body: unknown): Session.StartBody {
   };
 }
 
+/** POST /session/program's body; `pressOf` reads the press's act, by the person it acts for. */
+function parseProgramStart(
+  body: unknown,
+  pressOf: (cause: unknown) => Audit.Cause,
+): Session.ProgramStart {
+  if (!Session.isRecord(body)) throw invalid("Expected an object");
+  const { id, login } = body;
+  if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id))
+    throw invalid("id: the start's id");
+  if (typeof login !== "string" || login === "")
+    throw invalid("login: whoever pressed Start");
+  const goal = parseGoal(body.goal);
+  const message = parseMessage(body.message);
+  const role = parseRole(body.role);
+  if (goal === null || message === null || role === null)
+    throw invalid("goal, message and role: what the lead starts on");
+  return { id, login, goal, message, role, cause: pressOf(body.cause) };
+}
+
 /** PUT /session/model's body, and a start's: each a harness's word, null, or left out. */
 function parseModelBody(body: unknown): Session.ModelBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
@@ -300,6 +320,8 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     throw invalid("count: a number of lines");
   if (body.asked !== undefined && !Inbound.isWakeAsked(body.asked))
     throw invalid("asked: {by, at}");
+  if (body.newest !== undefined && !isTime(body.newest))
+    throw invalid("newest: a time");
   if (!isTime(body.at)) throw invalid("at: a time");
   return {
     authors,
@@ -307,6 +329,7 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     also: body.also,
     count: body.count,
     asked: body.asked,
+    newest: body.newest,
     at: body.at,
   };
 }
@@ -2826,6 +2849,72 @@ async function startByAssign(
       );
   }
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
+}
+
+/**
+ * POST /session/program: a program's lead started for `person`, who pressed Start (proposal-steps.ts), as a start
+ * by hand would be judged: they could start it themselves, it isn't suspended, and it has budget left. What it
+ * answered is kept by the start's id, so a try whose answer was lost is answered the same session, live or
+ * over, and never begins a second.
+ */
+async function startByProgram(
+  access: Account.ContextAccess,
+  person: number,
+  m: Session.ProgramStart,
+  now: number,
+): Promise<{ readonly session: string }> {
+  const { context } = access;
+  const { sql, entity } = context;
+  const key = "program:" + m.id;
+  const had = SessionSql.selectModStart(sql, entity.accountId, key);
+  if (had !== undefined && had.session !== null)
+    return { session: had.session };
+  const [by] = await StopOps.standingsOf(access, [
+    { id: person, kind: "user", login: m.login },
+  ]);
+  if (by === null || by === undefined)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "You can't start " + entity.login,
+    });
+  const mark = StopOps.markOf(context);
+  if (mark !== undefined) throw suspended(mark);
+  const body: Session.StartBody = {
+    // Where it runs was just chosen for it.
+    runner: null,
+    goal: m.goal,
+    message: m.message,
+    role: m.role,
+    fresh: false,
+    resume: false,
+  };
+  const start = await startKey(by, body);
+  // Begun, and the invocation died before it was kept.
+  const again = startedAgain(access, start);
+  const { id } =
+    again ??
+    (await startAs(
+      access,
+      by,
+      body,
+      {
+        budget: await BudgetSpendOps.standing(context, access.rid),
+        limit: undefined,
+        asked: true,
+      },
+      null,
+      now,
+      start,
+      { owner: null },
+    ));
+  SessionSql.insertModStart(
+    sql,
+    entity.accountId,
+    { key, session: id, why: null },
+    Date.now(),
+  );
+  return { session: id };
 }
 
 /**
@@ -6830,15 +6919,22 @@ async function sessionMoved(
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
+    // Whether or not the move wrote its row, as one with a new native id does.
     if (
-      after === undefined &&
       !notRenewed &&
       session.state === "asleep" &&
       body.state === "asleep" &&
       body.why !== null
     ) {
-      SessionSql.clearWoken(context.sql, ref);
-      if (body.why !== session.wakeRefused || cause !== session.stopCause) {
+      SessionSql.clearWoken(
+        context.sql,
+        ref,
+        needsNews({ ...session, wakeRefused: body.why, stopCause: cause }),
+      );
+      if (
+        after === undefined &&
+        (body.why !== session.wakeRefused || cause !== session.stopCause)
+      ) {
         SessionSql.setWakeRefused(context.sql, ref, body.why, cause);
         caught.resaid = true;
       }
@@ -7091,11 +7187,35 @@ function pluginHeard(
   recompact(context);
 }
 
+/** Whether an asleep session was given what waited and never took it (causes.ts needsNews). */
+function needsNews(asleep: Session.Val): boolean {
+  const ending = Ending.endingOf({
+    state: "asleep",
+    endedWhy: null,
+    wakeRefused: asleep.wakeRefused,
+    waitsUntil: asleep.waitsUntil,
+    exhausted: false,
+    by: null,
+    cause: asleep.stopCause,
+  });
+  return ending !== null && causeRow(ending.cause).needsNews === true;
+}
+
+/**
+ * Whether an asleep session gave up on all that waits, whose newest came at `newest`: its Inbox offers
+ * that again as it sleeps, and waking for it would start it over and over.
+ */
+const triedAlready = (live: Session.Val, newest: number | undefined): boolean =>
+  live.state === "asleep" &&
+  newest !== undefined &&
+  newest <= live.since &&
+  needsNews(live);
+
 /**
  * POST /session/wake-check (the wake consumer, auth `inbox/wake` for this agent): something addressed
  * to the agent waits; does it wake, and where does its session run? Whoever caused it, an asleep
- * session wakes, unless the budget it spends from is spent or it's asleep on its owner's Claude
- * limit. What's addressed to it is its Inbox's to say, after its mutes and its grant.
+ * session wakes, unless the budget it spends from is spent, it's asleep on its owner's Claude
+ * limit, or it never took what waits and nothing newer has come (triedAlready). What's addressed to it is its Inbox's to say, after its mutes and its grant.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
  * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
  * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
@@ -7132,6 +7252,7 @@ async function wakeCheck(
     now < live.waitsUntil
   )
     return { wake: false, why: "waiting" };
+  if (triedAlready(live, body.newest)) return { wake: false, why: "tried" };
   // Asleep on a computer that's gone: it starts elsewhere if it may, and is woken there otherwise.
   if (lostAsleep(live) !== undefined) {
     const asked = body.asked;
@@ -8356,6 +8477,7 @@ export {
   stopCodespace,
   tellPrepare,
   startByAssign,
+  startByProgram,
   startByMod,
   compactOf,
   currentSession,
@@ -8372,6 +8494,7 @@ export {
   parseRoleBody,
   parseStopBody,
   parseStartBody,
+  parseProgramStart,
   parseUndoBody,
   parseWakeCheckBody,
   putListed,

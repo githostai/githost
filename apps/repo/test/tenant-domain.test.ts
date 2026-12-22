@@ -18,7 +18,11 @@ import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
 import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads as directoryReads } from "@githost/directory/d1";
 import type {
@@ -414,7 +418,14 @@ async function buildWorld(): Promise<void> {
   // AGENT_GRANT, personRepo.
   await deliver(t101, { kind: "account", id: A.person }, [
     created("person", "User", null),
-    { type: "account/plan", seq: 2, at: 0, accountId: A.person, limits },
+    {
+      type: "account/plan",
+      seq: 2,
+      at: 0,
+      accountId: A.person,
+      assigned: "free",
+      limits,
+    },
   ]);
   await deliver(t101, { kind: "account", id: A.agent }, [
     created("agent", "Bot", A.person),
@@ -2419,6 +2430,63 @@ describe("usage notices", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await noticesQueued()).toEqual([]);
+  });
+
+  it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
+    const stub = () => env.TenantDomain.getByName(t());
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql.exec("DELETE FROM limits RETURNING id").toArray(),
+    );
+    await evictDurableObject(stub());
+    expect(await ok(t(), "GET", "/usage", repoSvc("usage"))).toMatchObject({
+      limits: {
+        unlimited: false,
+        plan: "open",
+        label: "Open",
+        repoCount: 100_000,
+      },
+    });
+  });
+
+  it("refuses in the numbers and the name its account has now, whatever it kept", async () => {
+    const stub = () => env.TenantDomain.getByName(t());
+    // As it was left by code that never named the account, under numbers PLANS has since raised.
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql
+        .exec(
+          "UPDATE limits SET label = '', account = '', page = '', storage_bytes = 1, ci_seconds = 1 RETURNING id",
+        )
+        .toArray(),
+    );
+    await evictDurableObject(stub());
+    const reserve = (bytes: number): Promise<Response> =>
+      call(t(), "POST", "/usage/reserve", repoSvc("admit"), {
+        repoId: REPOS.personRepo,
+        bytes,
+        use: "push",
+      });
+    const held = await reserve(1_000);
+    expect(held.status).toBe(200);
+    await held.text();
+    const said = async (): Promise<unknown> => {
+      const refused = await reserve(2_000_000_000);
+      expect(refused.status).toBe(403);
+      return refused.json();
+    };
+    const page = "http://127.0.0.1:8787/settings/billing";
+    expect(await said()).toMatchObject({
+      planLimit: { account: "mona", plan: "free", included: 1e9, page },
+    });
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/renamed",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        login: "mona-lisa",
+      },
+    ]);
+    expect(await said()).toMatchObject({ planLimit: { account: "mona-lisa" } });
   });
 
   it("lets a push that only deletes through past the storage limit, and no other", async () => {
@@ -6546,13 +6614,14 @@ describe("the repositories a person names as they make an agent (githost#648)", 
     on: Account,
     repos: readonly number[],
     agentId: number | null,
+    making = agentId !== null,
   ) =>
     call(
       org(),
       "POST",
       "/reach/named",
       { kind: "service", iss: "auth", purpose: "named", for: null, on },
-      { repos, role: "write", agentId },
+      { repos, role: "write", agentId, making },
     );
   const refusedOf = async (res: Response): Promise<unknown> => {
     expect(res.status).toBe(200);
@@ -6621,9 +6690,9 @@ describe("the repositories a person names as they make an agent (githost#648)", 
     expect(await row(A.agent)).toEqual([]);
   });
 
-  it("names the person making the agent as who gave it its role, so they aren't told of their own act (githost#729)", async () => {
-    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent));
-    const told = await runInDurableObject(
+  /** Who hears of the agent's new role, and whose act each line says it was. */
+  const toldOf = () =>
+    runInDurableObject(
       env.TenantDomain.getByName(org()),
       (instance: TenantDomain, state: DurableObjectState) => {
         const context = instance.context;
@@ -6644,7 +6713,16 @@ describe("the repositories a person names as they make an agent (githost#648)", 
           });
       },
     );
-    expect(told).toEqual([{ by: A.person, to: [A.agent] }]);
+
+  it("names the person naming it as who gave it its role, so they aren't told of their own act (githost#729)", async () => {
+    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent, false));
+    expect(await toldOf()).toEqual([{ by: A.person, to: [A.agent] }]);
+  });
+
+  it("tells an agent nothing of the roles it's made with: they'd wake one that never began (#240)", async () => {
+    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent));
+    expect(await row(A.agent)).toEqual([{ role: "write", giver: null }]);
+    expect(await toldOf()).toEqual([]);
   });
 
   it("gives them to that person's own agent as an administrator's grant, and nothing where they aren't one", async () => {
@@ -6670,7 +6748,12 @@ describe("the repositories a person names as they make an agent (githost#648)", 
   });
 
   it("is auth's alone to ask, on a person's seal", async () => {
-    const body = { repos: [REPOS.orgRepo], role: "write", agentId: A.agent };
+    const body = {
+      repos: [REPOS.orgRepo],
+      role: "write",
+      agentId: A.agent,
+      making: true,
+    };
     for (const caller of [
       as("person"),
       {
@@ -6951,7 +7034,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         for: null,
         on: "member",
       },
-      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT, making: true },
     );
     expect(await named.json()).toEqual({
       refused: [{ repoId: REPOS.orgRepo, why: "not-admin" }],
@@ -6972,7 +7055,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         for: null,
         on: "member",
       },
-      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT, making: true },
     );
     expect(await named.json()).toEqual({ refused: [], open: [] });
     expect(await row(BROUGHT)).toEqual([
@@ -7029,7 +7112,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         for: null,
         on: "member",
       },
-      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT, making: true },
     );
     expect(await named.json()).toEqual({
       refused: [{ repoId: REPOS.orgRepo, why: "removed" }],
@@ -7131,7 +7214,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
           for: null,
           on: "member",
         },
-        { repos: [REPOS.orgRepo], role: "write", agentId },
+        { repos: [REPOS.orgRepo], role: "write", agentId, making: true },
       );
 
     it("ends what writers brought to a private repository at once, and the queue removes it as following from the no", async () => {
@@ -21318,9 +21401,18 @@ describe("blocks (githost/githost#363)", () => {
     await grantByInvitation(mine(), REPOS.personRepo, "member", {
       role: "write",
     });
-    expect(
-      await said(await call(mine(), "PUT", blocks(A.member), as("person"))),
-    ).toEqual([422, "has-standing"]);
+    // Which repository, so a page can lead to where the role is taken away.
+    const held = await call(mine(), "PUT", blocks(A.member), as("person"));
+    const refusal: {
+      type: string;
+      errors: { resource: string; field: string }[];
+    } = await held.json();
+    expect([held.status, refusal.type, refusal.errors[0]?.resource]).toEqual([
+      422,
+      "has-standing",
+      "Repository",
+    ]);
+    expect(refusal.errors[0]?.field).toMatch(/./);
     // stranger was invited to the organization, and hasn't accepted.
     const pending = async () =>
       runInDurableObject(

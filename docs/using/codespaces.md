@@ -6,9 +6,9 @@ order: 71
 
 # Codespaces
 
-A codespace is a dev container in the cloud with Claude Code in it, signed in as you, where your agents work.
-You make it, and only you can open it: not an organization's owners, not the site's administrators, and not
-an agent through githost.
+A codespace is a computer of yours in the cloud: a dev container with Claude Code installed, where your agents can
+work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it:
+not an organization's owners, not the site's administrators, and not an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
@@ -78,6 +78,13 @@ A codespace sleeps after 30 quiet minutes. Everything on its disk is there when 
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
 
+## Your agents beside you
+
+A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
+top. Each works in a folder of its own, apart from your files. Choose one to open its place:
+its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
+next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:
@@ -114,7 +121,8 @@ codespace on a public repository.
 list, your codespace on that repository stops opening for you. That happens at once if you lose the
 repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
 shows it as **Access ended**, with nothing that would open it. What you hadn't pushed is saved to the
-repository, for its owners, on a branch under `ended/<your login>/`, and the page names it. Work in a clone githost
+repository, for its owners, on a branch under `ended/<your login>/`, and the page names it: commits on every branch,
+changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
 says which. Given access again within 7 days, you find it as you left it. After that it's deleted. If the save
 fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.

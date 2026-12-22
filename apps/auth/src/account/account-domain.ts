@@ -75,6 +75,7 @@ import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
 import * as PortSql from "../port/port-sql.ts";
+import * as ProposalLead from "../proposal/proposal-lead.ts";
 import * as ProposalOps from "../proposal/proposal-ops.ts";
 import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -426,6 +427,8 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "GET /tokens/:tokenId/line":
+        return CredentialDomain.getTokenLine(access, params["tokenId"] ?? "");
       case "POST /tokens/:tokenId/runners":
         return await CredentialDomain.postTokenRunner(
           access,
@@ -719,12 +722,11 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
-      case "POST /proposals/:id/made":
+      case "POST /proposals/lead":
         return AccountOps.json(
-          ProposalOps.made(
+          await ProposalLead.makeLead(
             access,
-            params["id"] ?? "",
-            ProposalOps.parseMade(await AccountOps.readJson(request)),
+            await AccountOps.readJson(request),
             Date.now(),
           ),
         );
@@ -838,6 +840,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMod(access, request);
       case "POST /session/assign":
         return await SessionDomain.postAssign(access, request);
+      case "POST /session/program":
+        return await SessionDomain.postProgram(access, request);
       case "GET /session/ends":
         return SessionDomain.getEnds(access);
       case "POST /session/limited":

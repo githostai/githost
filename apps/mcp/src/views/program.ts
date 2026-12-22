@@ -1,5 +1,5 @@
 // The propose_program view: what they asked for, what Start would make and the most it can spend, and
-// one button to githost's page, where they press it. The view starts nothing, and says so.
+// one button to its page on githost, where they can change it and start it. The view starts nothing itself.
 import { connect, type Bridge, type ToolResult } from "./bridge.ts";
 import { el, link, said, say, text } from "./view-kit.ts";
 
@@ -8,6 +8,7 @@ const root = document.getElementById("app");
 const TITLE: Record<string, string> = {
   open: "Ready for you to start",
   starting: "Starting",
+  stopped: "Stopped partway",
   started: "Started",
   expired: "This has run out",
 };
@@ -15,7 +16,14 @@ const TITLE: Record<string, string> = {
 const GO: Record<string, string> = {
   open: "Look it over and start",
   starting: "See how far it got",
+  stopped: "Put it right and go on",
   started: "See how it's going",
+};
+
+/** Whose Claude it would use, started from the chat. */
+const CLAUDE: Record<string, string> = {
+  plan: "On your Claude plan",
+  "api-key": "Billed to the API key you keep on githost",
 };
 
 const usd = (v: unknown): string => {
@@ -67,6 +75,8 @@ function show(host: Bridge, r: ToolResult): void {
       "for it and every agent it starts",
     ),
   );
+  const claude = CLAUDE[text(s.claude)];
+  if (claude !== undefined) facts.append(...fact("Claude", claude));
   parts.push(facts);
   const go = GO[state];
   if (go !== undefined) parts.push(link(host, go, text(s.page), "btn pg-go"));
@@ -75,7 +85,7 @@ function show(host: Bridge, r: ToolResult): void {
       el(
         "p",
         "muted small",
-        "Nothing is made until you press Start on githost. You can change any of it there.",
+        "Nothing is made until you start it. You can change any of it on githost first.",
       ),
     );
   root.replaceChildren(...parts);

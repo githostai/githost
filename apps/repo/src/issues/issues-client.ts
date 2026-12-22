@@ -133,6 +133,18 @@ async function openIssue(
   ).json<Issues.Val>();
 }
 
+/** The same from a program's start, on S(auth, program): one its person opened `since` with these words is answered again. */
+async function openIssueOnce(
+  access: CollabAccess,
+  repoId: number,
+  create: Issues.Create & Mentions,
+  since: number,
+): Promise<Issues.Val> {
+  return (
+    await callRepo(access, repoId, "POST", "/issues", { ...create, since })
+  ).json<Issues.Val>();
+}
+
 /** `GET /issues/:n`. */
 async function getIssue(
   access: CollabAccess,
@@ -1288,6 +1300,7 @@ export {
   listReactions,
   react,
   pickedUp,
+  openIssueOnce as openOnce,
   unreact,
   listLabels,
   pickLabels,

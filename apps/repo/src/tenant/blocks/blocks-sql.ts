@@ -38,14 +38,17 @@ function selectOne(sql: SqlStorage, accountId: number): Blocks.Val | undefined {
  * three or four for each, which nearly doubled a deep agent's check.
  */
 function anyBlocked(sql: SqlStorage, ids: readonly number[]): boolean {
+  // One row, the first, where anybody is blocked at all; its own statement, so the lookups after it are by key alone.
+  if (sql.exec("SELECT 1 FROM blocks LIMIT 1").toArray().length === 0)
+    return false;
   return (
     sql
       .exec<{ readonly any: number }>(
-        "SELECT EXISTS (SELECT 1 FROM blocks) AND (" +
+        "SELECT " +
           ids
             .map(() => "EXISTS (SELECT 1 FROM blocks WHERE blocked_id = ?)")
             .join(" OR ") +
-          ") AS any",
+          " AS any",
         ...ids,
       )
       .one().any === 1

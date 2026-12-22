@@ -8,13 +8,11 @@ import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import Body from "../../../components/collab/Body.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { PROGRAM_ROLES } from "../../../lib/account/program-roles";
-import { finishStart, startedPage, tellLead } from "../../../lib/account/program-started";
-import type { StartedAt } from "../../../lib/account/start-program";
+import { goOn, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
 import { amountWords } from "../../../lib/amounts";
 import { agentPath, issuePath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
-import { startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
+import { anotherName, startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -30,14 +28,16 @@ const { proposal, now } = read;
 const plan = proposal.plan!;
 
 let unsent: { readonly text: string; readonly why: string } | null = null;
-let stopped: { readonly why: string; readonly at: StartedAt } | null = null;
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
-// The press's second part: Start's own form, sent on here by its first part (a 307), or "Go on" below.
+// Go on, where it stopped.
+let cannot: string | null = null;
+const typed = form === null ? null : String(form.get("name") ?? "").trim();
 if (form !== null && form.get("action") === "start") {
-  if (now !== null) return Astro.redirect(here, 303);
-  const outcome = await finishStart(services, viewer, { ...proposal, plan }, PROGRAM_ROLES);
-  if (outcome.kind !== "stopped") return Astro.redirect(here, 303);
-  stopped = { why: outcome.why, at: outcome.at };
+  if (proposal.state === "stopped") {
+    const next = renamed(plan, proposal.stopped?.at, typed ?? "");
+    cannot = typeof next === "string" ? next : await goOn(services, viewer, { ...proposal, plan: next });
+  }
+  if (cannot === null) return Astro.redirect(here, 303);
   Astro.response.status = 422;
 } else if (form !== null && now !== null) {
   const text = String(form.get("body") ?? "").trim();
@@ -61,38 +61,57 @@ const understood = now?.remarks[0]?.by === "lead" ? now.remarks[0] : undefined;
 const after = now === null ? [] : understood === undefined ? now.remarks : now.remarks.slice(1);
 const lastIsLead = now !== null && now.remarks.at(-1)?.by === "lead";
 const stands = now !== null && (now.is === "failed" || now.is === "ended" || now.is === "spent" || now.is === "unread");
-// It asks for itself until the lead has said something back, and no longer.
-const moving = now === null || (!stands && !lastIsLead);
+const stopped = proposal.stopped;
+// It asks for itself until the start stops or the lead has said something back, and no longer.
+const moving = now === null ? stopped === null : !stands && !lastIsLead;
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
-// A stop pressing again can't get past, such as a lead's name another agent has: it's changed on the form, not here.
-const fixedOnForm = stopped !== null && stopped.at !== "form";
-// Nothing beside the main column yet (the words are all in the title, and there's no lead to name): it takes the width.
-const sideless = whole === title && now === null;
+// A name that's taken is changed here, beside the button that goes on, and comes filled with another: the same one
+// would only stop it again.
+const naming =
+  stopped?.at === "lead" && proposal.made.agentId === undefined ? { label: "Your lead's name", free: anotherName(lead, plan.repository.name), max: 39 }
+  : stopped?.at === "name" && proposal.made.repoId === undefined ? { label: "The repository's name", free: `${plan.repository.name.slice(0, 98)}-2`, max: 100 }
+  : null;
+// One the start hasn't made yet has no page to open.
+const there = proposal.made.repoId !== undefined || plan.repository.repoId !== null;
+const progress =
+  proposal.made.agentId !== undefined ? "Your lead is made, and is being started."
+  : proposal.made.repoId !== undefined ? (plan.repository.repoId === null ? `${full} is made. Your lead is next.` : `${full} has its files. Your lead is next.`)
+  : stopped !== null ? null
+  : plan.repository.repoId === null ? `${full} is being made.` : `Files are being added to ${full}.`;
 ---
 <Layout title={title}>
   <div class="fm" data-live-page data-live={moving ? "" : undefined}>
     <PageHeader title={title}>
-      <Fragment slot="description"><a href={repoPath(full)}>{full}</a></Fragment>
+      <Fragment slot="description">{there ? <a href={repoPath(full)}>{full}</a> : full}</Fragment>
     </PageHeader>
     {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
 
-    <div class:list={["fm-cols", sideless && "fm-cols-one"]}>
+    <div class="fm-cols">
     <div class="fm-main">
     <div data-live-part="lead" class="fm-parts" aria-live="polite">
       {now === null ? (
         <section class="set-sheet"><div class="set-body">
           <h2>Setting it up</h2>
-          <p>{proposal.made.agentId !== undefined ? "Your lead is made, and is being started." : proposal.made.repoId !== undefined ? `${full} is made. Your lead is next.` : `${full} is being made.`}</p>
-          {stopped !== null && <Flash variant="danger" title="It stopped partway." focus>{stopped.why}</Flash>}
-          {fixedOnForm ? (
-            <div class="fm-go-on">
-              <p class="hint">Change it where you started, then press Start. It goes on from here and makes nothing twice.</p>
-              <Button href={startProgramPath(id)} variant="primary">{stopped?.at === "lead" ? "Rename your lead" : "Change it"}</Button>
-            </div>
-          ) : (
+          {progress !== null && <p>{progress}</p>}
+          {stopped !== null && (
+            <Flash variant="danger" title={progress === null ? "It stopped before anything was made." : "It stopped partway."} focus>{cannot ?? stopped.why}</Flash>
+          )}
+          {stopped?.at === "files" && (
+            <p>
+              They're {plan.files.map((f, i) => <>{i === 0 ? "" : i === plan.files.length - 1 ? " and " : ", "}<code>{f}</code></>)}: what you asked for, and how its agents work.
+              {" "}<a href={`${repoPath(full)}/settings/branches`}>Open its branch settings</a>.
+            </p>
+          )}
+          {stopped !== null && (
             <form method="post" action={here} class="fm-go-on">
-              <p class="hint">{stopped !== null ? "Press Go on to try again." : "If this doesn't move in a minute or two, press Go on."} It goes on from here and makes nothing twice.</p>
-              <Button type="submit" name="action" value="start" variant={stopped !== null ? "primary" : "default"}>Go on</Button>
+              {naming !== null && (
+                <div class="field">
+                  <label for="fm-name">{naming.label}</label>
+                  <input id="fm-name" name="name" type="text" value={typed ?? naming.free} maxlength={naming.max} required autocomplete="off" autocapitalize="none" spellcheck="false" />
+                </div>
+              )}
+              <p class="hint">It goes on from here and makes nothing twice. You can also <a href={startProgramPath(id)}>change how it starts</a>.</p>
+              <Button type="submit" name="action" value="start" variant="primary">Go on</Button>
             </form>
           )}
         </div></section>
@@ -142,7 +161,14 @@ const sideless = whole === title && now === null;
     </div>
     <div class="fm-side">
       {whole !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{whole}</p></div></section>}
-    {now !== null && (
+    {now === null ? (
+      <div class="fm-end">
+        {stopped === null
+          ? <p><strong>You can close this.</strong> It goes on by itself, and it's here when you come back.</p>
+          : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
+        <p class="hint">{stopped?.at === "lead" ? "Your lead" : `Your lead ${proposal.made.agentId === undefined ? "will be" : "is"} ${plan.repository.owner}/${lead}. It`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
+      </div>
+    ) : (
       <div class="fm-end">
         <p><strong>You can close this.</strong> Your lead keeps going. What it says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
         <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
@@ -190,7 +216,6 @@ const sideless = whole === title && now === null;
   .fm, .fm-main, .fm-side { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   .fm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
   @media (max-width: 63.24rem) { .fm-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
-  .fm-cols-one { grid-template-columns: minmax(0, 1fr); }
   .fm h2 { margin: 0; font-size: var(--text-md); }
   .fm p { margin: 0; }
   .fm-asked { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -201,5 +226,6 @@ const sideless = whole === title && now === null;
   .fm-you { background: var(--bg-subtle); }
   .fm textarea { width: 100%; field-sizing: content; min-height: 3.5rem; }
   .fm-why { color: var(--fg-danger); font-size: var(--text-sm); }
+  .fm-go-on { display: grid; justify-items: start; gap: var(--space-parts); }
   .fm-end { display: grid; gap: var(--space-inline); }
 </style>
