@@ -1,6 +1,7 @@
 // Issues and pull requests in GitHub's v3 shapes (docs/api/pulls.md, "Issues and pull requests"), as
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ReachMark } from "./reach";
+import type { AgentWaits } from "@githost/lib/causes";
 import type { Kind, Me, RepoDetail } from "./api";
 import { agentNamed } from "./format";
 import type * as Issues from "@githost/repo/issues";
@@ -16,8 +17,8 @@ export interface User {
    * `placeholder`). Its bylines read "imported", never as an agent that worked here. Absent otherwise.
    */
   imported?: true | undefined;
-  /** An agent someone has stopped: it reads nothing until it's started again. Absent otherwise. */
-  stopped?: true | undefined;
+  /** Why an agent reads nothing now: it's stopped, retired or revoked. Absent otherwise. */
+  waits?: AgentWaits | undefined;
   /** No account answers to this name (a file names someone githost doesn't know, or "ghost"): it has
    *  no page, so it's never a link. Absent otherwise. */
   nobody?: true | undefined;
@@ -288,8 +289,8 @@ export interface Mentioned {
   agent: string;
   at: string | null;
   session: string | null;
-  /** Someone has stopped it: it reads this when it's started again (githost#200). */
-  stopped?: true | undefined;
+  /** Why it won't read this now: it's stopped, retired or revoked (githost#200). */
+  waits?: AgentWaits | undefined;
 }
 /**
  * The mentions of `c` that `me` may see heard, as the API shows them (rest issues.ts mentionedFor):

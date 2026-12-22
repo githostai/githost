@@ -111,6 +111,60 @@ export async function carryOn({
     );
   });
 
+  // The agent the older version made: what it may do is agreed between its own Account, its home Tenant, its
+  // Inbox and the repository.
+  const its = token("hal/bot-b");
+  const { docs } = manifest.issues?.["upa"] ?? {};
+  const { full = "", git: path = "" } = manifest.repos["upa"] ?? {};
+  for (const [name, args] of [
+    ["whoami", {}],
+    ["issue", { repo: full, number: docs }],
+    ["comment", { repo: full, number: docs, markdown: "On it." }],
+  ] as const)
+    await step(`an older agent calls ${name}`, async () => {
+      const r = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${its}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const text = await r.text();
+      if (
+        !r.ok ||
+        !text.includes('"result"') ||
+        text.includes('"isError":true')
+      )
+        throw new Error(`${String(r.status)} ${text.slice(0, 300)}`);
+    });
+  await step("an older agent pushes a branch", async () => {
+    const dir = join(work, "upa");
+    mkdirSync(work, { recursive: true });
+    const url = new URL(`${base}/${path}.git`);
+    url.username = "x-access-token";
+    url.password = its;
+    const git = (...args: string[]): void => {
+      execFileSync("git", args, { cwd: work, stdio: "pipe" });
+    };
+    git("clone", "-q", url.href, dir);
+    git("-C", dir, "push", "-q", "origin", "HEAD:refs/heads/by-an-older-agent");
+    same(
+      "its branch",
+      field(
+        await call(its, "GET", `${upa}/branches/by-an-older-agent`),
+        "name",
+      ),
+      "by-an-older-agent",
+    );
+  });
+
   await step("an issue opened, labeled, answered and closed", async () => {
     const [milestone] = manifest.milestones?.["upa"] ?? [];
     const made = await call(ada, "POST", `${upa}/issues`, {
