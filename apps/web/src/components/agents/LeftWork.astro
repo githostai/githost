@@ -47,9 +47,9 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
           ) : (
             <>
               <div class="left-what">
-                <p class="left-title">{title}{size !== null && <span class="left-size">{" "}{size}</span>}</p>
+                {loose && size !== null ? <p class="left-title">{size}</p> : <p class="left-title">{title}{size !== null && <span class="left-size">{" "}{size}</span>}</p>}
                 {lines.length > 0 && <p class="left-says">{lines.join(" ")}</p>}
-                {l.goesAt !== null && <p class="left-says">githost deletes it on <Time at={l.goesAt} format="date" />.</p>}
+                {l.goesAt !== null && <p class="left-says">githost deletes {l.folder === NO_REPOSITORY && l.files !== 1 ? "them" : "it"} on <Time at={l.goesAt} format="date" />.</p>}
               </div>
               {l.may && (
                 <div class="left-acts">
