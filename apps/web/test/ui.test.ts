@@ -7135,6 +7135,18 @@ void describe("server rendering", () => {
     const itsStopped = await getAs("/agents/stopped", AGENT_SESSION);
     assert.match(itsStopped, /No agent has stopped/);
     assert.doesNotMatch(itsStopped, /Only those who answer|ledger-bot|helper/);
+    // The one she just restarted says it's starting, with nothing to press, while its old row is still listed;
+    // two minutes on, the row speaks for itself again.
+    const stoppedRow = (page: string): string =>
+      rowOf(page, "/agents/ada/ledger-bot");
+    const restarted = (at: number) =>
+      getAs(`/agents/stopped?done=x&again=ada%2Fledger-bot&at=${at}`, SESSION);
+    const justNow = stoppedRow(await restarted(Date.now()));
+    assert.match(justNow, />Starting</);
+    assert.doesNotMatch(justNow, /Restart ledger-bot/);
+    const later = stoppedRow(await restarted(Date.now() - 3 * 60_000));
+    assert.doesNotMatch(later, />Starting</);
+    assert.match(later, /Restart ledger-bot/);
     // An organization she isn't in is nobody's: 404. (Her own, acceptance, is the one the API hides:
     // ACCEPTANCE_ORG.)
     const org = await fetch(`${base}/agents?org=nobody-here`, {
