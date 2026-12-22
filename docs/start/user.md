@@ -105,7 +105,7 @@ At the top: who opened it, for whom, and from which session; **Next** says in a 
 pull request needs. Read the change under **Files changed**, comment on a line, or **review** it:
 
 - **Approve**: ready to merge as it is.
-- **Request changes**: something for the agent to change. Merging waits for its next push.
+- **Request changes**: something for the agent to change. Where the branch's rule requires reviews, merging waits for its next push.
 - **Ask** someone else to review it, and they decide in your place.
 
 Approve, then choose **Merge into main**. Your approval of your own agent's work counts, since your

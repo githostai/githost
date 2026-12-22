@@ -25,6 +25,7 @@ import {
   standsOf,
   toldSince,
   waitsOn,
+  wrapsUp,
   type LeadIs,
   type Stands,
 } from "../program-stands";
@@ -35,7 +36,12 @@ import {
   shownOf,
 } from "../start-program";
 import { endedWords, shownState } from "../sessions";
-import { questionOf, questionWords, restingSince } from "./agent-state";
+import {
+  questionOf,
+  questionWords,
+  restingSince,
+  workingSince,
+} from "./agent-state";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import { pressStart, readIsPublic, readProposal } from "./start-program";
 
@@ -109,7 +115,7 @@ export interface StartedPage {
     /** How it ended, for one that did. */
     readonly ended: string | null;
     readonly remarks: readonly Remark[];
-    /** More on the issue than this page shows. */
+    /** They or the lead said more on the issue than this page shows. */
     readonly more: boolean;
   } | null;
 }
@@ -365,6 +371,11 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
+        wraps: wrapsUp(
+          session === null ? null : workingSince(session),
+          goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
+          remarks,
+        ),
       }),
       question:
         question?.mine === true ? questionWords(question, null, null) : null,
@@ -379,7 +390,7 @@ export async function startedPage(
           ? endedWords(session, null, me.login)
           : null,
       remarks,
-      more: (page?.issue.comments ?? 0) > kept.length,
+      more: said.length > kept.length,
     },
   };
 }
