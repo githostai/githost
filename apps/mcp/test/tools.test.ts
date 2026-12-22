@@ -3459,7 +3459,7 @@ describe("the issue tools", () => {
     // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
     // other two of its bound (the open_issue into a Project test counts them all).
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 2,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 3,
     );
 
     const down = fakeWorld({
@@ -3755,6 +3755,78 @@ describe("the issue tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
     }
     expect(repoWork(w)).toHaveLength(1);
+  });
+
+  it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
+    const at7 = { repo: "mona/kiosk", number: 7 };
+    for (const [tool, args, path] of [
+      ["comment", { ...at7, markdown: "Hello" }, "/issues/7/comments"],
+      [
+        "comment",
+        { ...at7, markdown: "Hello", in_reply_to: 31 },
+        "/pulls/7/comments",
+      ],
+      ["open_issue", { repo: "mona/kiosk", title: "Tides" }, "/issues"],
+      [
+        "review_pull_request",
+        { ...at7, event: "COMMENT", body: "Hello" },
+        "/pulls/7/reviews",
+      ],
+    ] as const) {
+      const run = async (
+        fails: number,
+        extra: Readonly<Record<string, string>> = {},
+      ) => {
+        let left = fails;
+        const ids: unknown[] = [];
+        const w = fakeWorld({
+          repo: (sent) => {
+            // A silent repository can't say who reads it either.
+            if (sent.path === "/" && fails > 1)
+              return { status: 503, body: { type: "unavailable" } };
+            if (sent.path !== path || sent.method !== "POST")
+              return repoAnswer(sent);
+            ids.push(at(sent.body, "sentId"));
+            if (left-- > 0)
+              return {
+                status: 503,
+                body: { type: "unavailable", message: "https://repo/x: gone" },
+              };
+            const made = repoAnswer(sent);
+            return ids.length > 1 || extra["sent_id"] !== undefined
+              ? {
+                  ...made,
+                  body: {
+                    ...(made.body as object),
+                    sentBefore: { same: true },
+                  },
+                }
+              : made;
+          },
+        });
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          ...args,
+          ...extra,
+        });
+        return { ids, r, text: JSON.stringify(at(r.body, "result")) };
+      };
+      const once = await run(1);
+      expect(once.ids).toHaveLength(2);
+      expect(once.ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(once.ids[1]).toBe(once.ids[0]);
+      expect(at(once.r.body, "result", "isError")).toBeUndefined();
+      const twice = await run(5);
+      expect(twice.ids).toHaveLength(2);
+      expect(at(twice.r.body, "result", "isError")).toBe(true);
+      expect(twice.text).toContain("mona/kiosk isn't answering");
+      expect(twice.text).toContain(String(twice.ids[0]));
+      expect(twice.text).not.toContain("https://repo");
+      const later = await run(0, { sent_id: "the-one-before" });
+      expect(later.ids).toEqual(["the-one-before"]);
+      expect(at(later.r.body, "result", "structuredContent")).toMatchObject({
+        sent_before: { same: true },
+      });
+    }
   });
 
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
@@ -4393,6 +4465,7 @@ describe("comments on a pull request's lines", () => {
     expect(sent?.body).toEqual({
       event: "REQUEST_CHANGES",
       commitOid: HEAD,
+      sentId: expect.any(String) as unknown,
       comments: [
         { path: "src/a.ts", line: 4, side: "RIGHT", body: "Off by one." },
         {
@@ -8989,8 +9062,9 @@ describe("the Projects tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     // Its most calls, each once: no Project read grows with anything.
+    // One fewer than its bound: the issue isn't sent again.
     expect(w.repoCalls()).toHaveLength(
-      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 1,
     );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([

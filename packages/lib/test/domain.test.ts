@@ -9,7 +9,11 @@ import {
   statusOf,
 } from "../src/domain-fetch.ts";
 import { fetchDomainStream } from "../src/domain-fetch-stream.ts";
-import { fromHttpErrorResponse, HttpError } from "../src/http-error.ts";
+import {
+  errorText,
+  fromHttpErrorResponse,
+  HttpError,
+} from "../src/http-error.ts";
 import { toHttpErrorResponse } from "../src/http-error-response.ts";
 import { isPathEnd, nextPathSegment } from "../src/routing.ts";
 
@@ -107,7 +111,13 @@ void describe("fetchDomain", () => {
     await assert.rejects(
       fetchDomain(down, "https://account.local/x", { method: "GET" }),
       (e) =>
-        e instanceof HttpError && e.status === 503 && e.type === "unavailable",
+        e instanceof HttpError &&
+        e.status === 503 &&
+        e.type === "unavailable" &&
+        // Its reader gets words meant for them, and the log which call it was and why (githost#787).
+        !/account\.local|connection/.test(e.message) &&
+        errorText(e).includes("GET https://account.local/x") &&
+        errorText(e).includes("Network connection lost."),
     );
     const overrun = Object.assign(new Error("over"), {
       name: "SubrequestBudgetExceeded",
@@ -131,7 +141,7 @@ void describe("fetchDomain", () => {
         e instanceof HttpError &&
         e.status === 503 &&
         e.type === "unavailable" &&
-        e.message ===
+        errorText(e) ===
           "POST https://repo.local/git/fetch: Network connection lost.",
     );
     const overrun = Object.assign(new Error("over"), {

@@ -47,6 +47,7 @@ import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import { withHunks } from "./pulls-hunks.ts";
+import * as SendsOps from "../sends/sends-ops.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsParse from "./pulls-parse.ts";
 import { PULLS_ROUTES } from "./pulls-routes.ts";
@@ -495,7 +496,13 @@ async function routePulls(
       );
     }
     case "POST /pulls/:number(\\d+)/reviews": {
-      const asked = PullsParse.parseReview(await readBody(request));
+      const posting = await readBody(request);
+      const asked = PullsParse.parseReview(posting);
+      const sending = await SendsOps.sending(posting, [
+        asked.event,
+        asked.body ?? "",
+        (asked.comments ?? []).map((c) => c.body),
+      ]);
       countItems(asked.comments?.length ?? 0);
       const { acting, teams } = await reviewer(access, number(), asked.event);
       // A pending review tells nobody yet: its mentions are asked when it's submitted. Before
@@ -521,13 +528,27 @@ async function routePulls(
       };
       return json(
         tx(() => {
-          const r = PullsOps.submitReview(
-            access,
-            acting,
-            number(),
-            review,
+          const r = SendsOps.once(
+            access.context,
+            sending,
+            {
+              authorId: acting.actor.accountId,
+              kind: "review",
+              on: number(),
+              make: () =>
+                PullsOps.submitReview(
+                  access,
+                  acting,
+                  number(),
+                  review,
+                  now,
+                  teamMentions,
+                ),
+              madeOf: (made) => ({ number: number(), made: made.reviewId }),
+              read: (sent) =>
+                PullsSql.selectReview(sql, repoId, sent.number, sent.made),
+            },
             now,
-            teamMentions,
           );
           MergeOps.reconsider(access, number(), now);
           return r;
@@ -747,7 +768,9 @@ async function routePulls(
       );
     }
     case "POST /pulls/:number(\\d+)/comments": {
-      const asked = PullsParse.parseLineComment(await readBody(request));
+      const posting = await readBody(request);
+      const asked = PullsParse.parseLineComment(posting);
+      const sending = await SendsOps.sending(posting, asked.body);
       const acting = await writerOrJob(access, "pulls:write");
       const teamMentions = await NotifyTeams.expand(
         access.context,
@@ -761,13 +784,27 @@ async function routePulls(
         null,
       );
       return json(
-        PullsOps.commentOnLine(
-          access,
-          acting,
-          number(),
-          comment,
+        SendsOps.once(
+          access.context,
+          sending,
+          {
+            authorId: acting.actor.accountId,
+            kind: "line-comment",
+            on: number(),
+            make: () =>
+              PullsOps.commentOnLine(
+                access,
+                acting,
+                number(),
+                comment,
+                now,
+                teamMentions,
+              ),
+            madeOf: (made) => ({ number: number(), made: made.commentId }),
+            read: (sent) =>
+              PullsSql.selectReviewComment(sql, repoId, sent.made),
+          },
           now,
-          teamMentions,
         ),
         201,
       );
