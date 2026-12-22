@@ -51,6 +51,7 @@ The form asks for:
   (see [Limits](limits.md)).
 - **How many.** Up to 20 in one go. Each gets a number after its name, so no two of yours share one: the first
   on harbor is `harbor-1`, ten at once are `harbor-1` to `harbor-10`, and the next one after those is `harbor-11`.
+  `gh codespace create -d "low tide"` makes one, called exactly that.
 - **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
   agents. You can do this later too.
 
@@ -179,10 +180,12 @@ codespace on a public repository.
 list, your codespace on that repository stops opening for you. That happens at once if you lose the
 repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
 shows it as **Access ended**, with nothing that would open it. What you hadn't pushed is saved to the
-repository, for its owners, on a branch under `ended/<your login>/`, and the page names it: commits on every branch,
+repository, for its owners, on a branch under `ended/<your login>/`, and the page names it. Its owners get a
+notification that links to the branch. It holds commits on every branch,
 changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
-says which. Given access again within 7 days, you find it as you left it. After that it's deleted. If the save
+says which. Given access again within 7 days, you find it as you left it: at once when you're
+given a role on the repository again, and within a day otherwise. After that it's deleted. If the save
 fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.
 
 **An organization's owners** see the codespaces on its private and internal repositories in the same

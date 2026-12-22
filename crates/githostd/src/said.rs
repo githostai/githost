@@ -32,6 +32,11 @@ pub struct Rules {
     pub file: String,
     /// Where Claude Code said none applied, each from a place in the file to another, in order.
     spans: Vec<(usize, usize)>,
+    /// When it said none applied, each from one answer to another with no other answer, or none, in between: ms
+    /// since the epoch, in order. For what's written in another file (subagents.rs). A plugin from before these
+    /// says none.
+    #[serde(default)]
+    times: Vec<(i64, i64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -51,7 +56,18 @@ impl Rules {
             now: RulesNow::Unknown,
             file: file.into(),
             spans: Vec::new(),
+            times: Vec::new(),
         }
+    }
+
+    /// Whether Claude Code said none applied both before and after `at`, in ms, and nothing else meanwhile.
+    pub fn cleared(&self, at: i64) -> bool {
+        self.times.iter().any(|t| t.0 <= at && at <= t.1)
+    }
+
+    /// Whether `at` is past the last it said, so what it says next may still clear it.
+    pub fn may_yet_clear(&self, at: i64) -> bool {
+        self.times.last().is_none_or(|t| t.1 < at)
     }
 
     fn cover(&self, start: usize, end: usize) -> bool {
@@ -223,6 +239,29 @@ impl Said {
     /// `piece` was cut.
     pub fn ends_at(&self, sent: usize, piece: usize) -> bool {
         sent <= self.text.len() && (sent - self.place(sent).1).is_multiple_of(piece)
+    }
+}
+
+/// What's sent of a line on its own, for a conversation that isn't sent as it grows (subagents.rs).
+pub struct Sent {
+    home: Home,
+}
+
+impl Sent {
+    pub fn from(home: &str) -> Sent {
+        Sent {
+            home: Home::new(home),
+        }
+    }
+
+    /// What goes of a subagent's `line`. None where nothing does.
+    pub fn line(&self, line: &[u8]) -> Option<Value> {
+        let line = parsed(line)?;
+        // What was typed in the session, which Claude Code also puts at the start of its subagents' files.
+        if !line["attachment"]["forwardedIntent"].is_null() {
+            return None;
+        }
+        Some(masked(conversation(&line)?, &self.home))
     }
 }
 
@@ -579,8 +618,9 @@ fn replaced(pattern: &Regex, text: &str, with: impl Fn(&str, usize, usize) -> Fo
 
 /// githost's own tokens (packages/lib/src/leaked.ts LEAK): the 43 characters after `gh<kind>_` or `github_pat_` are
 /// the secret.
-static GITHOST_TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"(?:gh[pourcanwbm]_|github_pat_)[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.[1-9][0-9]{0,15}"));
+static GITHOST_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"(?:gh[pourcanwbm]_|github_pat_)[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.[1-9][0-9]{0,15}")
+});
 /// Keys that say what they are by how they begin, as the plugin's KEY_PREFIXES.
 static KNOWN_KEY: LazyLock<Regex> = LazyLock::new(|| {
     regex(
@@ -634,7 +674,12 @@ fn mask(text: &str) -> String {
         if t[end..].starts_with(|c: char| c.is_ascii_digit()) {
             return Found::Not(start + 1);
         }
-        let secret = start + if t[start..].starts_with("github_pat_") { 11 } else { 4 };
+        let secret = start
+            + if t[start..].starts_with("github_pat_") {
+                11
+            } else {
+                4
+            };
         Found::Put(secret, stars(43) + &t[secret + 43..end])
     });
     let out = replaced(&KNOWN_KEY, &out, |t, start, end| {
@@ -682,7 +727,10 @@ mod tests {
             ("$MASKEDKEY", format!("sk-ant-api03-{}", "*".repeat(90))),
             ("$MASKEDSTANDIN", "*".repeat(54)),
             ("$TOKEN", format!("ghp_{secret}.1.4242")),
-            ("$MASKEDFINE", format!("github_pat_{}.1.4242", "*".repeat(43))),
+            (
+                "$MASKEDFINE",
+                format!("github_pat_{}.1.4242", "*".repeat(43)),
+            ),
             ("$FINE", format!("github_pat_{secret}.1.4242")),
             ("$MASKEDOWN", format!("ghm_{}.1.4242", "*".repeat(43))),
             ("$OWN", format!("ghm_{secret}.1.4242")),

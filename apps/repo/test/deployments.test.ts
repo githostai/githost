@@ -75,9 +75,12 @@ function fakes(
                     },
                   ],
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: 0,
             ended: false,
+            stopped: null,
             teams: [],
           };
         },

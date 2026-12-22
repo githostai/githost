@@ -369,7 +369,7 @@ The answer says where it went: `place` is `githost` in githost's own container, 
 when its computer can't run it yet, or what stops every agent from starting there, as its `githost-runner` last reported it
 (`cannot_start`): `claude-missing`, `not-trusted` or `signing-in`. Its computer's queue holds the start then, still handing
 over stops and retires, and lets it go as soon as a report no longer says so. Otherwise it's null. In a person's codespace it's `full`, `sign-in` while nobody is signed
-in to Claude there, `not-standing-by` where the person has stopped agents, or `stopped` where they stopped the codespace. A session on githost because its computer couldn't take
+in to Claude there, `not-standing-by` where the person has stopped agents, `stopped` where they stopped the codespace, or `limit` where it's asleep and a [limit for the month](billing.md#get-apiv3usermachine-time-put-limit_usd) on their cloud machines keeps it from starting. A session on githost because its computer couldn't take
 it has `overflowed`: `offline`, `full`, `claude-missing` or `not-trusted`. So does one on another computer than its conversation's, which was
 offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
@@ -720,6 +720,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/sessions/<id>/token`                                                                                                                                      | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                                                                                                   | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>` (raw bytes)                                                                                                    | `{"ok"}`: a picture the session's agent looked at, sent before the line that names it, [below](#the-pictures-an-agent-looked-at).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=finished\|cut-off` (raw bytes)                                                                             | `{"ok"}`: what a subagent did, [below](#what-its-subagents-did).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `PUT /api/runner/sessions/<id>/changes` `{"clones"}`                                                                                                                        | `{"ok"}`: what the session's agent has changed and not pushed, [below](#what-an-agent-hasnt-pushed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ### The socket
@@ -1002,6 +1003,26 @@ the picture is kept beside it. In the tool's answer it's a part of its own:
 Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>`, at most 4 MiB, before
 the line that names it. 413 past that, 415 for anything but a PNG, JPEG, GIF or WebP, and 409 where the
 session's transcript isn't kept. Those are final: the transcript goes on without the picture.
+
+### What its subagents did
+
+A subagent's conversation isn't in the transcript of the session that started it, which has only the call and
+its answer. It's kept beside it, whole, once the subagent has finished:
+
+`GET /api/v3/users/<agent>/sessions/<id>/transcript/subagents/<call>` answers it, in the transcript's own JSON
+lines, to whoever may read the transcript.
+
+- `<call>` is the `id` of the `tool_use` that started it. A subagent's own subagents are found the same way, by
+  the calls in its conversation.
+- `X-Githost-Subagent-State` is `finished`, or `cut-off` where the session ended first.
+- One past 4 MiB has its start and its end, with `{"type": "githost", "left_out": <bytes>}` between them.
+- 404 with `type` `subagent-not-yet` while its session runs and it may still come, and a plain 404 for one that isn't kept. Agents that a workflow starts have no call of
+  their own, and aren't kept.
+- A session keeps 200. They go when its transcript does, deleted or past its days.
+
+Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=<state>`, at most
+4 MiB, with a `Content-Digest` as [an append](#transcripts) has. Sending one again replaces it. 413 past that, and 409 where
+the session's transcript isn't kept or it has its 200. Those are final.
 
 ### What an agent hasn't pushed
 
@@ -1302,7 +1323,8 @@ started, funded, or opened again on its machine.
 - **`starting`** says its session is on its way up, so it reads what's waiting as it starts.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
-  or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `stopped`; `offline`).
+  or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
+  for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
   request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent

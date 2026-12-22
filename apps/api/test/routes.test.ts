@@ -121,7 +121,7 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/s-1/pictures/")
+          : /^\/transcripts\/s-1\/(?:pictures|subagents)\//.test(s.path)
             ? { status: 200, body: { kept: true } }
             : s.path === "/transcripts/s-1/changes"
               ? { status: 200, body: { at: 1 } }
@@ -249,6 +249,13 @@ const RUNNER_CALLS: readonly (readonly [
     "PUT",
     "/api/runner/sessions/:id/transcript/pictures/:sha256",
     "/api/runner/sessions/s-1/transcript/pictures/" + "a".repeat(64),
+    "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/transcript/subagents/:call",
+    "/api/runner/sessions/s-1/transcript/subagents/toolu_1?state=finished",
     "x",
     true,
   ],
@@ -4930,6 +4937,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/transcript/subagents/:call",
+        "/" + SESSION + "/transcript/subagents/toolu_1",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/changes",
         "/" + SESSION + "/changes",
         undefined,
@@ -6595,6 +6609,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
       "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
+      "PUT /api/runner/sessions/:id/transcript/subagents/:call": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

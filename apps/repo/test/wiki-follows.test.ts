@@ -101,6 +101,8 @@ async function wire(repoId: number): Promise<void> {
           refs: [],
           paths: [],
           countsAs: null,
+          named: false,
+          blocked: false,
           cappedBy: null,
           version: null,
           ended: false,

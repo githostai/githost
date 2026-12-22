@@ -273,6 +273,10 @@ void describe("ContainerEgress", () => {
         "PUT",
         "/api/runner/sessions/s-1/transcript/pictures/" + "ab".repeat(32),
       ],
+      [
+        "PUT",
+        "/api/runner/sessions/s-1/transcript/subagents/toolu_1?state=finished",
+      ],
     ] as const) {
       const r = await call(method, path, {
         ...SENT,
