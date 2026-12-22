@@ -158,3 +158,53 @@ void test("whose answer it can't go on without is said only where the agent said
   const wrote = on();
   assert.equal(wrote?.kind === "waiting" && wrote.asking, null);
 });
+
+void test("once whoever it asked has written back, it waits for them no more, and says when they wrote (githost#666)", () => {
+  const asked = (id: number, answeredAt?: number) => ({
+    on: "mention",
+    account: id,
+    repoId: 1,
+    thing: "issue/12",
+    asks: true as const,
+    ...(answeredAt === undefined ? {} : { answeredAt }),
+  });
+  const both = (id: number) => ({ login: `p${String(id)}`, href: "/p" });
+  const read = (what: RestRead["what"], on = ["mention"]) => {
+    const r = restWords(rest({ on, what: what ?? [] }), both, repo);
+    return r?.kind === "waiting"
+      ? { said: said(r), asking: r.asking, wroteBack: r.wroteBack }
+      : r;
+  };
+  assert.deepEqual(read([asked(7)]), {
+    said: "for an answer from p7 on harbor/host#12",
+    asking: "p7",
+    wroteBack: null,
+  });
+  assert.deepEqual(read([asked(7, 40)]), {
+    said: "",
+    asking: null,
+    wroteBack: { login: "p7", at: 40 },
+  });
+  // It still waits for the other one it asked, and what they wrote isn't said over that.
+  assert.deepEqual(read([asked(7, 40), asked(8)]), {
+    said: "for an answer from p8 on harbor/host#12",
+    asking: "p8",
+    wroteBack: null,
+  });
+  // The last of them, with what else it waits on.
+  assert.deepEqual(
+    read(
+      [
+        asked(7, 40),
+        asked(8, 50),
+        { on: "check", account: null, repoId: 1, thing: "pull/3" },
+      ],
+      ["mention", "check"],
+    ),
+    {
+      said: "for checks to finish on harbor/host#3",
+      asking: null,
+      wroteBack: { login: "p8", at: 50 },
+    },
+  );
+});

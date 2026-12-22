@@ -616,3 +616,18 @@ void test("the shortest answer of a tool is kept as it arrives, in each of its f
     assert.equal(arrived(text), text);
   }
 });
+
+void test("what Claude Code writes itself on opening a cut-off conversation isn't shown as the agent's words", () => {
+  const line = (model: string, text: string) =>
+    `${JSON.stringify({ type: "assistant", message: { model, content: [{ type: "text", text }] } })}\n`;
+  const { rows } = parse(
+    line("<synthetic>", "No response requested.") +
+      line("<synthetic>", "API Error: 500") +
+      line("claude-sonnet-5-6", "No response requested."),
+  );
+  // Its errors are, and so is the same sentence where the agent said it.
+  assert.deepEqual(
+    rows.map((r) => (r.kind === "said" ? r.text : r.kind)),
+    ["API Error: 500", "No response requested."],
+  );
+});

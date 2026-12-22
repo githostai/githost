@@ -28,6 +28,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::sweep::Stopped;
+
 /// One port something listens on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Listening {
@@ -116,6 +118,9 @@ fn held(pid: u32) -> Vec<u64> {
 struct Stat {
     name: String,
     parent: u32,
+    session: u32,
+    /// It has ended, and its parent hasn't looked yet.
+    dead: bool,
     /// Clock ticks from the machine's boot to its start.
     started: u64,
 }
@@ -127,6 +132,8 @@ fn stat_of(text: &str) -> Option<Stat> {
     Some(Stat {
         name: text.get(open + 1..close)?.to_string(),
         parent: rest.get(1)?.parse().ok()?,
+        session: rest.get(3)?.parse().ok()?,
+        dead: *rest.first()? == "Z",
         started: rest.get(19)?.parse().ok()?,
     })
 }
@@ -137,7 +144,7 @@ fn stat(pid: u32) -> Option<Stat> {
 
 /// Runtimes that run a script, which is what a person knows the program by.
 const RUNTIMES: &[&str] = &[
-    "node", "nodejs", "bun", "deno", "python", "python3", "ruby", "php", "perl",
+    "node", "nodejs", "bun", "deno", "python", "python3", "ruby", "php", "perl", "bash", "sh",
 ];
 
 /// A process's name as a person would say it, from its command line: the program it ran, and for a runtime
@@ -182,6 +189,27 @@ fn name_of(args: &[&[u8]], comm: &str) -> String {
 /// What a process ran, its arguments split, or nothing for a process that's gone or isn't ours.
 fn command_line(pid: u32) -> Vec<u8> {
     std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default()
+}
+
+/// What runs in the session `shell` leads, besides that shell: what's in front, or else what's been running
+/// longest. Jobs in the background and stopped ones count.
+pub fn running_in(shell: u32, front: Option<u32>) -> Option<String> {
+    let found = std::fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != shell)
+        .filter_map(|pid| Some((pid, stat(pid)?)))
+        .filter(|(_, s)| s.session == shell && !s.dead)
+        .min_by_key(|(pid, s)| (Some(*pid) != front, s.started));
+    let (pid, s) = found?;
+    let line = command_line(pid);
+    let args: Vec<&[u8]> = line
+        .strip_suffix(b"\0")
+        .unwrap_or(&line)
+        .split(|b| *b == 0)
+        .collect();
+    Some(name_of(&args, &s.name))
 }
 
 /// Whether `pid` runs `script`, or something that does started it.
@@ -424,13 +452,23 @@ pub fn is_githosts(port: u16) -> bool {
     matches!(holders(&only).get(&port), Some(Holder::Githost))
 }
 
-/// The ports as the door says them: `{ports: [{port, program, since}]}`.
-pub fn json(ports: Vec<Listening>) -> serde_json::Value {
+/// The ports as the door says them: `{ports: [{port, program, since}], stopped: [{port, program, crashed,
+/// agent}]}`. What stopped is left out once anything listens on its port again.
+pub fn json(ports: Vec<Listening>, stopped: Vec<(String, Stopped)>) -> serde_json::Value {
+    let stopped: Vec<serde_json::Value> = stopped
+        .into_iter()
+        .filter(|(_, s)| !ports.iter().any(|l| l.port == s.port))
+        .map(|(agent, s)| {
+            serde_json::json!({
+                "port": s.port, "program": s.program, "crashed": s.crashed, "agent": agent
+            })
+        })
+        .collect();
     let ports: Vec<serde_json::Value> = ports
         .into_iter()
         .map(|l| serde_json::json!({ "port": l.port, "program": l.program, "since": l.since }))
         .collect();
-    serde_json::json!({ "ports": ports })
+    serde_json::json!({ "ports": ports, "stopped": stopped })
 }
 
 #[cfg(test)]
@@ -504,6 +542,30 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(listed, vec![port], "and not {elsewhere}");
+    }
+
+    #[test]
+    fn an_app_that_stopped_is_said_until_its_port_is_open_again() {
+        let app = |port: u16, program: Option<&str>| Listening {
+            port,
+            program: program.map(String::from),
+            since: None,
+        };
+        let gone = [Stopped {
+            port: 5173,
+            program: "node vite".into(),
+            crashed: false,
+        }];
+        let whose = |g: &[Stopped]| -> Vec<(String, Stopped)> {
+            g.iter().map(|s| ("ada/scout".into(), s.clone())).collect()
+        };
+        let said = json(vec![app(8080, Some("node"))], whose(&gone));
+        assert_eq!(
+            said["stopped"],
+            serde_json::json!([{ "port": 5173, "program": "node vite", "crashed": false, "agent": "ada/scout" }])
+        );
+        let said = json(vec![app(5173, Some("node vite"))], whose(&gone));
+        assert_eq!(said["stopped"], serde_json::json!([]));
     }
 
     #[test]

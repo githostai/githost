@@ -14,6 +14,7 @@ import {
   type EndingFacts,
   endingOf,
   folds,
+  type Place,
   toldOf,
 } from "../src/session/ending.ts";
 
@@ -185,6 +186,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   ],
   ["ended on its machine", "closed", "closed on its computer", "none"],
   ["moved to another window", "moved", "went on in another window", "none"],
+  [
+    "moved: its computer was offline",
+    "moved",
+    "moved, since its computer was offline",
+    "none",
+  ],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -298,7 +305,7 @@ void describe("ending: a session that isn't running", () => {
       asleep({
         wakeRefused:
           "failed: stopped 3 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
-        place: "codespace",
+        place: "githost",
       }),
     );
     assert.ok(crashed !== null);
@@ -394,9 +401,10 @@ void describe("ending: one cause over many agents", () => {
 });
 
 void describe("ending: where it ran", () => {
-  void it("is its codespace, its computer, or its machine where that isn't known", () => {
-    const lost = (place: "codespace" | "computer" | null) =>
+  void it("is its container, its codespace, its computer, or its machine where that isn't known", () => {
+    const lost = (place: Place | null) =>
       endingOf({ ...ended("lost: its runner stopped reporting"), place })?.why;
+    assert.equal(lost("githost"), "lost contact with its container");
     assert.equal(lost("codespace"), "lost contact with its codespace");
     assert.equal(lost("computer"), "lost contact with its computer");
     assert.equal(lost(null), "lost contact with its machine");

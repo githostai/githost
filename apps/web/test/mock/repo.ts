@@ -1500,6 +1500,7 @@ const started = (
     last: null,
   },
   asks: null,
+  wroteBack: null,
   goal: null,
   held: null,
   stop: null,
@@ -1704,6 +1705,7 @@ function builderMade(): Listing.Listed[] {
         last: null,
       },
       asks: null,
+      wroteBack: null,
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -2953,9 +2955,9 @@ export class RepoDomain {
             : url.searchParams.get("thing") === "label/4"
               ? [
                   {
-                    version: 1,
+                    version: 3,
                     actor: 101,
-                    reason: "edit",
+                    reason: "restore v2",
                     at: Date.now() - 3600_000,
                     bytes: 70,
                     prior: JSON.stringify({
@@ -4161,6 +4163,7 @@ const teamRow = (
     last: null,
   },
   asks: null,
+  wroteBack: null,
   goal: null,
   held: null,
   stop: null,
@@ -4195,6 +4198,7 @@ const TEAM: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
+    wroteBack: null,
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -4274,6 +4278,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
+    wroteBack: null,
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -4363,6 +4368,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
       next: null,
       asked: {
+        id: "a5ced00000000001",
         at: now - H,
         text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
         cut: false,
@@ -6058,6 +6064,27 @@ const unlisted = [
       text: "The parser fix is up for review\nIt keeps quoted commas whole.",
     }),
     actor: { accountId: BUILDER, kind: "Bot", ownerId: 101 },
+  },
+  // Written to ada's old-scribe two days ago and passed on to ada as it was retired, an hour ago.
+  {
+    ...thread(460, {
+      repo: false,
+      subject: {
+        type: "Message",
+        id: "m460",
+        title: "The index is rebuilt",
+        url: "/agents/ada/builder-1",
+      },
+      reason: "message",
+      unread: false,
+      ago: 1,
+      actor: BUILDER,
+      text: "The index is rebuilt",
+    }),
+    actor: { accountId: BUILDER, kind: "Bot", ownerId: 101 },
+    // ada/old-scribe (auth.ts OLD_SCRIBE).
+    retiredMentionId: 2 ** 40 + 40,
+    retiredMentionAt: now - 48 * H,
   },
 ];
 const threads = [
