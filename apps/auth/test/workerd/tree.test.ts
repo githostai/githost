@@ -2537,10 +2537,11 @@ describe("an agent's tokens, as another person takes it over", () => {
     const asleep = await below("asleep", [lead], "asleep");
     const idle = await below("idle", [lead], undefined);
     const deep = await below("deep", [helper, lead], "running");
+    // Those about this one: an agent of an earlier test may still have its own to send.
     const titles = async () =>
       (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger)))
         .map((s) => s.body)
-        .filter((b) => field(b, "subject", "type") === "AccountNotice")
+        .filter((b) => String(field(b, "event")).split(":")[1] === String(lead))
         .map((b) => field(b, "subject", "title"));
 
     await adopt(lead, "person");
