@@ -45,6 +45,21 @@ const past = (sent: readonly Sent[]) =>
     .filter((s) => !(s.to === "account" && s.path === "/runner/verify"))
     .map((s) => [s.to, s.method, s.path, s.authorization]);
 
+/** The header that states `raw`'s sha256, as githost-runner sends it. */
+async function stated(raw: string): Promise<Record<string, string>> {
+  const sum = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(raw),
+  );
+  return {
+    "Content-Digest": contentDigest(
+      Array.from(new Uint8Array(sum), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join(""),
+    ),
+  };
+}
+
 describe("a devcontainer.json as it is on the machine", () => {
   const read = async (body: unknown, auth = AUTH) => {
     const w = fakeWorld({ account: account() });
@@ -631,6 +646,7 @@ describe("the runner protocol's calls", () => {
     const r = await call(w, "PUT", path + "?offset=0", {
       auth: AUTH,
       raw: "a\n\n",
+      headers: await stated("a\n\n"),
     });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ bytes: 3, final: false });
@@ -649,6 +665,7 @@ describe("the runner protocol's calls", () => {
     const behind = await call(w, "PUT", path + "?offset=3", {
       auth: AUTH,
       raw: "x",
+      headers: await stated("x"),
     });
     expect(behind.status).toBe(409);
     expect(behind.body).toMatchObject({ have: 7 });
@@ -656,13 +673,14 @@ describe("the runner protocol's calls", () => {
     const closed = await call(w, "PUT", path + "?offset=7&final=1", {
       auth: AUTH,
       raw: "",
+      headers: await stated(""),
     });
     expect(closed.status).toBe(409);
     expect(closed.body).toMatchObject({ final: true });
     expect(w.sent.at(-1)?.path).toBe("/transcripts/s-1?start=7&final=true");
   });
 
-  it("keeps an append only when it's the one its sender hashed, and takes one that states no hash", async () => {
+  it("keeps an append only when it's the one its sender hashed, and refuses one that states no hash", async () => {
     const w = fakeWorld({
       account: account((s) =>
         s.method === "POST" && s.path.startsWith("/transcripts/s-1?")
@@ -688,15 +706,17 @@ describe("the runner protocol's calls", () => {
     const ABC =
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     expect((await append("abc", contentDigest(ABC))).status).toBe(200);
-    expect((await append("abc")).status).toBe(200);
-    expect(kept()).toBe(2);
+    const unstated = await append("abc");
+    expect(unstated.status).toBe(400);
+    expect(JSON.stringify(unstated.body)).toContain("Content-Digest");
+    expect(kept()).toBe(1);
     const changed = await append("acb", contentDigest(ABC));
     expect(changed.status).toBe(422);
     // githostd sends a piece again by these words (runner.rs).
     expect(JSON.stringify(changed.body)).toContain("the body arrived changed");
     expect(JSON.stringify(changed.body)).toContain(ABC);
     expect((await append("abc", "sha-256=:nothing:")).status).toBe(400);
-    expect(kept()).toBe(2);
+    expect(kept()).toBe(1);
   });
 
   it("says where its sessions find MCP, a host apart from the API's", async () => {

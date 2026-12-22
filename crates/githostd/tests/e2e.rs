@@ -3079,14 +3079,8 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     let nonce = state["sessions"]["s-fern-1"]["nonce"].as_str().unwrap();
     let addr = std::fs::read_to_string(r.home.join("helper-addr")).unwrap();
     let mut helper = Command::new(program())
-        .args([
-            "credential",
-            "get",
-            "--socket",
-            addr.trim(),
-            "--session",
-            nonce,
-        ])
+        .args(["credential", "get", "--socket", addr.trim()])
+        .env("GITHOST_SESSION", nonce)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
