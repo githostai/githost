@@ -14,7 +14,6 @@
 
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
 /// The most distinct tokens one refusal names, and has revoked: a pack of 10,000 fake tokens is one
 /// refusal and 32 revocations, not 10,000. Past it, `more` says so.
@@ -78,13 +77,13 @@ fn token_at(hay: &[u8], at: usize) -> Option<(u64, &[u8])> {
     Some((account, &s[..end]))
 }
 
-/// How a token starts, looked for many bytes at a time. Neither runs into the other.
-static STARTS: LazyLock<aho_corasick::AhoCorasick> =
-    LazyLock::new(|| aho_corasick::AhoCorasick::new([b"gh".as_slice(), FINE]).expect("the starts"));
-
-/// Each token in `hay`, as its account id and its text, in order.
+/// Each token in `hay`, as its account id and its text: the fine-grained ones after the rest.
+/// A search for each start, since neither runs into the other: one search for both took four times as long
+/// over ordinary source (githost/githost#789), and every byte pushed goes through here.
 pub fn tokens(hay: &[u8]) -> impl Iterator<Item = (u64, &[u8])> {
-    STARTS.find_iter(hay).filter_map(move |m| token_at(hay, m.start()))
+    memchr::memmem::find_iter(hay, b"gh")
+        .chain(memchr::memmem::find_iter(hay, FINE))
+        .filter_map(move |at| token_at(hay, at))
 }
 
 /// A token's hash as auth keeps it: SHA-256 of its text, lowercase hex.
