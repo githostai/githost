@@ -706,6 +706,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           await MachineOps.noteGone(context, failed === true, now);
+          CodespaceOps.ended(context, now);
           await BootActor.givePlaceBack(context);
         }
         return noContent();
@@ -807,6 +808,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
+    CodespaceOps.setLocked(context, def.locked, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,

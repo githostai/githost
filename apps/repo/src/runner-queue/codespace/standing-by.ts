@@ -27,7 +27,13 @@ function heldBy(context: Ctx.Context): readonly RunnerQueue.Wait[] {
   ];
 }
 
-const isHeld = (context: Ctx.Context): boolean => heldBy(context).length > 0;
+/** Whether it's locked: nothing starts there, whoever asks, until its person starts it (1 R). */
+const isLocked = (context: Ctx.Context): boolean =>
+  context.entity.kind === "codespace" &&
+  CodespaceSql.select(context.sql)?.locked === true;
+
+const isHeld = (context: Ctx.Context): boolean =>
+  heldBy(context).length > 0 || isLocked(context);
 
 /** The choice as it stands, as its githostd is told it; undefined for any other runner (1 R). */
 function standing(context: Ctx.Context): RunnerQueue.StandingBy | undefined {
@@ -46,6 +52,7 @@ function choose(
   const now = standing(context);
   if (now === undefined || chose.saw !== now.choice || chose.on === now.on)
     return false;
+  if (chose.on && isLocked(context)) return false;
   CodespaceSql.setStanding(context.sql, {
     on: chose.on,
     choice: now.choice + 1,
@@ -71,4 +78,4 @@ function press(
   if (next.choice !== now.choice) CodespaceSql.setStanding(context.sql, next);
 }
 
-export { choose, heldBy, isHeld, press, standing };
+export { choose, heldBy, isHeld, isLocked, press, standing };

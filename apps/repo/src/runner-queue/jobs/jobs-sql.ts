@@ -609,6 +609,19 @@ function anyQueuedEnd(sql: SqlStorage, now: number): boolean {
   );
 }
 
+/** The stops and retires no runner has, oldest first: at most one for each session here. */
+function selectQueuedEnds(sql: SqlStorage): JobRow[] {
+  return sql
+    .exec<JobRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM " +
+        ENDING +
+        " AND state = 'queued' ORDER BY seq",
+    )
+    .toArray();
+}
+
 export type { JobRow };
 export {
   anyOpen,
@@ -646,6 +659,7 @@ export {
   selectJob,
   selectNext,
   selectNextLapse,
+  selectQueuedEnds,
   selectTakeable,
   selectWaiting,
   selectOpen,

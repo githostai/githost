@@ -139,7 +139,7 @@ function stop(
 /**
  * What the tokens `tokenIds`, revoked now, made is locked: its terminals' credentials end, it stops (stopLocked), and
  * nobody is in it until its person starts it (`start`). In the revoke's own act. One whose person's access has ended
- * is only marked, as nobody is in it already and it may be up to have its work kept: it stops if that comes back.
+ * is only marked, and its queue told, as nobody is in it already and it may be up to have its work kept: it stops if that comes back.
  */
 function lock(
   context: Account.Context,
@@ -149,8 +149,9 @@ function lock(
   const { sql, entity } = context;
   for (const id of CodespaceSql.lock(sql, entity.accountId, tokenIds, now)) {
     const c = CodespaceSql.selectById(sql, id);
-    if (c !== undefined && Codespace.shutBy(c) === "locked")
-      stopLocked(context, c, now);
+    if (c === undefined) continue;
+    if (Codespace.shutBy(c) === "locked") stopLocked(context, c, now);
+    else CodespaceActor.ask(sql, id, {}, now);
   }
   CodespaceActor.queueExpiry(sql);
 }
@@ -387,6 +388,7 @@ async function put(
       idleMinutes: c.idleMinutes,
       start: asked.start,
       ...(asked.letGo === true ? { letGo: true } : {}),
+      locked: c.locked !== null,
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },

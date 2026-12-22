@@ -15,6 +15,7 @@ import type * as RunnerQueue from "../runner-queue.ts";
 import * as HeldOps from "../held/held-ops.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as UnansweredActor from "../jobs/unanswered-actor.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as StandingBy from "./standing-by.ts";
 import { unwant, wanted } from "./wanted.ts";
@@ -37,10 +38,38 @@ function want(context: Ctx.Context, now: number): void {
 }
 
 /**
+ * Whether it's locked, as its person's Account says each time it says anything. Locked, nobody waits for it to
+ * come up, and the ends that wait for its machine wait on, but for the stops of what isn't running (boot-actor.ts).
+ * Unlocked, each has its bound from now, as if it had just been asked.
+ */
+function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
+  const { sql, storage } = context;
+  storage.transactionSync(() => {
+    if (CodespaceSql.select(sql)?.locked === locked) return;
+    CodespaceSql.setLocked(sql, locked, now);
+    if (locked) unwant(context);
+    else
+      for (const end of JobsSql.selectQueuedEnds(sql))
+        UnansweredActor.queueBound(context, end.id, now);
+    BootActor.queueAsk(context, now);
+  });
+}
+
+/** Its machine has ended: what waited for that is seen to, if it's locked. */
+function ended(context: Ctx.Context, now: number): void {
+  if (StandingBy.isLocked(context))
+    context.storage.transactionSync(() => {
+      BootActor.queueAsk(context, now);
+    });
+}
+
+/**
  * Its person's start: 403 `over-limit` when their account may start no machine now, said while they
  * wait for it rather than at its boot (1 call). One that's up already says so again (1 send).
  */
 async function start(context: Ctx.Context): Promise<void> {
+  // Their Account asks for no locked one; one locked since it was asked stays down.
+  if (StandingBy.isLocked(context)) return;
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
   if (refused !== null)
@@ -99,6 +128,7 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
+  ended(context, now);
   return false;
 }
 
@@ -205,12 +235,14 @@ async function idleTold(
 
 export {
   asked,
+  ended,
   idleTold,
   isItsPerson,
   isUp,
   notStopped,
   press,
   ready,
+  setLocked,
   start,
   stopping,
 };
