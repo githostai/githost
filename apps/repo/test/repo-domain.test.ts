@@ -2388,7 +2388,7 @@ describe("Repo shell", () => {
   it("keeps the name a hand-back gave it when the move after it fails, for the next try (githost#858)", async () => {
     const f = fakes();
     const { directory } = f.ports;
-    const { move } = directory;
+    const move = directory.move.bind(directory);
     let moves = 0;
     Reflect.set(
       directory,
