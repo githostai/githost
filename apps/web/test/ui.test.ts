@@ -493,7 +493,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?hasn(?:'|&#39;)t said anything yet[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
+      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Waiting for you<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?>Answer there<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
     // One she has answered says so until it goes on (githost#666).
@@ -1041,6 +1041,12 @@ void describe("server rendering", () => {
       asked,
       /You can(?:'|&#39;)t open tidy(?:'|&#39;)s earlier conversations on githost, but tidy can still look them up/,
     );
+    // Its tokens that ada didn't make end with it, by name.
+    assert.match(
+      asked,
+      /This token ends:<\/strong> deploy-script \(last used <time[\s\S]*?Anything that uses (?:one|that token) stops until you give it a new token\./,
+    );
+    assert.doesNotMatch(asked, /ada-made/);
     const took = await fetch(`${base}${at}`, {
       method: "POST",
       body: new URLSearchParams({ action: "take" }),
@@ -1054,7 +1060,7 @@ void describe("server rendering", () => {
     assert.equal(took.status, 303);
     assert.match(
       new URL(took.headers.get("location")!, base).searchParams.get("done")!,
-      /^tidy answers to you now\. /,
+      /^tidy answers to you now\. .* Ended: deploy-script\.$/,
     );
     const mine = await (await get(at)).text();
     assert.doesNotMatch(mine, /no longer in acceptance/);
@@ -2059,10 +2065,10 @@ void describe("server rendering", () => {
       await page("ada/builder-1"),
       /It has an app running on laptop\. In a browser there, open localhost:5173\./,
     );
-    // Stopped as it went to sleep in her codespace: its place there, which offers to start it again.
+    // Stopped as it went to sleep: asked for in the message box, which wakes the agent.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app stopped when it went to sleep\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>Start it again<\/a>/,
+      /Its app stopped when it went to sleep\. <a href="\/agents\/ada\/ledger-bot\?draft=Please\+start\+your\+app[^"]*#write-text"[^>]*>Start it again<\/a>/,
     );
   });
 
@@ -4307,23 +4313,24 @@ void describe("server rendering", () => {
     assert.doesNotMatch(saved.headers.get("location") ?? "", /failed=/);
   });
 
-  void test("a comment nobody can say was posted is sent again as it was, and posted once (githost#787)", async () => {
+  /** What atlas's repository does with what's sent to it (mock/repo.ts); answers with what it made so far. */
+  const going = async (how: "silent" | "lost" | null): Promise<unknown> => {
     if (server === undefined) throw new Error("the workers aren't up");
     const ns = await server.getDurableObjectNamespace(
       "RepoDomain",
       "githost-web",
     );
-    const going = async (how: "silent" | "lost" | null): Promise<unknown> => {
-      const res = await ns
-        .get(ns.idFromName("r7"))
-        .fetch("https://repo/__going", {
-          method: "PUT",
-          body: JSON.stringify({ going: how }),
-        });
-      return ((await res.json()) as { made: unknown }).made;
-    };
-    const from = "/acceptance/atlas/issues/5";
-    const send = async (to: string, fields: Record<string, string>) => {
+    const res = await ns
+      .get(ns.idFromName("r7"))
+      .fetch("https://repo/__going", {
+        method: "PUT",
+        body: JSON.stringify({ going: how }),
+      });
+    return ((await res.json()) as { made: unknown }).made;
+  };
+  /** A form on the page `from`, posted to `to` as a browser does. */
+  const sendFrom =
+    (from: string) => async (to: string, fields: Record<string, string>) => {
       const res = await fetch(base + to, {
         method: "POST",
         redirect: "manual",
@@ -4345,6 +4352,10 @@ void describe("server rendering", () => {
         page: await res.text(),
       };
     };
+
+  void test("a comment nobody can say was posted is sent again as it was, and posted once (githost#787)", async () => {
+    const from = "/acceptance/atlas/issues/5";
+    const send = sendFrom(from);
     const comment = (id: string, body: string) => ({
       sent_id: id,
       action: "comment",
@@ -4432,6 +4443,60 @@ void describe("server rendering", () => {
       assert.equal(tooLate.status, 422);
       assert.match(tooLate.page, /You stopped this one/);
       assert.doesNotMatch(tooLate.page, new RegExp(second.sent_id));
+    } finally {
+      await going(null);
+    }
+  });
+
+  void test("a comment added to your review is added once, and is never called posted", async () => {
+    const pull = "/acceptance/atlas/pull/12";
+    const from = `${pull}/files`;
+    const send = sendFrom(from);
+    const draft = {
+      sent_id: "7c1d6a52-3f0b-4d53-8a0e-1b2c3d4e5f60",
+      action: "line-comment",
+      mode: "review",
+      path: "src/tides.ts",
+      line: "3",
+      side: "RIGHT",
+      body: "Is this in meters?",
+      kept_typed: JSON.stringify([["body", "Comment on line 3", "textarea"]]),
+    };
+    try {
+      await going("lost");
+      const lost = await send(from, draft);
+      assert.equal(lost.status, 503);
+      assert.match(
+        lost.page,
+        /We can(’|'|&#39;)t tell yet whether this was added to your review/,
+      );
+      assert.match(lost.page, /It(’|'|&#39;)s only ever added once/);
+      assert.doesNotMatch(lost.page, /posted/);
+      await going(null);
+      const again = await send(from, { ...draft, sent_tries: "1" });
+      assert.equal(again.status, 303);
+      assert.match(again.to, /Added to your review: tides\.ts:3\./);
+      // Changed since: the new words can replace the draft's.
+      const other = await send(from, { ...draft, body: "Meters or feet?" });
+      assert.equal(other.status, 409);
+      assert.match(other.page, /<h1[^>]*>Already in your review<\/h1>/);
+      assert.match(other.page, /name="sent_made" value="draft:52"/);
+      assert.match(other.page, /Replace what was added/);
+      // Stopping one that was added says so, and where it is.
+      const late = await send("/-/sent", {
+        ...draft,
+        sent_to: from,
+        sent_do: "stop",
+      });
+      assert.match(
+        late.to,
+        /pull\/12\?done=This had already been added to your review\.#discussion_r52$/,
+      );
+      // The same box, posting it on its own instead: never told that a draft is posted.
+      const alone = await send(from, { ...draft, mode: "single" });
+      assert.equal(alone.status, 422);
+      assert.match(alone.page, /This is already in your review/);
+      assert.doesNotMatch(alone.page, new RegExp(draft.sent_id));
     } finally {
       await going(null);
     }
@@ -5640,7 +5705,10 @@ void describe("server rendering", () => {
       ownHtml,
       /Queued: 1st in line for <span class="ref"[^>]*><span class="ref-t"[^>]*>main<\/span><\/span>/,
     );
-    assert.match(own, /Not built yet Built with the ones ahead of it\./);
+    assert.match(
+      own,
+      /Not built yet Built onto main , with nothing ahead of it\./,
+    );
     assert.doesNotMatch(own, /Merge into main/);
     assert.match(own, /Remove from queue/);
     assert.match(
@@ -7112,7 +7180,7 @@ void describe("server rendering", () => {
       /Removed:<\/strong> the roles of ada\/builder-1, ada\/ledger-bot and ada\/x-sync \(brought by ada\)/,
     );
     assert.match(turningOff, /roles an administrator gave agents/);
-    assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
+    assert.match(turningOff, /Stop it, and remove 3 agents' roles/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         action: "writers-no",
@@ -7173,9 +7241,23 @@ void describe("server rendering", () => {
       await post(P, { action: "member", login: "hopper", role: "member" }),
       /hopper is invited/,
     );
+    const gone = await post(P, { action: "remove-member", login: "grace" });
     await done(
-      await post(P, { action: "remove-member", login: "grace" }),
-      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs/,
+      gone,
+      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
+    );
+    // The owner who removed her is the one who can take those over, so the page leads to them.
+    const led = await fetch(`${base}${gone.headers.get("location") ?? ""}`, {
+      headers: {
+        cookie: [
+          cookie,
+          ...gone.headers.getSetCookie().map((c) => c.split(";")[0] ?? ""),
+        ].join("; "),
+      },
+    });
+    assert.match(
+      await led.text(),
+      /takes the agents over\.\s*<a [^>]*href="\/agents\/stopped\?org=acceptance"[^>]*>See the stopped agents<\/a>/,
     );
     await done(
       await post(P, { action: "cancel-invite", id: "7", login: "hopper" }),
@@ -8479,6 +8561,15 @@ void describe("server rendering", () => {
     );
     const rename = (name: string) =>
       post("/ada/notes/settings", { action: "rename", name });
+    /** The page a post's redirect opens, in the browser that sent it. */
+    const landed = async (r: Response) =>
+      (
+        await fetch(new URL(r.headers.get("location") ?? "", base), {
+          headers: {
+            cookie: `${cookie}; ${(r.headers.get("set-cookie") ?? "").split(";")[0] ?? ""}`,
+          },
+        })
+      ).text();
     assert.match(
       where(await rename("field-notes")),
       /^\/ada\/field-notes\/settings\?done=ada\/notes is now ada\/field-notes\. The old name leads here\./,
@@ -8490,6 +8581,16 @@ void describe("server rendering", () => {
       /ada already has a repository named old-notes, or had one deleted/,
     );
     assert.match(taken, /id="repo-name"[^>]*value="old-notes"/);
+    // No answer came: it may be renamed, so it never says it wasn't (githost#858).
+    const lost = await rename("lost-notes");
+    assert.match(
+      where(lost),
+      /^\/ada\/notes\/settings\?unsure=githost didn't answer, so ada\/notes may be ada\/lost-notes now\./,
+    );
+    assert.match(
+      await landed(lost),
+      /Not sure yet\.[\s\S]*may be ada\/lost-notes now/,
+    );
     assert.match(await (await rename("my notes")).text(), /letters, digits/);
     assert.match(
       await (await rename("notes.wiki")).text(),
@@ -8624,13 +8725,17 @@ void describe("server rendering", () => {
       ),
       /confirm=delete&failed=Type ada\/notes exactly/,
     );
+    const gone = await post("/ada/notes/settings", {
+      action: "delete",
+      verify: "ada/notes",
+    });
+    // The page it lands on says so, and where it's restored.
     assert.match(
-      where(
-        await post("/ada/notes/settings", {
-          action: "delete",
-          verify: "ada/notes",
-        }),
-      ),
+      await landed(gone),
+      /ada\/notes is deleted\. For 90 days it can be restored from/,
+    );
+    assert.match(
+      where(gone),
       /^\/repos\?done=ada\/notes is deleted\. For 90 days it can be restored from Settings › Repositories, its name stays taken, and it counts toward storage until it's gone for good\./,
     );
   });

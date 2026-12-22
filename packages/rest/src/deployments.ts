@@ -44,7 +44,13 @@ import {
   type Body,
 } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound, credentialed, type Names } from "./names.ts";
+import {
+  credentialed,
+  type Names,
+  namesAfter,
+  namesOf,
+  notFound,
+} from "./names.ts";
 import {
   cursorOf,
   idKeyOf,
@@ -149,8 +155,10 @@ async function shapeDeployment(
   deps: Deps,
   d: DirectoryRepo,
   v: Deployments.Val,
+  /** namesAfter for a write's answer. */
+  named: typeof namesOf = namesOf,
 ) {
-  const names = await namesOf(deps, [], [v.creator.accountId]);
+  const names = await named(deps, [], [v.creator.accountId]);
   return deploymentShape(shapingOf(deps, d, names), v);
 }
 
@@ -158,8 +166,10 @@ async function shapeStatus(
   deps: Deps,
   d: DirectoryRepo,
   v: Deployments.StatusVal,
+  /** namesAfter for a write's answer. */
+  named: typeof namesOf = namesOf,
 ) {
-  const names = await namesOf(deps, [], [v.creator.accountId]);
+  const names = await named(deps, [], [v.creator.accountId]);
   return deploymentStatusShape(shapingOf(deps, d, names), v);
 }
 
@@ -251,7 +261,7 @@ export async function createDeployment(
     transientEnvironment: flag(b, "transient_environment"),
     productionEnvironment: flag(b, "production_environment"),
   });
-  return await shapeDeployment(deps, d, made);
+  return await shapeDeployment(deps, d, made, namesAfter);
 }
 
 /** `DELETE /repos/:owner/:repo/deployments/:id`: 204. Calls: 2. */
@@ -334,7 +344,7 @@ export async function createStatus(
     environmentUrl: text(b, "environment_url"),
     autoInactive: flag(b, "auto_inactive"),
   });
-  return await shapeStatus(deps, d, made);
+  return await shapeStatus(deps, d, made, namesAfter);
 }
 
 /**

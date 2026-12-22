@@ -234,6 +234,8 @@ const ECHOED: &[&str] = &[
     "packs",
     "files",
     "packs_ms",
+    "asked_ms",
+    "listed_ms",
     "clones_later",
     "clone_bytes_later",
     "clone_back",

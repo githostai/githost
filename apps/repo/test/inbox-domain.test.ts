@@ -890,6 +890,44 @@ describe("the Inbox's edge", () => {
     ]);
   });
 
+  it("takes a message sent again with the same id once, and says it had arrived", async () => {
+    const name = inboxName("person");
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    const send = async (
+      as: Parameters<typeof ok>[3],
+      text: string,
+      sentId?: string,
+    ): Promise<Inbox.MessageAnswer> =>
+      (await ok(name, "POST", "/messages", as, {
+        text,
+        repoId: null,
+        ...(sentId === undefined ? {} : { sentId }),
+      })) as Inbox.MessageAnswer;
+    const first = await send(as("agent"), "The build is green.", "one");
+    expect(first.sentBefore).toBeUndefined();
+    const again = await send(as("agent"), "The build is green.", "one");
+    expect(again).toEqual({ ...first, sentBefore: { same: true } });
+    const reworded = await send(as("agent"), "The build is red.", "one");
+    expect(reworded).toEqual({ ...first, sentBefore: { same: false } });
+    // Somebody else's id is theirs, and without one each send is its own.
+    const theirs = await send(as("stranger"), "The build is green.", "one");
+    expect(theirs.sentBefore).toBeUndefined();
+    expect(theirs.messageId).not.toBe(first.messageId);
+    await send(as("agent"), "The build is green.");
+    await settle(name);
+    const texts = (await threadsOf(name, "person")).threads.flatMap((t) =>
+      t.subject.type === "Message" ? [t.text] : [],
+    );
+    expect(texts).toEqual([
+      "The build is green.",
+      "The build is green.",
+      "The build is green.",
+    ]);
+    // Read since, it's still the one that arrived.
+    const late = await send(as("agent"), "The build is green.", "one");
+    expect(late.sentBefore).toEqual({ same: true });
+  });
+
   it("takes a message from anyone, its own account and a stranger included, as a Message thread", async () => {
     const name = inboxName("person");
     // The directory names person a person: a message reaches them, from their own agents or anyone.
@@ -8166,6 +8204,29 @@ describe("who's asking", () => {
     ]);
   });
 
+  it("wakes an agent asleep for githost's answer to its ask for a key, a yes and a no (githost#757)", async () => {
+    // As auth's deliverAbout sends them (its session.test.ts holds the same shape): githost speaks, so no actor.
+    for (const title of [
+      "You've been given SHIP_KEY, which you asked for: $SHIP_KEY is set in your machine from its next start",
+      "You won't be given SHIP_KEY, which you asked for: mona said no: “Use the staging one. It's in the wiki.”",
+    ]) {
+      fake.wakes = [];
+      const name = await gone();
+      await deliver(name, {
+        ...delivery(1, { event: "key-asked:" + title, actor: null }),
+        repo: null,
+        subject: { type: "Session", title, url: "https://g.example/agents/a" },
+        reason: "delegated",
+        involved: null,
+        state: { v: 1, now: { wake: "key-asked@1" }, was: { wake: "" } },
+      });
+      await settle(name);
+      expect(said()).toMatchObject([
+        { kind: "wake", authors: [], reasons: ["delegated"] },
+      ]);
+    }
+  });
+
   it("wakes for what's ready for the agent, never for what it's only in, until that's ready too", async () => {
     const name = await gone();
     // A comment on an issue it's in: it waits for the agent's next turn.
@@ -8533,7 +8594,6 @@ describe("what an agent's line says changed", () => {
         base: BASE,
         forced: false,
         pastPaths: false,
-        changedPaths: [],
         keepApprovals: false,
         act: ada.act,
       },

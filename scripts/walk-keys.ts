@@ -114,10 +114,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("me-nobody");
   await press(/^Give it to an agent$/);
-  await press(/^See who can have it/);
+  await press(/^See who could use/);
   await says("who can have it use the key", /mara/);
   await four("me-give");
-  await press(/^Let it use the key$/);
+  await press(/^Give the key$/);
   await says("given again", /Done\. If mara\/scout is at work, it has the key/);
   await open(`${key}?edit=about`);
   await page.fill("#key-about", "Reads the tide tables for the harbor page.");
@@ -173,7 +173,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-hosts", "deploy.example.com");
   await page.locator("[name=requests]").fill("POST /v1/deploys");
   await press(/^Save$/);
-  await press(/^Let it use the key$/);
+  await press(/^Give the key$/);
   await page.waitForTimeout(1500);
   await open(`${org}/1`);
   await says(
@@ -185,6 +185,15 @@ export default async function walk(w: Walk): Promise<void> {
   await four("org-take-repo");
   await press(/^Take DEPLOY_TOKEN away$/);
   await says("taken from the repository", /Taken away/);
+  await press(/^Give it to another$/);
+  await page.fill("#key-agent", "Any agent working in harbor/host");
+  await press(/^See who could use/);
+  await says(
+    "who can have it used in a repository",
+    /Any agent that can write in harbor\/host can use the key while it works there/,
+  );
+  await four("org-give-repo");
+  await press(/^Cancel$/);
   await open(`${org}/1?confirm=remove#danger`);
   await four("org-remove");
   await open(org);
@@ -287,6 +296,11 @@ export default async function walk(w: Walk): Promise<void> {
   await says("answered", /You let harbor\/lead use the key\./);
   await four("ask-given");
   await open(changing);
+  // An agent's name can be 39 characters, and its owner's as long: the button has to hold both.
+  await page.evaluate(
+    `document.querySelector("button[value=answer]").textContent = "Save the key and let the-harbor-tide-tables/reads-the-tides-for-the-harbor-page use it"`,
+  );
+  await four("ask-long-name");
   await press(/^Don't give it…$/);
   await page.fill("#ask-because", "The notice board is posted by hand.");
   await four("ask-no");

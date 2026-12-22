@@ -12,6 +12,7 @@ import {
   type DirectoryRepo,
 } from "@githost/directory/read";
 import type { Account } from "@githost/github-shapes/users";
+import { isUnanswered } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_VERSIONS_LIMIT, type VersionListed } from "@githost/lib/versions";
 import type * as Ci from "@githost/repo/ci";
@@ -40,6 +41,7 @@ import * as RestCommits from "@githost/rest/commits";
 import type { Deps } from "@githost/rest/deps";
 import {
   mentionsOf,
+  namesAfter,
   namesOf,
   type MentionsIn,
   type Names,
@@ -102,8 +104,11 @@ interface GraphqlReactorsRead {
   readonly answer: Promise<Named<Issues.Reactors>>;
 }
 
-/** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
-type GraphqlLinkRead = GraphqlLinked | "unread" | null;
+/**
+ * A link's issue; null for one the caller can't open, `unread` past what one request reads, or `silent` where
+ * its repository didn't answer.
+ */
+type GraphqlLinkRead = GraphqlLinked | "unread" | "silent" | null;
 
 /** A link to read: an issue elsewhere, and for a parent the sub-issue its end must list. */
 interface GraphqlLink {
@@ -186,10 +191,13 @@ function failOf(error: unknown): GqlFail {
   if (error.status === 403) return new GqlFail("FORBIDDEN", or("Forbidden"));
   if (error.status >= 400 && error.status < 500)
     return new GqlFail("UNPROCESSABLE", or("Unprocessable"));
-  return new GqlFail(
+  const failed = new GqlFail(
     "INTERNAL",
     or("Something went wrong while executing your query."),
   );
+  // What postGraphql tells a call nobody answered by.
+  failed.cause = error;
+  return failed;
 }
 
 /** `p`, its HttpError turned into a GqlFail. */
@@ -347,11 +355,12 @@ class GraphqlData {
    * repository's Repo `GET /` on the caller's seal (1 each), in parallel. A repository the Repo
    * refuses (not found: it doesn't exist for the caller) is left out, so it answers NOT_FOUND as one
    * that doesn't exist. `logins`, the searches' and the issue filters', resolve in the same batch. 0
-   * calls when neither is asked.
+   * calls when neither is asked. `unlessSilent` stands between each and one that doesn't answer.
    */
   async open(
     asked: readonly GraphqlRepoAsk[],
     logins: readonly string[],
+    unlessSilent: <T>(repo: DirectoryRepo, read: Promise<T>) => Promise<T>,
   ): Promise<GraphqlScopes> {
     const names = asked.flatMap((a) => (a.kind === "name" ? [a] : []));
     const ids = asked.flatMap((a) => (a.kind === "id" ? [a.id] : []));
@@ -375,11 +384,15 @@ class GraphqlData {
         try {
           opened.set(dir.id, {
             dir,
-            view: await this.deps.repo.get({ repoId: dir.id }),
+            view: await unlessSilent(
+              dir,
+              this.deps.repo.get({ repoId: dir.id }),
+            ),
           });
         } catch (error) {
           if (error instanceof HttpError && error.status === 404) return;
-          throw failOf(error);
+          // As it is: nothing has run, so the whole request is answered with it, as REST's would be.
+          throw error;
         }
       }),
     );
@@ -404,6 +417,15 @@ class GraphqlData {
     accountIds: readonly number[],
   ): Promise<Named<T>> {
     return { value, names: await namesOf(this.deps, repoIds, accountIds) };
+  }
+
+  /** The same for a write that's already saved, which a failed read of names never fails. */
+  private async namedAfter<T>(
+    value: T,
+    repoIds: readonly number[],
+    accountIds: readonly number[],
+  ): Promise<Named<T>> {
+    return { value, names: await namesAfter(this.deps, repoIds, accountIds) };
   }
 
   // ---- reads ----
@@ -878,8 +900,17 @@ class GraphqlData {
     // What to read, parents first: each is one issue, and the way up.
     const reads: {
       readonly repoId: number;
+      readonly keys: readonly string[];
       readonly read: () => Promise<void>;
     }[] = [];
+    /** One whose repository doesn't answer isn't read, and the rest of the request is as it was (githost#787). */
+    const silent = new Set<string>();
+    const unread =
+      (keys: readonly string[]) =>
+      (error: unknown): void => {
+        if (!isUnanswered(error)) throw error;
+        for (const key of keys) silent.add(key);
+      };
     const numbers = new Map<number, number[]>();
     for (const { to, parentOf } of links)
       if (parentOf === null)
@@ -887,6 +918,7 @@ class GraphqlData {
       else
         reads.push({
           repoId: to.repoId,
+          keys: [keyOf({ to, parentOf })],
           read: async () => {
             asked.add(keyOf({ to, parentOf }));
             const parent = await readable(
@@ -899,11 +931,14 @@ class GraphqlData {
     for (const [repoId, all] of numbers)
       for (let i = 0; i < all.length; i += 100) {
         const some = all.slice(i, i + 100);
+        const keys = some.map((number) =>
+          keyOf({ to: { repoId, number }, parentOf: null }),
+        );
         reads.push({
           repoId,
+          keys,
           read: async () => {
-            for (const number of some)
-              asked.add(keyOf({ to: { repoId, number }, parentOf: null }));
+            for (const key of keys) asked.add(key);
             const list = await readable(
               IssuesClient.list(collab, repoId, {
                 numbers: some,
@@ -944,7 +979,7 @@ class GraphqlData {
         ? undefined
         : readReadable(this.deps.reads, { names: [], ids: fresh }),
       namesOf(this.deps, fresh, []),
-      ...within.map((r) => r.read()),
+      ...within.map((r) => r.read().catch(unread(r.keys))),
     ]);
     for (const { repo } of entries?.found ?? []) {
       const dir = names.repos.get(repo.repoId);
@@ -955,6 +990,7 @@ class GraphqlData {
       const scope = this.reached.get(l.to.repoId);
       const issue = found.get(keyOf(l));
       if (scope !== undefined && issue !== undefined) return { scope, issue };
+      if (scope !== undefined && silent.has(keyOf(l))) return "silent";
       // Not read: past the request's calls or repositories, and not in one it already couldn't open.
       const hidden = this.othersAsked.has(l.to.repoId) && scope === undefined;
       return asked.has(keyOf(l)) || hidden ? null : "unread";
@@ -995,7 +1031,7 @@ class GraphqlData {
               blocker,
             );
     const v = await failing(write());
-    return await failing(this.named(v, [], issueIds(v)));
+    return await this.namedAfter(v, [], issueIds(v));
   }
 
   /**
@@ -1067,7 +1103,7 @@ class GraphqlData {
       }
     };
     const v = await failing(write());
-    return await failing(this.named(v, [], issueIds(v)));
+    return await this.namedAfter(v, [], issueIds(v));
   }
 
   /** `comments` source: a page of a conversation's comments, oldest first (1), and its names (1). */
@@ -1381,7 +1417,7 @@ class GraphqlData {
         ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
       }),
     );
-    return await failing(this.named(v, [], actorIds(v.author)));
+    return await this.namedAfter(v, [], actorIds(v.author));
   }
 
   /** `discardDraft`: the caller's pending review (1) discarded (1), as it was, with its author's name (1). */
@@ -1394,7 +1430,7 @@ class GraphqlData {
     await failing(
       PullsClient.discardPending(this.deps.collab, r.dir.id, number),
     );
-    return await failing(this.named(review, [], actorIds(review.author)));
+    return await this.namedAfter(review, [], actorIds(review.author));
   }
 
   private namedThreads<T>(
@@ -1473,7 +1509,7 @@ class GraphqlData {
     const c = await failing(
       PullsClient.getLineComment(this.deps.collab, r.dir.id, commentId),
     );
-    return await failing(this.named(c, [], actorIds(c.author)));
+    return await this.namedAfter(c, [], actorIds(c.author));
   }
 
   /**
@@ -1524,7 +1560,7 @@ class GraphqlData {
         ...mentionsIn(body),
       }),
     );
-    return await failing(this.named(c, [], actorIds(c.author)));
+    return await this.namedAfter(c, [], actorIds(c.author));
   }
 
   /** `checks` source: a commit's checks rolled up, a page of contexts from `cursor` (1). */
@@ -1778,7 +1814,7 @@ class GraphqlData {
         ...mentionsIn(create.body),
       }),
     );
-    return await failing(this.named(v, [], issueIds(v)));
+    return await this.namedAfter(v, [], issueIds(v));
   }
 
   /** `addComment`: its @mentions (1), the Repo's POST /issues/:n/comments (1) and its names (1). */
@@ -1794,7 +1830,7 @@ class GraphqlData {
         ...mentionsIn(body),
       }),
     );
-    return await failing(this.named(c, [], actorIds(c.author)));
+    return await this.namedAfter(c, [], actorIds(c.author));
   }
 
   /**
@@ -1813,7 +1849,7 @@ class GraphqlData {
         ...mentionsIn(patch.body),
       }),
     );
-    return await failing(this.named(v, [], issueIds(v)));
+    return await this.namedAfter(v, [], issueIds(v));
   }
 
   /** `lockLockable` and `unlockLockable`: the Repo's PUT or DELETE /issues/:n/lock (1), then the issue (1) and its names (1). */
@@ -1825,7 +1861,7 @@ class GraphqlData {
     const { collab } = this.deps;
     await failing(IssuesClient.lock(collab, r.dir.id, number, lock));
     const v = await failing(IssuesClient.get(collab, r.dir.id, number));
-    return await failing(this.named(v, [], issueIds(v)));
+    return await this.namedAfter(v, [], issueIds(v));
   }
 
   /** `saveLabel`: the Repo's PUT /labels/:name (1), of a new label or of one there is. */
@@ -1852,7 +1888,7 @@ class GraphqlData {
     const v = await failing(
       IssuesClient.label(this.deps.collab, r.dir.id, number, labels, "add"),
     );
-    return await failing(this.named(v, [], issueIds(v)));
+    return await this.namedAfter(v, [], issueIds(v));
   }
 
   /** `updateIssueComment`: its @mentions (1), the Repo's PATCH /issues/comments/:id (1) and its names (1). */
@@ -1868,7 +1904,7 @@ class GraphqlData {
         ...mentionsIn(body),
       }),
     );
-    return await failing(this.named(c, [], actorIds(c.author)));
+    return await this.namedAfter(c, [], actorIds(c.author));
   }
 
   /** `deleteIssue`: the Repo's DELETE /issues/:n (1), a repository admin's; restorable for the window. */
@@ -1892,7 +1928,7 @@ class GraphqlData {
     const p = await failing(
       PullsClient.edit(this.deps.collab, r.dir.id, number, patch),
     );
-    return await failing(this.named(p, forkIdsOf(r.dir.id, p), pullIds(p)));
+    return await this.namedAfter(p, forkIdsOf(r.dir.id, p), pullIds(p));
   }
 
   /**
@@ -1940,11 +1976,11 @@ class GraphqlData {
           );
     if (stored !== undefined) {
       const p = issue === undefined ? stored : { ...stored, issue };
-      return await failing(this.named(p, forkIdsOf(r.dir.id, p), pullIds(p)));
+      return await this.namedAfter(p, forkIdsOf(r.dir.id, p), pullIds(p));
     }
     if (issue === undefined)
       throw new Error("graphql: updatePull wrote nothing and read nothing");
-    return await failing(this.named(issue, [], issueIds(issue)));
+    return await this.namedAfter(issue, [], issueIds(issue));
   }
 
   /**
@@ -1988,9 +2024,11 @@ class GraphqlData {
     const people = change(now?.requestedReviewers ?? [], reviewers);
     const groups = change(now?.requestedTeams ?? [], teams);
     let last: Pulls.Stored | undefined = now;
+    // Asked first, withdrawn after: refused or stopped between the two, nobody asked before is lost,
+    // and the same mutation again finishes it.
     for (const [mode, which] of [
-      ["remove", "gone"],
       ["add", "added"],
+      ["remove", "gone"],
     ] as const) {
       if (people[which].length + groups[which].length === 0) continue;
       last = await failing(
@@ -2008,8 +2046,10 @@ class GraphqlData {
     }
     if (last === undefined)
       throw new Error("graphql: requestReviews wrote nothing and read nothing");
-    return await failing(
-      this.named(last, forkIdsOf(r.dir.id, last), pullIds(last)),
+    return await this.namedAfter(
+      last,
+      forkIdsOf(r.dir.id, last),
+      pullIds(last),
     );
   }
 
@@ -2051,7 +2091,7 @@ class GraphqlData {
         ...mentionsIn(review.body),
       }),
     );
-    return await failing(this.named(v, [], actorIds(v.author)));
+    return await this.namedAfter(v, [], actorIds(v.author));
   }
 
   /** `mergePullRequest`: the Repo's PUT /pulls/:n/merge (1). */
@@ -2114,8 +2154,10 @@ class GraphqlData {
     const e = await failing(
       MergeQueueClient.enqueue(this.deps.collab, r.dir.id, number, ask),
     );
-    return await failing(
-      this.named(e, [], [...actorIds(e.enqueuer), ...actorIds(e.author)]),
+    return await this.namedAfter(
+      e,
+      [],
+      [...actorIds(e.enqueuer), ...actorIds(e.author)],
     );
   }
 

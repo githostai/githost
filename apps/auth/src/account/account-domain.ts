@@ -611,6 +611,12 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
         return await RunnerDomain.getAllowed(access, params["id"] ?? "");
+      case "GET /runners/:id/takes/:accountId":
+        return RunnerDomain.getTakes(
+          access,
+          params["id"] ?? "",
+          params["accountId"] ?? "",
+        );
       case "PUT /runners/:id/allowed/:accountId":
         AccountOps.refuseNarrowPerson(access, OWN_PRESS.allow);
         return await RunnerDomain.changeAllowed(

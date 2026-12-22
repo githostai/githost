@@ -4,6 +4,7 @@
 // that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
 // and it speaks the same protocol, signed for by the engine Worker.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
@@ -360,6 +361,12 @@ interface RunnerAllowedList {
   readonly allowed: readonly RunnerAllowed[];
 }
 
+/** GET /runners/:id/takes/:accountId: whether they may start agents on the runner (mayStartOn), and its name. */
+interface RunnerTakes {
+  readonly takes: boolean;
+  readonly name: string;
+}
+
 /** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
@@ -521,6 +528,13 @@ type RunnerPick =
       readonly chosen: boolean;
     }
   | {
+      readonly picked: false;
+      /** Their own codespace, named or chosen, which is shut to them: said to them alone. */
+      readonly why: "shut";
+      readonly name: string;
+      readonly shut: CodespaceShut;
+    }
+  | {
       /** It runs in its owner's codespaces, and agents may work in none of them, or there are none. */
       readonly picked: false;
       readonly why: "no-codespace";
@@ -677,6 +691,7 @@ export type {
   RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
+  RunnerTakes as Takes,
   RunnerAllowedChange as AllowedChange,
 };
 export {

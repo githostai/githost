@@ -192,6 +192,8 @@ const askNote = rebaseNote(pull);
 // Reviews hold the merge only when the base's rule asks for them (a review blocker); a protected
 // branch whose rule has no reviews needs none.
 const reviewsOk = !changes.length && !reviewBlock.length;
+// Requested changes hold the merge only where the base's rule says so; otherwise what does hold it leads.
+const changesHold = reviewBlock.some((b) => b.reason === "changes requested");
 const reviewCls = reviewsOk ? "ok" : changes.length ? "bad" : "wait";
 // Failing required checks lead after a conflict, as the Next line above says: they're the author's move.
 const failing = !conflict && checksFailing(pull);
@@ -204,9 +206,9 @@ const looking = checkingMerge(pull) && blockers.every((b) => b.rule === "unknown
 // A fork's run waiting for approval hasn't run: it isn't a check that failed.
 const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
-const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
-const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
+const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
+const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changesHold ? "bad" : "wait";
+const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
@@ -243,7 +245,7 @@ const q = entry
           : { tone: "bad", headline: "Checks failed on its queued merge", sub: `It leaves ${REF}'s queue; those behind it are rebuilt without it.` }
       : entry.state === "AWAITING_CHECKS"
         ? { tone: groupBad ? "bad" : "wait", headline: groupBad ? "Checks failing on its queued merge" : groupUnreported ? "Waiting for checks on its queued merge" : "Checks running on its queued merge", sub: `${ordinal(entry.position)} in line for ${REF}.${groupBad ? " It leaves the queue; those behind it are rebuilt without it." : ""}` }
-        : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: "It's merged with the pull requests ahead of it when its turn comes." }
+        : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: entry.position === 1 ? `Nothing is ahead of it. Its checks run on its merge with ${REF}, then it lands.` : "It's merged with the pull requests ahead of it when its turn comes." }
   : waiting
     ? { tone: "wait", headline: "Merge when ready", sub: `Joins ${REF}'s merge queue once it's ready.` }
     : qa && ready && putOut !== undefined
@@ -256,7 +258,7 @@ const direct = can.ok && !conflict && (met ? qa === null : entry === null && !wa
 const hd = q ?? { tone, headline, sub };
 // "Your approval would count" only where reviews are what stands in the way: under a draft, a
 // conflict or failing checks it's beside the point.
-const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changes.length > 0 || needMore !== undefined || reviewBlock.length > 0);
+const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changesHold || needMore !== undefined || reviewBlock.length > 0);
 // Merged from here, just now or by the time this was pressed (githost#787): the card's own sentence says so and takes
 // the focus, with no notice above it repeating it.
 const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into /.test(note.text);
@@ -308,7 +310,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
             <span class="mb-row-d ink-links">
               {group ? (
                 <>Onto <span class="ref"><span class="ref-t">{base}</span></span> at <Oid oid={group.base_sha} href={commitPath(repo, group.base_sha)} />{groupRuns.size > 0 ? <>: {[...groupRuns].map(([nm, x], i) => <>{i > 0 && ", "}{x.href ? <a href={x.href} class="mono">{nm}</a> : <span class="mono">{nm}</span>} {x.ok ? "passed" : x.bad ? "failed" : x.reportedBy ? `reported by ${x.reportedBy}, waiting for githost's run` : x.missing ? "not reported yet" : "running"}</>)}.</> : <>. Waiting for its checks.</>}</>
-              ) : <>Built with the ones ahead of it.</>}
+              ) : <>{entry.position === 1 ? <>Built onto <span class="ref"><span class="ref-t">{base}</span></span>, with nothing ahead of it.</> : "Built with the ones ahead of it."}</>}
             </span>
           </div>
         </li>

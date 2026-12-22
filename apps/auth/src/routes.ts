@@ -740,22 +740,24 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tree/rechain",
     accepts: [service(["auth"], "tree")],
-    subrequests: 6,
-    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor.
-    rows: { read: 60, written: 35 },
+    subrequests: 7,
+    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor. Under another
+    // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
+    rows: { read: 60560, written: 45535 },
     summary:
-      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`.",
+      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`. Another person at the top, while it works on somebody's computer: its owner is asked whether that computer takes them (1), and it stops there if not. Its personal tokens end then but those that person made.",
   },
   {
     aspect: "tree",
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 10,
-    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor.
-    rows: { read: 80, written: 54 },
+    subrequests: 12,
+    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor. Under another
+    // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
+    rows: { read: 60580, written: 45554 },
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Where another person headed its chain, its personal tokens end but those the adopter made, each named in the answer, and its home hears before this answers (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",
@@ -1072,6 +1074,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Who may start agents on a computer: whoever registered it (createdBy) and its list. The runners' readers (whichMembers, 1).",
     // Its list by its key, about 2 R an account, at most MAX_ALLOWED (100): 201 R beside 99 (runner-rows.test.ts).
     rows: { read: 270, written: 0 },
+  },
+  {
+    aspect: "runner",
+    method: "GET",
+    path: "/runners/:id/takes/:accountId",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    summary:
+      "At its owner: {takes, name}, whether they may start agents on this computer (whoever registered it, or on its list), asked for an agent of the owner's that they're taking over while it works there.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",

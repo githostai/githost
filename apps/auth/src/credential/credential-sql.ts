@@ -424,6 +424,32 @@ function revokeTokensMadeBy(
 }
 
 /**
+ * Revoke the account's live personal tokens but those `madeBy` made, one nobody is named for included; answered newest
+ * first. Read by TokenEnd, which holds the live ones alone, and not by TokenMadeBy, which leaves out those with nobody named.
+ */
+function revokeTokensNotMadeBy(
+  sql: SqlStorage,
+  accountId: number,
+  madeBy: number,
+  now: number,
+): readonly Credential.Val[] {
+  return sql
+    .exec<Credential.Row>(
+      "UPDATE Token SET revokedAt = ?1 WHERE accountId = ?2 AND tokenId IN (" +
+        "SELECT tokenId FROM Token INDEXED BY TokenEnd WHERE accountId = ?2 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL AND madeBy IS NOT ?3 " +
+        "UNION ALL SELECT tokenId FROM Token INDEXED BY TokenEnd WHERE accountId = ?2 AND kind = 'p' AND revokedAt IS NULL AND expiresAt > ?1 AND madeBy IS NOT ?3" +
+        ") RETURNING " +
+        TOKEN_COLUMNS,
+      now,
+      accountId,
+      madeBy,
+    )
+    .toArray()
+    .map(Credential.fromRow)
+    .toSorted((a, b) => b.createdAt - a.createdAt);
+}
+
+/**
  * `below`: the token or connection ?2 of the account ?1, revoked at ?3, and every token and connection that came
  * from it, by id. How it walks is revokeTokensMadeWith's note; a connection is walked as a token is.
  */
@@ -1171,6 +1197,7 @@ export {
   selectToken as select,
   insertToken as insert,
   revokeTokensMadeBy,
+  revokeTokensNotMadeBy,
   MADE_WITH_BELOW,
   revokeTokensMadeWith,
   selectBelow,

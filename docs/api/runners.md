@@ -382,6 +382,14 @@ offline: `overflowed` is `offline`, and it begins a new conversation. One back o
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
 answers for it is told.
 
+`on` says more of that place, to whoever starts it just now (null where the same start was asked again): `{"name", "codespace", "others"}`.
+`name` is what the computer or the codespace is called, null in githost's own container. `codespace` is
+`{"name", "asleep", "signed_in"}`: its name in REST's paths, whether it was asleep, and whether somebody was signed in to Claude there
+when it last said, null if it hasn't. Only its person hears which codespace it is; anyone else gets null for both. **A start that names no `runner` can go to a
+codespace of yours that's asleep and wake it,** on your machine time. Canceling the session then doesn't put the codespace back
+to sleep: it sleeps once it has been idle for its own time, or when you stop it. To have the start go to githost's own container, say
+`"runner": "githost"`. While the start waits, `others` is where else you could start it now, each `{"name", "place"}`.
+
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
@@ -444,7 +452,7 @@ of your agents runs, from its next start. An organization's owners use
   other, the start is refused: 422 `no-codespace`. One the person stopped comes up only for a start they make; anyone
   else's goes to another with room, or waits there until the person lets it go on. An organization's agents can't be kept there. For a single
   codespace, use `computer` with its id as `runner`. One start can go there too, with `"runner": "codespaces"`.
-- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. Removing that computer ends the choice
+- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. A start of yours in a codespace that's shut to you, because your access to its repository ended or it's locked, is refused with why: 422 `codespace-shut`. Removing that computer ends the choice
   of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
   `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
@@ -1350,7 +1358,8 @@ started, funded, or opened again on its machine.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
-  for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
+  for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its
+  person starts it; `access-ended`, to that person alone: their access to its repository ended, and anyone else reads `locked`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
 - **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
   by itself then, and nothing wakes it before. Null when it isn't waiting on one.

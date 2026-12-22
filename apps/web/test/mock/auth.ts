@@ -218,7 +218,8 @@ function ownCodespaces(
           standingBy: true,
           folders,
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
-          // Work in its own repository and in another cloned beside it, and one githost couldn't read.
+          // Work in its own repository, in two agents' clones of it, and in another cloned beside it, and one githost
+          // couldn't read.
           unpushed: {
             ...looked,
             clones: [
@@ -230,6 +231,13 @@ function ownCodespaces(
                 commits: 3,
                 files: 1,
               },
+              ...["old-scribe", "scout"].map((agent) => ({
+                ...clone,
+                path: `/work/.githost-runner/agents/ada/${agent}/week-numbers`,
+                repository: "ada/week-numbers",
+                commits: 1,
+                files: 1,
+              })),
               {
                 ...clone,
                 path: "scratch-notes",
@@ -2093,7 +2101,9 @@ async function sessionRoutes(
         accountId: TIDY,
         creatorId: 101,
         chain: [101],
-        tokens: [],
+        endedTokens: [
+          { name: "deploy-script", madeBy: 103, lastUsedAt: Date.now() },
+        ],
       }),
     );
   }

@@ -3910,6 +3910,8 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
 fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
     let fake = Fake::start();
     fake.agent("wren", "unused-until-minted");
+    // Asked beside the session's token, not after it: a start waits for the slower of the two, not for both.
+    fake.state.0.lock().unwrap().tokens_wait = true;
     let gives = |session: &str, secrets: serde_json::Value| {
         fake.state.0.lock().unwrap().agents_secrets.insert(
             session.into(),
@@ -3983,6 +3985,8 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
         }
         before.extend(seen);
     }
+    let g = fake.state.0.lock().unwrap();
+    assert!(!g.calls.iter().any(|(how, _, _)| how == "LATE"));
 }
 
 /// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs

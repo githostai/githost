@@ -12,6 +12,7 @@ import { heldAsk, isQuestion, questionLine, type HeldAsk } from "../../lib/accou
 import { askedHref } from "../../lib/account/asked-in";
 import { askShown, askWords, onOf, type AskedThere } from "../../lib/account/ask-words";
 import StateLabel from "../StateLabel.astro";
+import type { Question } from "../../lib/home/ready";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
 import { accountPath, agentShown, issuePath, ownerObvious } from "../../lib/format";
@@ -28,8 +29,14 @@ interface Props {
   askedIn: ReadonlyMap<number, string>;
   /** What the reader's Inbox holds of what was asked of them there, read or not: an agent's question, in its words. */
   asked: readonly AskedThere[];
+  /** The agents that can't go on without the reader's answer, by their Inbox: the only word of one that has no session. */
+  questions: readonly Question[];
+  /** Everyone the heading counts as waiting for the reader, by login: those this list doesn't have are named in it. */
+  waiting: readonly string[];
+  /** Where all of them are. */
+  waitsAt: string;
 }
-const { agents, goals, me, who, askedIn, asked: there } = Astro.props;
+const { agents, goals, me, who, askedIn, asked: there, questions, waiting, waitsAt } = Astro.props;
 const self = Astro.locals.services.viewerId;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
@@ -55,17 +62,28 @@ const rows = agents.flatMap((a) => {
   const askedAt = askedRepo === undefined ? null : askedHref(askedRepo, ask?.thing ?? null);
   const on = ask === null ? null : onOf(ask.repoId, ask.thing);
   const asked = ask === null ? null : { since: ask.since, held, at: askedAt, question: ask.on !== null && isQuestion(ask) ? questionLine(a.asleep) : null, on: askedAt === null ? "" : `${askedRepo ?? ""}#${(ask.thing ?? "").split("/")[1] ?? ""}`, message: ask.on === "message", words: on === null || me === null ? null : askWords(there, a.agentId, on, me.name) };
-  return [{ ...a, login: u.login, owner, asked, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
-});
+  const question = waitsSince(a) === null && asked === null ? questions.find((q) => q.login === u.login) : undefined;
+  return [{ ...a, login: u.login, owner, asked, question, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
+  // Those that wait for the reader come first already (lib/home/led.ts), but for one whose question only the Inbox has.
+}).map((r) => ({ ...r, waitsHere: waitsSince(r) !== null || r.question !== undefined }))
+  .sort((x, y) => Number(y.waitsHere) - Number(x.waitsHere));
+// An agent that another agent started may ask the reader too. The heading counts it, so it's named after those here that wait.
+const here = rows.filter((r) => r.waitsHere);
+const others = waiting.filter((l) => !here.some((r) => r.login === l));
+/** As many as are named; the rest are counted. */
+const NAMED = 3;
+const named = others.slice(0, others.length > NAMED + 1 ? NAMED : NAMED + 1);
+const groups = [here, rows.filter((r) => !r.waitsHere)];
 ---
 <ul class="sheet">
-  {rows.map((r) => (
+  {groups.map((group, k) => <>{group.map((r) => (
     <li class="item-row roomy hl-agent" data-live-key={r.login}>
       <span class="hl-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
       <div class="item-main">
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
+          {r.question !== undefined && <span class="hl-asks"><a href={r.question.href}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: answer {r.shown}</span></a></span>}
           {waitsSince(r) !== null && <span class="hl-asks"><a href={answerHref(r.login, r.asksYou, r.asked?.held ?? null)}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: {r.asked !== null && r.asked.held !== null && r.asked.held.at !== null ? `${r.asked.held.at.label} for` : "answer"} {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={waitsSince(r)!} format="lasting" />}</span>}
         </p>
         {goals && r.goal !== null && (
@@ -79,6 +97,12 @@ const rows = agents.flatMap((a) => {
               : <a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "" : "#write-text"}`}>{r.asked.message || r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
           </div>
         )}
+        {r.question !== undefined && (
+          <div class="hl-asked" data-live-key="question">
+            <p class="ink-links">Asked you on <a href={r.question.href}>{r.question.title}</a>.</p>
+            <a class="btn btn-sm" data-live-key={r.question.href} href={r.question.href}>Answer there<span class="sr-only"> {r.shown}, on {r.question.title}</span></a>
+          </div>
+        )}
         {waits(r) === "done" && (
           <div class="hl-asked" data-live-key="done">
             <p>{goals || r.goal === null ? "It says it's done" : <>It says its goal is done: “{r.goal.sentence}”</>}, and waits for your Done or Not yet.</p>
@@ -89,7 +113,7 @@ const rows = agents.flatMap((a) => {
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : r.said === null ? (
-          r.asksYou === null && r.asked === null && waits(r) !== "done" && <p class="hl-none">It hasn't said anything yet.</p>
+          r.asksYou === null && r.asked === null && r.question === undefined && waits(r) !== "done" && <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
@@ -99,10 +123,17 @@ const rows = agents.flatMap((a) => {
       </div>
     </li>
   ))}
+  {k === 0 && others.length > 0 && (
+    <li class="item-row hl-others" data-live-key="others">
+      <p class="ink-links">{here.length > 0 ? "Also waiting for you: " : "Waiting for you: "}{named.map((l, n) => <>{n > 0 && (n === named.length - 1 && named.length === others.length ? (n > 1 ? ", and " : " and ") : ", ")}<a href={accountPath(l, "agent")}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{named.length < others.length && <> and <a href={waitsAt}>{others.length - named.length} more</a></>}.</p>
+    </li>
+  )}</>)}
 </ul>
 <style>
   /* Each agent: its mark, its name, then what it says, in ink at reading size: the line a person comes for. */
   .hl-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
+  .hl-others.item-row { grid-template-columns: minmax(0, 1fr); }
+  .hl-others p { margin: 0; font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
   .hl-agent p { margin: 0; }
   .hl-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); font-size: var(--text-sm); }

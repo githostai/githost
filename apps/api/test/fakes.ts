@@ -4508,6 +4508,7 @@ function fakePulls(s: Sent): Answer | undefined {
         side: "RIGHT",
         diffHunk: "",
         commitOid: "e".repeat(40),
+        at: { line: 1, startLine: null },
       },
     ],
   };
@@ -5458,7 +5459,9 @@ function fakeDirectory(
   sent: Sent[],
   extra: readonly FakeRepoRow[] = [],
   siteAdmins?: readonly number[],
+  down: (sent: readonly Sent[]) => boolean = () => false,
 ): D1Like {
+  const lost = (): Error => new Error("D1_ERROR: Network connection lost.");
   const rowsOf = new Map<D1StatementLike, () => unknown[]>();
   const statement = (
     sql: string,
@@ -5475,6 +5478,7 @@ function fakeDirectory(
           authorization: null,
           body: params,
         });
+        if (down(sent)) return Promise.reject(lost());
         return Promise.resolve({
           results: directoryRows(sql, params, extra, siteAdmins) as T[],
         });
@@ -5494,6 +5498,7 @@ function fakeDirectory(
         authorization: null,
         body: null,
       });
+      if (down(sent)) return Promise.reject(lost());
       return Promise.resolve(
         statements.map((st) => ({
           results: rowsOf.get(st)?.() ?? [],
@@ -5550,6 +5555,8 @@ interface FakeOptions {
   readonly reach?: FakeReach | undefined;
   /** More repositories the directory has, beside DIRECTORY's. */
   readonly repos?: readonly FakeRepoRow[] | undefined;
+  /** Whether the directory fails a read, by what's been sent so far, that read included. */
+  readonly directoryDown?: ((sent: readonly Sent[]) => boolean) | undefined;
   /** Whom the directory flags a site administrator (auth's are SITE_ADMINS whatever this says). */
   readonly siteAdmins?: readonly number[] | undefined;
   /** A test's own Repo answers, asked before the shared ones (undefined: not this test's). */
@@ -5573,7 +5580,9 @@ interface FakeOptions {
   /** The engine's EngineService (its GET /instance); 404 unless given. */
   readonly engine?: ((s: Sent) => Answer | undefined) | undefined;
   /** A test's own Tenant answers, asked before the shared ones (undefined: not this test's). */
-  readonly tenant?: ((s: Sent) => Answer | undefined) | undefined;
+  readonly tenant?:
+    | ((s: Sent) => Answer | undefined | Promise<Answer>)
+    | undefined;
   /** The repositories the facts database says are public (every one unless given). */
   readonly publicRepos?: readonly number[] | undefined;
   /** The VERSION binding a deploy gives api (undefined: none, as in the Vitest pool). */
@@ -5914,7 +5923,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             name,
             sent,
             async (s) =>
-              options.tenant?.(s) ??
+              (await options.tenant?.(s)) ??
               fakeWebhooks(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
@@ -5952,7 +5961,12 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               (await fakeRepo(s, log, options.hidden ?? false)),
           ),
       },
-      directory: fakeDirectory(sent, options.repos ?? [], options.siteAdmins),
+      directory: fakeDirectory(
+        sent,
+        options.repos ?? [],
+        options.siteAdmins,
+        options.directoryDown,
+      ),
       facts: fakeFacts(sent, options.publicRepos),
       LimitDomain: limitsOf(
         {

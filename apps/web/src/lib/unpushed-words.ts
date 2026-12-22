@@ -32,9 +32,24 @@ function countsOf(c: UnpushedClone): string {
 /** As a list under "Never pushed" says it, or as a sentence by itself. */
 type Said = "listed" | "alone";
 
+/**
+ * Whose folder a clone is in, where githost-runner gave an agent one: two agents may each have a clone of the same
+ * repository, and their lines would read as one said twice.
+ */
+const agentOf = ({ path }: UnpushedClone): string | undefined =>
+  /(?:^|\/)\.githost-runner\/agents\/[^/]+\/([^/]+)\//.exec(path)?.[1];
+
+/** A list's head for it. One with no repository to name is named by its path, which says whose it is. */
+function headOf(c: UnpushedClone): string {
+  const agent = agentOf(c);
+  return c.repository === null || agent === undefined
+    ? (c.repository ?? c.path)
+    : `${c.repository}, in ${agent}'s folder`;
+}
+
 const cloneLine = (c: UnpushedClone, as: Said): string =>
   as === "listed"
-    ? `${c.repository ?? c.path}: ${countsOf(c)}.`
+    ? `${headOf(c)}: ${countsOf(c)}.`
     : `In ${c.repository ?? c.path}, ${countsOf(c)} ${c.commits + c.files + c.stashes === 1 ? "was" : "were"} never pushed.`;
 
 /** Whether any work was found, so the lines go under "Never pushed"; without, nobody knows of any. */

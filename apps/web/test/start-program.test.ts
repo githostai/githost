@@ -128,20 +128,27 @@ void test("what the lead understood is its newest under that heading, else its f
   );
 });
 
-void test("the last thing its person said, and what that answered, stay on the page", () => {
+void test("everything said stays on the page while it fits, and past that the lead's older words go first", () => {
   const you = (text: string) => ({ byLead: false, text });
   const lead = (text: string) => ({ byLead: true, text });
   const understood = lead("### What I understood\nA list.");
-  // It asked, was answered, and put what it understood anew.
-  const said = [lead("Which one?"), you("The first."), understood, lead("x")];
-  deepStrictEqual(shownOf(said, 6), [0, 1, 2, 3]);
-  // Nothing answered: from what it understood on.
-  deepStrictEqual(shownOf([lead("Hello"), understood], 6), [1]);
-  // Too many: those, and the newest.
-  const many = [...said, lead("a"), lead("b"), lead("c")];
-  deepStrictEqual(shownOf(many, 5), [0, 1, 2, 5, 6]);
-  // Said before the lead said anything.
-  deepStrictEqual(shownOf([you("Hi"), understood], 6), [0, 1]);
+  // Not yet, what it understood anew because of that, and Done: every word stays, the first version's too.
+  const walked = [
+    understood,
+    lead("### What's ready"),
+    you(answerWords("not_yet", "The name.")),
+    understood,
+    lead("### What's ready"),
+    you(answerWords("done", "It's there.")),
+  ];
+  deepStrictEqual(shownOf(walked, 8), [0, 1, 2, 3, 4, 5]);
+  // Too many: the newest, what it understood, and theirs with what the last of them answered.
+  deepStrictEqual(shownOf(walked, 4), [2, 3, 4, 5]);
+  const many = [you("Hi"), lead("a"), ...walked, lead("b"), lead("c")];
+  deepStrictEqual(shownOf(many, 7), [0, 4, 5, 6, 7, 8, 9]);
+  // More of theirs than fit: their newest.
+  const theirs = [understood, ...["a", "b", "c", "d"].map(you)];
+  deepStrictEqual(shownOf(theirs, 3), [0, 3, 4]);
   deepStrictEqual(shownOf([], 6), []);
 });
 

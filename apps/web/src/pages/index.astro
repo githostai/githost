@@ -91,8 +91,9 @@ const listedWaiting = [
   ...waitsOnThem.flatMap((a) => { const u = home.who(a.agentId); return u.type === "Bot" ? [u.login] : []; }),
   ...(needs === null ? [] : askersOf(needs)),
 ];
-const waitingLogins = [...new Set([...listedWaiting, ...home.asking])];
-const waitsAt = waitsHref({ waiting: waitingLogins, listed: listedWaiting, asking: home.asking, more: home.readyMore });
+const askingLogins = home.asking.map((q) => q.login);
+const waitingLogins = [...new Set([...listedWaiting, ...askingLogins])];
+const waitsAt = waitsHref({ waiting: waitingLogins, listed: listedWaiting, asking: askingLogins, more: home.readyMore });
 const follows = waitingLogins.length > 0 || led.some((a) => a.stopped === null && a.wroteBack !== null);
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
@@ -240,7 +241,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
           <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
-          <LedAgents agents={led} goals me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} />
+          <LedAgents agents={led} goals me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} questions={home.asking} waiting={waitingLogins} waitsAt={waitsAt} />
           {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
           {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
@@ -373,7 +374,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {led.length > 0 ? (
-            <LedAgents agents={led} goals={false} me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} />
+            <LedAgents agents={led} goals={false} me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} questions={home.asking} waiting={waitingLogins} waitsAt={waitsAt} />
           ) : home.agentsUnread ? null : home.led.quiet > 0 ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (

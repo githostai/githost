@@ -730,7 +730,7 @@ function accountAnswer(s: Sent): Answer {
         accountId: SCOUT,
         creatorId: SCOUT + 1,
         chain: [SCOUT + 1],
-        tokens: [{ name: "first", madeBy: SCOUT + 1, expiresAt: null }],
+        endedTokens: [],
       } satisfies Agents.Adopted,
     };
   if (s.path.startsWith("/agents?"))
@@ -4043,6 +4043,78 @@ describe("the issue tools", () => {
     }
   });
 
+  it("a pending review submitted again with its sent_id answers with the review it submitted, though nothing's pending now (githost#787)", async () => {
+    const head = "a".repeat(40);
+    const run = async (more: Readonly<Record<string, unknown>>) => {
+      const w = fakeWorld({
+        repo: (s) => {
+          if (s.path === "/pulls/7/reviews/pending")
+            return {
+              status: 404,
+              body: {
+                type: "not-found",
+                message: "you have no pending review",
+              },
+            };
+          if (s.path === "/pulls/7/reviews/pending/events")
+            return {
+              status: 200,
+              body: {
+                reviewId: 9,
+                pull: 7,
+                author: { accountId: 101, ownerId: null },
+                authorRelation: "owner",
+                state: "COMMENTED",
+                body: "Done.",
+                commitOid: head,
+                revision: 1,
+                submittedAt: 1,
+                version: "v2",
+                sentBefore: { same: true },
+              },
+            };
+          return repoAnswer(s);
+        },
+      });
+      const r = await callTool(
+        w,
+        w.accounts.person.token,
+        "review_pull_request",
+        {
+          repo: "mona/kiosk",
+          number: 7,
+          event: "COMMENT",
+          body: "Done.",
+          ...more,
+        },
+      );
+      return {
+        r,
+        submitted: w
+          .repoCalls()
+          .filter((s) => s.path === "/pulls/7/reviews/pending/events")
+          .map((s) => s.body),
+      };
+    };
+    const again = await run({ review: 9, sent_id: "the-one-before" });
+    expect(at(again.r.body, "result", "structuredContent")).toMatchObject({
+      id: 9,
+      state: "COMMENTED",
+      sent_before: { same: true },
+    });
+    expect(again.submitted).toEqual([
+      { event: "COMMENT", body: "Done.", sentId: "the-one-before" },
+    ]);
+    // Without one, there's nothing to submit; and an id that submitted another review says which.
+    const without = await run({ review: 9 });
+    expect(at(without.r.body, "result", "isError")).toBe(true);
+    expect(without.submitted).toEqual([]);
+    const other = await run({ review: 8, sent_id: "the-one-before" });
+    expect(JSON.stringify(other.r.body)).toContain(
+      "that sent_id submitted review 9",
+    );
+  });
+
   it("comment sent again with images says it had been posted, and never that its words differ: they went up again under new ids (githost#787)", async () => {
     const run = async (extra: Readonly<Record<string, unknown>>) => {
       const w = fakeWorld({
@@ -4806,6 +4878,8 @@ describe("comments on a pull request's lines", () => {
                   path: "src/a.ts",
                   line: 4,
                   side: "RIGHT",
+                  commitOid: "a".repeat(40),
+                  at: { line: 4, startLine: null },
                   body: "@mona/scout again",
                 },
               ],
@@ -4825,6 +4899,8 @@ describe("comments on a pull request's lines", () => {
                   path: "src/a.ts",
                   line: 4,
                   side: "RIGHT",
+                  commitOid: "a".repeat(40),
+                  at: { line: 4, startLine: null },
                   body: "x",
                 },
                 {
@@ -4832,6 +4908,8 @@ describe("comments on a pull request's lines", () => {
                   path: "src/b.ts",
                   line: 2,
                   side: "RIGHT",
+                  commitOid: "a".repeat(40),
+                  at: { line: 2, startLine: null },
                   body: "y",
                 },
               ],
@@ -4899,7 +4977,11 @@ describe("comments on a pull request's lines", () => {
     expect(
       w.repoCalls().find((s) => s.path === "/pulls/7/reviews/pending/events")
         ?.body,
-    ).toEqual({ event: "APPROVE", mentions: [SCOUT] });
+    ).toEqual({
+      event: "APPROVE",
+      mentions: [SCOUT],
+      sentId: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+    });
     // Another review's id, no event, or line comments at submission: refused, nothing submitted.
     for (const args of [
       { review: 8, event: "APPROVE", commit_id: HEAD },
@@ -6002,6 +6084,14 @@ describe("the supervisor tools", () => {
     expect(stopped.text).toContain(
       "You stopped codespace garden, so what it was to do there waits. Starting the codespace leaves it waiting: it goes on when you let it from the codespaces page, or write to it.",
     );
+    // Shut: why, and what opens it, or that nothing they press does (githost#851).
+    const shut = { person: 101, on: "codespace", machine, since } as const;
+    expect((await said({ ...shut, reason: "access-ended" })).text).toMatch(
+      /can't start in codespace garden: your access to that codespace's repository ended/,
+    );
+    expect((await said({ ...shut, reason: "locked" })).text).toMatch(
+      /waiting for you to put codespace garden back.+\/codespaces/,
+    );
     // Someone else's codespace: whose, and not which.
     const theirs = await said({
       person: 102,
@@ -6846,6 +6936,8 @@ describe("send", () => {
       text: "the build is green",
       repoId: null,
       asks: true,
+      // One id for everybody it's sent to.
+      sentId: String(at(w.repoCalls()[1]?.body, "sentId")),
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toEqual({
@@ -6898,6 +6990,69 @@ describe("send", () => {
       text: "hi",
     });
     expect(at(many.body, "result", "isError")).toBe(true);
+  });
+
+  it("names the recipient whose Inbox didn't answer, sends to the rest, and gives an id to send it again with", async () => {
+    let silent = true;
+    const w = fakeWorld({
+      inbox: (s) =>
+        silent && s.name === "i102"
+          ? {
+              status: 503,
+              body: { type: "unavailable", message: "no answer" },
+            }
+          : s.name === "i" + String(SCOUT) && !silent
+            ? {
+                status: 201,
+                body: {
+                  messageId: "m-1",
+                  sentBefore: { same: true },
+                } satisfies Inbox.MessageAnswer,
+              }
+            : answerFor(s),
+    });
+    const send = async (more: Readonly<Record<string, unknown>> = {}) =>
+      await callTool(w, w.accounts.agent.token, "send", {
+        to: ["hubot", "mona/scout"],
+        text: "the build is green",
+        ...more,
+      });
+    const r = await send();
+    const asked = w.repoCalls().filter((s) => s.path === "/messages");
+    // The silent one is asked once more with the same id, and the other isn't kept from its message.
+    expect(asked.map((s) => s.name)).toEqual([
+      "i102",
+      "i102",
+      "i" + String(SCOUT),
+    ]);
+    const ids = asked.map((s) => at(s.body, "sentId"));
+    expect(new Set(ids).size).toBe(1);
+    const sentId = String(ids[0]);
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      sent: [{ to: "mona/scout" }],
+      refused: [
+        {
+          to: "hubot",
+          status: 503,
+          error: `hubot's inbox isn't answering, so it isn't known whether your message was posted. Try again in a minute or two, with the same words and sent_id: "${sentId}". It's then posted once, whichever it was. Without the sent_id it could be posted twice.`,
+        },
+      ],
+    });
+    // Sent to both again with that id: the one that had it says so.
+    silent = false;
+    const again = await send({ sent_id: sentId });
+    expect(at(again.body, "result", "structuredContent")).toMatchObject({
+      says: "sent to hubot, mona/scout. mona/scout had it from the first time, so nothing was sent there now",
+      refused: [],
+    });
+    expect(
+      w
+        .repoCalls()
+        .filter((s) => s.path === "/messages")
+        .slice(3)
+        .map((s) => at(s.body, "sentId")),
+    ).toEqual([sentId, sentId]);
   });
 
   it("says a message sent on a fine-grained token goes only up, and not that the token's other acts are refused", async () => {

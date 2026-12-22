@@ -18,6 +18,7 @@
 // Interleaving: the awaits are the Tenant's answer, a credential's hash and the seal's signing. After
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
@@ -1389,7 +1390,7 @@ function decide(
     ran,
   } = nextPlace(context, body.agentId, body.ran ?? null);
   const container = credential?.has === true;
-  const { every, loads } = startLoads(context);
+  const { every, loads, shut } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
     every.find((load) => load.runner.id === id);
   // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
@@ -1472,8 +1473,18 @@ function decide(
     (runner === null && to !== Place.NO_COMPUTER && to.place === "codespaces")
   )
     return pickCodespace(context, body, every, now);
+  const chosenShut =
+    runner === null && chosen === undefined && holds !== null
+      ? shutOf(shut, body, ({ runner: r }) => r.id === holds.runner)
+      : undefined;
   if (runner === null && to === Place.NO_COMPUTER)
-    return { picked: false, why: "no-computer", chosen: holds !== null };
+    return (
+      chosenShut ?? {
+        picked: false,
+        why: "no-computer",
+        chosen: holds !== null,
+      }
+    );
   // The one chosen can't be used now, as a codespace whose repository its person lost can't: never another.
   if (
     runner === null &&
@@ -1483,7 +1494,7 @@ function decide(
   )
     return Place.onGithost(holds.place) && container
       ? acts.container()
-      : { picked: false, why: "no-computer", chosen: true };
+      : (chosenShut ?? { picked: false, why: "no-computer", chosen: true });
   if (
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
@@ -1538,6 +1549,16 @@ function decide(
     // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
     if (named === undefined && other !== undefined)
       return notAllowed(context, other.runner);
+    if (named === undefined) {
+      const byName = new Set(
+        namedIn(
+          shut.map(({ load }) => load),
+          runner,
+        ),
+      );
+      const named = shutOf(shut, body, (load) => byName.has(load));
+      if (named !== undefined) return named;
+    }
     if (named === undefined)
       return {
         picked: false,
@@ -1856,11 +1877,12 @@ function nextPlace(
  * computer of theirs (program#474): `every` has each, for a start that names one, or the conversation or
  * choice it holds, which goes there and waits for it to stand by. `loads` leaves out those its person
  * hasn't offered (not standing by), for a start that names none, so it never waits somewhere they didn't
- * say agents may work.
+ * say agents may work. `shut` has the codespaces that are no place now, for a start that names one to say why.
  */
 function startLoads(context: Account.Context): {
   readonly every: readonly Runner.Load[];
   readonly loads: readonly Runner.Load[];
+  readonly shut: readonly ShutLoad[];
 } {
   const { sql, entity } = context;
   // One whose person's access to its repository has ended, or that's locked, isn't a place: it doesn't open, and
@@ -1881,7 +1903,31 @@ function startLoads(context: Account.Context): {
   return {
     every: [...computers, ...codespaces],
     loads: [...computers, ...offered],
+    shut: [...records].flatMap(([load, c]) => {
+      const why = c === undefined ? undefined : Codespace.shutBy(c);
+      return c === undefined || why === undefined
+        ? []
+        : [{ load: { ...load, shown: c.displayName }, why }];
+    }),
   };
+}
+
+/** A codespace that's shut to its person, and why. */
+interface ShutLoad {
+  readonly load: Runner.Load;
+  readonly why: CodespaceShut;
+}
+
+/** The refusal of a start where `is` finds a codespace that's shut, said to its person alone, as they start it: what githost or a mod starts in their name is answered where others read it (githost#851). */
+function shutOf(
+  shut: readonly ShutLoad[],
+  body: Runner.PickBody,
+  is: (load: Runner.Load) => boolean,
+): Runner.Placed | undefined {
+  const found = shut.find(({ load }) => isOwnAct(body, load) && is(load));
+  return found === undefined
+    ? undefined
+    : { picked: false, why: "shut", name: found.load.shown, shut: found.why };
 }
 
 /**
@@ -1970,6 +2016,45 @@ async function listAllowed(
 }
 
 /**
+ * GET /runners/:id/takes/:accountId, at the runner's owner: whether they may start agents on it, for the agent auth
+ * acts for, one of this owner's that somebody is taking over while it works there (SessionOps.takesPerson). 404 where
+ * the runner isn't here or was removed.
+ */
+function takes(
+  access: Account.ContextAccess,
+  id: string,
+  accountId: number,
+): Runner.Takes {
+  const { caller, context } = access;
+  const { sql } = context;
+  const agentId =
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (
+    agentId === undefined ||
+    AgentsSql.selectOwned(sql, agentId) === undefined
+  )
+    throw forbidden("Asked for an agent of this owner's");
+  const runner = RunnerSql.select(sql, {
+    accountId: context.entity.accountId,
+    id,
+  });
+  if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
+  return {
+    takes: Runner.mayStartOn(
+      runner,
+      accountId,
+      () => RunnerSql.isAllowed(sql, runner, accountId),
+      undefined,
+    ),
+    name: runner.name,
+  };
+}
+
+/**
  * PUT and DELETE /runners/:id/allowed/:accountId: add someone to a computer's list, or take them off.
  * Adding is only for whoever registered it, whatever their role now, since it's their machine. Taking off is theirs too, or an
  * owner's of the organization whose computer it is, since it only narrows. What someone already
@@ -2046,6 +2131,7 @@ export {
   endIfDue,
   queueEnds,
   listAllowed,
+  takes,
   containerAgentOf,
   credentialFor,
   getRunner,

@@ -58,6 +58,10 @@ To retire a type, stop queuing it first, and remove its handler a deploy later w
 
 **A mark for work that mustn't pile up** ("due at", or dirty beside a cursor) goes in the aspect's own row, and whatever sets it calls `ensure`. A handler that may be dropped clears the mark in its first transaction, before anything that can fail. Cleared only at the end, the mark would outlive a dropped message: every later cause would find it set, and the work would never run again.
 
+## A message from one Worker to another
+
+These go through Cloudflare's Queues, such as a session's move, which repo sends auth. A deploy replaces the Workers one after another, so for some seconds one can be sent a message it can't read yet. **A consumer retries what it can't read, and never acknowledges it.** The new version takes it up a moment later. One that nobody ever reads ends in `githost-dead`, which logs it.
+
 ## An operation with several parts
 
 It's one message pointing at a row that records which parts are done, as retiring an agent is (`apps/auth/src/tree`). As separate messages, one part could be dropped while the others went on, and nothing could undo the whole. If a part fails for good, the handler undoes what was done or, where that's impossible, drives the rest to the end.
@@ -80,5 +84,7 @@ Where a file's awaits matter, it opens with an "Interleaving" comment: each awai
 ## The alarm
 
 Every fetch and every alarm ends in `scheduleNextAlarm`, which sets the alarm for the first message due. Don't call `setAlarm` yourself. Moving an alarm that's already due cancels a delivery on its way, and Cloudflare retries a failed alarm only if nobody has moved it since.
+
+**A few objects have no queue and set their alarm themselves:** the keys objects, Projects, the sign-in limits, an agent's MCP session, and the engine's own objects. Each has only a few kinds of later work, and what's left of it is already in rows of its own, so an alarm reads those rows and does a page of each. That's enough while no kind needs another done first. Once one does, or a kind needs a payload, give the object a queue. Where several kinds share an alarm, each one only ever brings it forward (`apps/repo/src/keys/keys-alarm.ts`). A kind that leaves an alarm where it is, or sets it later, waits out another's retries, which can be an hour.
 
 The queue remembers in memory what's due and which alarm is set, so a request with nothing to queue costs no rows (`apps/repo/test/queue-rows.test.ts` holds what each step costs). A test that imitates a wake, or deletes the alarm, calls `QueueSql.forget(sql)` afterward, or the queue goes on believing in an alarm that's gone.
