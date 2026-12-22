@@ -39,4 +39,21 @@ function leftSays(l: LeftRow): string | null {
 }
 
 export type { LeftRow };
-export { leftSays, leftSize, leftTitle, leftWhy };
+/** Above the rows, why they're there, and whether their reader can have them. */
+function leftLead(rows: readonly LeftRow[]): string {
+  const have = rows.filter((l) => l.may && l.bytes !== null).length;
+  return (
+    (rows.every((l) => l.folder === NO_REPOSITORY)
+      ? "Files it kept in no repository weren't saved to githost."
+      : "What it hadn't pushed couldn't be saved to githost.") +
+    (have === 0
+      ? ""
+      : have === rows.length
+        ? rows.every((l) => l.folder === NO_REPOSITORY)
+          ? " You can download them here."
+          : " You can download it here."
+        : " You can download some of it here.")
+  );
+}
+
+export { leftLead, leftSays, leftSize, leftTitle, leftWhy };

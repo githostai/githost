@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  leftLead,
   leftSays,
   leftSize,
   leftTitle,
@@ -71,5 +72,21 @@ void test("says one with no download is kept until it's deleted", () => {
   assert.equal(
     leftSays(none),
     "githost couldn't make a download of it. It's kept until you delete it.",
+  );
+});
+
+void test("says above the rows why they're there, and what their reader can have", () => {
+  const files = row({ folder: "/files", repository: null });
+  const none = row({ bytes: null, files: null });
+  assert.deepEqual(
+    [[row(), files], [row(), none], [row({ may: false })], [files]].map(
+      leftLead,
+    ),
+    [
+      "What it hadn't pushed couldn't be saved to githost. You can download it here.",
+      "What it hadn't pushed couldn't be saved to githost. You can download some of it here.",
+      "What it hadn't pushed couldn't be saved to githost.",
+      "Files it kept in no repository weren't saved to githost. You can download them here.",
+    ],
   );
 });
