@@ -2200,6 +2200,8 @@ export class GoalCheck {
   private left: Machine = { background: false };
   private usedTool = false;
   private toolless = 0;
+  /** Its last turn ended while githost couldn't be asked about its goal, and hasn't been since (githost#777). */
+  private unasked = false;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
   private readonly ask: (args: Obj) => Promise<unknown>;
@@ -2240,7 +2242,10 @@ export class GoalCheck {
       end = parseTurnEnd(
         await this.ask(nudged ? { nudged: { used_tool: usedTool } } : {}),
       );
-    } catch {
+      this.unasked = false;
+    } catch (err) {
+      // githost's own no is an answer. Anything else is asked again once it can be (heard).
+      this.unasked = !(err instanceof Refused);
       return undefined;
     }
     if (end === undefined) return undefined;
@@ -2292,6 +2297,22 @@ export class GoalCheck {
       as,
       ...(as === "waiting" ? waitingOn(end, machine) : {}),
     }).catch(() => undefined);
+  }
+
+  /**
+   * githost answers: where the last turn ended while it didn't, the goal is looked at now, or the agent
+   * would stay stopped short of it (githost#777). With a turn under way, that turn's end asks.
+   */
+  async heard(
+    submit: (text: string) => Promise<string | undefined>,
+  ): Promise<void> {
+    if (!this.unasked || this.running) return;
+    this.unasked = false;
+    try {
+      await this.look(submit);
+    } catch (err) {
+      this.unasked = !(err instanceof Refused);
+    }
   }
 
   /** A turn of the main conversation starts, or is over. */
@@ -2730,6 +2751,8 @@ export class Courier {
   private goalsSaid = 0;
   /** githost asks the agent to look at the goal it has (GoalCheck.look). */
   lookAgain: (() => Promise<void>) | undefined;
+  /** githost has answered a take: what it couldn't be asked meanwhile can be now. */
+  onHeard: (() => Promise<void>) | undefined;
   private busy = false;
   private failures = 0;
   private skip = 0;
@@ -2813,6 +2836,7 @@ export class Courier {
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
       this.hears();
+      void this.onHeard?.().catch(() => undefined);
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
@@ -7238,6 +7262,8 @@ export function register(on: On): void {
       const check = goalCheck;
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
+      c.onHeard = () =>
+        check.heard(async (text) => (await submitOwn($, text)).drop);
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         void rulesSaid?.look();
