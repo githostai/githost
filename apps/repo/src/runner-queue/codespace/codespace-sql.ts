@@ -10,6 +10,7 @@ import migration0005 from "../../../migrations/runner-queue/codespace/0005-displ
 import migration0006 from "../../../migrations/runner-queue/codespace/0006-keep.sql";
 import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpushed.sql";
 import migration0008 from "../../../migrations/runner-queue/codespace/0008-stopped.sql";
+import migration0009 from "../../../migrations/runner-queue/codespace/0009-crashes.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -26,6 +27,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
   { aspect: "codespace", version: 7, name: "unpushed", sql: migration0007 },
   { aspect: "codespace", version: 8, name: "stopped", sql: migration0008 },
+  { aspect: "codespace", version: 9, name: "crashes", sql: migration0009 },
 ];
 
 interface CodespaceVal {
@@ -120,6 +122,24 @@ function setWanted(sql: SqlStorage, now: number | null): void {
     );
 }
 
+/** Its machine stopped with nobody asking, so many times in a row; null: it isn't started again by itself. */
+function setCrashes(sql: SqlStorage, crashes: number | null): void {
+  sql.exec(
+    "UPDATE codespace SET crashes = ?1 WHERE k = 1 AND crashes IS NOT ?1",
+    crashes,
+  );
+}
+
+function selectCrashes(sql: SqlStorage): number | null {
+  return (
+    sql
+      .exec<{ readonly crashes: number | null }>(
+        "SELECT crashes FROM codespace WHERE k = 1",
+      )
+      .toArray()[0]?.crashes ?? null
+  );
+}
+
 /** Its person stopped it at `at`; null: that no longer holds. */
 function setStopped(sql: SqlStorage, at: number | null): void {
   if (at === null)
@@ -196,7 +216,9 @@ export {
   selectCodespace as select,
   setSetup,
   setUnpushed,
+  selectCrashes,
   selectKeep,
+  setCrashes,
   setKeep,
   setSandboxRefused,
   setSignedIn,

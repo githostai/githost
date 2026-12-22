@@ -10,6 +10,7 @@ import type { DurableObjectState } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as CiCalledOps from "../src/ci/ci-called-ops.ts";
 import * as CiDispatchOps from "../src/ci/ci-dispatch-ops.ts";
 import * as CiDispatchSql from "../src/ci/ci-dispatch-sql.ts";
 import { retryDelay } from "../src/ci/ci-retry.ts";
@@ -694,7 +695,8 @@ describe("ci/dispatch", () => {
     expect(w.admits).toHaveLength(1);
     expect(w.planned).toHaveLength(1);
     // One logins read and the fork pull dispatch's own calls, its GitHub body's names too, and whom it
-    // tells where its author can't write here, so it's held: the most a dispatch makes.
+    // tells where its author can't write here, so it's held: the most a dispatch makes, but for what it
+    // reads of other repositories' workflows (ci-calls.test.ts).
     const approvers = 1;
     expect(
       1 +
@@ -705,7 +707,8 @@ describe("ci/dispatch", () => {
             loans.length +
             read.length +
             w.names.length +
-            w.planned.length),
+            w.planned.length +
+            CiCalledOps.READ_COST),
     ).toBe(CiDispatchOps.DISPATCH_COST);
 
     // The checkout, whole history and all: the engine's, over both, never the stored packs.
@@ -989,7 +992,10 @@ describe("ci/dispatch", () => {
         w.engineCalls.length +
         w.names.length +
         w.planned.length,
-    ).toBe(CiDispatchOps.DISPATCH_COST - 4 * CiDispatchOps.DISPATCH_BATCH);
+    ).toBe(
+      CiDispatchOps.DISPATCH_COST -
+        (4 + CiCalledOps.READ_COST) * CiDispatchOps.DISPATCH_BATCH,
+    );
     expect(CiDispatchOps.DISPATCH_COST).toBeLessThanOrEqual(
       ALARM_BUDGETS.RepoDomain,
     );

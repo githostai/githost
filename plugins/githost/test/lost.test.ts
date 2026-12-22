@@ -297,6 +297,51 @@ void describe("the plugin, as its session starts", () => {
     assert.deepEqual(logs, []);
   });
 
+  void test("still takes what waits on a githost without the tool, however that's said (githost#758)", async () => {
+    // Claude Code's words, seen with a real one, then githost's own.
+    for (const words of [
+      'no tool "recheck_deliveries" on a server named "githost"',
+      "unknown tool: recheck_deliveries",
+    ])
+      for (const how of ["thrown", "answered"] as const) {
+        let asked = 0;
+        let takes = 0;
+        const p = port({
+          ...bareHost(),
+          mcp: {
+            connect: async () => ({ isConnected: true }),
+            call: async (_server, name) => {
+              if (name === "recheck_deliveries") {
+                asked++;
+                if (how === "thrown") throw new Error(words);
+                return {
+                  content: [{ type: "text", text: words }],
+                  isError: true,
+                };
+              }
+              if (name === "take_delivery") takes++;
+              return {
+                content: [],
+                isError: false,
+                structuredContent:
+                  name === "session"
+                    ? { agent: true, session: null }
+                    : { delivery: null },
+              };
+            },
+          },
+          clock: {
+            every: () => undefined,
+            sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
+          },
+        });
+        const c = new Courier(p);
+        await c.tick();
+        await c.tick();
+        assert.deepEqual({ asked, takes }, { asked: 1, takes: 2 }, words);
+      }
+  });
+
   void test("gives nothing again when the conversation can't be read", async () => {
     const logs: string[] = [];
     const { stub, c } = await courier(
@@ -329,6 +374,7 @@ void test("a line given again says so, and to check what was done", () => {
     tier: "ready_for_you",
     said: [],
     at: undefined,
+    writtenAt: undefined,
     endedFirst: undefined,
     givenBefore: now - 5 * MINUTE,
   };

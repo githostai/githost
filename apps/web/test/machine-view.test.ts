@@ -6,6 +6,7 @@ import {
   folderOf,
   heldInOf,
   isOwn,
+  isWork,
   limitedAtOf,
   limitLookMs,
   machineUrl,
@@ -175,4 +176,14 @@ void test("the way to an agent's place names the agent, whose session ends and s
     placeInCodespace("harbor-3", "ada/scout"),
     "/codespaces/harbor-3?agent=ada/scout",
   );
+});
+
+void test("a program's own files outside every clone aren't work, and a clone's dot folders are", () => {
+  const clones = [{ path: "shop" }];
+  assert.equal(isWork(".xdg/cache/gh/a.json", clones), false);
+  assert.equal(isWork("notes/.cache/a", clones), false);
+  assert.equal(isWork(".env", clones), true);
+  assert.equal(isWork("notes.md", clones), true);
+  assert.equal(isWork("shop/.github/workflows/ci.yml", clones), true);
+  assert.equal(isWork(".github/workflows/ci.yml", [{ path: "" }]), true);
 });
