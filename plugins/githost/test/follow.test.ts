@@ -48,6 +48,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
       return {
         session: `run-${String(args.native_id)}`,
         transcripts: "githost",
+        yes: "yes1",
         agent_id: 7,
         origin: "http://localhost",
       };
@@ -55,7 +56,11 @@ void test("a conversation opened with /clear has its own run and transcript, the
       const s = String(args.session);
       held.set(s, (held.get(s) ?? "") + String(args.text));
       if (args.last === true) closed.add(s);
-      return { bytes: bytes(held.get(s) ?? "").byteLength, final: false };
+      return {
+        bytes: bytes(held.get(s) ?? "").byteLength,
+        final: false,
+        yes: "yes1",
+      };
     }
     // Another window's, which the agent's live run is by now: none of this one's use goes there.
     if (tool === "session")

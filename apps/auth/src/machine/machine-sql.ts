@@ -7,6 +7,7 @@ import migration0003 from "../../migrations/session-machines/0003-tables.sql";
 import migration0004 from "../../migrations/session-machines/0004-asked-always.sql";
 import migration0005 from "../../migrations/session-machines/0005-earlier.sql";
 import migration0006 from "../../migrations/session-machines/0006-live.sql";
+import migration0007 from "../../migrations/session-machines/0007-mark.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -35,12 +36,21 @@ const machineMigrations: readonly Migration[] = [
     name: "live",
     sql: migration0006,
   },
+  {
+    aspect: "session-machines",
+    version: 7,
+    name: "mark",
+    sql: migration0007,
+  },
 ];
 
 const COLUMNS = "machineId, name, answer, earlier, askedAt, answeredAt";
 
 /** A MachineAnswer row as SQL has it: `earlier` is 0 or 1. */
 type MachineRow = Omit<Machine.Val, "earlier"> & { earlier: number };
+
+/** A mark no yes has had: made by SQLite, in the statement that keeps the answer. */
+const NEW_MARK = "lower(hex(randomblob(12)))";
 
 const machineOf = ({ earlier, ...row }: MachineRow): Machine.Val => ({
   ...row,
@@ -151,8 +161,26 @@ function ensureMachine(
   };
 }
 
+/** Which yes the machine's answer is, or last was: null where there's been none. */
+function selectMark(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+): string | null {
+  return (
+    sql
+      .exec<{ mark: string | null }>(
+        "SELECT mark FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
+        accountId,
+        machineId,
+      )
+      .toArray()[0]?.mark ?? null
+  );
+}
+
 /**
- * The person's answer, and with `githost` whether earlier conversations go too (only then). False
+ * The person's answer, and with `githost` whether earlier conversations go too (only then). A yes
+ * after any other answer has a new mark; one that only changes `earlier` is the same yes. False
  * when no such machine is kept, or it already said that.
  */
 function setAnswer(
@@ -167,8 +195,12 @@ function setAnswer(
   return (
     sql
       .exec(
-        "UPDATE MachineAnswer SET answer = ?, earlier = ?, answeredAt = ? " +
+        // The right-hand sides read the row as it was: `answer` there is the answer before this one.
+        "UPDATE MachineAnswer SET mark = CASE WHEN ? = 'githost' AND answer <> 'githost' THEN " +
+          NEW_MARK +
+          " ELSE mark END, answer = ?, earlier = ?, answeredAt = ? " +
           "WHERE accountId = ? AND machineId = ? AND (answer <> ? OR earlier <> ?) RETURNING machineId",
+        answer,
         answer,
         early,
         now,
@@ -276,16 +308,28 @@ function setMachineAnswer(
   );
 }
 
-/** The answer `askedId` gave for this agent alone on the machine, if they gave one. */
+/** The answer `askedId` gives for this agent alone on a machine: null once it's taken back. */
+interface Chosen {
+  readonly answer: "githost" | "machine" | null;
+  readonly earlier: boolean;
+  /** New with each change of the answer, taking it back included. */
+  readonly mark: string;
+}
+
+/** The answer `askedId` gave for this agent alone on the machine, if they ever gave one. */
 function selectChoice(
   sql: SqlStorage,
   accountId: number,
   machineId: string,
   askedId: number,
-): Machine.Asked | undefined {
+): Chosen | undefined {
   const row = sql
-    .exec<{ answer: "githost" | "machine"; earlier: number }>(
-      "SELECT answer, earlier FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+    .exec<{
+      answer: "githost" | "machine" | null;
+      earlier: number;
+      mark: string;
+    }>(
+      "SELECT answer, earlier, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
       accountId,
       machineId,
       askedId,
@@ -293,10 +337,13 @@ function selectChoice(
     .toArray()[0];
   return row === undefined
     ? undefined
-    : { answer: row.answer, earlier: row.earlier === 1 };
+    : { answer: row.answer, earlier: row.earlier === 1, mark: row.mark };
 }
 
-/** Set (or, null, take back) the answer `askedId` gives for this agent alone on the machine. */
+/**
+ * Set (or, null, take back) the answer `askedId` gives for this agent alone on the machine. One taken
+ * back keeps its row, for its mark: the machine's yes they follow again isn't one that stood all along.
+ */
 function setChoice(
   sql: SqlStorage,
   accountId: number,
@@ -308,16 +355,22 @@ function setChoice(
 ): void {
   if (answer === null)
     sql.exec(
-      "DELETE FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      "UPDATE MachineChoice SET answer = NULL, earlier = 0, mark = " +
+        NEW_MARK +
+        ", at = ? WHERE accountId = ? AND machineId = ? AND askedId = ? AND answer IS NOT NULL",
+      now,
       accountId,
       machineId,
       askedId,
     );
   else
     sql.exec(
-      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, at) VALUES (?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (accountId, machineId, askedId) DO UPDATE SET answer = excluded.answer, " +
-        "earlier = excluded.earlier, at = excluded.at",
+      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, mark, at) " +
+        "VALUES (?, ?, ?, ?, ?, " +
+        NEW_MARK +
+        ", ?) ON CONFLICT (accountId, machineId, askedId) DO UPDATE SET " +
+        "mark = CASE WHEN answer IS excluded.answer THEN mark ELSE excluded.mark END, " +
+        "answer = excluded.answer, earlier = excluded.earlier, at = excluded.at",
       accountId,
       machineId,
       askedId,
@@ -376,7 +429,7 @@ function deleteSessionMachines(
     );
 }
 
-export type { Ensured };
+export type { Chosen, Ensured };
 export {
   deleteSessionMachines,
   makeLive,
@@ -388,6 +441,7 @@ export {
   listMachines,
   machineMigrations as migrations,
   selectMachine,
+  selectMark,
   selectSessionMachine,
   setAnswer,
   setMachineAnswer,
