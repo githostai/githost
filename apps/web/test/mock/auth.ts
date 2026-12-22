@@ -780,6 +780,18 @@ export class AccountDomain {
           sessions,
           budget,
           machines,
+          // builder-1's app runs on ada's laptop, and ledger-bot's stopped as it went to sleep in her codespace.
+          apps: {
+            value:
+              this.name === `a${2 ** 40 + 1}` || this.name === `a${2 ** 40 + 5}`
+                ? {
+                    session: this.name === `a${2 ** 40 + 1}` ? "s2" : "s14",
+                    running: this.name === `a${2 ** 40 + 1}`,
+                    apps: [{ port: 5173, program: "node vite" }],
+                    at: Date.now() - 600_000,
+                  }
+                : null,
+          },
           tokens,
           // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
@@ -1120,6 +1132,12 @@ async function runnerRoutes(
   };
   if (at.name === "a101" && method === "GET" && path === "/machines")
     return json(JSON.stringify({ machines: [laptop, desktop, studio] }));
+  if (
+    at.name === "a101" &&
+    method === "DELETE" &&
+    path === "/machines/laptop-0001"
+  )
+    return new Response(null, { status: 204 });
   if (
     at.name === "a101" &&
     method === "PUT" &&

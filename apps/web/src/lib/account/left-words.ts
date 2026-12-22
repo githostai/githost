@@ -52,7 +52,7 @@ function leftLead(rows: readonly LeftRow[]): string {
   const have = rows.filter((l) => l.may && l.bytes !== null).length;
   return (
     (rows.every((l) => l.folder === NO_REPOSITORY)
-      ? "Files it kept in no repository weren't saved to githost."
+      ? "githost saves only what's in a repository."
       : "What it hadn't pushed couldn't be saved to githost.") +
     (have === 0
       ? ""
@@ -64,16 +64,4 @@ function leftLead(rows: readonly LeftRow[]): string {
   );
 }
 
-/**
- * Beside what became of the work it hadn't pushed: "It left 3 files in no repository." Null where there are none, or
- * where some work in a repository couldn't be saved either, since the list then leads with that.
- */
-function leftLoose(rows: readonly LeftRow[]): string | null {
-  const [loose] = rows;
-  if (loose === undefined || rows.some((l) => l.folder !== NO_REPOSITORY))
-    return null;
-  const n = loose.files;
-  return `It left ${n === null ? "files" : n === 1 ? "1 file" : `${n.toLocaleString("en-US")} files`} in no repository.`;
-}
-
-export { leftLoose, leftLead, leftSays, leftSize, leftTitle, leftWhy };
+export { leftLead, leftSays, leftSize, leftTitle, leftWhy };

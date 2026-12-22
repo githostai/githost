@@ -470,6 +470,7 @@ void describe("review comments and threads", () => {
     assert.equal(j.subject_type, "line");
     assert.equal("in_reply_to_id" in j, false);
     assert.equal("thread_resolved" in j, false);
+    assert.equal("applied_as" in j, false);
     assert.equal(j.thread_id, 5);
     assert.equal(j.created_at, "2026-12-14T12:00:03Z");
     assert.equal(j.updated_at, j.created_at);
@@ -492,6 +493,11 @@ void describe("review comments and threads", () => {
     assert.equal(file.subject_type, "file");
     assert.equal(file.line, null);
     assert.equal(file.original_line, null);
+    const taken = "4a6b70e7".repeat(5);
+    assert.equal(
+      reviewCommentShape(s, { ...reviewComment, applied: taken }).applied_as,
+      taken,
+    );
   });
 
   void it("shapes a resolved thread from its root", () => {

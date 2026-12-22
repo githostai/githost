@@ -65,6 +65,7 @@ import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
+import { appLine } from "../../lib/account/app-line";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -84,7 +85,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { leftWorkWords } from "../../lib/account/left-work";
-import { leftLoose } from "../../lib/account/left-words";
+import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
 import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
@@ -635,7 +636,6 @@ const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
 const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null);
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
-const looseSaid = left === null ? null : leftLoose(left.left);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.
 const leftBehind = (a?.leftElsewhere ?? []).filter((w) => w.session !== workLeft?.session).flatMap((w) => {
@@ -745,6 +745,10 @@ const halt = a?.halt ?? null;
 const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
 // At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
 const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
+const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
+// An app it has running, with the way to see it (program#474).
+const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
+const app = appSaid === null ? null : { line: appSaid.line, href: appSaid.opens ? itsMachine : null };
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -825,10 +829,10 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} liveOn={liveOn} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} liveOn={liveOn} app={app} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
-        : <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
+        : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
     </AgentHeader>
   )}
   {imported && (
@@ -844,8 +848,7 @@ const haltRunner = live === undefined ? null : (() => {
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}
     </p>
   )}
-  {retired !== null && !imported && workSaid !== null && (left === null || left.left.length === 0 || looseSaid !== null) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}{looseSaid !== null && <> {looseSaid} <a href="#left">See them</a></>}</span></p>}
-  {retired !== null && !imported && workSaid === null && looseSaid !== null && <p class="profile-flash retired-line"><span>{looseSaid} <a href="#left">See them</a></span></p>}
+  {retired !== null && !imported && workSaid !== null && (left === null || left.left.every((l) => l.folder === NO_REPOSITORY)) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
   {leftBehind.map((w) => <p class:list={["profile-flash retired-line", { "work-left": w.warn }]}>{w.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{w.line}{w.link !== null && <> <a href={w.link.href}>{w.link.text}</a></>}</span></p>)}
   {retired === null && a?.stopped && (
     <Flash variant="attention" title="Stopped." class="profile-flash">
@@ -973,7 +976,7 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
       {a.role !== null && <RoleLine role={a.role} />}
       {on !== null && (
-        <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
+        <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew} inCard saidHere />}

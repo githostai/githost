@@ -113,8 +113,10 @@ interface Props {
   outran?: Outran | null | undefined;
   /** What it used besides model calls (time-used.ts): said under its spend, which doesn't count it. */
   timeUsed?: TimeUsed | null | undefined;
+  /** An app it has running, or that stopped as it slept (app-line.ts), and where it opens; null: nothing to press. */
+  app?: { readonly line: string; readonly href: string | null } | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -253,6 +255,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
+      {app !== null && <p class="ah-need ink-links">{app.line}{app.href !== null && <>{" "}<a href={app.href}>See it</a></>}</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
         {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}

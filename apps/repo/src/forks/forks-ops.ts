@@ -22,6 +22,7 @@ import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import { MAX_TRACKING } from "../pulls/pulls-ops.ts";
+import * as PullsApplied from "../pulls/pulls-applied.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { isStray } from "../packs/plan.ts";
 import type * as Refs from "../refs/refs.ts";
@@ -32,6 +33,7 @@ import * as SavedOps from "../refs/saved-ops.ts";
 import { allows, can, canAsCaller, canStill, subjectOf } from "../repo/can.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import { personOwner } from "../repo/person-owner.ts";
+import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Forks from "./forks.ts";
 import * as ForksAdopt from "./forks-adopt.ts";
@@ -672,6 +674,8 @@ interface ForksSyncOutgoingMessage {
   readonly act: Acts.Id;
   /** The last base told: the step resumes after it. */
   readonly cursor: number;
+  /** The comments whose suggestions `after` holds, told to their own base alone. */
+  readonly applies?: Pulls.AppliesIn | undefined;
 }
 
 /**
@@ -688,6 +692,7 @@ function headPushed(
     readonly forced: boolean;
   },
   act: Acts.Def,
+  applies?: Pulls.AppliesIn,
 ): void {
   if (push.after === ZERO_OID || !ForksSql.hasOutgoing(sql, ref)) return;
   const message: ForksSyncOutgoingMessage = {
@@ -696,6 +701,7 @@ function headPushed(
     ...push,
     act: ActsSql.put(sql, act),
     cursor: 0,
+    ...(applies === undefined ? {} : { applies }),
   };
   QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
 }
@@ -729,6 +735,14 @@ async function syncOutgoingStep(
       after: message.after,
       forced: message.forced,
       act,
+      ...(message.applies?.repoId === base
+        ? {
+            applies: {
+              number: message.applies.number,
+              comments: message.applies.comments,
+            },
+          }
+        : {}),
     });
     if (answer === "gone" || answer.open === 0) done.push(base);
   }
@@ -842,6 +856,7 @@ async function followStep(
   }
   const asked = [...authors.values()];
   const reading = new Set<Repo.AccountId>();
+  let moved = false;
   for (let i = 0; i < asked.length; i += Forks.MAX_READERS) {
     const answer = await context.ports.forks.readers(
       m.head,
@@ -850,8 +865,7 @@ async function followStep(
     );
     // A head deleted since: its head-gone marks the pulls.
     if (answer === "gone") return;
-    // Moved again since this push: the later push's step carries the pulls.
-    if (answer.tip !== m.after) return;
+    moved ||= answer.tip !== m.after;
     for (const id of answer.readers) reading.add(id);
   }
   const follows = new Set(
@@ -860,7 +874,19 @@ async function followStep(
       return author !== undefined && reading.has(author);
     }),
   );
-  if (follows.size === 0) return;
+  // The suggestions it applied, even where the branch has moved since: the later push's step has none.
+  const { applies } = m;
+  if (applies !== undefined && follows.has(applies.number))
+    context.storage.transactionSync(() => {
+      PullsApplied.mark(
+        context.sql,
+        { repoId: m.head, ref: m.ref },
+        applies,
+        m.after,
+      );
+    });
+  // Moved again since this push: the later push's step carries the pulls.
+  if (moved || follows.size === 0) return;
   // Each pull that follows is one of the step's items (forks-actor.ts's rows): its head moves.
   countItems(follows.size);
   const pushed = ActsSql.select(context.sql, m.act);

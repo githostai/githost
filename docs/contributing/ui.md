@@ -278,6 +278,11 @@ have to reload to learn what became of it, or meet a page still saying what was 
   one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
+- **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
+  its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
+  comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
+  it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".

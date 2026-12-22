@@ -30,6 +30,7 @@ import { ZERO_OID } from "../src/refs/refs.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
+import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import { codeGrant } from "../src/code/code-ops.ts";
@@ -43,7 +44,7 @@ import type * as Tenant from "../src/repo/tenant-port.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { ALL_WRITE, withCollab } from "./fixtures/collab-world.ts";
+import { ALL_WRITE, acting, withCollab } from "./fixtures/collab-world.ts";
 import { endPitr, goBack, type Moment, momentOf } from "./fixtures/recovery.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { ownRowsOf } from "./rows-of.ts";
@@ -1946,6 +1947,35 @@ describe("forks", () => {
     ).toEqual([parentId]);
     const pushed = oid(0xbeef);
     const lead = 2 ** 40 + 4303;
+    // Three comments on it: the push applies the first's suggestion, an older push's step the second's.
+    const said = await runInDurableObject(
+      domain(parentId),
+      (instance: RepoDomain) => {
+        instance.context = undefined;
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no parent");
+        return ["```suggestion\nx\n```", "```suggestion\ny\n```", "No."].map(
+          (body) =>
+            PullsOps.commentOnLine(
+              { context, claims: undefined, iss: undefined },
+              acting(4303, "admin"),
+              number,
+              { path: "a.ts", line: 1, body },
+              Date.now(),
+            ).commentId,
+        );
+      },
+    );
+    const taken = async (): Promise<(string | undefined)[]> =>
+      runInDurableObject(
+        domain(parentId),
+        (_: RepoDomain, state: DurableObjectState) =>
+          said.map(
+            (id) =>
+              PullsSql.selectReviewComment(state.storage.sql, parentId, id)
+                ?.applied,
+          ),
+      );
     await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
       instance.context = undefined;
       const context = instance.initContext(reads(env.directory));
@@ -1966,6 +1996,12 @@ describe("forks", () => {
             act: actOf(lead + 1, 4303, { chain: [lead, 4303] }),
             reason: "push",
             session: null,
+            // The third has no suggestion, so it isn't marked whatever the fork says.
+            applies: {
+              repoId: parentId,
+              number,
+              comments: [said[0] ?? 0, said[2] ?? 0],
+            },
           },
           Date.now(),
           false,
@@ -2052,6 +2088,7 @@ describe("forks", () => {
     );
     expect(tenantMade.status).toBeLessThan(300);
     expect(await follow(null)).toBe(pushed);
+    expect(await taken()).toEqual([pushed, undefined, undefined]);
     // A required review there counts the push as its maker's, as it would one made to the base.
     expect(
       await runInDurableObject(
@@ -2165,11 +2202,14 @@ describe("forks", () => {
           after: feature,
           forced: true,
           act: Acts.NOBODY,
+          applies: { number, comments: [said[1] ?? 0] },
         },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
     });
     expect(await follow(null)).toBe(pushed);
+    // It still says what that push applied, since the later one's step can't.
+    expect(await taken()).toEqual([pushed, feature, undefined]);
 
     // A head outside the network.
     const strangerId = await make("unrelated");

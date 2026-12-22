@@ -80,6 +80,32 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await shot(`moment-${String(n)}`);
   }
+  // A link whose moment is before all that's kept, or past the last thing said.
+  for (const [name, moment] of [
+    ["before", start.first - 3_600_000],
+    ["past", end.last + 3_600_000],
+  ] as const) {
+    await page.goto(`${at}?at=${String(moment)}&of=status#tx-here`);
+    await page.waitForSelector("#tx-here");
+    await page.waitForTimeout(1_500);
+    const s = await see();
+    check(`${name}: the mark is on screen, at that end`, s.onScreen, s);
+    check(
+      `${name}: nothing is on the wrong side of it`,
+      (name === "before" ? s.lastBefore : s.firstAfter) === null,
+      [s.lastBefore, moment, s.firstAfter],
+    );
+    await shot(`moment-${name}`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    `${at}?at=${String(Math.round(start.first + length / 2))}&of=status#tx-here`,
+  );
+  await page.waitForSelector("#tx-here");
+  await page.waitForTimeout(1_500);
+  check("the landing fits a phone", (await see()).over <= 0);
+  await shot("moment-390");
+  await page.setViewportSize({ width: 1440, height: 900 });
   // Read up from the end, then leave: the place is kept, and offered on a later visit, at both ends of the newest part.
   await page.goto(`${at}?latest=1`);
   await page.waitForTimeout(2_000);
@@ -104,6 +130,10 @@ export default async function walk(w: Walk): Promise<void> {
     (await see()).links,
   );
   await shot("left-offered");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await offer.last().scrollIntoViewIfNeeded();
+  await shot("left-offered-390");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await offer.last().click();
   await page.waitForSelector("#tx-here");
   await page.waitForTimeout(1_500);

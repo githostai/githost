@@ -377,6 +377,18 @@ export async function removeAccess(
   });
 }
 
+/** Takes the viewer's own direct grant away: they leave the repository. */
+export async function leaveRepo(
+  s: Services,
+  r: FoundRepo,
+  viewer: number,
+): Promise<void> {
+  await onTenant(s, (t) => {
+    s.budget.spend("tenant delete access");
+    return Tenant.deleteAccess(t, tenantOf(r), r.repoId, viewer);
+  });
+}
+
 /** Withdraws the invitation `inviteId`. */
 export async function cancelInvitation(
   s: Services,

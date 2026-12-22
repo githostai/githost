@@ -124,7 +124,8 @@ function runnerWorld(): FakeWorld {
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
           : /^\/transcripts\/s-1\/(?:pictures|subagents)\//.test(s.path)
             ? { status: 200, body: { kept: true } }
-            : s.path === "/transcripts/s-1/changes"
+            : s.path === "/transcripts/s-1/changes" ||
+                s.path === "/session/s-1/apps"
               ? { status: 200, body: { at: 1 } }
               : s.path.startsWith("/transcripts/")
                 ? { status: 200, body: { bytes: 1, final: false } }
@@ -265,6 +266,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/changes",
     "/api/runner/sessions/s-1/changes",
     '{"clones":[]}',
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/apps",
+    "/api/runner/sessions/s-1/apps",
+    '{"apps":[]}',
     true,
   ],
 ];
@@ -6714,6 +6722,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/runner/sessions/:id/transcript": 3,
       "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/transcript/subagents/:call": 3,
+      "PUT /api/runner/sessions/:id/apps": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

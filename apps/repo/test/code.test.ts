@@ -1755,13 +1755,15 @@ describe("RepoService /code", () => {
       (action, params) =>
         action === "compare"
           ? { ok: true, value: { commits: [engineCommit(FIX)] } }
-          : {
-              ok: true,
-              value: {
-                ...engineCommit(String(params.oid)),
-                tree: "9".repeat(40),
+          : action === "prefix"
+            ? { ok: true, value: { commits: {} } }
+            : {
+                ok: true,
+                value: {
+                  ...engineCommit(String(params.oid)),
+                  tree: "9".repeat(40),
+                },
               },
-            },
     );
     await runInDurableObject(
       stub(3187),
@@ -1820,6 +1822,19 @@ describe("RepoService /code", () => {
     expect(await read(SECRET, 1)).toEqual([asked, ["commit", [OWN]]]);
     // The pull's own (its commits are kept from the read above).
     expect(await read(FIX, 1)).toEqual([["commit", [OWN, FORK]]]);
+    // Part of an id is looked up here alone, whoever names the pull.
+    const from = calls.length;
+    expect(
+      await codeClient.read(access(owner, serviceEngine([])), {
+        repo: { owner: "acme", name: "forked" },
+        action: "commit",
+        params: { oid: FIX.slice(0, 7) },
+        pull: 1,
+      }),
+    ).toMatchObject({ ok: false, status: 404 });
+    expect(
+      calls.slice(from).map((c) => [c.action, [...c.granted.scope.keys]]),
+    ).toEqual([["prefix", [OWN]]]);
     // A pull from this repository borrows nothing and asks nothing more.
     expect(await read(TAGGED, 2)).toEqual([["commit", [OWN]]]);
     // A fork that lends nothing: what this repository holds.

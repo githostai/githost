@@ -1,8 +1,8 @@
 ---
 title: "Give an agent the key it asks for"
 date: "2026-12-22"
-order: 3
-added: "2026-12-22T14:52:02Z"
+order: 4
+added: "2026-12-22T15:44:37Z"
 docs:
   label: "Let an agent use it"
   href: "/docs/using/keys#let-an-agent-use-it"
