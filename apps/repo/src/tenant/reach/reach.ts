@@ -86,16 +86,13 @@ interface RoleAnswer {
   readonly refs: readonly GrantScope[];
   /** Folders and files narrowing writes; empty when no grant narrows them. */
   readonly paths: readonly GrantScope[];
-  /**
-   * The principal has a collaborator row of its own here, so it was told of this repository by name.
-   * Absent in an answer from code that predates the field: no.
-   */
-  readonly named?: boolean | undefined;
+  /** The principal has a collaborator row of its own here, so it was told of this repository by name. */
+  readonly named: boolean;
   /**
    * The principal or a link of its chain is blocked by whoever this Tenant answers for (githost#363): it may read
-   * what it could anyway, and write nothing. Absent in an answer from code that predates the field: no.
+   * what it could anyway, and write nothing.
    */
-  readonly blocked?: boolean | undefined;
+  readonly blocked: boolean;
   /**
    * The principal or a link of its chain is an agent kept out of this repository (shut_out): a no that no
    * pull request's author gets past (repo/can.ts throughPull). Absent in an answer from code that
@@ -128,9 +125,9 @@ interface RoleAnswer {
   /**
    * For an agent, its stop at its home while one stands (null: none, and null for a person). A
    * sealed caller carries its own; whatever acts for the agent without a seal (repo/can.ts canStill)
-   * is held to this one. Absent in an answer from code that predates the field: no stop.
+   * is held to this one.
    */
-  readonly stopped?: AgentStop | null | undefined;
+  readonly stopped: AgentStop | null;
   /** The principal's teams in the org that owns the repository (protection's team bypass); empty otherwise. */
   readonly teams: readonly number[];
 }

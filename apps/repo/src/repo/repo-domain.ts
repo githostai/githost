@@ -70,6 +70,7 @@ import { routeProvenance } from "../provenance/provenance-http.ts";
 import { routeStarts } from "../starts/starts-http.ts";
 import * as StartsSql from "../starts/starts-sql.ts";
 import { routeCode } from "../code/code-routes.ts";
+import * as CodeFront from "../code/code-front.ts";
 import { routePacks } from "../packs/jobs-routes.ts";
 import { ownsCommitsPath, routeCommits } from "../commits/commits-http.ts";
 import * as CiSql from "../ci/ci-sql.ts";
@@ -181,6 +182,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...DefaultChecksSql.migrations,
   ...ForksSql.migrations,
   ...TemplatesSql.migrations,
+  ...CodeFront.migrations,
   ...ImportsSql.migrations,
   ...ExportSql.migrations,
   ...SearchSql.migrations,
