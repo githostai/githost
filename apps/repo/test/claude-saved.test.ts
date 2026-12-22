@@ -375,7 +375,7 @@ describe("the audit copies the Tenant hears it from", () => {
           ),
       ),
     );
-    const { rows } = ClaudeSavedActor.policies["claude/saved"];
-    expect(page.read).toBeLessThanOrEqual(rows.read);
+    // An index entry and its row, each.
+    expect(page.read).toBeLessThanOrEqual(2 * ClaudeSavedActor.PAGE + 1);
   });
 });
