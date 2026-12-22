@@ -165,17 +165,22 @@ describe("forks", () => {
       createdAt: 1_797_235_200_000,
     });
     const w = fakeWorld({
-      // One moved to mona and renamed, one made private since; the third (509) is deleted, so has no name.
+      // One moved to mona and renamed, and one whose owner doesn't answer; the third (509) is deleted, so
+      // has no name.
       repos: [
         { id: 507, owner_id: 101, name: "moved" },
-        { id: 508, owner_id: 1, name: "closed" },
+        { id: 508, owner_id: 1, name: "unasked" },
       ],
       repo: (s) =>
         s.method === "GET" && s.path.startsWith("/forks?")
           ? {
               status: 200,
               body: {
-                forks: [f(507, "private"), f(508, "public"), f(509, "private")],
+                forks: [
+                  f(507, "private"),
+                  f(508, "private"),
+                  f(509, "private"),
+                ],
                 every: true,
                 next: null,
               } satisfies Forks.List,
@@ -187,7 +192,7 @@ describe("forks", () => {
               status: 200,
               body: {
                 asOf: 0,
-                unread: { names: [], ids: [] },
+                unread: { names: [], ids: [508] },
                 found: [],
               } satisfies Reads.ReadableAnswer,
             }
@@ -197,16 +202,19 @@ describe("forks", () => {
       auth: "Bearer " + w.accounts.person.token,
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    const shut = {
-      private: true,
-      fork: true,
-      permissions: { admin: false, push: false, pull: false },
-    };
     expect(r.body).toMatchObject([
-      { id: 507, full_name: "mona/moved", ...shut },
-      { id: 508, full_name: "acceptance/closed", ...shut },
+      {
+        id: 507,
+        full_name: "mona/moved",
+        private: true,
+        fork: true,
+        permissions: { admin: false, push: false, pull: false },
+      },
+      { id: 508, full_name: "acceptance/unasked", private: true, fork: true },
     ]);
     expect((r.body as unknown[]).length).toBe(2);
+    // It may be one they can open, so it isn't said that they can't.
+    expect((r.body as unknown[])[1]).not.toHaveProperty("permissions");
   });
 
   it("syncs a fork's branch, answering GitHub's merge-upstream", async () => {

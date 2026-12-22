@@ -176,11 +176,13 @@ export async function listForks(
   const ids = page.forks.map((f) => f.repoId);
   const [seen, rows] = await Promise.all([
     ids.length === 0
-      ? Promise.resolve({ found: [] })
+      ? Promise.resolve({ found: [], unread: { ids: [] } })
       : readReadable(deps.reads, { names: [], ids }),
     reposByIds(deps.directory, ids),
   ]);
   const reads = new Map(seen.found.map((x) => [x.repo.repoId, x.repo]));
+  // Whose owner didn't answer just now: the caller may well read these.
+  const unread = new Set(seen.unread.ids);
   const items: ForkShape[] = [];
   for (const f of page.forks) {
     const d = rows.get(f.repoId);
@@ -197,18 +199,14 @@ export async function listForks(
       continue;
     }
     // The parent's owner is told of each as it is now, wherever it has gone since: it's a copy of theirs. One
-    // they don't read isn't public now, whatever it was made as.
+    // that couldn't be asked about isn't said to be shut to them.
     if (page.every) {
       items.push(
         forkShape(
           deps,
           { id: d.ownerId, login: d.owner, type: d.ownerType },
-          {
-            ...f,
-            name: d.name,
-            visibility: f.visibility === "public" ? "private" : f.visibility,
-          },
-          false,
+          { ...f, name: d.name },
+          unread.has(f.repoId),
         ),
       );
       continue;
