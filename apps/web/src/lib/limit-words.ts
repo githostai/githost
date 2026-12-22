@@ -25,7 +25,8 @@ export interface LimitSeen {
 
 /** What the limit holds up. */
 export type Limited =
-  | { readonly as: "asleep"; readonly name: string }
+  /** `again`: they pressed Start after it had said so once, so it says the press was heard. */
+  | { readonly as: "asleep"; readonly name: string; readonly again?: true }
   /** `sleepsAt`: when a cost limit puts it to sleep. */
   | { readonly as: "running"; readonly sleepsAt: number | null }
   | { readonly as: "agent" }
@@ -84,6 +85,8 @@ function lineOf(
 ): string {
   switch (on.as) {
     case "asleep":
+      if (on.again === true)
+        return `${on.name} still can't start. ${spent}. It can start on ${lift}, or as soon as there's more. Its files are safe.`;
       return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
     case "agent":
       return `Waiting: ${spent.charAt(0).toLowerCase()}${spent.slice(1)}. It carries on by itself on ${lift}, or as soon as there's more.`;

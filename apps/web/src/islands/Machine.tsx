@@ -142,10 +142,13 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
+  /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
+  const wakes = useRef(0);
   const wake = useCallback(async () => {
     // Said at once: the request is on its way, and a press that shows nothing reads as broken.
     setTick(0);
     setState({ kind: "waking", since: Date.now() });
+    wakes.current += 1;
     const res = await fetch(machineUrl(whose, "wake"), {
       method: "POST",
       credentials: "same-origin",
@@ -279,7 +282,11 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc">
         <div className="mc-strip">
-          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+          <a
+            className="mc-back"
+            href={back}
+            aria-label={`${short}, back to ${backTo}`}
+          >
             <span
               className="mark critter square"
               style={{ "--size": "28px" } as React.CSSProperties}
@@ -315,7 +322,11 @@ export default function Machine(props: Props): ReactNode {
               state.kind === "refused" && state.refusal.kind === "limit"
                 ? props.limited === undefined
                   ? { line: state.refusal.line, link: null, who: null }
-                  : limitWords(props.limited, { as: "asleep", name: short })
+                  : limitWords(props.limited, {
+                      as: "asleep",
+                      name: short,
+                      ...(wakes.current > 1 ? { again: true } : {}),
+                    })
                 : undefined
             }
             onStart={() => void wake()}

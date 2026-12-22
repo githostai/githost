@@ -44,6 +44,13 @@ void test("a sleeping codespace says it's safe, why it can't start and when it c
   );
 });
 
+void test("a press on Start while the limit still holds is answered in words of its own", () => {
+  strictEqual(
+    limitWords(mine, { as: "asleep", name: "harbor-3", again: true }).line,
+    "harbor-3 still can't start. You've used November's machine minutes. It can start on Nov 30 at 4:00 PM, or as soon as there's more. Its files are safe.",
+  );
+});
+
 void test("one that's running goes on at the minutes, and sleeps soon at the cost limit", () => {
   strictEqual(
     limitWords(mine, { as: "running", sleepsAt: null }).line,

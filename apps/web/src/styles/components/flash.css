@@ -71,6 +71,10 @@
   color: var(--fg-default);
 }
 .notice strong,
+/* With a button: on a phone the words have the row, and the button goes under them. */
+.flash-body:has(+ .flash-actions) {
+  min-width: min(15rem, 100% - 2rem);
+}
 .flash strong {
   color: var(--c);
 }

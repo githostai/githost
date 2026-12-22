@@ -17,6 +17,7 @@ import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE, isAgentSize } from "
 import { IDLE_MINUTES, MAX_AT_ONCE, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
 import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../components/Button.astro";
+import Time from "../../components/Time.astro";
 import MachineLimitNote from "../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
@@ -181,12 +182,13 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
       </label>
       <div class="cn-foot">
         {time !== null && (
-          <p class="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
+          <p class="cn-cost" id="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
             <strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
+            {limit !== undefined && <>{" "}You can create one from <Time at={limit.until} format="day-time" />, or as soon as there's more time.</>}
             {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : !over && <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
         )}
-        <span class="cn-go"><Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over}><span data-cn-make>Create codespace</span></Button></span>
+        <span class="cn-go"><Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over} aria-describedby={over && time !== null ? "cn-cost" : undefined}><span data-cn-make>Create codespace</span></Button></span>
       </div>
     </form>
     <aside class="cn-next" aria-labelledby="cn-next-h">
