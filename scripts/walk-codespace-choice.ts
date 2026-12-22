@@ -220,7 +220,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: "Stop tern", exact: true }).click();
   await page.waitForLoadState("load");
   await page
-    .getByRole("button", { name: /^Start (?:tern )?again/ })
+    .getByRole("button", { name: /^Start (?:it|tern) again/ })
     .first()
     .click();
   await page.waitForLoadState("load");
