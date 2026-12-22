@@ -169,7 +169,7 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   const action = field("action");
-  // Its own goal comes back to its goal; one below it, to its row in "What needs you below it".
+  // Its own goal comes back to its goal; one below it, to its row in "Ready for you, below".
   const onGoal = await goalAnswer(s, form, Astro.url, goalBack, (agent) => (agent.toLowerCase() === name.toLowerCase() ? "#goal" : `#a-${agentShown(agent, agent.slice(0, agent.indexOf("/")))}`));
   if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
   goalActed = onGoal;
@@ -1046,13 +1046,13 @@ const haltRunner = live === undefined ? null : (() => {
         <section aria-labelledby="below-h" class="pf-sec">
           {/* /agents' own rows (AgentStatus, spoke.ts), so the two lists say the same. Pull requests
               waiting for a review come from elsewhere, and are on Home. */}
-          <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
+          <div class="pf-head"><h2 id="below-h">Ready for you, below {short}</h2><a class="pf-more" href="/#ready-h">Reviews, on Home</a></div>
           {a.needsYou.length > 0 && (
             <ol class="said-list">
               {a.needsYou.map((b) => <AgentStatus agent={b} viewer={me.name} selfId={s.viewerId} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
             </ol>
           )}
-          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
+          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing is ready for you among"} the first 100 agents below {short}. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
         </section>
       )}
       </div>

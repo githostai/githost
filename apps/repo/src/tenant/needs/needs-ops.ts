@@ -17,11 +17,11 @@ const headOf = (
   row.headId ?? (entity.kind === "User" ? entity.tenantId : null);
 
 /**
- * The agent whose move it is while it can act: the one it asked, or the one that made it, which is the only one
+ * The agent whose move it is while it can act: the one it asked or that set its goal, or the one that made it, which is the only one
  * told that it stopped. Null where only a person can put it right.
  */
 function leadOf(row: NeedsSql.Row): number | null {
-  if (row.needs === "asks")
+  if (row.needs === "asks" || row.needs === "idle")
     return row.needsWho !== null && isAgentId(row.needsWho)
       ? row.needsWho
       : null;
@@ -55,13 +55,15 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
     need,
     why: need === "asks" ? (asked ? Needs.GOAL : row.asksOn) : row.cause,
     since:
-      (need === "asks"
-        ? asked
-          ? row.claimedAt
-          : row.asksAt
-        : row.cause === null
-          ? row.runSince
-          : row.incidentSince) ?? row.changedAt,
+      (need === "idle"
+        ? row.goalIdleSince
+        : need === "asks"
+          ? asked
+            ? row.claimedAt
+            : row.asksAt
+          : row.cause === null
+            ? row.runSince
+            : row.incidentSince) ?? row.changedAt,
     until: need === "waits" ? row.until : null,
     lead: leadOf(row),
   };
