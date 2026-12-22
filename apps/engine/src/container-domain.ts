@@ -13,9 +13,10 @@
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
-//   POST /forget, the same body    the agent is retired, or the codespace deleted: end it for good and
-//                  delete its saved folder
+//   POST /forget, the same body    the agent is retired, or the codespace deleted, which its body says
+//                  (`deleted: true`): end it for good and delete its saved folder
 //     202            taken; the alarm does it, a page of the folder at a time
+//     409            a codespace, and the body doesn't say it was deleted: nothing is done, and repo asks again
 //   GET|PUT /machine/<op>?…        a person in the agent's machine (machine-door.ts), under repo's seal
 //                  `container.machine` for the agent, who decided they may: carried to githostd's door.
 //                  A codespace's is sealed for its person, and opens only to them, named beside it
@@ -97,6 +98,7 @@ import { meterRows } from "@githost/lib/row-meter";
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
 const BOOT = { iss: ["repo"], purpose: "container.boot" } as const;
 const FORGET = { iss: ["repo"], purpose: "container.forget" } as const;
+const IDLE_LIMIT = { iss: ["repo"], purpose: "container.idle" } as const;
 const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
 /** The machine door's key for the container running now (machine-door.ts). */
 const DOOR_KEY = "door-key";
@@ -249,7 +251,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
                   what.claude,
                   what.finishing,
                 )
-              : this.codespaceOptions(container),
+              : this.codespaceOptions(container, what.of),
           idleMs: ContainerLife.INACTIVE_MS,
           healthy: null,
           waitsMs: [],
@@ -334,13 +336,20 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * What a person's own codespace starts with: nothing of an agent's, and no secret. From its saved disk,
+   * What a person's own codespace starts with: their Codespaces secrets, and nothing of an agent's. From its saved disk,
    * once it has one, and never from its image again: a start from the disk that fails is tried again, since
    * the next save would put an empty disk in the place of theirs. Cloudflare takes a disk or an image, not both.
    */
   private async codespaceOptions(
     container: ContainerOf,
+    of: AgentGithost.CodespaceOf,
   ): Promise<ContainerStartupOptions> {
+    const { secrets, heldBack } = await this.secretsFor({
+      kind: "codespace",
+      of,
+    });
+    await this.openKeyDoor(container, { kind: "codespace", of }, heldBack);
+    const { env, trust } = CodespaceSecrets.ofPerson(secrets, heldBack);
     // First, as the disk is asked for only as the container starts.
     const tools =
       this.disk?.newest() === undefined
@@ -361,7 +370,54 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       this.nextSize(),
       this.newDoor(),
       kv.get<AgentImage>(MISSING),
+      env,
+      trust,
     );
+  }
+
+  /**
+   * The Codespaces secrets of a start, and a stand-in for each held back (the wiki's
+   * How-an-agent-uses-a-key-it-never-sees), its hosts on the key door. Only githost's own hosts (all of them:
+   * githostHosts) are kept from them: a person may hold their model login back toward Anthropic's API, which the
+   * agent's commands call directly (Claude Code's own calls go to the gateway, never there).
+   */
+  private async secretsFor(
+    caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
+  ): Promise<{
+    readonly secrets: CodespaceSecrets.StartSecrets;
+    readonly heldBack: AgentKeys.AgentKeys;
+  }> {
+    const { env } = this;
+    const secrets = await CodespaceSecrets.forStart(
+      githostOf(env),
+      caller.of,
+      env.KEYS_PRIVATE_KEYS,
+    );
+    if (secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined)
+      return { secrets, heldBack: AgentKeys.NONE };
+    const heldBack = await AgentKeys.keysFor(
+      env.KEYS_PRIVATE_KEYS,
+      caller,
+      secrets.held,
+      AgentKeys.githostHosts(env),
+    ).catch((error: unknown) => {
+      console.error("held-back secrets: left out", error);
+      return AgentKeys.NONE;
+    });
+    return { secrets, heldBack };
+  }
+
+  /** Each host of `keys` on the key door, before the container runs. */
+  private async openKeyDoor(
+    container: ContainerOf,
+    caller: AgentKeys.KeyCaller,
+    keys: AgentKeys.AgentKeys,
+  ): Promise<void> {
+    for (const [host, standIns] of keys.hosts)
+      await container.interceptOutboundHttps(
+        host,
+        AgentKeys.keyDoor(this.ctx.exports, { caller, host, standIns }),
+      );
   }
 
   /**
@@ -444,39 +500,11 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       env.KEYS_PRIVATE_KEYS,
       AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
     );
-    const secrets = finishing
-      ? CodespaceSecrets.NONE
-      : await CodespaceSecrets.forStart(
-          githostOf(env),
-          of,
-          env.KEYS_PRIVATE_KEYS,
-        );
-    // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
-    // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
-    // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
-    // gateway, never there).
-    const heldBack =
-      secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined
-        ? { env: {}, hosts: new Map() }
-        : await AgentKeys.keysFor(
-            env.KEYS_PRIVATE_KEYS,
-            { kind: "agent", of },
-            secrets.held,
-            AgentKeys.githostHosts(env),
-          ).catch((error: unknown) => {
-            console.error("held-back secrets: left out", error);
-            return { env: {}, hosts: new Map() };
-          });
+    const { secrets, heldBack } = finishing
+      ? { secrets: CodespaceSecrets.NONE, heldBack: AgentKeys.NONE }
+      : await this.secretsFor({ kind: "agent", of });
     const keys = AgentKeys.together(saved, heldBack);
-    for (const [host, standIns] of keys.hosts)
-      await container.interceptOutboundHttps(
-        host,
-        AgentKeys.keyDoor(this.ctx.exports, {
-          caller: { kind: "agent", of },
-          host,
-          standIns,
-        }),
-      );
+    await this.openKeyDoor(container, { kind: "agent", of }, keys);
     if (secrets.userOf === null) kv.delete(SECRETS_OF);
     else kv.put(SECRETS_OF, secrets.userOf);
     return agentStart(
@@ -511,10 +539,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         return await this.machine(request, pathname.slice("/machine/".length));
       if (pathname.startsWith(MachineDoor.APP))
         return await this.app(request).catch(MachineDoor.appRefusal);
-      if (pathname !== "/boot" && pathname !== "/forget")
+      if (
+        pathname !== "/boot" &&
+        pathname !== "/forget" &&
+        pathname !== "/idle"
+      )
         throw new HttpError({ status: 404, message: "Not found" });
       if (request.method !== "POST")
         throw new HttpError({ status: 405, message: "POST only" });
+      if (pathname === "/idle") return await this.idleLimit(request);
       return pathname === "/boot"
         ? await this.boot(request)
         : await this.forget(request);
@@ -629,8 +662,31 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     await ctx.storage.setAlarm(Date.now());
   }
 
+  /**
+   * A codespace's person changed how long it stays up unused: its next check goes by it, and nothing is
+   * started. Only a boot said it before, so one that was up kept the old limit until its next start.
+   */
+  private async idleLimit(request: Request): Promise<Response> {
+    const { of, body } = await this.sealed(request, IDLE_LIMIT);
+    const idle: unknown = Reflect.get(Object(body), "idleMinutes");
+    if ("agentId" in of || !isId(idle))
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "An idle limit is a codespace's idleMinutes, 1 or more",
+      });
+    this.ctx.storage.kv.put(IDLE, idle);
+    return new Response(null, { status: 204 });
+  }
+
   private async forget(request: Request): Promise<Response> {
-    await this.sealed(request, FORGET);
+    const { of, body } = await this.sealed(request, FORGET);
+    if (!("agentId" in of) && Reflect.get(Object(body), "deleted") !== true)
+      throw new HttpError({
+        status: 409,
+        type: "not-deleted",
+        message: "A codespace is forgotten only once its person deleted it",
+      });
     const { kv } = this.ctx.storage;
     if (kv.get(FORGOTTEN) === undefined) {
       kv.put(FORGOTTEN, "due");
@@ -832,7 +888,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
-    call: typeof BOOT | typeof FORGET,
+    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT,
   ): Promise<{
     readonly of: AgentGithost.MachineOf;
     readonly body: unknown;

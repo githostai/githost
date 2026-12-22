@@ -1,0 +1,21 @@
+---
+// Adding a webhook (githost#722), as GitHub's Add webhook. A refusal shows the form again with what was typed,
+// never the secret, and the Repo's reason beside its field. Added and on, it's pinged, and its page opens.
+import HookNew from "../../../../../components/hooks/HookNew.astro";
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { repoParam } from "../../../../../lib/format";
+import { repoPage } from "../../../../../lib/repo/page";
+import { repoHooks } from "../../../../../lib/repo/webhooks";
+import { hookFormPost } from "../../../../../lib/repo/webhooks-post";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const of = repoHooks(Astro.locals.services, found);
+const form = viewerCan(found.detail, "hooks:admin") ? await hookFormPost(Astro, of, undefined) : undefined;
+if (form instanceof Response) return form;
+if (form === undefined) Astro.response.status = 403;
+---
+<HooksFrame title="Add webhook" found={found} shut={form === undefined}>
+  {form !== undefined && <HookNew of={of} {...form} />}
+</HooksFrame>

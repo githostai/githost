@@ -1,0 +1,32 @@
+---
+// One webhook (githost#722): what it sends and its recent deliveries (HookDetail). Ping, Redeliver and Delete
+// post here.
+import { HttpError } from "@githost/lib/http-error";
+import HookDetail from "../../../../../components/hooks/HookDetail.astro";
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { repoPage } from "../../../../../lib/repo/page";
+import { hookPage, repoHooks } from "../../../../../lib/repo/webhooks";
+import { actOnHook } from "../../../../../lib/repo/webhooks-post";
+import { deliveryParam, hookAsked, hookTarget } from "../../../../../lib/repo/webhooks-words";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const webhookId = deliveryParam(Astro.params.id ?? null);
+if (webhookId === undefined) return Astro.redirect(`${repoSettingsPath(found.detail.name, "hooks")}?did=gone`, 303);
+const of = repoHooks(Astro.locals.services, found);
+const may = viewerCan(found.detail, "hooks:admin");
+if (Astro.request.method === "POST" && may) return actOnHook(Astro, of, webhookId);
+const read = !may ? null : await hookPage(of, webhookId, hookAsked(Astro.url)).catch((e: unknown) => {
+  // The hook went between the reads: the list says it's gone.
+  if (e instanceof HttpError && e.status === 404) return undefined;
+  throw e;
+});
+// A hook that's gone, or one the Repo won't show this sign-in: back to the list, which says which.
+if (read === undefined) return Astro.redirect(`${of.list}?did=gone`, 303);
+if (read === null) Astro.response.status = 403;
+---
+<HooksFrame title={`Webhook · ${read === null ? "" : hookTarget(read.hook.config.url)}`} found={found} shut={read === null}>
+  {read !== null && <HookDetail of={of} read={read} />}
+</HooksFrame>

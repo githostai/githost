@@ -188,6 +188,34 @@ For CI services, chat tools and deploy systems built for GitHub's events, add a 
 Deliveries carry GitHub's headers and an `X-Hub-Signature-256`, failed ones are retried for about
 nine hours, and every attempt is in the hook's delivery log. A hook's URL must be a public address.
 
+A repository's administrators manage them under **Settings › Webhooks**
+(`/<owner>/<repo>/settings/hooks`): add one, change one, ping it or delete it, as on GitHub. When a tool
+doesn't react, that's where to see why. The list shows each webhook, the events it's sent and how its
+last delivery went. Open one to see its recent deliveries from the last 30 days, each with its event,
+when it went, the status that came back and how long it took. Open a delivery to read the request
+githost sent, its headers included, and the response, and Redeliver it once the receiver is fixed. The same log is at
+`GET /api/v3/repos/<owner>/<repo>/hooks/<id>/deliveries`. [Mods](mods.md) hear the same events, and
+their runs are on the repository's Mods page.
+
+### One webhook for a whole organization
+
+An organization's webhook hears every repository the organization owns, including ones it creates later,
+so a CI service or chat tool is set up once. An owner adds it under the organization's
+**Settings › Webhooks** (`/orgs/<org>/settings/hooks`), or at `POST /api/v3/orgs/<org>/hooks`. It works
+like a repository's, and each delivery in its log also names the repository it came from. A repository
+with a webhook of its own keeps it, and both hear its events.
+
+- **It sends what's in private repositories too,** to the address you give it. So only the organization's
+  owners can see its webhooks and their deliveries, and only an owner in person can change one, never an
+  agent.
+- **A repository that's transferred away stops being sent at once,** including events that hadn't been
+  delivered yet.
+- **Deleting or transferring a repository doesn't clear the log.** What its deliveries quoted, such as an
+  issue's text, stays in the organization's delivery log for up to 30 days. Deleting the webhook removes
+  its log with it.
+- **It hears about repositories, not the organization itself.** GitHub's events for an organization's
+  members and teams (`organization`, `membership`, `team`) aren't sent.
+
 ## Related
 
 - [Events and notifications in the API](../api/events.md)

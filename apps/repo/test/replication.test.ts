@@ -145,6 +145,12 @@ async function withRepo<T>(
             },
           },
           directory: {
+            kin: () =>
+              Promise.resolve({
+                ids: new Map(),
+                movedFrom: [],
+                parentOwners: [],
+              }),
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
             restore: async () => {},
@@ -260,9 +266,9 @@ describe("replication: recording", () => {
       return {
         types: events.map((e) => e.type),
         facts: events[1],
-        feed: events[2],
-        review: events[3],
-        agentFeed: events[4],
+        feed: events[3],
+        review: events[4],
+        agentFeed: events[6],
         commented: events.findLast(
           (e) => isObject(e) && e.type === "review/upsert",
         ),
@@ -271,10 +277,13 @@ describe("replication: recording", () => {
     expect(out.types).toEqual([
       "repo/created",
       "repo/facts",
+      "repo/hooks",
       "feed/event",
       "review/upsert",
+      "repo/hooks",
       "feed/event",
       "review/upsert",
+      "repo/hooks",
     ]);
     expect(out.facts).toMatchObject({
       type: "repo/facts",
@@ -367,8 +376,10 @@ describe("replication: recording", () => {
     expect(out.later).toEqual([
       "feed/event",
       { ...label, name: "Defect", color: "d73a4a" },
+      "repo/hooks",
       "feed/event",
       { ...label, name: "Defect", color: "d73a4a", deleted: true },
+      "repo/hooks",
     ]);
   });
 
@@ -403,9 +414,12 @@ describe("replication: recording", () => {
     expect(types).toEqual([
       "repo/renamed",
       "repo/facts",
+      "repo/hooks",
       "repo/visibility",
       "repo/facts",
+      "repo/hooks",
       "repo/facts",
+      "repo/hooks",
     ]);
   });
 
@@ -545,11 +559,18 @@ describe("replication: recording", () => {
       "mentioned 2/" + String(Ingest.MAX_PEOPLE),
     ]);
     expect(out.inboxes).toBe(0);
+    // The repository itself first, so its owner's lists say its settings as they are.
     expect(out.events[0]).toMatchObject({
+      type: "repo/facts",
+      archived: false,
+      hasIssues: true,
+      hasWiki: false,
+    });
+    expect(out.events[1]).toMatchObject({
       type: "repo/label",
       label: { name: "Bug" },
     });
-    expect(out.events[1]).toMatchObject({
+    expect(out.events[2]).toMatchObject({
       type: "repo/milestone",
       milestone: { number: 1, title: "v1", deleted: false },
     });
@@ -575,6 +596,7 @@ describe("replication: recording", () => {
     ]);
     // Every entry comes before anyone of it: the Tenant adds nobody to one it hasn't.
     expect(out.events.map((e) => e.type)).toEqual([
+      "repo/facts",
       "repo/label",
       "repo/milestone",
       ...entries.map((e) => e.type),
@@ -679,10 +701,12 @@ describe("replication: recording", () => {
           : null,
       );
     });
-    expect(out).toEqual([
+    expect(out.filter((e) => e !== "repo/hooks")).toEqual([
       "feed/event refs/heads/main",
       "feed/event refs/tags/v1",
     ]);
+    // An organization's webhooks hear what a repository's own do: every push but saved work's.
+    expect(out.filter((e) => e === "repo/hooks")).toHaveLength(5);
   });
 
   it("clears a pack's stray tip when a ref reaches it, but not for a merge queue group's own ref", async () => {
@@ -878,9 +902,9 @@ describe("replication: delivery", () => {
       epoch: 0,
     });
     const seqs = out.sent[0]?.body.events.map((e) => e.seq) ?? [];
-    expect(seqs).toHaveLength(4);
+    expect(seqs).toHaveLength(6);
     expect(seqs).toEqual(seqs.toSorted((a, b) => a - b));
-    expect(new Set(seqs).size).toBe(4);
+    expect(new Set(seqs).size).toBe(6);
     expect(out.behind).toBe(0);
     expect(out.left).toEqual([]);
     expect(out.drained).toBe(true);
@@ -955,8 +979,10 @@ describe("replication: delivery", () => {
     expect(out.held).toEqual([
       "repo/created",
       "repo/facts",
+      "repo/hooks",
       "repo/created",
       "repo/facts",
+      "repo/hooks",
     ]);
     expect(out.last).toEqual(out.held);
     expect(out.left).toEqual([]);
@@ -977,7 +1003,7 @@ describe("replication: delivery", () => {
     });
     // Three failures in a row: the third retry waits 2 s × 2².
     expect(out.retry?.scheduled).toBeGreaterThanOrEqual(out.t + 7_000);
-    expect(out.left).toEqual(["repo/created", "repo/facts"]);
+    expect(out.left).toEqual(["repo/created", "repo/facts", "repo/hooks"]);
   });
 
   it("sends the Tenant what it can't read here, and holds from where the Tenant stopped until it's taken", async () => {
@@ -1020,11 +1046,11 @@ describe("replication: delivery", () => {
       return { first, stuck, drained: ReplicationOps.drained(access.context) };
     });
     expect(out.first).toEqual({
-      sent: ["repo/created", "repo/visibility"],
-      left: ["repo/visibility"],
+      sent: ["repo/created", "repo/visibility", "repo/hooks"],
+      left: ["repo/visibility", "repo/hooks"],
     });
     // Taking nothing is a failure: tried again later, not at once.
-    expect(out.stuck.left).toEqual(["repo/visibility"]);
+    expect(out.stuck.left).toEqual(["repo/visibility", "repo/hooks"]);
     expect(out.stuck.retry?.scheduled).toBeGreaterThan(out.stuck.t);
     expect(out.stuck.drained).toBe(false);
     expect(out.drained).toBe(true);
@@ -1041,8 +1067,8 @@ describe("replication: delivery", () => {
         retry: retryOf(access, DEST),
       };
     });
-    expect(out.sent).toEqual([["repo/created", "repo/facts"]]);
-    expect(out.left).toEqual(["repo/facts"]);
+    expect(out.sent).toEqual([["repo/created", "repo/facts", "repo/hooks"]]);
+    expect(out.left).toEqual(["repo/facts", "repo/hooks"]);
     expect(out.retry).toBeDefined();
   });
 
@@ -1092,7 +1118,7 @@ describe("replication: delivery", () => {
       return { old, fresh, sent };
     });
     expect(out.old).toEqual(["repo/removed"]);
-    expect(out.fresh).toEqual(["repo/created", "repo/facts"]);
+    expect(out.fresh).toEqual(["repo/created", "repo/facts", "repo/hooks"]);
     const toNew = out.sent.find((s) => s.to === 77);
     const toOld = out.sent.find((s) => s.to === repo.tenantId);
     expect(toNew?.body.stream.epoch).toBe(1);
@@ -1122,7 +1148,7 @@ describe("replication: delivery", () => {
         drained: ReplicationOps.drained(access.context),
       };
     });
-    expect(out.kept).toEqual(["repo/created", "repo/facts"]);
+    expect(out.kept).toEqual(["repo/created", "repo/facts", "repo/hooks"]);
     expect(out.calls).toBe(2);
     expect(out.left).toEqual([]);
     expect(out.drained).toBe(true);
@@ -1148,7 +1174,7 @@ describe("replication: delivery", () => {
         sent: sent.map((s) => s.body.events),
       };
     });
-    expect(out.owed).toHaveLength(2);
+    expect(out.owed).toHaveLength(3);
     expect(out.held).toEqual(out.owed);
     expect(out.before).toBe(0);
     expect(out.retry).toBeDefined();

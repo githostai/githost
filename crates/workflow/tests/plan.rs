@@ -22,19 +22,28 @@ struct Run {
     inputs: Value,
     jobs: Vec<Value>,
     cancelled: bool,
+    calls: Value,
 }
 
 impl Run {
     fn new(jobs: &str) -> Run {
+        Run::calling(jobs, &[])
+    }
+    /// A run whose file's jobs may call `others`, the commit's other workflow files.
+    fn calling(jobs: &str, others: &[(&str, &str)]) -> Run {
         let source = format!("on: push\njobs:\n{jobs}");
-        let out = start_with(&[(PATH, &source)], push(), json!({}));
+        let mut files = vec![(PATH, source.as_str())];
+        files.extend_from_slice(others);
+        let out = start_with(&files, push(), json!({}));
         let [r] = out.runs.as_slice() else { panic!("{out:?}") };
         assert_eq!(r.error, None);
         let jobs = json!(r.jobs).as_array().unwrap().clone();
-        Run { source, github: r.github.clone(), inputs: r.inputs.clone(), jobs, cancelled: false }
+        // Repo keeps those the commit has.
+        let calls = others.iter().filter(|(p, _)| r.calls.iter().any(|c| c == p)).map(|(p, c)| json!({"path": p, "content": c})).collect();
+        Run { source, github: r.github.clone(), inputs: r.inputs.clone(), jobs, cancelled: false, calls }
     }
     fn step(&mut self) -> StepOut {
-        let i = json!({"path": PATH, "source": self.source, "github": self.github, "inputs": self.inputs, "vars": {"REGION": "eu"}, "cancelled": self.cancelled, "jobs": self.jobs});
+        let i = json!({"path": PATH, "source": self.source, "github": self.github, "inputs": self.inputs, "vars": {"REGION": "eu"}, "cancelled": self.cancelled, "jobs": self.jobs, "calls": self.calls});
         let out = plan::step(&serde_json::from_value::<StepIn>(i).unwrap()).unwrap();
         for x in &out.expand {
             let at = self.at(&x.key);
@@ -407,4 +416,165 @@ fn a_job_githost_has_no_machine_for_ends_without_running() {
     r.step();
     let o = r.done("a", "success", json!({"os": "windows-2025"}));
     assert!(o.end[0].error.as_ref().unwrap().contains("Windows"), "{o:?}");
+}
+
+const SHARED: &str = ".github/workflows/shared.yml";
+const SHARED_SRC: &str = "on:
+  workflow_call:
+    inputs:
+      target: {type: string, required: true}
+      fast: {type: boolean, default: false}
+    secrets:
+      DEPLOY_KEY: {required: true}
+    outputs:
+      url: {value: '${{ jobs.ship.outputs.url }}'}
+permissions: {contents: write, issues: write}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps: [{run: 'make ${{ inputs.target }}'}]
+  ship:
+    needs: build
+    if: ${{ !inputs.fast }}
+    runs-on: ubuntu-latest
+    outputs: {url: '${{ steps.s.outputs.url }}'}
+    steps: [{id: s, run: 'ship --key ${{ secrets.DEPLOY_KEY }} ${{ secrets.TYPO }}'}]
+";
+
+#[test]
+fn a_call_runs_the_called_workflows_jobs_in_its_place() {
+    let mut r = Run::calling(
+        "  lint: {runs-on: ubuntu-latest, steps: [{run: x}]}\n  deploy:\n    needs: lint\n    uses: ./.github/workflows/shared.yml\n    permissions: {contents: read}\n    with: {target: '${{ needs.lint.outputs.t }}'}\n    secrets: {DEPLOY_KEY: '${{ secrets.PROD_KEY }}'}\n  after:\n    needs: deploy\n    runs-on: ubuntu-latest\n    steps: [{run: 'echo ${{ needs.deploy.outputs.url }}'}]\n",
+        &[(SHARED, SHARED_SRC)],
+    );
+    // The calling job waits as one, and the run keeps the called file.
+    assert_eq!(r.jobs.iter().map(|j| (j["key"].as_str().unwrap(), j["late"].as_bool().unwrap())).collect::<Vec<_>>(), [("lint", false), ("deploy", true), ("after", false)]);
+    assert_eq!(r.calls[0]["path"], SHARED);
+    assert_eq!(ready(&r.step()), ["lint"]);
+    // Its turn: the called jobs take its place, under its name, with its inputs.
+    let o = r.done("lint", "success", json!({"t": "prod"}));
+    let [x] = o.expand.as_slice() else { panic!("{o:?}") };
+    assert_eq!(x.key, "deploy");
+    let keys: Vec<_> = x.jobs.iter().map(|j| j.key.as_str()).collect();
+    assert_eq!(keys, ["deploy / build", "deploy / ship"]);
+    let call = x.jobs[0].call.as_ref().unwrap();
+    assert_eq!((call.via.as_str(), call.path.as_str()), ("deploy", SHARED));
+    assert_eq!(call.inputs, json!({"target": "prod", "fast": false}));
+    assert_eq!(call.secrets.get("DEPLOY_KEY").map(String::as_str), Some("PROD_KEY"));
+    // No more than the caller may: its write is read here, and what it doesn't have is dropped.
+    assert_eq!(json!(x.jobs[0].permissions), json!({"contents": "read", "metadata": "read"}));
+    assert_eq!(ready(&o), ["deploy / build"]);
+    // Within the call, its own needs; the secret it names is the caller's, and one not passed on is none.
+    let o = r.done("deploy / build", "success", json!({}));
+    assert_eq!(ready(&o), ["deploy / ship"]);
+    let ship = &o.ready[0];
+    assert_eq!(ship.secrets, ["ACTIONS_RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "PROD_KEY"]);
+    assert!(!ship.all_secrets);
+    assert_eq!(ship.needs["build"]["result"], "success");
+    // What needs the caller waits for the whole call, and reads its workflow's outputs.
+    let o = r.done("deploy / ship", "success", json!({"url": "https://x"}));
+    assert_eq!(ready(&o), ["after"]);
+    assert_eq!(o.ready[0].needs["deploy"], json!({"result": "success", "outputs": {"url": "https://x"}}));
+}
+
+#[test]
+fn a_call_is_skipped_as_one_and_fails_as_its_worst_job() {
+    let shared = SHARED_SRC.replace("DEPLOY_KEY: {required: true}", "DEPLOY_KEY: {required: false}");
+    let mut r = Run::calling(
+        "  a:\n    if: false\n    uses: ./.github/workflows/shared.yml\n    with: {target: x}\n  b:\n    uses: ./.github/workflows/shared.yml\n    secrets: inherit\n    with: {target: x, fast: 'true'}\n  c:\n    needs: b\n    if: always()\n    runs-on: ubuntu-latest\n    steps: [{run: x}]\n",
+        &[(SHARED, &shared)],
+    );
+    let o = r.step();
+    assert_eq!(ended(&o), [("a", "skipped")]);
+    assert_eq!(ready(&o), ["b / build"]);
+    // inherit passes the caller's secrets by their own names.
+    assert!(r.jobs.iter().any(|j| j["call"]["inherit"] == json!(true)));
+    let o = r.done("b / build", "failure", json!({}));
+    assert_eq!(ended(&o), [("b / ship", "skipped")]);
+    assert_eq!(ready(&o), ["c"]);
+    assert_eq!(o.ready[0].needs["b"]["result"], "failure");
+}
+
+#[test]
+fn a_matrix_calls_once_for_each_of_its_combinations() {
+    let mut r = Run::calling(
+        "  d:\n    strategy: {matrix: {env: [staging, prod]}}\n    uses: ./.github/workflows/shared.yml\n    with: {target: '${{ matrix.env }}', fast: true}\n    secrets: {DEPLOY_KEY: '${{ secrets.K }}'}\n",
+        &[(SHARED, SHARED_SRC)],
+    );
+    let o = r.step();
+    let keys: Vec<_> = o.expand[0].jobs.iter().map(|j| j.key.as_str()).collect();
+    assert_eq!(keys, ["d (staging) / build", "d (staging) / ship", "d (prod) / build", "d (prod) / ship"]);
+    assert_eq!(o.expand[0].jobs[2].call.as_ref().unwrap().inputs["target"], "prod");
+    assert_eq!(ready(&o), ["d (staging) / build", "d (prod) / build"]);
+    // Each call's jobs wait for their own.
+    let o = r.done("d (prod) / build", "success", json!({}));
+    assert_eq!(ended(&o), [("d (prod) / ship", "skipped")]);
+}
+
+#[test]
+fn a_call_to_another_repository_is_named_whole_and_never_inherits_secrets_from_another_owner() {
+    let calling = |uses: &str, secrets: &str, file: Value| {
+        let mut r = Run::calling(&format!("  a:\n    uses: {uses}\n    with: {{target: x}}\n    secrets: {secrets}\n"), &[]);
+        let mut f = json!({"path": uses});
+        f.as_object_mut().unwrap().extend(file.as_object().unwrap().clone());
+        r.calls = json!([f]);
+        r.step()
+    };
+    // The run asks for it by its whole `uses`.
+    let theirs = "docs/shared/.github/workflows/build.yml@v1";
+    let source = format!("on: push\njobs:\n  a: {{uses: {theirs}}}\n");
+    assert_eq!(start_with(&[(PATH, &source)], push(), json!({})).runs[0].calls, [theirs]);
+
+    let read = json!({"content": SHARED_SRC});
+    let o = calling(theirs, "{DEPLOY_KEY: '${{ secrets.K }}'}", read.clone());
+    assert_eq!(o.expand[0].jobs[0].key, "a / build");
+    assert_eq!(o.expand[0].jobs[0].call.as_ref().unwrap().path, theirs);
+    let why = |o: &StepOut| o.end[0].error.clone().unwrap();
+    assert!(why(&calling(theirs, "inherit", read.clone())).contains("only for a workflow of the same owner"));
+    // The run's own owner, however it's cased.
+    assert!(!calling("Acme/lib/.github/workflows/build.yml@v1", "inherit", read).expand.is_empty());
+    // One that couldn't be had says what Repo was told.
+    assert!(why(&calling(theirs, "inherit", json!({"why": "there's no v1"}))).contains("there's no v1"));
+}
+
+#[test]
+fn a_call_that_cant_be_made_says_why() {
+    // The calling job ends failed at its turn, saying why; the run's other jobs go on.
+    let start = |jobs: &str, others: &[(&str, &str)]| {
+        let mut r = Run::calling(&format!("{jobs}  b: {{runs-on: ubuntu-latest, steps: [{{run: x}}]}}\n"), others);
+        let o = r.step();
+        assert_eq!(ready(&o), ["b"]);
+        o.end[0].error.clone().unwrap_or_default()
+    };
+    let call = |uses: &str| format!("  a:\n    uses: {uses}\n");
+    for wrong in ["acme/lib/.github/workflows/x.yml", "acme/lib@v1", "acme/lib/build/x.yml@v1", "acme/lib/.github/workflows/in/x.yml@v1", "./.github/workflows/../x.yml", "./x.yml"] {
+        assert!(start(&call(wrong), &[]).contains("workflow"), "{wrong}");
+    }
+    assert!(start(&call("./.github/workflows/none.yml"), &[]).contains("isn't a workflow file in this commit"));
+    let plain = "on: pull_request\njobs: {j: {runs-on: ubuntu-latest, steps: [{run: x}]}}";
+    assert!(start(&call("./.github/workflows/shared.yml"), &[(SHARED, plain)]).contains("has no workflow_call"));
+    let nested = "on: workflow_call\njobs: {j: {uses: ./.github/workflows/other.yml}}";
+    assert!(start(&call("./.github/workflows/shared.yml"), &[(SHARED, nested)]).contains("one level of calls"));
+    // What it passes is checked as its turn comes: a required input or secret missing, one it doesn't take.
+    let mut r = Run::calling("  a:\n    uses: ./.github/workflows/shared.yml\n    with: {target: x}\n", &[(SHARED, SHARED_SRC)]);
+    let o = r.step();
+    assert_eq!(ended(&o), [("a", "failure")]);
+    assert!(o.end[0].error.as_deref().unwrap().contains("requires the secret DEPLOY_KEY"), "{o:?}");
+    let mut r = Run::calling("  a:\n    uses: ./.github/workflows/shared.yml\n    with: {target: x}\n    secrets: {DEPLOY_KEY: '${{ secrets.A }}-${{ secrets.B }}'}\n", &[(SHARED, SHARED_SRC)]);
+    assert!(r.step().end[0].error.as_deref().unwrap().contains("as ${{ secrets.NAME }}"));
+    let mut r = Run::calling("  a:\n    uses: ./.github/workflows/shared.yml\n    with: {target: x, colour: red}\n    secrets: inherit\n", &[(SHARED, SHARED_SRC)]);
+    assert!(r.step().end[0].error.as_deref().unwrap().contains("Unexpected input 'colour'"));
+    let mut r = Run::calling("  a:\n    uses: ./.github/workflows/shared.yml\n    secrets: inherit\n", &[(SHARED, SHARED_SRC)]);
+    assert!(r.step().end[0].error.as_deref().unwrap().contains("Input 'target' is required"));
+}
+
+#[test]
+fn a_called_jobs_matrix_comes_from_its_inputs_and_says_when_it_cant() {
+    // As GitHub's own basic-validation.yml has it, single quotes and all.
+    let theirs = "on:\n  workflow_call:\n    inputs: {systems: {type: string, default: \"['ubuntu-latest']\"}}\njobs:\n  build:\n    runs-on: ${{matrix.systems}}\n    strategy: {fail-fast: false, matrix: {systems: \"${{fromJson(inputs.systems)}}\"}}\n    steps: [{run: x}]\n";
+    let call = |with: &str| Run::calling(&format!("  c:\n    uses: ./{SHARED}\n{with}"), &[(SHARED, theirs)]);
+    assert_eq!(ready(&call("").step()), ["c / build (ubuntu-latest)"]);
+    let o = call("    with: {systems: nope}\n").step();
+    assert_eq!(ended(&o), [("c / build", "failure")]);
+    assert!(o.end[0].error.as_ref().unwrap().contains("fromJSON: invalid JSON \"nope\""), "{o:?}");
 }

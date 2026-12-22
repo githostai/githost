@@ -4,6 +4,7 @@
 // which answer as their contracts do and keep what they were sent. Everything else in auth runs
 // under node --test.
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { kCurrentWorker } from "miniflare";
 import { defineConfig } from "vitest/config";
 import { makeKeys } from "../../config/keys.ts";
 import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
@@ -50,6 +51,8 @@ export default defineConfig({
     // As api's, repo's, git's and mcp's: under land.ts's pnpm -r load a Durable Object test that
     // takes 300 ms idle took 7 s, and vitest's 5 s default failed whichever ran slowest.
     testTimeout: 60_000,
+    // A hook that makes a world of accounts takes as long as a test does, on a busy machine.
+    hookTimeout: 60_000,
     provide: {
       rings,
       directoryMigrations,
@@ -63,7 +66,7 @@ export default defineConfig({
         compatibilityDate: COMPATIBILITY_DATE,
         compatibilityFlags: ["nodejs_compat"],
         modulesRules: [
-          { type: "Text", include: ["**/*.sql"], fallthrough: true },
+          { type: "Text", include: ["**/*.sql", "**/*.md"], fallthrough: true },
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
@@ -79,8 +82,12 @@ export default defineConfig({
           },
           KeysDomain: { className: "FakeKeysDomain", useSQLite: true },
         },
+        serviceBindings: {
+          RepoService: { name: kCurrentWorker, entrypoint: "FakeRepoService" },
+        },
         d1Databases: ["signin", "directory"],
         r2Buckets: ["transcripts"],
+        queueProducers: { WakeQueue: "githost-wake" },
         // Sign-in's GitHub and OAuth's client document are fakes (test/fake-github.ts,
         // test/fake-client.ts); nothing else is reachable.
         outboundService: async (req: Request) => {
@@ -112,7 +119,7 @@ export default defineConfig({
           AUTH_OIDC_ISSUER: "",
           AUTH_OIDC_NAME: "",
           // One listed plan, as the sign-in fixture shows it, and the operator's own for an
-          // administrator to set (plan/plan-config.ts).
+          // administrator to set (@githost/lib/plan-config).
           // Stripe, answered by test/fake-stripe.ts.
           STRIPE_SECRET_KEY: "sk_test_fixture",
           STRIPE_WEBHOOK_SECRET: "whsec_fixture",

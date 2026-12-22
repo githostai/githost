@@ -32,7 +32,7 @@ function requireRunnerOf(access: Account.ContextAccess): Codespace.Val {
 /**
  * POST /codespaces/credential: one more, where its person may use codespaces on its repository now (2 calls).
  * It fails, and gives none, when that can't be asked. Its text is answered once. Given whether or not its
- * person's agents may work there: they're walled off from what its person's terminal holds (walls.rs).
+ * person's agents may work there.
  */
 async function give(
   access: Account.ContextAccess,
@@ -54,9 +54,17 @@ async function give(
   const hash = await Credential.hash(token);
   const expiresAt = Date.now() + Codespace.TOKEN_MS;
   return context.storage.transactionSync(() => {
-    // Read again: it may have been deleted, or its access ended, while the repository was asked.
+    // Read again: it may have been deleted, locked, or its access ended, while the repository was asked.
     const c = requireRunnerOf(access);
-    if (c.accessEndedAt !== null) return { token: null, why: "no-access" };
+    const shut = Codespace.shutBy(c);
+    // Its machine is being stopped, and there's no answer to keep: it isn't that they lost the repository.
+    if (shut === "locked")
+      throw new HttpError({
+        status: 409,
+        type: "locked",
+        message: "It's stopped until its person starts it",
+      });
+    if (shut !== undefined) return { token: null, why: "no-access" };
     CodespaceSql.insertToken(context.sql, {
       hash,
       codespaceId: c.id,

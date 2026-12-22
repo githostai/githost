@@ -480,6 +480,7 @@ const UNDER_USER = new Set([
   "bio",
   "statuses",
   "timeline",
+  "received_events",
   "tokens",
   "retire",
   "repository_invitations",
@@ -579,7 +580,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     c !== undefined &&
     s[3] === "authorizations"
   )
-    return await post(() => PrincipalsOps.postImpersonationToken(call, c));
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteImpersonationTokens(call, c)
+      : await post(() => PrincipalsOps.postImpersonationToken(call, c));
   if (s.length === 2 && a === "admin" && b === "organizations")
     return await post(() => PrincipalsOps.postAdminOrganization(call));
   if (a === "notifications")
@@ -658,6 +661,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     s[3] === "placeholders"
   )
     return await post(() => PrincipalsOps.postPlaceholder(call, b));
+  // An organization's webhooks (githost#604), as a repository's.
+  if (a === "orgs" && b !== undefined && c === "hooks")
+    return await WebhooksOps.routeHooks(
+      call,
+      routing.request.method,
+      WebhooksOps.ofOrg(b),
+      s.slice(2),
+    );
   if (s.length === 3 && a === "orgs" && b !== undefined && c === "agents")
     return routing.request.method === "POST"
       ? await PrincipalsOps.postAgent(call, b)
@@ -856,6 +867,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await GoalOps.goalRoute(call, login, rest);
     if (what === "statuses" && rest.length === 0)
       return await get(() => StatusesOps.getStatuses(call, login));
+    if (what === "received_events" && rest.length === 0)
+      return await get(() => ReposOps.getReceivedEvents(call, login));
     if (what === "timeline" && rest.length === 0)
       return await get(() => TimelineOps.getTimeline(call, login));
     if (what === "timeline" && rest.length === 1 && rest[0] === "agents")
@@ -1253,6 +1266,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => RestOps.getRateLimit(call));
   if (s.length === 2 && a === "repositories" && b !== undefined)
     return await get(() => RestOps.getRepoById(call, b));
+  if (a === "repositories" && b !== undefined) {
+    const answer = await CodespacesOps.routeRepositoryCodespaces(
+      call,
+      routing.request.method,
+      b,
+      s.slice(2),
+    );
+    if (answer !== undefined) return answer;
+  }
   if (s.length === 3 && a === "repos" && b !== undefined && c !== undefined) {
     const method = routing.request.method;
     if (method === "PATCH") return await ReposOps.patchRepo(call, b, c);
@@ -1299,8 +1321,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await WebhooksOps.routeHooks(
         call,
         routing.request.method,
-        b,
-        c,
+        WebhooksOps.ofRepo(b, c),
         tail,
       );
     if (tail.length === 1 && tail[0] === "invitations")

@@ -37,7 +37,9 @@ pub struct Config {
     /// githost's plugin (the mod), passed as `--plugin-dir`, to use another than githostd's own.
     /// None: the one it carries (plugin.rs).
     pub plugin_dir: Option<PathBuf>,
-    /// `--permission-mode` for sessions, if any.
+    /// `--permission-mode` for sessions, if any. It wins over every settings file but managed ones. With none,
+    /// a background session starts in the `defaultMode` the person, their organization or the repository set, or
+    /// in Claude Code's own default, `auto` (tried with the version in the Dockerfile, resumed ones too).
     pub permission_mode: Option<String>,
     /// The model and effort for a job that names neither: only the wake of a session from before
     /// githost chose them, since every start now says both. Unset, the harness's default, which for
@@ -48,9 +50,10 @@ pub struct Config {
     /// a resume by full ID after a stop carries them and not to repeat them; the first real run
     /// checks it (the wake check reports when they didn't come back).
     pub resume_repeats_flags: bool,
-    /// The settings sources a session loads besides githostd's own (`--setting-sources`). The
-    /// default leaves out `user`: the person's plugins, hooks, permissions and sandbox paths
-    /// aren't the agent's. `null` loads Claude Code's default (all of them).
+    /// The settings sources a session loads besides githostd's own (`--setting-sources`), such as
+    /// `"project,local"`. None, the default, loads Claude Code's own default, all of them: a session
+    /// is Claude Code as its person runs it, with their permissions, hooks and plugins. githost's
+    /// plugin, given with `--plugin-dir`, takes the place of a copy the person installed.
     pub setting_sources: Option<String>,
     /// Load only githost's MCP server (`--strict-mcp-config`), not the person's.
     pub strict_mcp: bool,
@@ -89,7 +92,7 @@ pub struct Config {
     pub idle_sleep_secs: u64,
     /// Running in a container githost started (`githostd container`): one agent's own machine, or a
     /// person's codespace (`Config::agents_machine`, `Config::codespace`). Either way the container is the
-    /// boundary, so sessions have no sandbox of their own and aren't asked for permissions, and jobs are
+    /// boundary, so sessions aren't asked for permissions, and jobs are
     /// asked for over HTTP.
     pub container: Option<Container>,
 }
@@ -107,8 +110,7 @@ pub struct Container {
     #[serde(default)]
     pub claude_token: bool,
     /// Where githostd asks for the owner's Claude login (claude_login.rs) for a session under
-    /// Remote Control: a host of its own (`GITHOST_LOGIN_DOOR`), which that session's sandbox
-    /// doesn't let its commands reach, or else the gateway, which it doesn't let them reach either.
+    /// Remote Control: a host of its own (`GITHOST_LOGIN_DOOR`), or else the gateway.
     #[serde(default)]
     pub login_door: String,
     /// A person's codespace (program#474), which is their computer: many agents, on the Claude sign-in the
@@ -145,7 +147,7 @@ impl Default for Config {
             model: None,
             effort: None,
             resume_repeats_flags: false,
-            setting_sources: Some("project,local".into()),
+            setting_sources: None,
             strict_mcp: true,
             blank_env: Vec::new(),
             pass_env: Vec::new(),
@@ -184,8 +186,9 @@ impl Config {
     /// computer of its own (`OWN`).
     pub fn load(home: &Path) -> Result<Config, String> {
         let read = |p: &Path| -> Result<serde_json::Map<String, serde_json::Value>, String> {
-            let raw = std::fs::read(p)
-                .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
+            let raw = std::fs::read(p).map_err(|e| {
+                format!("{}: {e} (run {} first)", p.display(), command(home, "join"))
+            })?;
             serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))
         };
         let p = home.join("config.json");
@@ -266,9 +269,10 @@ impl Config {
             host: need("GITHOST_URL")?,
             capacity: if codespace { everyone.capacity } else { 1 },
             plugin_dir: Some(need("GITHOSTD_PLUGIN_DIR")?.into()),
-            // Nobody is there to ask. What the agent may use is listed in its settings (runner.rs
-            // `files`); anything else is refused, not asked for.
-            permission_mode: Some("dontAsk".into()),
+            // On an agent's own machine, what it may use is listed in its settings (runner.rs `files`), and
+            // anything else is refused, as nobody is there to ask. A codespace has no such list: it's as on
+            // the person's computer, where Claude Code decides.
+            permission_mode: (!codespace).then(|| "dontAsk".into()),
             // Named, so that what pays for Claude never decides what runs: Claude Code 2.1.348 starts
             // on Opus with a key and on Sonnet with a sign-in token.
             // In a codespace the person's own sign-in pays, so it's as on their computer: Claude Code's
@@ -320,10 +324,9 @@ impl Config {
         self.container.as_ref().filter(|c| !c.codespace)
     }
 
-    /// Whether its agents are walled (walls.rs), from each other and from its person: on a person's
-    /// computer and in their codespace, where several sessions and the person share one user. Not in an
-    /// agent's own machine, where it's alone and the container is its wall.
-    pub fn walled(&self) -> bool {
+    /// Whether it's a person's: their computer or their codespace, where several sessions and the person
+    /// share one user. Not an agent's own machine, where it's alone.
+    pub fn persons(&self) -> bool {
         self.agents_machine().is_none()
     }
 
@@ -375,6 +378,33 @@ pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
         })
 }
 
+/// `githost-runner <cmd>`, for a person to type about the computer whose home is `home`. It says `--home` where
+/// it would be about another one without.
+pub fn command(home: &Path, cmd: &str) -> String {
+    let meant = chosen(None, &crate::util::here(), false);
+    command_given(home, cmd, &meant)
+}
+
+/// `command`, where the command alone would be about the computer whose home is `meant`.
+fn command_given(home: &Path, cmd: &str, meant: &Path) -> String {
+    let mut said = "githost-runner".to_string();
+    if !cmd.is_empty() {
+        said += &format!(" {cmd}");
+    }
+    if home != meant {
+        let home = home.display().to_string();
+        let plain = |c: char| c.is_alphanumeric() || "/\\:._-".contains(c);
+        said += &if home.chars().all(plain) {
+            format!(" --home {home}")
+        } else if cfg!(windows) {
+            format!(" --home \"{home}\"")
+        } else {
+            format!(" --home '{}'", home.replace('\'', r"'\''"))
+        };
+    }
+    format!("`{said}`")
+}
+
 /// What makes a project's githost-runner a computer of its own: never taken from the person's settings.
 pub const OWN: [&str; 7] = [
     "host",
@@ -388,8 +418,7 @@ pub const OWN: [&str; 7] = [
 
 /// Where a project's own computer keeps its files: under the person's own home, by a hash of the folder's
 /// whole path, so no two folders share one (`harbor-web` and `harbor/web`), and its name, to be read. The
-/// hash is first since its letters are what tells one project's from another's in the rules that keep
-/// their agents apart (`walls::Walls::rules`). Short, since agents' folders are inside it and Windows'
+/// hash is first, so its letters tell one project's from another's. Short, since agents' folders are inside it and Windows'
 /// paths end at 260 characters.
 pub fn project_home(own: &Path, folder: &Path) -> PathBuf {
     let name: String = folder
@@ -502,13 +531,33 @@ pub fn runner_token(home: &Path, container: bool) -> Result<String, String> {
     }
     let p = home.join("runner-token");
     let t = std::fs::read_to_string(&p)
-        .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
+        .map_err(|e| format!("{}: {e} (run {} first)", p.display(), command(home, "join")))?;
     Ok(t.trim().to_string())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_to_type_names_the_computer_its_about() {
+        let usual = Path::new("/h/.githost-runner");
+        let said = |home: &str, cmd| command_given(Path::new(home), cmd, usual);
+        assert_eq!(said("/h/.githost-runner", ""), "`githost-runner`");
+        assert_eq!(
+            said("/h/.githost-runner", "leave"),
+            "`githost-runner leave`"
+        );
+        assert_eq!(
+            said("/h/org", "leave"),
+            "`githost-runner leave --home /h/org`"
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            said("/h/an org's", ""),
+            r"`githost-runner --home '/h/an org'\''s'`"
+        );
+    }
 
     #[test]
     fn a_computers_page_is_its_owners() {
@@ -525,7 +574,7 @@ mod tests {
         );
     }
 
-    fn container(extra: &[(&str, &str)]) -> Config {
+    pub(crate) fn container(extra: &[(&str, &str)]) -> Config {
         let mut vars = vec![
             ("GITHOST_URL", "https://githost.example"),
             ("GITHOSTD_PLUGIN_DIR", "/opt/githost/plugin"),
@@ -575,6 +624,9 @@ mod tests {
         assert!(c.codespace() && c.agents_machine().is_none());
         assert_eq!(c.capacity, Config::default().capacity);
         assert_eq!((c.model, c.effort), (None, None));
+        // `dontAsk` would refuse an agent there its shell.
+        assert_eq!(c.permission_mode, None);
+        assert_eq!(container(&[]).permission_mode.as_deref(), Some("dontAsk"));
         // Their Codespaces secrets, every one, as their own computer would have them.
         assert_eq!(
             c.pass_env,

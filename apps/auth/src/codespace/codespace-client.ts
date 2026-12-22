@@ -1,9 +1,13 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
-import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
+import type {
+  RunnerCodespaceHeldMessage,
+  RunnerCodespaceMessage,
+} from "@githost/lib/inbound";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
+import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
@@ -48,7 +52,8 @@ async function mayUseCodespaces(
 /**
  * `GET` or `PUT /codespaces/:name/machine/:op`: its person in their
  * codespace's machine, the query carried and the answer returned as it is, a refusal included; a shell's
- * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. One subrequest.
+ * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. `session`: the browser's
+ * own session token, sent as its hash: what it opens ends with that browser's sign-in. One subrequest.
  */
 async function machine(
   access: {
@@ -63,6 +68,7 @@ async function machine(
   name: string,
   op: string,
   request: Request,
+  session: string | null,
 ): Promise<Response> {
   const url = new URL(request.url);
   const headers = new Headers({ authorization: "Bearer " + access.token });
@@ -79,6 +85,8 @@ async function machine(
     const value = request.headers.get(header);
     if (value !== null) headers.set(header, value);
   }
+  if (session !== null)
+    headers.set(Credential.SESSION_HEADER, await Credential.hash(session));
   const put = request.method === "PUT";
   return await access.AccountDomain.getByName(accountObjectName(person)).fetch(
     "https://account.local/codespaces/" +
@@ -218,36 +226,60 @@ async function changeCodespace(
   return response.json<Codespace.Val>();
 }
 
-/** `POST /codespaces/start`, `/stop` or `/delete`, up to Codespace.MAX_AT_ONCE by name: a result each. */
+/**
+ * `POST /codespaces/start`, `/stop` or `/delete`, up to Codespace.MAX_AT_ONCE by name: a result each. `evenIfLocked`:
+ * its person was shown that it's locked, and said to start it.
+ */
 async function actOnCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   act: "start" | "stop" | "delete",
   names: readonly string[],
+  evenIfLocked = false,
 ): Promise<readonly Codespace.Acted[]> {
   const response = await Client.callAccount(
     access,
     person,
     "POST",
     "/codespaces/" + act,
-    { json: { names } },
+    { json: evenIfLocked ? { names, evenIfLocked } : { names } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }
 
-/** `POST /codespaces/standing`: whether the person's agents may work in each. */
+/**
+ * `POST /codespaces/start`, letting what its person's Stop held in each go on. `act`'s "start" only brings them
+ * up, so a page that opens one starts no agent.
+ */
+async function letCodespacesGo(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start",
+    { json: { names, letGo: true } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
+/** `POST /codespaces/standing`: whether the person's agents may work in each. `letGo`: what their Stop held goes on too. */
 async function standCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   names: readonly string[],
   on: boolean,
+  letGo = false,
 ): Promise<readonly Codespace.Acted[]> {
   const response = await Client.callAccount(
     access,
     person,
     "POST",
     "/codespaces/standing",
-    { json: { names, on } },
+    { json: { names, on, letGo } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }
@@ -256,7 +288,7 @@ async function standCodespaces(
 async function toldOfCodespace(
   access: Client.AccountAccess,
   person: Account.Ref,
-  message: RunnerCodespaceMessage,
+  message: RunnerCodespaceMessage | RunnerCodespaceHeldMessage,
 ): Promise<void> {
   await Client.callAccount(access, person, "POST", "/codespaces/told", {
     json: message,
@@ -308,6 +340,40 @@ async function verifyMachine(
     { json: { codespace } },
   );
   return response.json<Runner.Verified>();
+}
+
+/** `POST /codespaces/start-secrets`, on the engine's claim: whose secrets its start gets; null: none. */
+async function startSecretsOf(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+): Promise<Codespace.StartSecrets> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start-secrets",
+    { json: { codespace } },
+  );
+  const { start } = await response.json<{ start: Codespace.StartSecrets }>();
+  return start;
+}
+
+/** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */
+async function giveOrgSecrets(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+  names: readonly string[],
+): Promise<boolean> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/org-secrets",
+    { json: { codespace, names } },
+  );
+  return (await response.json<{ readonly given: boolean }>()).given;
 }
 
 /** `POST /codespaces/owner-stop` (S(repo, codespace-stop/…), `access.token`): the one its claim names. */
@@ -389,7 +455,10 @@ export {
   mayUseCodespaces as mayUse,
   ownerStop,
   openedOn as opened,
+  startSecretsOf as startSecrets,
+  giveOrgSecrets,
   relay,
+  letCodespacesGo as letGo,
   standCodespaces as stand,
   toldOfCodespace as told,
   tunnel,

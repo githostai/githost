@@ -27,10 +27,12 @@ const SMALL = 512 << 10;
 const MERGE_AT = 16;
 /**
  * Small parts one merge folds into one object, the first of the run: MERGE_PARTS R2 gets and one put
- * (MERGE_COST), and the object stays under MERGE_PARTS × SMALL = MAX_PIECE, so a read of it is no
- * bigger than an append's. A merge that's still small stays first in the run and is folded again.
+ * (MERGE_COST), and MAX_PIECE bytes, so a read of it is no bigger than an append's. A whole run at
+ * once, since each merge costs its own rows whatever it folds: a session's turns pay for it, a
+ * fifteenth each (githost/githost#373). A merge that's still small stays first in the run and is
+ * folded again.
  */
-const MERGE_PARTS = 8;
+const MERGE_PARTS = MERGE_AT;
 /** The R2 calls of one merge: its parts' gets and the merged object's put. */
 const MERGE_COST = MERGE_PARTS + 1;
 /** A transcript stays open this long after its session ends, for the runner's last appends. */
@@ -65,8 +67,17 @@ const WHOLE_PART = 5 << 20;
 const WHOLE_GETS = 2 * Math.ceil(WHOLE_PART / SMALL) + 1 + MERGE_AT;
 /** One assembly step's R2 calls: its range gets, the upload's create, the part's put, and complete. */
 const WHOLE_COST = WHOLE_GETS + 3;
-/** A live session's whole transcript is served this long after it's assembled, though it has grown. */
+/**
+ * A live session's whole transcript waits this long, once assembled, for whoever asked for it, though the
+ * transcript has grown: they'd never get one if its appends could put them off.
+ */
 const WHOLE_FRESH_MS = 5 * 60_000;
+/**
+ * And once given, for this long: a HEAD before the GET, or a download asked for again after it broke off, gets
+ * the same one. Then the next to ask gets what came since, so a script that polls has one put together no
+ * more often than this.
+ */
+const WHOLE_GIVEN_MS = 30_000;
 
 /** Row shapes are types, not interfaces, so DO SQL can read them. A transcript's address: its agent and its session. */
 type TranscriptRef = {
@@ -95,8 +106,8 @@ type TranscriptPart = {
 };
 
 /**
- * One merge: the small parts at the start of a transcript's run (MERGE_PARTS at most, up to a large
- * part), the object they become, and where the run begins after it when a large part cut it off
+ * One merge: the small parts at the start of a transcript's run (MERGE_PARTS and MAX_PIECE bytes at
+ * most, up to a large part), the object they become, and where the run begins after it when a large part cut it off
  * (past that part; null otherwise).
  */
 type TranscriptMergePlan = {
@@ -104,6 +115,12 @@ type TranscriptMergePlan = {
   readonly parts: readonly TranscriptPart[];
   readonly merged: TranscriptPart;
   readonly settle: number | null;
+};
+
+/** Keys to delete from R2 together: the row's own, and those that go with it. */
+type TranscriptGone = {
+  readonly objectKey: string;
+  readonly also: readonly string[];
 };
 
 /** The retention pass's mark. */
@@ -123,6 +140,8 @@ type TranscriptWhole = TranscriptRef & {
   readonly etags: string;
   readonly askedAt: number;
   readonly readyAt: number | null;
+  /** When it was first given to a reader; null until then. */
+  readonly givenAt: number | null;
   readonly failed: string | null;
 };
 
@@ -194,6 +213,7 @@ export type {
   TranscriptVal as Val,
   TranscriptPart as Part,
   TranscriptMergePlan as MergePlan,
+  TranscriptGone as Gone,
   TranscriptRetention as Retention,
   TranscriptWhole as Whole,
   TranscriptWholeState as WholeState,
@@ -203,6 +223,7 @@ export {
   wholeKey,
   WHOLE_COST,
   WHOLE_FRESH_MS,
+  WHOLE_GIVEN_MS,
   WHOLE_GETS,
   WHOLE_PART,
   emptyOf,

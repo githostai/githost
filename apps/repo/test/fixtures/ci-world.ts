@@ -2,7 +2,7 @@
 // run by hand (`drive`), so a test says when it is and what answers.
 import * as ActsSql from "../../src/acts/acts-sql.ts";
 import type * as Acts from "../../src/acts/acts.ts";
-import { actBy } from "./acts.ts";
+import { actBy, actOf } from "./acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
@@ -30,6 +30,9 @@ import * as PullsSql from "../../src/pulls/pulls-sql.ts";
 import type * as Jobs from "../../src/repo/jobs-port.ts";
 import type * as RunnerQueue from "../../src/runner-queue/runner-queue.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
+import type { Answer as CanAnswer } from "../../src/repo/can.ts";
+import { pathGate } from "../../src/repo/path-gate.ts";
+import type * as Directory from "../../src/repo/directory-port.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import type * as Tenant from "../../src/repo/tenant-port.ts";
 import type * as Places from "../../src/tenant/places/places.ts";
@@ -55,6 +58,17 @@ interface World {
   /** What the planner was asked, and whether it fails. */
   readonly planned: (Plan.Start | Plan.Step)[];
   plannerDown: boolean;
+  /** The workflows on github.com, by `uses`, and what was asked of it. */
+  readonly elsewhere: Map<
+    string,
+    { readonly commit: string; readonly content: string }
+  >;
+  readonly elsewhereReads: string[][];
+  /** github.com doesn't answer. */
+  elsewhereDown: boolean;
+  /** Whose names the directory knows, and whom it says the repository moved from; and each ask of it. */
+  kin: Directory.Kin;
+  readonly kinReads: (readonly string[])[];
   /** The payer's places: what was asked, and how many may be taken; null fails the ask. */
   readonly asks: Places.Ask[];
   places: number | null;
@@ -124,6 +138,7 @@ const unusedDirectory: Repo.Ports["directory"] = {
   askHearers: unused,
   takenNames: unused,
   ids: unused,
+  kin: unused,
 };
 
 let next = 1;
@@ -138,6 +153,11 @@ async function world(): Promise<World> {
     stub,
     planned: [],
     plannerDown: false,
+    elsewhere: new Map(),
+    elsewhereReads: [],
+    elsewhereDown: false,
+    kin: { ids: new Map(), movedFrom: [], parentOwners: [] },
+    kinReads: [],
     asks: [],
     places: 20,
     started: [],
@@ -301,6 +321,10 @@ async function world(): Promise<World> {
       },
       directory: {
         ...unusedDirectory,
+        kin: (_repo, _parent, _ids, names) => {
+          w.kinReads.push(names);
+          return Promise.resolve(w.kin);
+        },
         logins: (ids: readonly number[]) =>
           Promise.resolve(
             new Map(
@@ -361,7 +385,13 @@ async function world(): Promise<World> {
           });
         },
       },
-      planner: fakePlanner({ asked: w.planned, down: () => w.plannerDown }),
+      planner: fakePlanner({
+        asked: w.planned,
+        down: () => w.plannerDown,
+        elsewhere: w.elsewhere,
+        reads: w.elsewhereReads,
+        elsewhereDown: () => w.elsewhereDown,
+      }),
       jobs: {
         start: (job) => {
           w.started.push(job);
@@ -851,6 +881,32 @@ const withAccess = <T>(w: World, fn: (access: Repo.ContextAccess) => T) =>
     return fn({ context, claims: undefined, iss: undefined });
   });
 
+/** can()'s answer for the owner writing: what run control is asked with. */
+const ownerAnswer: CanAnswer = {
+  role: "admin",
+  inside: true,
+  subject: {
+    accountId: OWNER,
+    ownerId: null,
+    login: null,
+    kind: "user",
+    chain: [],
+    app: null,
+    via: null,
+    viaApp: null,
+  },
+  pushes: true,
+  withheld: [],
+  bypass: null,
+  bypasser: false,
+  skipped: [],
+  act: actOf(OWNER, null, { role: "admin" }),
+  teams: [],
+  on: () => null,
+  refs: [],
+  paths: pathGate([]),
+};
+
 export type { Started, World };
 export {
   forkPull,
@@ -863,6 +919,7 @@ export {
   ends,
   eventTypes,
   jobsNow,
+  ownerAnswer,
   person,
   personSeal,
   pushed,

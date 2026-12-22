@@ -529,6 +529,18 @@ export async function reposByIds(
   return new Map(rows.map((x) => [x.id, repo(x)]));
 }
 
+/** The owners whose old names for each of `repoIds` still redirect to it: one query, by its index. */
+export function movedFromQuery(
+  repoIds: readonly number[],
+): Query<{ repoId: number; ownerId: number }[]> {
+  return {
+    sql:
+      "SELECT DISTINCT repo_id AS repoId, owner_id AS ownerId FROM repo_redirects " +
+      "WHERE repo_id IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(capped(repoIds))],
+  };
+}
+
 /** One page of an owner's ready repositories by name, after `after` (exclusive); one more than `limit` says there's a next. */
 export function ownerReposQuery(
   ownerId: number,
@@ -771,7 +783,7 @@ export function agentsPageQuery(
   const name = slash === -1 ? "" : key.slice(slash + 1);
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, r.repos " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.stopped, g.created_at, g.placeholder, r.repos " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id LEFT JOIN agent_reach r ON r.id = g.id AND r.owner_id = g.owner_id " +
       // A range on login_lc (its index walks the owners in order), then past the key's name.
       "WHERE a.login_lc >= ? AND (a.login_lc > ? OR g.name_lc > ?) AND g.retired_at IS NULL " +
@@ -923,6 +935,8 @@ export interface DirectoryAgent {
   readonly retiredAt: number | undefined;
   /** Its credentials are revoked (a display copy of its owner's list: live again on restore). */
   readonly revoked: boolean;
+  /** Someone stopped it (a display copy of its Account's): it reads nothing until it's started again. */
+  readonly stopped: boolean;
   /** When it was made; undefined for an agent copied here before the directory kept it. */
   readonly createdAt: number | undefined;
   /**
@@ -940,6 +954,7 @@ interface AgentRow {
   name: string;
   retired_at: number | null;
   revoked: number;
+  stopped: number;
   created_at: number | null;
   placeholder: number;
   /** When its owner, an organization, was deleted; null while it stands (agentsIn alone reads it). */
@@ -957,6 +972,7 @@ const agent = (x: AgentRow): DirectoryAgent => ({
   login: x.owner + "/" + x.name,
   retiredAt: x.retired_at ?? undefined,
   revoked: x.revoked === 1,
+  stopped: x.stopped === 1,
   createdAt: x.created_at ?? undefined,
   placeholder: x.placeholder === 1,
 });
@@ -1014,7 +1030,7 @@ export async function agentsByIdsNow(
 function agentsIn(ids: readonly number[]): Query<AgentRow[]> {
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, a.deleted_at AS owner_deleted_at " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.stopped, g.created_at, g.placeholder, a.deleted_at AS owner_deleted_at " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.id IN (SELECT value FROM json_each(?))",
     params: [JSON.stringify(ids)],
@@ -1501,7 +1517,7 @@ export function agentsByLoginsQuery(
   });
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.stopped, g.created_at, g.placeholder, " +
       "p.value ->> 0 || '/' || (p.value ->> 1) AS asked " +
       "FROM json_each(?) p " +
       "JOIN accounts a ON a.id = coalesce(" +

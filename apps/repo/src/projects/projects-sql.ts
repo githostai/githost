@@ -18,6 +18,7 @@ import migration0029 from "../../migrations/projects/0029-chart-measures.sql";
 import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
 import migration0031 from "../../migrations/projects/0031-workflow-filters.sql";
 import migration0032 from "../../migrations/projects/0032-no-export.sql";
+import migration0033 from "../../migrations/projects/0033-deleted-items.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -75,6 +76,12 @@ const projectsMigrations: readonly Migration[] = [
     version: 32,
     name: "no-export",
     sql: migration0032,
+  },
+  {
+    aspect: "projects",
+    version: 33,
+    name: "deleted-items",
+    sql: migration0033,
   },
 ];
 
@@ -2214,16 +2221,7 @@ function setArchived(
     if (archivedAt !== null) return undefined;
     if (was !== undefined) return { ...was, updatedAt: at };
     // Back from the archive: its row and values, read by its id (only while the copy is kept).
-    const [back] = itemsOf(
-      sql,
-      sql
-        .exec<ItemRow>(
-          "SELECT " + ITEM_COLUMNS + " FROM items WHERE item_id = ?",
-          itemId,
-        )
-        .toArray(),
-    );
-    return back;
+    return readBack(sql, itemId);
   });
 }
 
@@ -2591,6 +2589,194 @@ function deleteItem(sql: SqlStorage, itemId: number): boolean {
   return gone !== undefined;
 }
 
+/** An item whose issue was deleted, as deleted_items keeps it: its rows, as they were. */
+interface KeptItem {
+  readonly item: ItemRow & {
+    readonly repo_id: number;
+    readonly number: number;
+    readonly title: string;
+  };
+  readonly values: readonly (ValueRow & { readonly updated_at: number })[];
+  readonly states: readonly {
+    readonly at: number;
+    readonly state: Projects.ItemState;
+    readonly was: Projects.ItemState | null;
+    readonly logged: number;
+  }[];
+}
+
+/** What's kept of an issue deleted in its repository: `item` undefined when it was no item here. */
+interface DeletedItem {
+  readonly deletedAt: number;
+  readonly item: KeptItem | undefined;
+}
+
+function selectDeleted(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): DeletedItem | undefined {
+  const [row] = sql
+    .exec<{ deleted_at: number; kept: string | null }>(
+      "SELECT deleted_at, kept FROM deleted_items WHERE repo_id = ? AND number = ?",
+      repoId,
+      number,
+    )
+    .toArray();
+  if (row === undefined) return undefined;
+  return {
+    deletedAt: row.deleted_at,
+    // Written only by setAside.
+    item: row.kept === null ? undefined : (JSON.parse(row.kept) as KeptItem),
+  };
+}
+
+/**
+ * The issue was deleted in its repository at `deletedAt`: its item, if it's one, leaves the Project as
+ * a deleted item does, and is kept for a restore. Told again, what's kept stays. In the caller's
+ * transaction, as it's kept and deleted together.
+ */
+function setAside(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  deletedAt: number,
+): void {
+  const [item] = sql
+    .exec<KeptItem["item"]>(
+      "SELECT " +
+        ITEM_COLUMNS +
+        ", repo_id, number, title FROM items WHERE repo_id = ? AND number = ?",
+      repoId,
+      number,
+    )
+    .toArray();
+  const kept: KeptItem | undefined =
+    item === undefined
+      ? undefined
+      : {
+          item,
+          values: sql
+            .exec<KeptItem["values"][number]>(
+              "SELECT item_id, field_id, kind, text, number, updated_at FROM item_values WHERE item_id = ?",
+              item.item_id,
+            )
+            .toArray(),
+          states: sql
+            .exec<KeptItem["states"][number]>(
+              "SELECT at, state, was, logged FROM item_states WHERE item_id = ?",
+              item.item_id,
+            )
+            .toArray(),
+        };
+  sql.exec(
+    "INSERT INTO deleted_items (repo_id, number, deleted_at, kept) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (repo_id, number) DO UPDATE SET deleted_at = excluded.deleted_at, kept = coalesce(excluded.kept, kept)",
+    repoId,
+    number,
+    deletedAt,
+    kept === undefined ? null : JSON.stringify(kept),
+  );
+  if (item !== undefined) deleteItem(sql, item.item_id);
+}
+
+/**
+ * Nothing more is kept of the issue deleted at `deletedAt`: it's restored, or gone for good. One
+ * deleted again since stays.
+ */
+function dropDeleted(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  deletedAt: number,
+): void {
+  sql.exec(
+    "DELETE FROM deleted_items WHERE repo_id = ? AND number = ? AND deleted_at = ?",
+    repoId,
+    number,
+    deletedAt,
+  );
+}
+
+/**
+ * The issue was restored: its item back as it was, under its id and in its place, with the values
+ * whose field, option or iteration is still here, and counted in the burn-up again. In the caller's
+ * transaction; the caller drops the kept row (dropDeleted).
+ */
+function takeBack(sql: SqlStorage, { item, values, states }: KeptItem): void {
+  const id = item.item_id;
+  sql.exec(
+    "INSERT INTO items (item_id, content_type, repo_id, number, facts, title, position, archived_at, creator, created_at, updated_at, moved_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id,
+    item.content_type,
+    item.repo_id,
+    item.number,
+    item.facts,
+    item.title,
+    item.position,
+    item.archived_at,
+    item.creator,
+    item.created_at,
+    item.updated_at,
+    item.moved_at,
+  );
+  for (const v of values) {
+    const text = stillChosen(sql, v);
+    if (text === undefined) continue;
+    sql.exec(
+      "INSERT INTO item_values (item_id, field_id, kind, text, number, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      id,
+      v.field_id,
+      v.kind,
+      text,
+      v.number,
+      v.updated_at,
+    );
+  }
+  for (const s of states)
+    sql.exec(
+      "INSERT INTO item_states (item_id, at, state, was, logged) VALUES (?, ?, ?, ?, ?)",
+      id,
+      s.at,
+      s.state,
+      s.was,
+      s.logged,
+    );
+  if (item.archived_at !== null) return;
+  addToTree(sql, loggedChanges(sql, id, -1));
+  liveChanged(sql, id, () => readBack(sql, id));
+}
+
+/** A kept value's text as its field holds it now; undefined when its field or its choice is gone. */
+function stillChosen(sql: SqlStorage, v: ValueRow): string | null | undefined {
+  if (selectField(sql, v.field_id) === undefined) return undefined;
+  if (v.kind === "option" || v.kind === "iteration")
+    return choicesOf(sql, v.field_id).has(v.text ?? "") ? v.text : undefined;
+  if (v.kind !== "options") return v.text;
+  const has = choicesOf(sql, v.field_id);
+  const left = (JSON.parse(v.text ?? "[]") as string[]).filter((o) =>
+    has.has(o),
+  );
+  return left.length === 0 ? undefined : JSON.stringify(left);
+}
+
+/** An item come back to the open ones: its row and values, read by its id. */
+function readBack(
+  sql: SqlStorage,
+  itemId: number,
+): Projects.ItemVal | undefined {
+  return itemsOf(
+    sql,
+    sql
+      .exec<ItemRow>(
+        "SELECT " + ITEM_COLUMNS + " FROM items WHERE item_id = ?",
+        itemId,
+      )
+      .toArray(),
+  )[0];
+}
+
 /** One value set, or cleared (`value` undefined). */
 function setValue(
   sql: SqlStorage,
@@ -2828,8 +3014,8 @@ function updateView(sql: SqlStorage, v: Projects.ViewVal, at: number): void {
 }
 
 /**
- * View `number` changed in place (its position kept): what's kept takes it as the table now holds
- * it, one row, not every view's, so a run of changes to a view doesn't read them all each time.
+ * View `number` changed or moved: what's kept takes it as the table now holds it, and where, one
+ * row, not every view's, so a run of changes to a view doesn't read them all each time.
  */
 function viewChanged(sql: SqlStorage, number: number): void {
   const k = kept.get(sql);
@@ -2842,20 +3028,48 @@ function viewChanged(sql: SqlStorage, number: number): void {
   k.views =
     now === undefined
       ? undefined
-      : k.views.map((x) => (x.number === number ? now : x));
+      : k.views
+          .map((x) => (x.number === number ? now : x))
+          .toSorted((a, b) =>
+            a.position === b.position
+              ? a.viewId - b.viewId
+              : a.position - b.position,
+          );
 }
 
 /**
- * Places view `number` after view `after` (first for null), numbering every view's position 1..n
- * in its new order: a Project has at most MAX_VIEWS, so the rows this touches are bounded.
+ * Places view `number` after view `after` (first for null), halfway between its new neighbors: one
+ * row, however many views there are. Two views between which no number is left, after some 50 moves
+ * into the same gap, have every view numbered 1..n again (≤ MAX_VIEWS), so the next move has room.
  */
 function moveView(sql: SqlStorage, number: number, after: number | null): void {
-  const order = keptViews(sql)
-    .filter((v) => v.number !== number)
-    .map((v) => v.number);
-  order.splice(after === null ? 0 : order.indexOf(after) + 1, 0, number);
+  const others = keptViews(sql).filter((v) => v.number !== number);
+  const at =
+    after === null ? 0 : others.findIndex((v) => v.number === after) + 1;
+  const before = others[at - 1]?.position;
+  const next = others[at]?.position;
+  const position =
+    before === undefined
+      ? (next ?? 1) - 1
+      : next === undefined
+        ? before + 1
+        : (before + next) / 2;
+  if (
+    (before === undefined || position > before) &&
+    (next === undefined || position < next)
+  ) {
+    sql.exec(
+      "UPDATE views SET position = ? WHERE number = ?",
+      position,
+      number,
+    );
+    viewChanged(sql, number);
+    return;
+  }
+  const order = others.map((v) => v.number);
+  order.splice(at, 0, number);
   sql.exec(
-    "UPDATE views SET position = (SELECT key + 1 FROM json_each(?) WHERE value = views.number)",
+    "UPDATE views SET position = o.key + 1 FROM json_each(?) AS o WHERE views.number = o.value",
     JSON.stringify(order),
   );
   viewsChanged(sql);
@@ -3482,7 +3696,14 @@ function setTeamCollaborators(
       );
 }
 
-export type { StateCounts, StateRow, TreeChange, WorkflowSave };
+export type {
+  DeletedItem,
+  KeptItem,
+  StateCounts,
+  StateRow,
+  TreeChange,
+  WorkflowSave,
+};
 export {
   selectTeamCollaborators,
   selectTeamRole,
@@ -3514,6 +3735,10 @@ export {
   selectRepos,
   deleteField,
   deleteItem,
+  selectDeleted,
+  setAside,
+  takeBack,
+  dropDeleted,
   selectStates,
   selectStatesBefore,
   countStatesBefore,

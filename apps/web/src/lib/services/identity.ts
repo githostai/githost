@@ -58,13 +58,19 @@ export interface Viewer {
   accountId: number;
 }
 
+/**
+ * Which limit refused a request: its address's; or its account's, on pages or on writes; or, in a browser
+ * a token opened, the one that all of the account's tokens share.
+ */
+export type LimitedBy = "address" | "pages" | "writes" | "tokens";
+
 export type Identity =
   /** Signed in: the seal every repo and auth call carries, and who it is. */
   | { kind: "viewer"; viewer: Viewer; seal: string }
   /** Nobody: no cookie, or one that names no live session (then `dropCookie`). */
   | { kind: "anonymous"; dropCookie: boolean }
   /** Over a limit: the page is a 429 with this Retry-After. */
-  | { kind: "limited"; retryAfter: number; by: "account" | "address" }
+  | { kind: "limited"; retryAfter: number; by: LimitedBy }
   /** A token in Authorization (a download's) that auth refused: 401, as the API answers it. */
   | { kind: "refused"; message: string };
 
@@ -137,12 +143,6 @@ export function limitedLine(o: {
   return `web limited: limiter=${o.limiter} route=${o.route} rid=${o.rid}`;
 }
 
-/**
- * The meter a page's verify charges: a page view on the `web` bucket for a GET or HEAD; any other
- * method is a form's write, charged as an API client's write is (one unit of `core`, and the
- * secondary write limit). Past either, verify answers
- * no seal and the page is 429.
- */
 /** A download read on a token, charged as an API client's read is: one unit of `core`. */
 export const TOKEN_METER: Rate.Meter = {
   resource: "core",
@@ -191,10 +191,38 @@ export const FILE_TRANSFERS: ReadonlySet<string> = new Set([
 export const sendsFile = (method: string, route: string): boolean =>
   (method === "POST" || method === "PUT") && FILE_TRANSFERS.has(route);
 
-export function pageMeter(method: string, transfer = false): Rate.Meter {
+/**
+ * The meter a page's verify charges: a page on the `web` bucket for a GET or HEAD; any other method is a
+ * form's write, charged as an API client's write is (one unit of `core`, and the secondary write
+ * limit). Past either, verify answers no seal and the page is 429.
+ *
+ * `fetchMode` tells a page somebody opened (`navigate`) from what an open page, its images included,
+ * asked for by itself, which has an allowance of its own (githost#749). Without the header it's a
+ * page: a script mustn't get the larger allowance by leaving it out.
+ */
+export function pageMeter(
+  method: string,
+  transfer: boolean,
+  fetchMode: string | null,
+): Rate.Meter {
   return method === "GET" || method === "HEAD"
-    ? { resource: "web", cost: 1, write: false, conditional: false }
+    ? {
+        resource: "web",
+        cost: 1,
+        write: false,
+        conditional: false,
+        ...(fetchMode !== null && fetchMode !== "navigate"
+          ? { byPage: true as const }
+          : {}),
+      }
     : { resource: "core", cost: 1, write: !transfer, conditional: false };
+}
+
+/** Which of an account's limits refused a verify: the tokens' set in a browser one opened, else the pages or the writes. */
+function limitOf(v: Credential.Verified): LimitedBy {
+  if (v.viewer?.openedBy !== null && v.viewer?.openedBy !== undefined)
+    return "tokens";
+  return v.rate?.resource === "core" ? "writes" : "pages";
 }
 
 function viewerOf(v: Credential.Verified): Viewer {
@@ -227,6 +255,8 @@ export async function identify(
     method: string;
     /** Part of a file on its way up (sendsFile): charged to `core`, and no write of its own. */
     transfer: boolean;
+    /** Sec-Fetch-Mode, which a browser sets and a page's script can't: null when it wasn't sent. */
+    fetchMode: string | null;
     rid: string;
     /**
      * Whether `cookie` is a token from Authorization rather than the session cookie: a download's
@@ -268,7 +298,7 @@ export async function identify(
           rid: request.rid,
           meter: token
             ? TOKEN_METER
-            : pageMeter(request.method, request.transfer),
+            : pageMeter(request.method, request.transfer, request.fetchMode),
           // A page's cookie: the one verify an agent's browser session passes. A download's
           // Authorization isn't a page's, so never takes one.
           ...(token ? {} : { page: true as const }),
@@ -311,7 +341,7 @@ export async function identify(
     return {
       kind: "limited",
       retryAfter: retryOf(v.rate, deps.now),
-      by: "account",
+      by: limitOf(v),
     };
   return { kind: "viewer", viewer: viewerOf(v), seal: v.seal };
 }

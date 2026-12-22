@@ -31,6 +31,7 @@ const { bio, short, action, mayChange, typed } = Astro.props;
       <details class="wf-open" open={typed !== null}>
         <summary>{bio === "" ? `Say what ${short} is for…` : <>Change<span class="sr-only"> what {short} is for</span>…</>}</summary>
         <form class="wf-form" method="post" action={action}>
+          <input type="hidden" name="bio_was" value={bio} />
           <label for="bio">What {short} is for</label>
           <input id="bio" name="bio" type="text" maxlength={BIO_MAX} autocomplete="off" value={typed ?? bio} aria-invalid={typed !== null ? "true" : undefined} aria-describedby={typed !== null ? "bio-hint bio-long" : "bio-hint"} />
           {typed !== null && <p class="wf-long" id="bio-long">That's {typed.length} characters: it holds {BIO_MAX} at most.</p>}
@@ -51,8 +52,8 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   .wf-bio { min-width: 0; overflow-wrap: anywhere; }
   .wf-open > summary { width: fit-content; cursor: pointer; list-style: none; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .wf-open > summary::-webkit-details-marker { display: none; }
-  /* Its chevron hangs into the inset, so the line starts where "Its work" does, a row without one. */
-  .wf-open > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em)); } /* spacing: the chevron's own width and its gap, taken back */
+  /* Starting the line, its chevron hangs into the inset, so the line starts where "Its work" does, a row without one. */
+  .wf-open:is(:first-child, [open]) > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em)); } /* spacing: the chevron's own width and its gap, taken back */
   .wf-open[open] { flex-basis: 100%; }
   .wf-open[open] > summary { text-decoration: none; }
   .wf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-inline); }

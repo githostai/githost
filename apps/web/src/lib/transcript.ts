@@ -111,7 +111,12 @@ export type Row =
       at: number | null;
       text: string;
       kept?: number | undefined;
-    };
+    }
+  /**
+   * Its machine stopped here, and came back with an older copy of the conversation: what's above may be
+   * more than the agent remembers. `to`: when the last thing in that copy was said; null for not known.
+   */
+  | { kind: "back"; n: number; at: number | null; to: number | null };
 
 /** A tool's answer that came on a later page than the tool: the page that has the tool fills it. */
 export interface Answer {
@@ -142,6 +147,24 @@ function keptText(first: boolean, sent: boolean): string {
     ? "This conversation began before it was shared. What was said until then " +
         where
     : "What was said here, while it wasn't shared, " + where;
+}
+
+/** What the page says where some of a conversation stayed on the computer for a data rule's sake. */
+function heldText(whole: boolean, applies: boolean): string {
+  // What still shows, so an empty page doesn't read as an agent that did nothing.
+  const still = " The agent's comments, commits and spend still show.";
+  if (applies)
+    return (
+      (whole ? "This conversation" : "The rest of this conversation") +
+      " was kept on the computer, because the Claude account it ran on has a data rule, such as zero data retention." +
+      still
+    );
+  // Said later, it's for what comes from then on.
+  return (
+    "What was said here was kept on the computer, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. " +
+    "It usually says when it's signed in with a Claude account. With an API key or a gateway, it may never say." +
+    still
+  );
 }
 
 /** `rows` with the notes of spans in `sent` saying they were sent later. */
@@ -625,6 +648,15 @@ export function parse(
           text: keptText(lineAt === 0, false),
           kept: lineAt,
         });
+      // githost-runner, where a rule on the person's Claude account keeps what's said there
+      // (crates/githostd/src/runner.rs say_held).
+      else if (o.kept === "data-rule" || o.kept === "rules-unknown")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: heldText(lineAt === 0, o.kept === "data-rule"),
+        });
       // What was kept, sent after all once earlier conversations were chosen too (lateFrom,
       // lateNext, LATE_TO), each naming the marker whose span follows.
       else if (o.late === "from" || o.late === "next") {
@@ -643,6 +675,9 @@ export function parse(
           at,
           text: "That's the end of what was sent later.",
         });
+      // githost-runner's own (crates/githostd runner.rs went_back_line).
+      else if (typeof o.back === "string")
+        rows.push({ kind: "back", n: here, at, to: t(o.back) });
       else if (typeof o.note === "string")
         rows.push({
           kind: "note",

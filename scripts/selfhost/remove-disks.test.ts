@@ -6,6 +6,7 @@ import {
   parents,
   refusal,
   remove,
+  removeForgotten,
   SETTLE_MS,
   toRemove,
 } from "./remove-disks.ts";
@@ -200,5 +201,60 @@ void describe("the list in its bucket", () => {
       A,
     );
     await assert.rejects(listIn(said("│ [10006] No bucket."), "b").gone(A));
+  });
+});
+
+void describe("a deploy's last step", () => {
+  /** An instance's bucket with `ids` on its list since the epoch, and Cloudflare's disks. */
+  function instance(disks: Record<string, string | null>, ...ids: string[]) {
+    const cf = cloudflare(disks);
+    const listed = new Set(ids);
+    const run = (args: string[]): Promise<CfResult> => {
+      if (args[0] !== "r2") return cf.run(args);
+      if (args[2] === "delete") {
+        listed.delete((args[3] ?? "").replace("forgotten-disks/", ""));
+        return Promise.resolve(ok({}));
+      }
+      const from = args.indexOf("--start-after");
+      const after = from === -1 ? "" : (args[from + 1] ?? "");
+      return Promise.resolve(
+        ok(
+          [...listed]
+            .map((i) => ({
+              key: `forgotten-disks/${i}`,
+              last_modified: new Date(0).toISOString(),
+            }))
+            .filter(({ key }) => key > after),
+        ),
+      );
+    };
+    return { run, listed, there: cf.there };
+  }
+
+  void it("removes what githost has let go of, and nothing else", async () => {
+    const at = instance({ [A]: null, [B]: null }, A);
+    assert.deepEqual(await removeForgotten(at.run, "x-folders", SETTLE_MS), [
+      "1 removed, 0 still being removed, 0 left.",
+      `removed ${A}`,
+    ]);
+    assert.deepEqual([...at.there.keys()], [B]);
+    assert.equal(at.listed.size, 0);
+  });
+
+  void it("leaves one let go of a moment ago for the next deploy", async () => {
+    const at = instance({ [A]: null }, A);
+    assert.deepEqual(await removeForgotten(at.run, "x-folders", 1), [
+      "none to remove",
+    ]);
+    assert.deepEqual([...at.there.keys()], [A]);
+  });
+
+  void it("says what went wrong, rather than failing a deploy that's done", async () => {
+    const lines = await removeForgotten(
+      () => Promise.resolve({ code: 1, stdout: "", stderr: "no access" }),
+      "x-folders",
+      SETTLE_MS,
+    );
+    assert.match(lines.join("\n"), /^not finished: .*no access/);
   });
 });

@@ -21,6 +21,8 @@ const SIGNIN_MIGRATIONS: readonly string[] = [
   "0007-computer-joins.sql",
   "0008-role-compare-done.sql",
   "0009-sign-in-changes.sql",
+  "0010-made-with.sql",
+  "0011-stand-ins.sql",
 ];
 
 /** Most identities one person may link, and most invites listed. */
@@ -192,9 +194,23 @@ function putOffChangesQuery(
   };
 }
 
+/**
+ * The full-access token something here was made with: whose, and its line, itself first, then what made
+ * it, up to one made signed in (credential-sql.ts selectLine).
+ */
+interface TokenLine {
+  readonly account: number;
+  readonly tokens: readonly string[];
+}
+
+/** A line as `made_with` holds it: null where no token was used. */
+const lineText = (line: TokenLine | null): string | null =>
+  line === null ? null : JSON.stringify(line);
+
 /** Link an identity to a person, as it's first used; refused when the person has MAX_IDENTITIES. */
 function insertIdentityQuery(
   identity: IdentityVal,
+  madeWith: TokenLine | null,
 ): readonly [Query<{ reason: string }[]>, Query<IdentityRow[]>] {
   return [
     refuse(
@@ -206,7 +222,7 @@ function insertIdentityQuery(
       sql:
         "INSERT INTO identities (" +
         IDENTITY_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ", made_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         IDENTITY_COLUMNS,
       params: [
         identity.provider,
@@ -216,6 +232,7 @@ function insertIdentityQuery(
         identity.email,
         identity.createdAt,
         identity.lastUsedAt,
+        lineText(madeWith),
       ],
     },
   ];
@@ -227,12 +244,13 @@ function insertIdentityQuery(
  */
 function linkIdentityQuery(
   identity: IdentityVal,
+  madeWith: TokenLine | null,
 ): readonly [
   Query<{ reason: string }[]>,
   Query<IdentityRow[]>,
   Query<IdentityRow[]>,
 ] {
-  const [admission, insert] = insertIdentityQuery(identity);
+  const [admission, insert] = insertIdentityQuery(identity, madeWith);
   return [
     admission,
     {
@@ -392,10 +410,12 @@ type LinkRow = {
   expires_at: number;
   /** The act it was made in, in its account's audit log; null for one from before that was kept. */
   act: string | null;
+  /** The token it was made with (lineText), which a method added by following it carries. */
+  made_with: string | null;
 };
 
 const LINK_COLUMNS =
-  "hash, account_id, created_by, created_at, expires_at, act";
+  "hash, account_id, created_by, created_at, expires_at, act, made_with";
 
 /** A person's sign-in link, replacing any they had: one statement each, in one batch. */
 function issueLinkQueries(
@@ -410,7 +430,7 @@ function issueLinkQueries(
       sql:
         "INSERT INTO links (" +
         LINK_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
         LINK_COLUMNS,
       params: [
         link.hash,
@@ -419,6 +439,7 @@ function issueLinkQueries(
         link.created_at,
         link.expires_at,
         link.act,
+        link.made_with,
       ],
     },
   ];
@@ -497,7 +518,7 @@ function useLinkQueries(
       sql:
         "INSERT INTO identities (" +
         IDENTITY_COLUMNS +
-        ") SELECT ?, ?, ?, account_id, ?, ?, ? FROM links WHERE hash = ? " +
+        ", made_with) SELECT ?, ?, ?, account_id, ?, ?, ?, made_with FROM links WHERE hash = ? " +
         "ON CONFLICT (provider, issuer, subject) DO NOTHING RETURNING " +
         IDENTITY_COLUMNS,
       params: [
@@ -631,6 +652,16 @@ function upsertAdminQuery(
   };
 }
 
+/** The account just claimed is a stand-in, for good: no way to sign in is ever added to it (0011-stand-ins.sql). */
+function insertStandInQuery(
+  accountId: number,
+): Query<{ account_id: number }[]> {
+  return {
+    sql: "INSERT INTO stand_ins (account_id) VALUES (?) RETURNING account_id",
+    params: [accountId],
+  };
+}
+
 function deleteAdminQuery(accountId: number): Query<{ account_id: number }[]> {
   return {
     sql: "DELETE FROM admins WHERE account_id = ? RETURNING account_id",
@@ -638,7 +669,14 @@ function deleteAdminQuery(accountId: number): Query<{ account_id: number }[]> {
   };
 }
 
-export type { IdentityRef, IdentityRow, IdentityVal, InviteRow, LinkRow };
+export type {
+  IdentityRef,
+  IdentityRow,
+  IdentityVal,
+  InviteRow,
+  LinkRow,
+  TokenLine,
+};
 export type { ChangeRow };
 export {
   beginActQuery,
@@ -654,6 +692,7 @@ export {
   useLinkQueries,
   deleteJoinQuery,
   joinKeyQuery,
+  lineText,
   takeStaleJoinsQuery,
   linkIdentityQuery,
   MAX_IDENTITIES,
@@ -675,6 +714,7 @@ export {
   selectIdentity,
   settingsQuery,
   touchIdentityQuery,
+  insertStandInQuery,
   upsertAdminQuery,
   upsertSettingQuery,
   useInviteQuery,

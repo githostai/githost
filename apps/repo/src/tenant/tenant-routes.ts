@@ -20,6 +20,10 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
+import {
+  HOOK_DELIVERIES,
+  KEEP_DELIVERIES,
+} from "../webhooks/webhooks-routes.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
 const AUDIT_COPIES = 100;
@@ -189,15 +193,16 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo", "auth"], "audit")],
     subrequests: 0,
     summary:
-      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
+      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+    // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in, the same.
     rows: {
       read: 2,
-      // The day's check of the names, queued with the first (audit-names.ts).
-      written: 4,
-      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
+      // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
+      // secret was saved (claude-saved-actor.ts).
+      written: 8,
+      each: { read: 3, written: 7, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -211,7 +216,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // own tests (rows-from-units.ts), on a short log.
     rows: { read: 1020, written: 0 },
     summary:
-      "The audit log, newest first (?before=<seq>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -816,7 +821,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100, role, agentId} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100, role, agentId, making} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing; making true tells the agent nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 61 R / 24 W for one, 5,110 R / 2,103 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,
@@ -851,12 +856,12 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "PUT",
     path: "/reach/access/:repoId/:accountId",
-    accepts: [principal],
+    accepts: [principal, service(["auth"], "program")],
     // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree; then
     // its home, for its grant.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
+      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there. Or a program's start, for its person, who owns this account or organization: write, for its own agent alone, `cause` the press.",
     // Measured 50 read and 18 written giving an organization's agent a repository, 56 and 19 changing a
     // person's grant, at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
     // (2026-12-19): an agent's role is judged on its makers and its person, and kept with its path.
@@ -1305,6 +1310,115 @@ const TENANT_ROUTES: readonly Route[] = [
     // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
     rows: { read: 10, written: 6 },
   },
+  // org-hooks (GitHub's /orgs/{org}/hooks, githost#604): the organization's owners, as webhooks-routes.ts's are a
+  // repository's administrators; each row there says what the route does. 404 on a person's own Tenant.
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The organization's webhooks, oldest first (an owner, on a credential for every repository).",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Create one (an owner in person, never an agent): Webhooks.Write with its url. 201 with Webhooks.Val; 422 past MAX_HOOKS or for a URL that isn't public. An active hook is pinged: one send.",
+    rows: { read: 80, written: 28 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks/:webhook_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary: "One webhook (an owner).",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "PATCH",
+    path: "/webhooks/:webhook_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "Change one (an owner in person): Webhooks.Write, absent fields kept. 200 with Webhooks.Val.",
+    rows: { read: 50, written: 20 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "DELETE",
+    path: "/webhooks/:webhook_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary: "Delete one and its deliveries (an owner in person). 204.",
+    rows: { read: KEEP_DELIVERIES + 60, written: KEEP_DELIVERIES + 30 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/pings",
+    accepts: [principal],
+    subrequests: 1,
+    summary: "Ping one (an owner in person): one send. 204.",
+    rows: { read: 16, written: 2 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "A page of its deliveries, newest first (an owner): ?limit and ?cursor. Repo.Page of Webhooks.DeliverySummary, each with its repository.",
+    rows: { read: 120, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "One delivery with its request and response (an owner): Webhooks.DeliveryVal.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)/attempts",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Send a delivery again, under its guid, to the address the hook has now (an owner in person): one send. 202.",
+    rows: { read: 20, written: 2 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/prepare",
+    accepts: [service(HOOK_DELIVERIES.iss, HOOK_DELIVERIES.purpose)],
+    subrequests: 0,
+    summary:
+      "For the delivery consumer: {message, body} in, the signed request out, or 204 when there is nothing to send. The body is the repository's (its POST /webhooks/body), or null where it is here.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries",
+    accepts: [service(HOOK_DELIVERIES.iss, HOOK_DELIVERIES.purpose)],
+    subrequests: 0,
+    summary:
+      "For the delivery consumer: record what a delivery saw (Webhooks.DeliveryResult). 201 with its id, or 204 when the hook has gone.",
+    rows: { read: 52, written: 7 },
+  },
   // blocks (GitHub's /user/blocks and /orgs/{org}/blocks, githost#363): the account itself, or the org's owners
   {
     aspect: "blocks",
@@ -1396,7 +1510,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 60,
       written: 20,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1410,7 +1524,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1421,7 +1535,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
-    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
+    rows: { read: 60, written: 10, each: { read: 10, written: 7, most: 100 } },
   },
   {
     aspect: "org-codespaces",
@@ -1568,7 +1682,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "status")],
     subrequests: 2, // The directory once, for the repositories a page's words name (listing/words-ops.ts).
     summary:
-      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine|stopped&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.

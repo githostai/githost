@@ -133,6 +133,18 @@ async function openIssue(
   ).json<Issues.Val>();
 }
 
+/** The same from a program's start, on S(auth, program): one its person opened `since` with these words is answered again. */
+async function openIssueOnce(
+  access: CollabAccess,
+  repoId: number,
+  create: Issues.Create & Mentions,
+  since: number,
+): Promise<Issues.Val> {
+  return (
+    await callRepo(access, repoId, "POST", "/issues", { ...create, since })
+  ).json<Issues.Val>();
+}
+
 /** `GET /issues/:n`. */
 async function getIssue(
   access: CollabAccess,
@@ -241,6 +253,28 @@ async function lockIssue(
       reason: lock.reason,
     });
   else await callRepo(access, repoId, "DELETE", issuePath(number) + "/lock");
+}
+
+/** `GET /issues/:n/handed/:id[?review=1]`: whether that agent has read the newest time it was handed it; null where none was kept. */
+async function getHanded(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  handed: "assigned" | "review",
+  agentId: number,
+): Promise<Issues.MentionHeard | null> {
+  const { heard } = await (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      issuePath(number) +
+        "/handed/" +
+        String(agentId) +
+        (handed === "review" ? "?review=1" : ""),
+    )
+  ).json<{ readonly heard: Issues.MentionHeard | null }>();
+  return heard;
 }
 
 /** `PUT /issues/:n/subscription`: the caller subscribes (`manual`) or unsubscribes itself. */
@@ -1248,6 +1282,7 @@ export {
   issueTexts as texts,
   openIssue as open,
   getIssue as get,
+  getHanded,
   readIssuePage as page,
   editIssue as edit,
   promoteItem as promote,
@@ -1288,6 +1323,7 @@ export {
   listReactions,
   react,
   pickedUp,
+  openIssueOnce as openOnce,
   unreact,
   listLabels,
   pickLabels,

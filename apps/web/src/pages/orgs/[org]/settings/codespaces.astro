@@ -92,8 +92,9 @@ const isUp = (c: OrgCodespace): boolean => c.state === "Available" || c.state ==
 const stopping = spaces.rows.find((c) => isUp(c) && String(c.id) === Astro.url.searchParams.get("stop"));
 const nameOf = (c: OrgCodespace): string => c.login ?? "Somebody whose account is gone";
 /** Nothing to lose is said only when somebody looked. */
-function unpushed({ git }: OrgCodespace): string | null {
-  if (git === null) return "Nobody has looked for work that was never pushed";
+function unpushed(c: OrgCodespace): string | null {
+  const { git } = c;
+  if (git === null) return isUp(c) ? "githost looks for work that was never pushed when it goes to sleep" : "Nobody has looked for work that was never pushed";
   const said = [git.ahead > 0 ? plural(git.ahead, "commit") : "", git.uncommitted ? "changes that aren't committed" : ""].filter((w) => w !== "");
   return said.length === 0 ? null : `Never pushed: ${said.join(", and ")}`;
 }
@@ -194,7 +195,7 @@ function unpushed({ git }: OrgCodespace): string | null {
                   <div class="set-row-main oc-space">
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
                     <p class="oc-facts">
-                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, accessEndedAt: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
+                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, held: null, accessEndedAt: null, locked: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
                       <span>{machineOf(c.size).display_name.split(",")[0]}</span>
                       <span>Last used <Time at={c.usedAt} /></span>
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}

@@ -13,8 +13,10 @@
 // Interleaving: requests run during the send. The caller's next word is compared with what's recorded,
 // so two sends of one transition can cross; the second changes nothing at the Account.
 import type * as Inbound from "@githost/lib/inbound";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineState } from "@githost/lib/machine-state";
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as BootSql from "./boot/boot-sql.ts";
@@ -57,6 +59,7 @@ function messageOf(
   idleMinutes: number | null,
   at: number,
   why: string | null,
+  crash: MachineCrash | undefined,
 ): MachineMessage["told"] | undefined {
   const { kind, agentId, ownerId, runnerId } = context.entity;
   if (kind === "codespace") {
@@ -71,6 +74,8 @@ function messageOf(
         isDown(state) && isPast(BootSql.selectLimitedAt(context.sql), at),
       signedIn: row?.signedIn ?? null,
       setup: row?.setup ?? null,
+      unpushed: row?.unpushed ?? null,
+      ...(crash === undefined ? {} : { crash }),
       sandbox: null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
@@ -97,9 +102,10 @@ async function tell(
   idleMinutes: number | null,
   now: number,
   why: string | null,
+  crash?: MachineCrash,
 ): Promise<void> {
   const { runnerId } = context.entity;
-  const told = messageOf(context, state, idleMinutes, now, why);
+  const told = messageOf(context, state, idleMinutes, now, why, crash);
   if (told === undefined) return;
   let sent = true;
   try {
@@ -164,6 +170,15 @@ const isDown = (state: MachineState | null): boolean =>
   state === "Shutdown" || state === "Failed" || state === "Queued";
 
 /**
+ * Whether nothing can be running in its machine: it never started, it ended as it was asked to, or it waits
+ * for a place. Not one that failed: what didn't come up in time may be up all the same.
+ */
+const isOff = ({ entity }: Ctx.Context): boolean =>
+  entity.machineState === null ||
+  entity.machineState === "Shutdown" ||
+  entity.machineState === "Queued";
+
+/**
  * Its githostd reported: what it says of its machine, or that it's up. Once its container is gone
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
@@ -195,7 +210,8 @@ async function noteReport(
   // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
   const signedIn = signedInMoved(context, report.claude_signed_in);
   const setUp = setupMoved(context, report.setup);
-  const moved = signedIn || setUp || chose;
+  const unpushed = unpushedMoved(context, report.unpushed);
+  const moved = signedIn || setUp || unpushed || chose;
   if (moved) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
   return moved;
@@ -225,6 +241,19 @@ function setupMoved(
   return true;
 }
 
+/** Whether a codespace's report changed what's known of its unpushed work; kept if so (1 R, 1 W). */
+function unpushedMoved(
+  context: Ctx.Context,
+  unpushed: MachineUnpushed | null | undefined,
+): boolean {
+  if (context.entity.kind !== "codespace" || unpushed === undefined)
+    return false;
+  const kept = CodespaceSql.select(context.sql)?.unpushed ?? null;
+  if (JSON.stringify(kept) === JSON.stringify(unpushed)) return false;
+  CodespaceSql.setUnpushed(context.sql, unpushed);
+  return true;
+}
+
 /** Its container is gone, or never came. */
 async function noteGone(
   context: Ctx.Context,
@@ -238,6 +267,24 @@ async function noteGone(
     context.entity.machineIdleMinutes,
     now,
     why,
+  );
+}
+
+/** A codespace's stopped with nobody asking. */
+async function noteCrashed(
+  context: Ctx.Context,
+  failed: boolean,
+  now: number,
+  why: string | null,
+  crash: MachineCrash,
+): Promise<void> {
+  await tell(
+    context,
+    failed ? "Failed" : "Shutdown",
+    context.entity.machineIdleMinutes,
+    now,
+    why,
+    crash,
   );
 }
 
@@ -278,8 +325,10 @@ const machinePolicies: Queue.Policies<MachineMessage> = {
 export type { MachineMessage as Message };
 export {
   isDown,
+  isOff,
   machinePolicies as policies,
   noteAsked,
+  noteCrashed,
   noteGone,
   noteQueued,
   noteReport,

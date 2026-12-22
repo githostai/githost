@@ -7,6 +7,7 @@
 //   through auth's client with service claims naming the issuer, the purpose and the principal.
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
+import type * as PlanConfig from "@githost/lib/plan-config";
 
 /** The sign-in providers auth may be configured with. */
 type ServiceProvider = "github" | "google" | "oidc";
@@ -43,12 +44,12 @@ const SIGNIN_ERRORS = [
   "linked",
   /** The session changed while linking. */
   "session",
-  /** A token opened the session, and a token links nothing: the identity would outlive it. */
-  "token_session",
   /** The identity is linked to another account. */
   "linked_other",
   /** The account has as many identities as it may. */
   "linked_full",
+  /** The account is a stand-in, which nobody signs in as. */
+  "stand_in",
   /** Shed: too many attempts from this address. */
   "busy",
   /** The sign-in started at another address for this instance than its public one. */
@@ -112,20 +113,7 @@ const CLAIM_ERRORS = [
 type ServiceClaimError = (typeof CLAIM_ERRORS)[number];
 
 /** A plan as anyone may see it: never its Stripe ids. No subrequest: plans are configuration. */
-interface ServicePublicPlan {
-  readonly id: string;
-  readonly label: string;
-  /** What the operator wrote, e.g. "$10 a month"; "Free" for a plan with nothing to buy. */
-  readonly price: string | null;
-  readonly description: string | null;
-  /** The limits the plan sets; a missing one is unlimited. */
-  readonly limits: {
-    readonly ciMinutes: number | null;
-    readonly storage: number | null;
-    readonly repositories: number | null;
-    readonly agents: number | null;
-  };
-}
+type ServicePublicPlan = PlanConfig.PublicPlan;
 
 /** GET /signin/info: what the sign-in page shows, to anyone. */
 interface ServiceSignInInfo {
@@ -275,6 +263,8 @@ interface ServiceAccountCreateBody {
    * adds its owners after it); otherwise the creator is its first owner.
    */
   readonly ownerless?: boolean | undefined;
+  /** A person nobody signs in as, whom the site's administrators act as (githost#747): a site administrator's only. */
+  readonly standIn?: boolean | undefined;
 }
 
 /** POST /accounts' answer. */

@@ -310,6 +310,45 @@ describe("the runner protocol's calls", () => {
     );
   });
 
+  it("passes on what a codespace never pushed, and that nothing is known of it once it's up", async () => {
+    const unpushed = {
+      at: 1_700_000_000_000,
+      clones: [
+        {
+          path: "site",
+          repository: "ann/site",
+          own: true,
+          branch: "main",
+          commits: 1,
+          behind: 0,
+          files: 1,
+          stashes: 0,
+          unsure: false,
+        },
+      ],
+      more: 0,
+      unread: 0,
+      cut: false,
+    };
+    for (const said of [unpushed, null]) {
+      const w = fakeWorld({
+        account: account(),
+        runnerQueue: (s) =>
+          s.path === "/report"
+            ? { status: 200, body: { stop: [], unknown: [] } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/report", {
+        auth: AUTH,
+        body: { sessions: [], folders: [], unpushed: said },
+      });
+      expect(r.status).toBe(200);
+      expect(w.sent.find((s) => s.path === "/report")?.body).toMatchObject({
+        unpushed: said,
+      });
+    }
+  });
+
   it("names the repository a kept branch went to, from the URL its runner pushed to", async () => {
     const w = fakeWorld({
       account: account(),
@@ -823,6 +862,7 @@ describe("what a person's codespace is opened on", () => {
   const git = { name: "Mara", email: "7+mara@noreply.githost.example" };
   const said = {
     name: "harbor",
+    page: "https://githost.example/codespaces/harbor-1x",
     login: "mara",
     git,
     refused: null,

@@ -38,9 +38,6 @@ pub struct Project<'a> {
 
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
-/// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
-/// before the question, as a fact about the computer: agents here run without it, with nothing more to
-/// answer.
 /// `project`: the folder it joins for, its own computer on githost; None, the person's own, for every folder.
 /// None is the answer when there was nothing to join, which has been said.
 pub fn join(
@@ -48,7 +45,6 @@ pub fn join(
     host: &str,
     code: &str,
     trusts: bool,
-    no_sandbox: Option<&str>,
     project: Option<&Project>,
 ) -> Result<Option<config::Config>, String> {
     let site = site(host)?;
@@ -66,14 +62,15 @@ pub fn join(
             })
             .unwrap_or_default();
         // The code isn't used up to find out whose it is: it may be for a project's folder.
+        let (run, leave) = (config::command(home, ""), config::command(home, "leave"));
         return Err(match project {
             Some(_) => format!(
-                "{this} is already{on}: run `githost-runner`. To join again, run `githost-runner leave` \
+                "{this} is already{on}: run {run}. To join again, run {leave} \
                  here first, which saves the agents' work"
             ),
             None => format!(
-                "{this} is already{on}: run `githost-runner`. To use another account everywhere instead, \
-                 run `githost-runner leave` first, which saves the agents' work. To have both, run join \
+                "{this} is already{on}: run {run}. To use another account everywhere instead, \
+                 run {leave} first, which saves the agents' work. To have both, run join \
                  in the folder of the project the other account is for"
             ),
         });
@@ -101,12 +98,17 @@ pub fn join(
             )
         })?;
     let account = shown(&offer.account);
+    let of = if offer.account_type == "Organization" {
+        format!("the {account} organization")
+    } else {
+        account.clone()
+    };
     let words = shown(&offer.words.join(" "));
     let until = Instant::now() + Duration::from_secs(offer.expires_in);
 
     let covers = match project {
         None => format!(
-            "This will be your computer for {account} on {site}, whichever folder you run githost-runner in."
+            "This will be your computer for {of} on {site}, whichever folder you run githost-runner in."
         ),
         Some(folder) => {
             let whose = theirs.and_then(|c| c.account.as_deref());
@@ -130,20 +132,19 @@ pub fn join(
     };
 
     eprintln!(
-        "\nThis code is for the account {account} on {site}.\n\n\
-         {covers}\n\nWhile githost-runner runs on this computer, agents from {account} can work here, in Claude \
+        "\nThis code is for {of} on {site}.\n\n\
+         {covers}\n\nWhile githost-runner runs on this computer, agents from {of} can work here, in Claude \
          Code, as you. They run commands without asking first. On {site} they work under their own \
          names, not yours. Stop githost-runner and they stop. What they do and read here is kept on \
          {site}, in their conversations. {site} is also sent the names of files they've changed and \
          not pushed, and how many lines changed.\n\n\
-         {}{}\n\n\
+         {}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
-        no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
     let said = yes(&format!(
-        "Let agents from {account} work on this computer ({name}) while githost-runner runs?"
+        "Let agents from {of} work on this computer ({name}) while githost-runner runs?"
     ));
     let told = http.join_answer(&offer.join, &secret, said);
     if !said {
@@ -208,40 +209,28 @@ pub fn join(
     })?;
     println!(
         "\nThis computer is on {site}, for {account}, as {name}. githost-runner's settings and this \
-         computer's githost credential are in {}. `githost-runner leave` takes this computer off {site}.",
-        home.display()
+         computer's githost credential are in {}. {} takes this computer off {site}.",
+        home.display(),
+        config::command(home, "leave")
     );
     Ok(Some(cfg))
-}
-
-/// What it means for agents here that Claude Code's sandbox can't run, said before the question: a fact
-/// about the computer, so the person knows it as they decide.
-fn unsandboxed(why: &str) -> String {
-    let mut first = why.chars();
-    let why: String = first
-        .next()
-        .map(|c| c.to_uppercase().chain(first).collect())
-        .unwrap_or_default();
-    format!(
-        "Claude Code's sandbox can't start on this computer, so agents here run without it. Once it can, \
-         they use it from the next time each starts or wakes.\n\n{why}\n\n"
-    )
 }
 
 /// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.
 fn changes(home: &Path, trusts: bool) -> String {
     let folder = trust::shown(home);
+    let leave = config::command(home, "leave");
     if !trusts {
         return format!(
             "Joining makes {folder}, for githost-runner's settings and the agents' folders. \
-             `githost-runner leave` removes githost-runner's settings from it, and leaves the agents' \
+             {leave} removes githost-runner's settings from it, and leaves the agents' \
              folders for you to delete."
         );
     }
     format!(
         "Joining changes two things on this computer. It makes {folder}, for githost-runner's settings \
          and the agents' folders. And in {}, Claude Code's own settings, it marks the agents' folders as \
-         trusted, which Claude Code needs before an agent can start there. `githost-runner leave` takes \
+         trusted, which Claude Code needs before an agent can start there. {leave} takes \
          both back, and leaves the agents' folders for you to delete.",
         trust::shown(&trust::state_file())
     )

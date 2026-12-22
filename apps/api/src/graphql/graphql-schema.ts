@@ -226,6 +226,8 @@ type User implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   projectsV2(first: Int, after: String, last: Int, before: String, query: String, orderBy: ProjectV2Order, minPermissionLevel: ProjectV2PermissionLevel = READ): ProjectV2Connection!
   "What it says it's on, as the viewer may read it: a person's or an agent's."
   status: UserStatus
+  "The viewer's own, by when each was made: anyone else's are refused. An agent is a member of none."
+  organizations(first: Int, after: String, last: Int, before: String): OrganizationConnection!
 }
 
 type Bot implements Node & Actor & RepositoryOwner {
@@ -259,6 +261,9 @@ type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   viewerCanCreateProjects: Boolean!
 }
 
+type OrganizationEdge { cursor: String!, node: Organization }
+type OrganizationConnection { nodes: [Organization], edges: [OrganizationEdge], totalCount: Int!, pageInfo: PageInfo! }
+
 type Team implements Node {
   id: ID!
   name: String!
@@ -280,7 +285,7 @@ type Ref implements Node {
   id: ID!
   name: String!
   prefix: String!
-  "The commit it points at, or an annotated tag's object: answered where a repository's refs list it."
+  "The commit it points at, or an annotated tag's object where a repository's refs list it."
   target: GitObject
   "The rule that protects it: asked of a pull request's baseRef."
   branchProtectionRule: BranchProtectionRule
@@ -312,6 +317,28 @@ type Repository implements Node {
   hasWikiEnabled: Boolean!
   hasProjectsEnabled: Boolean!
   viewerPermission: RepositoryPermission
+  viewerCanAdminister: Boolean!
+  isInOrganization: Boolean!
+  repositoryTopics(first: Int, after: String, last: Int, before: String): RepositoryTopicConnection!
+  "From here to viewerSubscription: on one repository, not on a list or as a parent."
+  archivedAt: DateTime
+  deleteBranchOnMerge: Boolean!
+  homepageUrl: URI
+  isEmpty: Boolean!
+  forkCount: Int!
+  "How many watch it."
+  watchers(first: Int, after: String, last: Int, before: String): WatcherConnection!
+  viewerSubscription: SubscriptionState
+  "githost has no templates, mirrors, discussions or stars, and reads no license or language from the code: these say so, as REST's do."
+  isTemplate: Boolean!
+  templateRepository: Repository
+  isMirror: Boolean!
+  mirrorUrl: URI
+  hasDiscussionsEnabled: Boolean!
+  stargazerCount: Int!
+  viewerHasStarred: Boolean!
+  licenseInfo: License
+  primaryLanguage: Language
   defaultBranchRef: Ref
   parent: Repository
   mergeCommitAllowed: Boolean!
@@ -340,6 +367,15 @@ type Repository implements Node {
   release(tagName: String!): Release
   latestRelease: Release
 }
+
+type Topic { name: String! }
+type RepositoryTopic { topic: Topic! }
+type RepositoryTopicEdge { cursor: String!, node: RepositoryTopic }
+type RepositoryTopicConnection { nodes: [RepositoryTopic], edges: [RepositoryTopicEdge], totalCount: Int!, pageInfo: PageInfo! }
+type WatcherConnection { totalCount: Int! }
+enum SubscriptionState { IGNORED SUBSCRIBED UNSUBSCRIBED }
+type License { key: String!, name: String!, nickname: String }
+type Language { name: String! }
 
 enum RepositoryRulesetTarget { BRANCH TAG PUSH REPOSITORY }
 enum RuleEnforcement { DISABLED ACTIVE EVALUATE }
@@ -738,6 +774,8 @@ type Issue implements Node & UniformResourceLocatable & Lockable {
   url: URI!
   state: IssueState!
   stateReason: IssueStateReason
+  "Always false: githost has no pinned issues."
+  isPinned: Boolean!
   closed: Boolean!
   closedAt: DateTime
   createdAt: DateTime!
@@ -875,7 +913,7 @@ type Commit implements Node & GitObject {
   abbreviatedOid: String!
   url: URI!
   statusCheckRollup: StatusCheckRollup
-  "Answered on a pull request's commits (its list of at most 250)."
+  "A commit's own fields from here on: under a list, answered where it's a list of commits."
   message: String!
   messageHeadline: String!
   messageBody: String!
@@ -885,7 +923,10 @@ type Commit implements Node & GitObject {
   committer: GitActor
   "Its author, then each Co-authored-by trailer's."
   authors(first: Int, after: String, last: Int, before: String): GitActorConnection!
+  "It and its ancestors, newest first, or those that change path. Not counted."
+  history(first: Int, after: String, path: String): CommitHistoryConnection!
 }
+type CommitHistoryConnection { nodes: [Commit], pageInfo: PageInfo! }
 type GitActor { name: String, email: String, date: DateTime, user: User, avatarUrl(size: Int): URI! }
 type GitActorEdge { cursor: String!, node: GitActor }
 type GitActorConnection { nodes: [GitActor], edges: [GitActorEdge], totalCount: Int!, pageInfo: PageInfo! }
@@ -909,6 +950,10 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   merged: Boolean!
   mergedAt: DateTime
   mergedBy: Actor
+  "The commit its merge put on the base branch."
+  mergeCommit: Commit
+  "Always null: githost makes no commit to test a merge with."
+  potentialMergeCommit: Commit
   closedAt: DateTime
   createdAt: DateTime!
   updatedAt: DateTime!

@@ -28,7 +28,7 @@ import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
-import { isHeld } from "../codespace/standing-by.ts";
+import { isHeld, isLocked } from "../codespace/standing-by.ts";
 import { unwant, userOf, wanted } from "../codespace/wanted.ts";
 import * as RunnerQueue from "../runner-queue.ts";
 import * as BootSql from "./boot-sql.ts";
@@ -116,6 +116,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   const asked = storage.transactionSync((): BootSql.Row | undefined => {
     BootSql.clearAsk(sql);
     if (revokedAt !== null) return undefined;
+    // Locked, only its keep brings it up. What waits, waits for its person, whose start asks again.
+    if (isLocked(context) && !keeping(context)) {
+      const more = MachineOps.isOff(context) && JobsOps.stopsDone(context, now);
+      BootSql.settle(sql);
+      if (more) queueAsk(context, now);
+      return undefined;
+    }
     // What's held (codespace/standing-by.ts) starts no container: only its person's wanting it does, or an end.
     const waits = isHeld(context)
       ? JobsSql.anyQueuedEnd(sql, now)
@@ -153,6 +160,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
       return;
     }
   }
+  // Up for somebody, or for an agent: one that dies is started again (codespace-ops.ts ended).
+  if (
+    starts &&
+    context.entity.kind === "codespace" &&
+    CodespaceSql.selectCrashes(sql) === null
+  )
+    CodespaceSql.setCrashes(sql, 0);
   if (starts && !(await placed(context, runnerId, ownerId, machine))) return;
   const answer = await context.ports.boot({
     runnerId,

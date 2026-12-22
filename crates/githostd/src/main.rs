@@ -32,8 +32,6 @@
 //! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
 //!   whose nonce is in GITHOST_SESSION (the session's settings name both), or with none, a codespace's
 //!   person.
-//! - `githostd guard --rules <file>`: asked before each tool call of a session on a person's computer
-//!   (walls.rs); exits 2 to refuse it.
 //! - `githostd token --socket <path>`: the session's MCP `headersHelper`, the same way.
 //!
 //! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
@@ -218,8 +216,9 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         Ok(Some(l)) => l,
         Ok(None) => die(format!(
             "githost-runner is running with {}. Stop it first (Ctrl-C where it runs), then run \
-             `githost-runner leave` again",
-            home.display()
+             {} again",
+            home.display(),
+            config::command(home, "leave")
         )),
         Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
     };
@@ -268,8 +267,10 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         }
         eprintln!(
             "\nThis computer is still on githost, and nothing of githost-runner's was taken off it. Push \
-             that work to githost from each folder above, then run `githost-runner leave` again. Or run \
-             `githost-runner leave --without-saving` to leave it where it is and go anyway."
+             that work to githost from each folder above, then run {} again. Or run \
+             {} to leave it where it is and go anyway.",
+            config::command(home, "leave"),
+            config::command(home, "leave --without-saving")
         );
         stay(lock);
     }
@@ -287,10 +288,12 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             println!("this computer was already off {host}")
         }
         Err(e) if !without_saving => {
+            let leave = config::command(home, "leave");
+            let without = config::command(home, "leave --without-saving");
             eprintln!(
                 "\nNot leaving: couldn't take this computer off githost ({e}).\nIts sessions are \
-                 ended, and nothing of githost-runner's was taken off it. Run `githost-runner leave` again once \
-                 {host} can be reached. Or run `githost-runner leave --without-saving`, which leaves \
+                 ended, and nothing of githost-runner's was taken off it. Run {leave} again once \
+                 {host} can be reached. Or run {without}, which leaves \
                  without telling githost, then remove the computer at {computers}."
             );
             stay(lock);
@@ -439,7 +442,7 @@ const NO_SIGN_IN_FOUND: &str = "Couldn't find a Claude Code sign-in on this comp
                                 since agents don't get it.";
 
 fn signed_out(cfg: &config::Config) -> bool {
-    githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
+    githostd::claude_code::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
 }
 
 /// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
@@ -495,13 +498,13 @@ fn run(home: PathBuf, in_container: bool) {
         let cfg =
             config::Config::in_container(|k| std::env::var(k).ok()).unwrap_or_else(|e| die(e));
         let memory = if cfg.codespace() {
-            runner::wake_codespace(&home, &cfg).unwrap_or_else(|e| die(e));
-            None
+            runner::wake_codespace(&home, &cfg, &token)
         } else {
-            Some(runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e)))
-        };
+            runner::remember(&home, &cfg, &token)
+        }
+        .unwrap_or_else(|e| die(e));
         browsers(&home);
-        (cfg, memory)
+        (cfg, Some(memory))
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
@@ -518,9 +521,7 @@ fn run(home: PathBuf, in_container: bool) {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
             if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
-                println!(
-                    "githost-runner can't reach {site} yet. It stands by for your agents once it can."
-                );
+                println!("Still connecting to {site}. Your agents can work here once it says so.");
             }
         });
     }
@@ -544,9 +545,10 @@ fn run(home: PathBuf, in_container: bool) {
         // which sessions go on asking at, for the new one to bind.
         #[cfg(windows)]
         githostd::helper::close();
-        switch(&exe);
+        switch(&exe, r.installed());
     }
-    if !in_container {
+    // Taken off githost, it has said how to add this computer again: running it wouldn't.
+    if !in_container && !r.was_removed() {
         said_stopped(&home);
     }
 }
@@ -559,10 +561,12 @@ fn run(home: PathBuf, in_container: bool) {
 /// Windows can't run another program as the same process, so there this one starts it, with the same
 /// console, and waits for it, ending as it ends. Whatever runs it sees one program running throughout.
 /// A stop reaches both (the console's Ctrl-C goes to every process on it).
-fn switch(exe: &std::path::Path) -> ! {
+fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
     println!(
-        "githost-runner: another version is installed at {}; going on with it",
-        exe.display()
+        "{} Upgraded from {} to {}, and going on.",
+        githostd::util::clock(),
+        githostd::util::version(),
+        to.as_deref().unwrap_or("the version installed now"),
     );
     let mut c = std::process::Command::new(exe);
     c.args(std::env::args_os().skip(1));
@@ -592,7 +596,8 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     let socket = opt("--socket");
     // The flag is what sessions started by an earlier githostd still run.
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
-    let rules = opt("--rules").map(PathBuf::from);
+    #[cfg(unix)]
+    let shell = opt("--shell");
     match cmd {
         "credential" => {
             // With no session, it asks as none: in a codespace, its person's.
@@ -625,17 +630,16 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 std::process::exit(2);
             }
         }
-        "guard" => {
-            let Some(rules) = rules else {
-                die("guard needs --rules")
+        #[cfg(unix)]
+        "held" => githostd::standing_by::say_held(&config::home(None, true)),
+        #[cfg(unix)]
+        "first-shell" => {
+            let (Some(home), Some(shell)) = (home, shell) else {
+                die("first-shell needs --home and --shell")
             };
-            let mut call = Vec::new();
-            let said = std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut call)
-                .map_err(|e| e.to_string())
-                .and_then(|_| githostd::walls::guard(&rules, &call));
-            if let Err(why) = said {
-                die(format!("refused: {why}"));
-            }
+            let at_once = args.iter().any(|a| a == "--at-once");
+            let root = std::path::Path::new(runner::WORKSPACES);
+            die(githostd::first_shell::run(&home, root, at_once, &shell).to_string())
         }
         _ => run(whole(config::home(home, true)), true),
     }
@@ -662,15 +666,11 @@ fn join(
         return;
     }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
-    // Where Claude Code's sandbox can't run, the question says why and what working without it means,
-    // and the yes covers that. Claude Code missing or too old doesn't stop the join: it's said at the
-    // end, as what's left before an agent can work here.
+    // Claude Code missing or too old doesn't stop the join: it's said at the end, as what's left
+    // before an agent can work here.
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
-    let ready = githostd::walls::claude_ready(&claude, &env);
-    let no_sandbox = githostd::walls::sandbox_runs(&env, githostd::caps::Caps::Kept)
-        .err()
-        .map(|n| n.why().to_string());
+    let ready = githostd::claude_code::claude_ready(&claude, &env);
     // A project's own home is for the folder it was joined in, which may be above this one
     // (config::joins_for).
     let project = config::person_of(home).map(|_| {
@@ -685,15 +685,8 @@ fn join(
         folder,
         theirs: theirs.as_ref(),
     });
-    let joined = githostd::join::join(
-        home,
-        &host,
-        &code,
-        trust,
-        no_sandbox.as_deref(),
-        project.as_ref(),
-    )
-    .unwrap_or_else(|e| die(e));
+    let joined = githostd::join::join(home, &host, &code, trust, project.as_ref())
+        .unwrap_or_else(|e| die(e));
     let Some(cfg) = joined else {
         return;
     };
@@ -774,11 +767,12 @@ fn status(home: &std::path::Path) {
 
 /// What a person who stopped it is told: that its agents stopped with it, or which didn't.
 fn said_stopped(home: &std::path::Path) {
-    match runner::State::saved(home).still_running() {
+    match runner::State::saved(home).still_running(home) {
         Some(said) => println!("\n{said}"),
         None => println!(
             "githost-runner stopped. Agents can't work on this computer until you run \
-             `githost-runner` again; those that were at work here carry on then."
+             {} again; those that were at work here carry on then.",
+            config::command(home, "")
         ),
     }
 }
@@ -834,10 +828,11 @@ fn main() {
             // On a computer, whoever types this wants to set the computer up.
             let cfg = joined(&home);
             println!(
-                "This computer is already set up{}. Run `githost-runner`.",
+                "This computer is already set up{}. Run {}.",
                 cfg.account
                     .map(|a| format!(", for {a}"))
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                config::command(&home, "")
             );
         }
         Asked::Status => status(&home),

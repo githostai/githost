@@ -4353,6 +4353,33 @@ export async function ciChecks(t: Helpers) {
         );
       }
 
+      // Its branches and tags through the API are pushes too (githost#751).
+      const makeRef = (tok: string, ref: string, oid: string) =>
+        as(tok, "POST", `${A}/git/refs`, { ref, sha: oid });
+      s = (await makeRef(tw, "refs/tags/v1", sha)).status;
+      want(s === 201, `a tag through the API: ${s}`);
+      s = (await makeRef(tr, "refs/tags/v2", sha)).status;
+      want(s === 403, `none with contents: read: ${s}`);
+      // A pull request's commit is stored here, and was never a branch: one that changes a workflow
+      // can't become a branch by a job's token, though no pack comes with it.
+      await git(w, "switch", "-q", "-c", "proposal", "main");
+      writeFileSync(
+        join(w, ".github/workflows/p.yml"),
+        "name: P\non: push\njobs: {x: {runs-on: ubuntu-latest, steps: [{run: other}]}}\n",
+      );
+      await git(w, "commit", "-qam", "a changed workflow");
+      const proposed = await git(w, "rev-parse", "HEAD");
+      await git(w, "push", "-q", remote(JR, alice), "HEAD:refs/for/main");
+      for (const ref of ["refs/heads/taken", "refs/tags/taken"]) {
+        const taken = await makeRef(tw, ref, proposed);
+        want(
+          taken.status >= 400 &&
+            taken.status < 500 &&
+            JSON.stringify(taken.json).includes("GITHUB_TOKEN can't create"),
+          `${ref} at a changed workflow: ${taken.status} ${JSON.stringify(taken.json)}`,
+        );
+      }
+
       // Beyond its permissions: refused.
       const ro = await sh(
         "git",

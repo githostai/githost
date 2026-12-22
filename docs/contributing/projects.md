@@ -152,11 +152,20 @@ first page are found by the filter only when they're on it, so an organization w
 the Tenant to rank them, as `/reach/assignable` does for a repository.
 
 What it does keep follows the issue. The Repo queues each change to the Projects holding it (`project-items/facts`).
+An add has the Repo record the membership before the Project writes the item, so a change told in between waits for
+the add to finish (`whileAdding` in `projects-ops.ts`): a 404 there would have the Repo forget the membership.
 Renaming, recoloring, closing, deleting or restoring a label or milestone changes every issue that carries it, so the
 edit queues one message (`project-items/carried`), which goes through those issues a page at a time and queues each
 as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` of their items, partway through an
 issue's Projects if need be. So the edit and each page cost the same however many issues carry it and however many
 Projects they're in, and no view reads anything more.
+
+A deleted issue's item leaves its Projects. The Repo tells each one (`PUT /items/deleted`), which moves the item's row,
+values and state changes into `deleted_items`: no view, count or chart reads that table, so none needs a condition to
+leave the item out. The membership stays, so a restore tells the Projects the issue again, and the item goes back under
+its id and in its place, with the values whose field and option are still there. Once the issue is deleted for good, the
+kept copy and the membership go too. Each telling says when the Repo read the issue, so one that was read before the
+delete and arrives after it brings nothing back.
 
 A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
 read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
@@ -269,9 +278,14 @@ since they start no earlier than the first item's oldest one. Past `MAX_COPIED_I
   with, because the item's own time also moves when its Status changes. Its assignees are a form of their own, the
   whole set ticked, as an issue's sidebar sends them.
 - **A save whose answer was lost** may have gone through. **Try again** is offered for every write but adding an item,
-  which would add it twice. A move or a value names the item's time (`expect`), and archiving or restoring twice does no
+  which would add it twice. A move names the item's time (`expect`), a value what its field held (`was`), and archiving or restoring twice does no
   more than once. If a second try is refused, the page says the item "had changed already", since the change may have
   been the first try.
+- **A cell, and an item's own fields,** are checked against what their field held when the page was drawn, not the
+  item's time, so two cells of a row set one after the other both save. If somebody changed that field since, nothing is
+  saved: the page shows theirs beside what was typed, and **Save yours** (or Save, in the panel) puts it in place of theirs.
+- **An answer waits for someone typing.** A write in place draws the view anew, so while a cell is half typed or a
+  list half ticked, only its outcome is shown. The view follows once they leave it (`typing` in `ProjectDrag.astro`).
 - **A paste** posts what the page drew in each cell (`was`) in place of the item's time, so an unrelated change to an item
   doesn't stop it. A cell that no longer holds that is left and counted in the answer. Undo is the same write the other way.
 - **A field's save** changes one thing on the field as it is now, read just before, and is refused if the field changed

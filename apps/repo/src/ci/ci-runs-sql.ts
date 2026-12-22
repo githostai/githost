@@ -217,6 +217,7 @@ type RunRow = {
   readonly approvedByOwnerId: number | null;
   readonly approvedAt: number | null;
   readonly noSecrets: string | null;
+  readonly called: string;
   readonly pulls: string;
   readonly version: number;
   readonly createdAt: number;
@@ -234,7 +235,7 @@ const RUN_COLUMNS =
   "r.canceled_why AS canceledWhy, r.canceled_by_id AS canceledById, " +
   "r.canceled_by_owner_id AS canceledByOwnerId, r.canceled_for_run AS canceledForRun, " +
   "r.approved_by_id AS approvedById, r.approved_by_owner_id AS approvedByOwnerId, " +
-  "r.approved_at AS approvedAt, r.no_secrets AS noSecrets, r.pulls AS pulls, r.version AS version, r.created_at AS createdAt, " +
+  "r.approved_at AS approvedAt, r.no_secrets AS noSecrets, r.called AS called, r.pulls AS pulls, r.version AS version, r.created_at AS createdAt, " +
   "r.updated_at AS updatedAt, r.started_at AS startedAt";
 
 const RUN_FROM =
@@ -301,6 +302,7 @@ function fromRunRow(repoId: number, r: RunRow): Ci.RunVal {
             at: r.approvedAt,
           },
     noSecrets: r.noSecrets,
+    called: JSON.parse(r.called) as Ci.RunVal["called"],
     // A single run's read fills it (selectRun).
     dispatch: null,
     pulls: numbers(r.pulls),
@@ -867,6 +869,15 @@ function updateJob(
   return after;
 }
 
+/** Job `jobId`'s claims permissions, when it stands for another job from here on. */
+function setJobPerms(sql: SqlStorage, jobId: number, perms: JobPerms): void {
+  sql.exec(
+    "UPDATE ci_checks SET perms = ? WHERE check_id = ? AND kind = 'job'",
+    JSON.stringify(perms),
+    jobId,
+  );
+}
+
 /** A job's claims permissions as registered, null for the default. */
 function selectJobPerms(sql: SqlStorage, jobId: number): JobPerms | null {
   const row = sql
@@ -979,6 +990,19 @@ function startAttempt(
     noSecrets,
     now,
     now,
+    runId,
+  );
+}
+
+/** What the run's latest attempt calls in other repositories, in place of the one before's. */
+function setCalled(
+  sql: SqlStorage,
+  runId: number,
+  called: Ci.RunVal["called"],
+): void {
+  sql.exec(
+    "UPDATE ci_runs SET called = ?1 WHERE run_id = ?2 AND called != ?1",
+    JSON.stringify(called),
     runId,
   );
 }
@@ -1153,6 +1177,7 @@ function setApproved(
 }
 
 export {
+  setCalled,
   putAsks,
   selectAct,
   selectBy,
@@ -1185,6 +1210,7 @@ export {
   selectUnfinishedOf,
   updateJob,
   selectJobPerms,
+  setJobPerms,
   selectJobStates,
   updateRunState,
   selectAttemptMinutes,

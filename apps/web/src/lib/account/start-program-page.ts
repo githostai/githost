@@ -1,22 +1,22 @@
 // What /new/program shows and does (githost/program#191): the form's fields from what was typed, from a chat's
 // proposal or from the defaults; what the press would make, as the page says it; and the press.
 //
-// Bounds, in subrequests, the shell's 2 apart: a proposal 1, the owners 2, a repository they have 3, where it could run 2, the
-// lead's name 1, and the first part of the press (startProgram's "words"), 8: the press, the repository, its files and
-// the issue, each written down. The second part, the lead and its session, is the page after Start's request, which this
-// one sends on to with a 307, so neither comes near a request's limits.
+// Bounds, in subrequests, the shell's 2 apart: a proposal 1, the owners 2, a repository they have 3 or whether a new one's
+// name is free 1, where it could run 2, the lead's name 1, and the press 1.
 
 import type * as Proposal from "@githost/auth/proposal";
+import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   AMOUNT,
+  filesIn,
   LEAD,
   leadFor,
+  leadNameWrong,
   nameFrom,
   repoNameWrong,
   startedPath,
   type Draft,
-  type RoleFile,
 } from "../start-program";
 import type { Services } from "../services/request";
 import {
@@ -30,12 +30,11 @@ import {
 import { agentNamed } from "./sessions";
 import { amountWords, dollars } from "./start";
 import {
-  filesIn,
   ownersHere,
+  pressStart,
   programPlaces,
   readProposal,
   readTarget,
-  startProgram,
   type ProgramOwner,
   type Target,
 } from "./start-program";
@@ -79,13 +78,17 @@ export interface ProgramPage {
   readonly files: readonly string[];
   readonly there: readonly string[];
   readonly settled: Settled;
-  /** A start that was pressed and hasn't finished. */
+  /** A start that was pressed and stopped partway. */
   readonly unfinished: boolean;
   readonly refused: ProgramRefusal | null;
   /** The chat changed it since: the page links to it as it is now. */
   readonly changed: boolean;
   readonly status: number;
 }
+
+/** The field a stop is beside: a file that couldn't be added has none of its own. */
+const besideOf = (at: Proposal.StoppedAt): RefusedAt =>
+  at === "files" ? "form" : at;
 
 const text = (form: FormData, k: string): string => {
   const v = form.get(k);
@@ -98,8 +101,6 @@ const newId = (): string =>
     .join("");
 
 const ID = /^[0-9a-f]{32}$/;
-/** An agent's name, as auth takes it. */
-const LEAD_NAME = /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/;
 
 /** The form as it was sent. A textarea sends CRLF for each line's end. */
 function sent(form: FormData, understood: string): Draft {
@@ -169,7 +170,10 @@ async function taken(s: Services, login: string): Promise<boolean> {
   }
 }
 
-/** Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. */
+/**
+ * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. Never a place that
+ * would refuse it: the form then asks.
+ */
 function usual(
   choices: readonly WhereChoice[],
   claude: ClaudeHere | null,
@@ -178,25 +182,40 @@ function usual(
   const githost = choices.some((c) => c.value === ON_GITHOST);
   if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
   const on = choices.find((c) => online.includes(c.value));
-  return on?.value ?? (githost ? ON_GITHOST : (choices[0]?.value ?? ""));
+  return (
+    on?.value ??
+    (githost
+      ? ON_GITHOST
+      : (choices.find((c) => c.refused !== true)?.value ?? ""))
+  );
+}
+
+/**
+ * Whether the owner has a repository by that name (1 call), so a name that's taken is said here, before anything is made.
+ * One taken meanwhile stops the start, which says the same.
+ */
+async function repoTaken(
+  s: Services,
+  owner: string,
+  name: string,
+): Promise<boolean> {
+  s.budget.spend("directory repo by name");
+  const held = await repoByName(await s.directory(), owner, name);
+  // An old name that still redirects is free to take.
+  return held !== undefined && !held.redirected;
+}
+
+/** Where the page sends its person instead. */
+export interface PageRedirect {
+  readonly redirect: string;
 }
 
 /** Everything the page reads, for a GET or a POST; or where to go instead. */
-/**
- * Where the page sends its person. 307 keeps the press's POST, so its second part runs on the page after Start
- * without another press: the browser sends the same form there.
- */
-export interface PageRedirect {
-  readonly redirect: string;
-  readonly status: 303 | 307;
-}
-
 export async function programPage(
   s: Services,
   me: { readonly id: number; readonly login: string },
   url: URL,
   form: FormData | null,
-  roles: Readonly<Record<RoleFile, string>>,
 ): Promise<ProgramPage | PageRedirect | null> {
   const asked = url.searchParams.get("proposal");
   const sentId = form === null ? "" : text(form, "id");
@@ -207,8 +226,9 @@ export async function programPage(
   ]);
   // A link to one that has gone, or isn't theirs: the page says it isn't there.
   if (asked !== null && proposal === null) return null;
-  if (proposal?.state === "started")
-    return { redirect: startedPath(proposal.id), status: 303 };
+  // Going on or done: there's nothing to press.
+  if (proposal?.state === "started" || proposal?.state === "starting")
+    return { redirect: startedPath(proposal.id) };
   if (proposal?.state === "expired" && form === null) return null;
 
   const first =
@@ -256,22 +276,23 @@ export async function programPage(
   const theirs = target === null || owner.id === target.ownerId;
 
   const starting = form !== null && text(form, "action") === "start";
-  const again = plan !== null;
+  const stopped = form === null ? (proposal?.stopped ?? null) : null;
   const name = draft.lead === "" ? LEAD : draft.lead;
   // The name an earlier press asked for may be held by this start's own lead: the press itself tells which.
   const mayBeOurs =
     plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
-  const [{ claude, runners }, nameTaken] = await Promise.all([
+  const [{ claude, runners, inCodespaces }, nameTaken] = await Promise.all([
     programPlaces(s, owner),
-    mayBeOurs || !LEAD_NAME.test(name)
+    mayBeOurs || leadNameWrong(name) !== null
       ? false
       : taken(s, `${owner.login}/${name}`),
   ]);
   const choices = whereChoices({
     runners,
     // A program's lead is an organization's or a person's agent; its start form offers the computers it may use, and
-    // a person's own codespace is chosen on its lead's page once it's made.
+    // a person's own codespaces, any of them: one alone is chosen on its lead's page once it's made.
     codespaces: [],
+    inCodespaces,
     claude,
     maySet: true,
     whose: owner.org ? `${owner.login}'s` : "your",
@@ -314,8 +335,10 @@ export async function programPage(
     files,
     there: target?.there ?? [],
     settled,
-    unfinished: again,
-    refused: null,
+    unfinished: plan !== null,
+    // Opened after it stopped: why, beside what puts it right.
+    refused:
+      stopped === null ? null : { at: besideOf(stopped.at), why: stopped.why },
     changed: false,
     status: 200,
   };
@@ -364,14 +387,20 @@ export async function programPage(
     }
     const wrong = repoNameWrong(draft.name);
     if (wrong !== null) return refuse("name", wrong);
+    // The name an earlier press asked for may be held by this start's own repository: its steps tell which.
+    const asked = plan?.repository;
+    if (
+      !settled.repository &&
+      (asked?.ownerId !== owner.id || asked.name !== draft.name) &&
+      (await repoTaken(s, owner.login, draft.name))
+    )
+      return refuse(
+        "name",
+        `There's a repository named ${owner.login}/${draft.name} already. Give this one another name, or choose \u201cOne you have\u201d to start in it.`,
+      );
   }
-  if (!LEAD_NAME.test(draft.lead))
-    return refuse(
-      "lead",
-      draft.lead === ""
-        ? "Give the lead a name."
-        : "The lead's name is letters, digits and single hyphens, at most 39.",
-    );
+  const leadWrong = leadNameWrong(draft.lead);
+  if (leadWrong !== null) return refuse("lead", leadWrong);
   if (nameTaken && first.lead !== "")
     return refuse(
       "lead",
@@ -442,42 +471,25 @@ export async function programPage(
   };
   try {
     const seen = Number(text(form, "version"));
-    const outcome = await startProgram(s, {
-      id: page.id,
-      me,
+    await pressStart(s, me, page.id, {
       plan: pressing,
       version:
         proposal === null || !Number.isSafeInteger(seen) || seen < 1
           ? null
           : seen,
-      roles,
-      again,
-      part: "words",
     });
-    if (outcome.kind !== "stopped")
-      return {
-        redirect: startedPath(outcome.id),
-        status: outcome.kind === "more" ? 307 : 303,
-      };
-    const { proposal: now } = outcome;
-    const at: RefusedAt = outcome.at === "files" ? "form" : outcome.at;
-    return refuse(at, outcome.why, {
-      version: now.version,
-      unfinished: true,
-      settled: {
-        repository: now.made.repoId !== undefined,
-        words: now.made.commit !== undefined || now.made.issue !== undefined,
-        lead: now.made.agentId !== undefined,
-      },
-    });
+    return { redirect: startedPath(page.id) };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    if (e.type === "proposal-changed" && !again)
+    if (e.type === "proposal-changed" && plan === null)
       return refuse(
         "form",
         "Claude changed this after you opened it, so nothing was started. Open it again to see what it says now.",
         { changed: true },
       );
+    // Nowhere for it to run: said beside where that's chosen.
+    if (e.type === "no-codespace")
+      return refuse("where", `Nothing was started. ${e.message}`);
     return refuse(
       "form",
       `Nothing was started: ${e.message.replace(/\.$/, "")}.`,

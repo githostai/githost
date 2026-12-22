@@ -15,6 +15,8 @@ import migration0027 from "../../migrations/issues/0027-by-time.sql";
 import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
+import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
+import migration0032 from "../../migrations/issues/0032-asks.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -37,6 +39,13 @@ const issuesMigrations: readonly Migration[] = [
   },
   { aspect: "issues", version: 29, name: "list-orders", sql: migration0029 },
   { aspect: "issues", version: 30, name: "hidden", sql: migration0030 },
+  {
+    aspect: "issues",
+    version: 31,
+    name: "no-source-titles",
+    sql: migration0031,
+  },
+  { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -338,8 +347,8 @@ function fromEventRow(
 }
 
 /**
- * A cross-reference's source: read here when it's in this repository, else as it was when it
- * mentioned this one. `draft` is the pulls aspect's, which fills it (PullsOps.withDrafts); this
+ * A cross-reference's source: read here when it's in this repository. Of one elsewhere, only which it
+ * is: a front reads the rest where it is, for its viewer. `draft` is the pulls aspect's, which fills it (PullsOps.withDrafts); this
  * aspect leaves it null.
  */
 function selectSource(
@@ -354,7 +363,7 @@ function selectSource(
     return {
       repoId: sourceRepoId,
       number,
-      title: data.sourceTitle ?? null,
+      title: null,
       isPull: data.sourceIsPull ?? null,
       author: null,
       state: null,
@@ -2528,6 +2537,78 @@ function insertMentions(
     .map((r) => r.accountId);
 }
 
+/** An agent acted here: what it was answered is behind it, so its question no longer stands. */
+function settleAnswered(
+  sql: SqlStorage,
+  number: number,
+  asker: Repo.AccountId,
+): void {
+  sql.exec(
+    "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? AND answered = 1",
+    number,
+    asker,
+  );
+}
+
+/** An agent's latest word here to each account it mentions says whether it can't go on until they answer. */
+function setAsked(
+  sql: SqlStorage,
+  number: number,
+  asker: Repo.AccountId,
+  mentions: readonly Repo.AccountId[],
+  asks: boolean,
+): void {
+  if (mentions.length === 0) return;
+  const ids = JSON.stringify(mentions);
+  if (asks)
+    sql.exec(
+      "INSERT INTO issue_asks (number, asker_id, account_id) SELECT ?, ?, value FROM json_each(?) WHERE true " +
+        "ON CONFLICT DO UPDATE SET answered = 0",
+      number,
+      asker,
+      ids,
+    );
+  else
+    sql.exec(
+      "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? AND account_id IN (SELECT value FROM json_each(?))",
+      number,
+      asker,
+      ids,
+    );
+}
+
+/**
+ * `account` wrote here: the agents that can't go on without its answer. Each hears what it writes next too,
+ * until it acts here itself, or only this once (`once`).
+ */
+function answerAskers(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+  once: boolean,
+): Repo.AccountId[] {
+  const askers = sql
+    .exec<{ asker: number; answered: number }>(
+      "SELECT asker_id AS asker, answered FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    )
+    .toArray();
+  if (once && askers.length > 0)
+    sql.exec(
+      "DELETE FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    );
+  else if (askers.some((a) => a.answered === 0))
+    sql.exec(
+      "UPDATE issue_asks SET answered = 1 WHERE number = ? AND account_id = ? AND answered = 0",
+      number,
+      account,
+    );
+  return askers.map((a) => a.asker);
+}
+
 // ---- comments ----
 
 /** An item's live comments' bodies, oldest first, at most `limit`: what its search text is made of. */
@@ -2916,7 +2997,7 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
-/** At most `limit` issues and pulls past `after`, by number. */
+/** At most `limit` issues and pulls past `after`, by number, the deleted ones too. */
 function selectNumbersAfter(
   sql: SqlStorage,
   after: number,
@@ -2924,7 +3005,8 @@ function selectNumbersAfter(
 ): number[] {
   return sql
     .exec<{ number: number }>(
-      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      "SELECT number FROM (SELECT number FROM issues WHERE number > ?1 " +
+        "UNION ALL SELECT number FROM issues_hidden WHERE number > ?1) ORDER BY number LIMIT ?2",
       after,
       limit,
     )
@@ -3234,6 +3316,31 @@ function selectAuthorHistory(
       accountId,
     )
     .one();
+}
+
+/**
+ * The issue `author` opened since a moment with this very title and body, the newest: what a program's
+ * start whose answer was lost made. Looks through at most their newest 20 here.
+ */
+function selectOpenedSince(
+  sql: SqlStorage,
+  asked: {
+    readonly author: Repo.AccountId;
+    readonly title: string;
+    readonly body: string;
+    readonly since: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM (SELECT number, is_pull, title, body, created_at FROM issues WHERE author_id = ? " +
+        "ORDER BY number DESC LIMIT 20) WHERE is_pull = 0 AND created_at >= ? AND title = ? AND body = ? LIMIT 1",
+      asked.author,
+      asked.since,
+      asked.title,
+      asked.body,
+    )
+    .toArray()[0]?.number;
 }
 
 // ---- reactions ----
@@ -3973,6 +4080,18 @@ function selectHidden(sql: SqlStorage, number: number): HiddenRow | undefined {
     .toArray()[0];
 }
 
+/** The parent a deleted issue had, from the row kept for a restore; null when it had none, or is purged. */
+function selectHiddenParent(sql: SqlStorage, number: number): number | null {
+  return (
+    sql
+      .exec<{ parent: number | null }>(
+        "SELECT json_extract(row, '$.parent') AS parent FROM issues_hidden WHERE number = ?",
+        number,
+      )
+      .toArray()[0]?.parent ?? null
+  );
+}
+
 /**
  * Hide issue `number`: its row moves to issues_hidden (the count triggers take it off), and a parent
  * stops counting it among its sub-issues. Whether it was there to hide.
@@ -4166,6 +4285,7 @@ function purgeHiddenStep(
     "DELETE FROM issue_labels WHERE (number, label_id) IN (SELECT number, label_id FROM issue_labels WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_assignees WHERE (number, account_id) IN (SELECT number, account_id FROM issue_assignees WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_mentions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_mentions WHERE number = ?1 LIMIT ?2) RETURNING number",
+    "DELETE FROM issue_asks WHERE (number, asker_id, account_id) IN (SELECT number, asker_id, account_id FROM issue_asks WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_subscriptions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_subscriptions WHERE number = ?1 LIMIT ?2) RETURNING number",
     "UPDATE issues SET parent = NULL, sub_position = NULL WHERE number IN (SELECT number FROM issues WHERE parent = ?1 LIMIT ?2) RETURNING number",
   ]) {
@@ -4457,8 +4577,63 @@ function insertMentioned(
 }
 
 /**
- * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing. Returns how many were kept.
+ * What an agent was handed, as `mention_heard`'s subject_kind has it: the issue or pull request itself, or
+ * a review of it. Its subject_id is the number.
+ */
+type Handed = "assigned" | "review";
+
+/**
+ * Agent `agentId` was handed issue or pull request `number` by the event `toldSeq`, and hasn't heard it. One
+ * row for each `kind`: handed it again, it's the newest that counts.
+ */
+function upsertHanded(
+  sql: SqlStorage,
+  kind: Handed,
+  number: string,
+  agentId: number,
+  toldSeq: number,
+): void {
+  sql.exec(
+    "INSERT INTO mention_heard (subject_kind, subject_id, account_id, told_seq) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (subject_kind, subject_id, account_id) DO UPDATE SET " +
+      "told_seq = excluded.told_seq, heard_at = NULL, heard_in = NULL",
+    kind,
+    number,
+    agentId,
+    toldSeq,
+  );
+}
+
+/**
+ * Whether `agentId` heard the newest time it was handed `number`, and when; undefined where none was kept (it
+ * took it itself, or it was assigned before this was kept).
+ */
+function selectHandedHeard(
+  sql: SqlStorage,
+  kind: Handed,
+  number: number,
+  agentId: number,
+): Issues.MentionHeard | undefined {
+  const r = sql
+    .exec<{ readonly at: number | null; readonly session: string | null }>(
+      "SELECT heard_at AS at, heard_in AS session FROM mention_heard " +
+        "WHERE subject_kind = ? AND subject_id = ? AND account_id = ?",
+      kind,
+      String(number),
+      agentId,
+    )
+    .toArray()[0];
+  return r === undefined
+    ? undefined
+    : {
+        accountId: agentId,
+        heard: r.at === null ? null : { at: r.at, session: r.session },
+      };
+}
+
+/**
+ * Keep when each agent heard the comments that mentioned it, and what it was handed: the first time only.
+ * An event that told the account of neither keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4557,9 +4732,10 @@ function withMentionedPage<
   };
 }
 
-export type { FinishedRow, LabelOrder, MentionHeard };
+export type { FinishedRow, Handed, LabelOrder, MentionHeard };
 export {
   selectHidden,
+  selectHiddenParent,
   hideIssue,
   restoreIssue,
   purgeSoon,
@@ -4571,6 +4747,8 @@ export {
   selectSubscribedOf,
   selectSubscriptionsOf,
   insertMentionsHeard,
+  selectHandedHeard,
+  upsertHanded,
   withMentioned,
   withMentionedPage,
   selectMentionsHeard,
@@ -4677,6 +4855,9 @@ export {
   selectAssigned,
   deleteAssignee,
   insertMentions,
+  setAsked,
+  answerAskers,
+  settleAnswered,
   insertComment,
   selectCommentRow,
   selectShownCommentRow,
@@ -4690,6 +4871,7 @@ export {
   purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
+  selectOpenedSince,
   selectCommenters,
   selectLabelIdsAfter,
   selectMilestoneNumbersAfter,

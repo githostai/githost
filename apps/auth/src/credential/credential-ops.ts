@@ -29,6 +29,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as Queue from "@githost/lib/queue";
 import type * as Rate from "@githost/lib/ratelimit";
 import type * as Account from "../account/account.ts";
+import * as AccountClient from "../account/account-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as Agents from "../agents/agents.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
@@ -42,12 +43,14 @@ import * as RateLimitOps from "../ratelimit/ratelimit-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as EndingOps from "./ending-ops.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
+import type * as CredentialActor from "./credential-actor.ts";
 
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -100,7 +103,85 @@ async function liveToken(
       ? Credential.endedAgent(entity)
       : badCredentials();
   if (!Credential.isLive(token, now)) throw badCredentials();
-  return token;
+  return entity.standIn ? await standInToken(context, token, now) : token;
+}
+
+/** A stand-in's token lasts at most this long: an administrator makes it another. */
+const STAND_IN_TOKEN_MS = 7 * 86_400_000;
+
+/**
+ * A stand-in's credential, while the administrator its line begins with stands behind it (their Account, 1):
+ * they still administer the site, and the token they made it on, if one, still works. Once they don't, the
+ * token they made is revoked, with everything made on it, and this is the one 401.
+ */
+async function standInToken(
+  context: Account.Context,
+  token: Credential.Val,
+  now: number,
+): Promise<Credential.Val> {
+  const { accountId } = context.entity;
+  const root = rootOf(context, token);
+  if (root === undefined || root.madeBy === null || root.madeBy === accountId)
+    throw badCredentials();
+  const maker = await AccountOps.standingBehind(
+    context,
+    root.madeBy,
+    root.madeWithId,
+  );
+  if (!maker.acts) {
+    const still = CredentialSql.select(context.sql, root);
+    if (still !== undefined && Credential.isLive(still, now))
+      revokeToken(context, root.tokenId, now, Audit.NOBODY, {
+        act: null,
+        // Made signed in, it's their account that no longer acts, whatever its mark still says.
+        why:
+          maker.siteAdmin && root.madeWithId !== null
+            ? "maker-token-revoked"
+            : "maker-not-admin",
+      });
+    throw badCredentials();
+  }
+  // It may have ended while their Account was asked.
+  const still = CredentialSql.selectByHash(context.sql, token.hash);
+  if (still === undefined || !Credential.isLive(still, now))
+    throw badCredentials();
+  return still;
+}
+
+/** GET /site-admin's answer (Account.SiteAdminView): `tokenId` a token of this account's, null for none named. */
+function siteAdminView(
+  context: Account.Context,
+  tokenId: string | null,
+  now: number,
+): Account.SiteAdminView {
+  const { siteAdmin, revokedAt, retiredAt } = context.entity;
+  return {
+    siteAdmin,
+    acts:
+      siteAdmin &&
+      revokedAt === null &&
+      retiredAt === null &&
+      (tokenId === null || !isEnded(context, tokenId, now)),
+  };
+}
+
+/** The token a stand-in's credential comes from, all the way up: the one somebody else made it. */
+function rootOf(
+  context: Account.Context,
+  token: Credential.Val,
+): Credential.Val | undefined {
+  const { accountId } = context.entity;
+  const tokenId = token.kind === "s" ? token.openedBy : token.tokenId;
+  if (tokenId === null) return undefined;
+  // The line's last id is what the administrator made it on, which is a token of theirs and not here.
+  for (const id of CredentialSql.selectLine(context.sql, {
+    accountId,
+    tokenId,
+  }).toReversed()) {
+    const found = CredentialSql.select(context.sql, { accountId, tokenId: id });
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 /** A fine-grained token's narrowing; null for a session or a full token. */
@@ -184,6 +265,23 @@ function endGivenBy(access: Account.ContextAccess): number | null {
   return credential?.kind === "token" ? credential.expiresAt : null;
 }
 
+/**
+ * endGivenBy for a credential's own text: with the token it is, or the token that opened the session,
+ * so a leaked one makes nothing that outlasts it. null for a session signed in to.
+ */
+function endOfText(
+  context: Account.Context,
+  credential: Credential.Val,
+): number | null {
+  if (credential.kind === "p") return credential.expiresAt;
+  if (credential.openedBy === null) return null;
+  const opener = CredentialSql.select(context.sql, {
+    accountId: credential.accountId,
+    tokenId: credential.openedBy,
+  });
+  return opener === undefined ? credential.expiresAt : opener.expiresAt;
+}
+
 /** The principal a token's seal names: who, and the token's own ceiling. Never authority. */
 function principalOf(
   context: Account.Context,
@@ -225,14 +323,15 @@ function isIssuerName(value: unknown): value is IssuerName {
 
 function isMeter(value: unknown): value is Rate.Meter {
   if (!AccountOps.isRecord(value)) return false;
-  const { resource, cost, write, conditional } = value;
+  const { resource, cost, write, conditional, byPage } = value;
   return (
     (resource === "core" || resource === "graphql" || resource === "web") &&
     typeof cost === "number" &&
     Number.isSafeInteger(cost) &&
     cost >= 0 &&
     typeof write === "boolean" &&
-    typeof conditional === "boolean"
+    typeof conditional === "boolean" &&
+    (byPage === undefined || byPage === true)
   );
 }
 
@@ -340,6 +439,10 @@ async function verify(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: token.kind === "s" ? null : token.tokenId,
+          signedIn:
+            entity.type === "User" &&
+            token.kind === "s" &&
+            token.openedBy === null,
           now: params.now,
         });
   const answer = {
@@ -358,7 +461,11 @@ async function verify(
       token.kind === "s"
         ? // A person's web session is the person, whether they signed in or their full-access token
           // opened it (lib's actsAsPerson); an agent's never is.
-          { siteAdmin: entity.siteAdmin, signedIn: entity.type === "User" }
+          {
+            siteAdmin: entity.siteAdmin,
+            signedIn: entity.type === "User",
+            openedBy: token.openedBy,
+          }
         : null,
     ...grantSaid(context),
   };
@@ -466,6 +573,7 @@ async function verifySessionToken(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: null,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -531,7 +639,7 @@ async function verifyCodespaceToken(
     found === undefined ||
     found.expiresAt <= params.now ||
     found.codespace.on === null ||
-    found.codespace.accessEndedAt !== null
+    Codespace.shutBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
@@ -548,6 +656,7 @@ async function verifyCodespaceToken(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: null,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1220,6 +1329,7 @@ async function verifyBrowser(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: null,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1283,6 +1393,7 @@ async function verifyAgentBrowser(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: token.tokenId,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1389,6 +1500,7 @@ async function verifyConnector(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: "connector:" + stands.grant.id,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1583,8 +1695,16 @@ function isRepositories(value: unknown): value is "all" | number[] {
 /** A token's `expires`: the default, a time in the next year, or never (422 otherwise). */
 function parseExpiry(value: unknown, now: number): Credential.Expiry {
   if (AccountOps.isRecord(value)) {
-    const { kind, at } = value;
+    const { kind, at, ms } = value;
     if (kind === "default" || kind === "never") return { kind };
+    if (
+      kind === "in" &&
+      typeof ms === "number" &&
+      Number.isSafeInteger(ms) &&
+      ms > 0 &&
+      ms <= Credential.MAX_TOKEN_MS
+    )
+      return { kind, ms };
     if (
       kind === "at" &&
       typeof at === "number" &&
@@ -1595,7 +1715,7 @@ function parseExpiry(value: unknown, now: number): Credential.Expiry {
       return { kind, at };
   }
   throw invalid(
-    'expires: {"kind": "default"}, {"kind": "never"}, or {"kind": "at", "at"} within a year',
+    'expires: {"kind": "default"}, {"kind": "never"}, or {"kind": "in", "ms"} or {"kind": "at", "at"} within a year',
   );
 }
 
@@ -1660,10 +1780,27 @@ function parseIssueBody(body: unknown, now: number): Credential.IssueBody {
     case "token":
     case "session":
     case "connector":
-      return { ...token, madeWith, origin: parseOrigin(body) };
+      return {
+        ...token,
+        madeWith,
+        madeWithId: parseMadeWithId(body),
+        origin: parseOrigin(body),
+      };
     default:
       throw invalid("madeWith");
   }
+}
+
+/**
+ * A body's `madeWithId`: a token's id, or null. Absent is null: a body from code that didn't say
+ * names no token, which is what null records. 422 when it's anything else.
+ */
+function parseMadeWithId(body: unknown): string | null {
+  const id: unknown = AccountOps.isRecord(body) ? body["madeWithId"] : null;
+  if (id === undefined || id === null) return null;
+  if (typeof id !== "string" || id === "" || id.length > 64)
+    throw invalid("madeWithId: a token's id, or null");
+  return id;
 }
 
 /** A body's `origin`: {by, at}, or null. 422 when malformed; absent, from older code (upgrading). */
@@ -1755,9 +1892,15 @@ interface CredentialGiver {
   readonly madeWith: Credential.MadeWith | null;
   /** Where the token they presented came from, when it's the agent's own (originOf); null: nowhere else. */
   readonly origin: Credential.Origin | null;
+  /** The token they presented, by id, when it's a token (Credential.Val's madeWithId). */
+  readonly madeWithId: string | null;
   readonly end: number | null;
   /** Who the audit log says made or ended a personal token (AccountOps.actorOf). */
   readonly actor: Audit.Actor;
+  /** Given as a site administrator (createStandInToken). Undefined: not. */
+  readonly admin?: boolean | undefined;
+  /** The act it's given in, when another log has it too. Undefined: its own. */
+  readonly act?: string | undefined;
 }
 
 /**
@@ -1787,9 +1930,51 @@ function isEnded(
   now: number,
 ): boolean {
   const { accountId } = context.entity;
-  const token = CredentialSql.select(context.sql, { accountId, tokenId });
-  // Ended tokens are kept 90 days, so one that isn't here ended long ago.
-  return token === undefined || !Credential.isLive(token, now);
+  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
+}
+
+/**
+ * Refuse a giver whose own token here has ended (401). A seal outlasts its token's revoke by up to a
+ * minute, and a token made under it then would name one whose revoke has already ended what it made,
+ * so nothing would end this one. Asked with the insert, nothing between. A giver from another account
+ * is asked there, as what it gives is recorded (postTokenAgent).
+ */
+function requireGiverStands(
+  context: Account.Context,
+  by: CredentialGiver,
+  now: number,
+): void {
+  if (
+    by.madeWithId !== null &&
+    by.madeBy === context.entity.accountId &&
+    isEnded(context, by.madeWithId, now)
+  )
+    throw badCredentials();
+}
+
+/**
+ * What made the token that takes `old`'s place: what the caller presented, who holds the new one's
+ * text. But where they presented `old` itself, or one that came from it, the new one takes `old`'s
+ * maker: what `old` made becomes the new one's, so naming one of those would close the line on itself,
+ * out of reach of the revoke of any token above it.
+ */
+function makerAfter(
+  context: Account.Context,
+  old: Credential.Val,
+  by: CredentialGiver,
+): string | null {
+  const { accountId } = context.entity;
+  if (by.madeBy !== accountId) return by.madeWithId;
+  const seen = new Set<string>();
+  let id = by.madeWithId;
+  while (id !== null && !seen.has(id)) {
+    if (id === old.tokenId) return old.madeWithId;
+    seen.add(id);
+    id =
+      CredentialSql.select(context.sql, { accountId, tokenId: id })
+        ?.madeWithId ?? null;
+  }
+  return by.madeWithId;
 }
 
 /** The caller as a token's giver; nobody when it's no principal. */
@@ -1799,6 +1984,7 @@ function giverOf(access: Account.ContextAccess): CredentialGiver {
   return {
     madeBy: principal?.id ?? null,
     madeWith: credential?.kind ?? null,
+    madeWithId: credential?.kind === "token" ? credential.id : null,
     origin:
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
@@ -1830,6 +2016,8 @@ interface CredentialMint
   readonly link?: boolean | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
+  /** Made as a site administrator, for a stand-in. Undefined: not. */
+  readonly admin?: boolean | undefined;
 }
 
 /** A token as minted: its text, shown once, and its row. */
@@ -1916,7 +2104,7 @@ function store(
   // signed in to, which its removal rests on (removal-ops.ts).
   const val = AuditActs.act(
     context,
-    { actor: params.actor, now, act: params.act },
+    { actor: params.actor, now, act: params.act, admin: params.admin },
     () => {
       const made = CredentialSql.insert(sql, {
         accountId: entity.accountId,
@@ -1938,6 +2126,7 @@ function store(
         ownHands: params.ownHands,
         originBy: params.origin?.by ?? null,
         originAt: params.origin?.at ?? null,
+        madeWithId: params.madeWithId,
         ...(params.appId === undefined ? {} : { appId: params.appId }),
         ...(params.lastUsedAt === undefined
           ? {}
@@ -1984,14 +2173,20 @@ async function createToken(
       kind: "p",
       openedBy: null,
       actor: by.actor,
+      admin: by.admin,
+      act: by.act,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
+      madeWithId: by.madeWithId,
       origin: by.origin,
       ownHands,
       expiresAt: expiryAt(context, body, now, by.end),
     },
     now,
-    standing,
+    () => {
+      requireGiverStands(context, by, now);
+      standing?.();
+    },
   );
   return { token: minted.token, view: viewOf(minted.val) };
 }
@@ -2034,6 +2229,7 @@ async function createDeviceToken(
       type: "forbidden",
       message: "A device is approved only by a person, signed in on the web",
     });
+  const end = endOfText(context, session);
   return await createToken(
     context,
     {
@@ -2044,14 +2240,19 @@ async function createDeviceToken(
       refs: null,
       paths: null,
       agentsOrg: null,
-      expires: { kind: "at", at: body.expiresAt },
+      // The approval names no end of its own, so it's cut to the opener's and not refused.
+      expires: {
+        kind: "at",
+        at: Math.min(body.expiresAt, end ?? body.expiresAt),
+      },
     },
     now,
     {
       madeBy: context.entity.accountId,
       madeWith: session.openedBy === null ? "signed-in" : "token",
+      madeWithId: session.openedBy,
       origin: null,
-      end: null,
+      end,
       actor: AuditActs.selfActor(context.entity),
     },
     true,
@@ -2080,6 +2281,7 @@ async function createFullToken(
   const person =
     context.entity.type === "User" && (session.kind === "s" || session.full);
   if (!person) throw fullIsMadeInASession();
+  if (context.entity.standIn) throw onlyAnAdministrator();
   return await createToken(
     context,
     {
@@ -2099,8 +2301,9 @@ async function createFullToken(
         session.kind === "s" && session.openedBy === null
           ? "signed-in"
           : "token",
+      madeWithId: session.kind === "p" ? session.tokenId : session.openedBy,
       origin: null,
-      end: null,
+      end: endOfText(context, session),
       actor: AuditActs.selfActor(context.entity),
     },
     false,
@@ -2113,6 +2316,68 @@ async function createFullToken(
   );
 }
 
+/** A stand-in's full-access tokens are made and renewed only by an administrator (createStandInToken). */
+const onlyAnAdministrator = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "forbidden",
+    message: "A site administrator makes a stand-in's full-access token",
+  });
+
+/**
+ * A stand-in's full-access token, for the administrator asking (AccountOps.givesStandIn): ending with the token
+ * they're on, and in STAND_IN_TOKEN_MS at most. Both audit logs have it, the stand-in's and the administrator's own
+ * (their Account, 1): one theirs can't take is revoked, and not answered.
+ */
+async function createStandInToken(
+  access: Account.ContextAccess,
+  body: Credential.TokenCreateBody,
+  now: number,
+): Promise<Credential.TokenCreated> {
+  const { context, rid } = access;
+  const by = giverOf(access);
+  if (by.madeBy === null || !body.full) throw fullIsMadeInASession();
+  const act = crypto.randomUUID();
+  const made = await createToken(
+    context,
+    body,
+    now,
+    {
+      ...by,
+      end: earlier(by.end, now + STAND_IN_TOKEN_MS),
+      admin: true,
+      act,
+    },
+    false,
+  );
+  const { tokenId, expiresAt } = made.view;
+  const { accountId, login } = context.entity;
+  try {
+    await AccountClient.recordStandInToken(
+      await AccountOps.adminAccess(context, rid, by.madeBy),
+      { accountId: by.madeBy },
+      {
+        accountId,
+        login,
+        tokenId,
+        expiresAt,
+        cause: {
+          act,
+          by: by.actor.by,
+          admin: true,
+          through: by.actor.through,
+        },
+      },
+    );
+  } catch (error) {
+    const token = CredentialSql.select(context.sql, { accountId, tokenId });
+    if (token !== undefined && Credential.isLive(token, now))
+      revokeToken(context, tokenId, now, by.actor);
+    throw error;
+  }
+  return made;
+}
+
 /** The earlier of two ends, null being never. */
 const earlier = (a: number | null, b: number | null): number | null =>
   a === null || b === null ? (a ?? b) : Math.min(a, b);
@@ -2120,7 +2385,8 @@ const earlier = (a: number | null, b: number | null): number | null =>
 /**
  * When a token with this body's `expires` ends: null never, which an agent's may, and a person's
  * fine-grained one, as GitHub's; a person's full token always ends (422). `end`, when the token
- * giving it ends, is the latest: the default is cut to it, and asking for longer is 422 with it.
+ * giving it ends, is the latest: the default and a length are cut to it, and a time past it is 422
+ * with it.
  */
 function expiryAt(
   context: Account.Context,
@@ -2131,6 +2397,7 @@ function expiryAt(
   const person = context.entity.type !== "Bot";
   if (expires.kind === "default")
     return earlier(person ? now + Credential.DEFAULT_TOKEN_MS : null, end);
+  if (expires.kind === "in") return earlier(now + expires.ms, end);
   if (expires.kind === "never" && full && person)
     throw invalid("A person's full-access token always expires");
   const at = expires.kind === "at" ? expires.at : null;
@@ -2171,6 +2438,8 @@ async function openSession(
       agentsOrg: null,
       expiresAt,
       openedBy: opener?.tokenId ?? null,
+      // A session isn't made by a token: its opener is openedBy.
+      madeWithId: null,
       actor,
       madeBy: null,
       madeWith: null,
@@ -2228,14 +2497,16 @@ const noSuchToken = (): HttpError =>
   });
 
 /**
- * Revoke a personal token; the sessions its sign-in opened end with it, and the computers it added
- * (TokenRunnersOps).
+ * Revoke a personal token; the sessions its sign-in opened end with it, the tokens it made and the apps
+ * it connected, all the way down, and the computers it added (TokenRunnersOps).
  */
 function revokeToken(
   context: Account.Context,
   tokenId: string,
   now: number,
   actor: Audit.Actor,
+  /** What it follows from, when nobody pressed for it; the audit log says it. */
+  from?: Audit.From,
 ): boolean {
   const ref = { accountId: context.entity.accountId, tokenId };
   const token = CredentialSql.select(context.sql, ref);
@@ -2245,13 +2516,119 @@ function revokeToken(
     !Credential.isLive(token, now)
   )
     throw noSuchToken();
-  AuditActs.act(context, { actor, now }, () =>
-    CredentialSql.revoke(context.sql, ref, now),
-  );
-  CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
-  TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
+  // One act: the token, the codespaces that it and all that came from it made, and the first page of what came from
+  // it: tokens, and connected apps.
+  const act = crypto.randomUUID();
+  const made = AuditActs.act(context, { actor, now, act, from }, () => {
+    CredentialSql.revoke(context.sql, ref, now);
+    CodespaceActOps.lock(
+      context,
+      CredentialSql.selectBelow(context.sql, ref.accountId, tokenId, now),
+      now,
+    );
+    return revokeMadeWithPage(context, tokenId, now, now);
+  });
+  endWithTokens(context, [tokenId, ...made.tokens], now);
+  if (made.more) queueMadeWithEnd(context, tokenId, now, act);
   scheduleAfterChange(context);
   return AgentsOps.bumpGrantVersion(context, now);
+}
+
+/**
+ * The tokens, and the connected apps, a revoke ends with the token revoked, a page of each at a time: what
+ * it made, all the way down (revokeTokensMadeWith, revokeGrantsMadeWith). The first page is the revoke's
+ * own, so what a token made is refused from the next request; a token seldom makes more, and the rest
+ * follow from the queue.
+ */
+const MADE_WITH_PAGE = 20;
+
+/** A page of what `tokenId`, revoked at `at`, made: the tokens ended, and whether there may be more of either. */
+function revokeMadeWithPage(
+  { sql, entity: { accountId } }: Account.Context,
+  tokenId: string,
+  at: number,
+  now: number,
+): { readonly tokens: readonly string[]; readonly more: boolean } {
+  const tokens = CredentialSql.revokeTokensMadeWith(
+    sql,
+    accountId,
+    tokenId,
+    at,
+    now,
+    MADE_WITH_PAGE,
+  );
+  const apps = ConnectorSql.revokeGrantsMadeWith(
+    sql,
+    accountId,
+    tokenId,
+    at,
+    MADE_WITH_PAGE,
+  );
+  return {
+    tokens,
+    more: tokens.length === MADE_WITH_PAGE || apps === MADE_WITH_PAGE,
+  };
+}
+
+/** What goes with each ended token: the web sessions it opened, and the computers it added hear of it. */
+function endWithTokens(
+  context: Account.Context,
+  tokenIds: readonly string[],
+  now: number,
+): void {
+  for (const tokenId of tokenIds) {
+    CredentialSql.deleteSessionsOpenedBy(context.sql, {
+      accountId: context.entity.accountId,
+      tokenId,
+    });
+    TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
+  }
+}
+
+/** The next page of what `tokenId`, revoked at `at` by the press `act`, made, from the queue. */
+function queueMadeWithEnd(
+  context: Account.Context,
+  tokenId: string,
+  at: number,
+  act: string,
+): void {
+  const message: CredentialActor.MadeWithEndMessage = {
+    type: "credential/made-with-end",
+    tokenId,
+    at,
+    act,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+  });
+}
+
+/**
+ * The credential/made-with-end message: a page more of what a revoked token made ends, as nobody's
+ * act from the revoke's, and the next page is queued while one comes back full. Never throws but for
+ * storage.
+ */
+function madeWithEndStep(
+  context: Account.Context,
+  message: CredentialActor.MadeWithEndMessage,
+  now: number,
+): void {
+  const made = AuditActs.act(
+    context,
+    {
+      actor: Audit.NOBODY,
+      now,
+      from: { act: message.act, why: "maker-token-revoked" },
+    },
+    () => revokeMadeWithPage(context, message.tokenId, message.at, now),
+  );
+  if (made.more)
+    queueMadeWithEnd(context, message.tokenId, message.at, message.act);
+  if (made.tokens.length === 0) return;
+  endWithTokens(context, made.tokens, now);
+  scheduleAfterChange(context);
+  // An agent's new grant version reaches its home by the stream, as the revoke's would.
+  AgentsOps.bumpGrantVersion(context, now);
 }
 
 /**
@@ -2331,7 +2708,6 @@ async function rotateToken(
     throw noSuchToken();
   if (old.full && (context.entity.type !== "Bot" || !mayFull))
     throw fullIsMadeInASession();
-  // Its next is made as the first was: by its administrator, signed in.
   // One act: the new token made and the old one ended.
   const act = crypto.randomUUID();
   const minted = await mint(
@@ -2342,6 +2718,7 @@ async function rotateToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
+      madeWithId: makerAfter(context, old, by),
       origin: by.origin,
       name: old.name,
       ownHands: old.ownHands,
@@ -2365,12 +2742,20 @@ async function rotateToken(
       openedBy: null,
     },
     now,
+    () => requireGiverStands(context, by, now),
   );
   // After the await: the old token may have been revoked meanwhile; ending it again changes nothing.
   // The token goes on as the new row; the old value is marked replaced, so the list neither shows nor reads it.
   AuditActs.act(context, { actor: by.actor, now, act }, () => {
     CredentialSql.revoke(context.sql, ref, now);
     CredentialSql.markReplaced(context.sql, ref);
+    // What the old one made is the new one's: its revoke ends them.
+    CredentialSql.moveTokensMadeWith(
+      context.sql,
+      context.entity.accountId,
+      tokenId,
+      minted.val.tokenId,
+    );
   });
   const sessions = CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
   scheduleAfterChange(context);
@@ -2552,7 +2937,7 @@ const REPLACEMENT_TOKEN = {
   ownHands: false,
 } as const satisfies Omit<
   CredentialMint,
-  "madeBy" | "madeWith" | "origin" | "expiresAt" | "actor"
+  "madeBy" | "madeWith" | "madeWithId" | "origin" | "expiresAt" | "actor"
 >;
 
 /**
@@ -2572,6 +2957,8 @@ async function replaceTokens(
   const next = await fresh(context, "p");
   return AuditActs.act(context, { actor: by.actor, now }, () => {
     check();
+    // Every token of the account ends, so what any of them made ends too: nothing is left to move to
+    // the new one, as rotation moves what its old token made.
     CredentialSql.revokeAll(context.sql, context.entity.accountId, now);
     ConnectorSql.revokeAll(context.sql, now);
     const minted = store(
@@ -2581,6 +2968,7 @@ async function replaceTokens(
         actor: by.actor,
         madeBy: by.madeBy,
         madeWith: by.madeWith,
+        madeWithId: by.madeWithId,
         origin: by.origin,
         expiresAt: by.end,
       },
@@ -2652,7 +3040,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, the codespaces their tokens made locked. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -2668,6 +3056,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
+    CodespaceActOps.lock(context, ended, now);
     return ended.length;
   });
 }
@@ -2743,7 +3132,7 @@ function standsByHash(
       !retired &&
       codespace.expiresAt > now &&
       codespace.codespace.on !== null &&
-      codespace.codespace.accessEndedAt === null
+      Codespace.shutBy(codespace.codespace) === undefined
     );
   return (
     !retired &&
@@ -2760,6 +3149,7 @@ export {
   refreshEntity,
   originOf,
   isEnded,
+  badCredentials,
   mintBrowserCode,
   openBrowser,
   parseBrowserCodeBody,
@@ -2769,6 +3159,9 @@ export {
   endCredentials,
   fullIsMadeInASession,
   createFullToken,
+  createStandInToken,
+  onlyAnAdministrator,
+  siteAdminView,
   createToken,
   createDeviceToken,
   DEVICE_PERMISSIONS,
@@ -2790,6 +3183,7 @@ export {
   retain,
   revokeToken,
   revokeMadeBy,
+  madeWithEndStep,
   rotateToken,
   sealRunner,
   mintSessionToken,

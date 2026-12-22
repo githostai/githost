@@ -22,7 +22,7 @@ const tenant = (as: keyof typeof ACCOUNTS) => ({
   name: "t" + String(ACCOUNTS[as]),
 });
 
-const personRepoEntry: Directory.RepoEntry = {
+const personRepoEntry: Directory.OwnedEntry = {
   repoId: REPOS.personRepo,
   name: "kiosk",
   ownerId: ACCOUNTS.person,
@@ -38,6 +38,9 @@ const personRepoEntry: Directory.RepoEntry = {
   lastPush: null,
   refs: 0,
   openPulls: 0,
+  archived: false,
+  hasWiki: false,
+  hasIssues: true,
   role: null,
 };
 
@@ -46,7 +49,7 @@ const limits: Usage.Limits = {
   plan: "free",
   label: "Free",
   account: "mona",
-  page: "https://githost.test/settings/billing",
+  page: "http://127.0.0.1:8787/settings/billing",
   grace: 1.1,
   storageBytes: 1_000_000_000,
   repoCount: 100,
@@ -175,6 +178,7 @@ const TENANT_FIXTURES = {
           seq: 3,
           at: 0,
           accountId: ACCOUNTS.person,
+          assigned: "free",
           limits,
         },
       ],
@@ -479,6 +483,9 @@ const TENANT_FIXTURES = {
           lastPush: null,
           refs: 0,
           openPulls: 0,
+          archived: false,
+          hasWiki: false,
+          hasIssues: true,
           role: "read",
         },
       ],

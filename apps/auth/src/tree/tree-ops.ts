@@ -58,6 +58,7 @@ import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StopWalkOps from "../stop/stop-walk-ops.ts";
+import { CHILD_MOVED_ON, REPO_GONE, logRefused } from "./step-log.ts";
 import * as TreeSql from "./tree-sql.ts";
 
 /** Children revoked per tree/step: with the listing's call, its cost fits any invocation's budget. */
@@ -352,7 +353,8 @@ function requireRevoked(entity: Account.Val): void {
 }
 
 /**
- * POST /restore: a revoked agent, that agent only, live again with a new token shown once. Its old
+ * POST /restore: a revoked agent, that agent only, live again, with a new token shown once to whoever makes
+ * its tokens; a site administrator restores it without one (AccountOps.requireTokenMaker). Its old
  * credentials stay ended; the agents below it stay revoked (each is restored on its own). A retired
  * agent stays retired. Its owner's listing is told by the saga; its grant version goes up and
  * reaches its home Tenant (1) before the answer, as any change to what its seals may do.
@@ -371,11 +373,13 @@ async function restore(
     });
   const { revokedByAdmin } = TreeSql.selectState(context.sql);
   await requireRestorer(access);
+  const givesToken =
+    AccountOps.isPersonOwner(access) || (await AccountOps.isOrgOwner(access));
   requireRevoked(context.entity);
-  // Under the token that restores it (their Account, 1): it's about to be given the agent's.
+  // Under the token that restores it (their Account, 1), when it's about to be given the agent's.
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);
-  if (principal?.kind === "user" && tokenId !== null)
+  if (givesToken && principal?.kind === "user" && tokenId !== null)
     await AgentsOps.recordTokenAgent(
       access,
       principal.id,
@@ -401,13 +405,15 @@ async function restore(
     queueStep(context, now);
     return AgentsOps.bumpGrantVersion(context, now);
   });
-  const token = await CredentialOps.createToken(
-    context,
-    RESTORED_TOKEN,
-    now,
-    CredentialOps.giverOf(access),
-    false,
-  );
+  const token = givesToken
+    ? await CredentialOps.createToken(
+        context,
+        RESTORED_TOKEN,
+        now,
+        CredentialOps.giverOf(access),
+        false,
+      )
+    : null;
   if (bumped)
     await AgentsOps.deliverGrantChange(access, "The agent is restored");
   return { agent: { ...AgentsOps.selfKey(agent), revoked: false }, token };
@@ -596,6 +602,7 @@ async function retire(
       );
       bumped = AgentsOps.bumpGrantVersion(context, now);
       BudgetMoneyOps.close(context, by?.id ?? null, now);
+      BudgetOps.settleAsk(context);
       TreeSql.markListed(context.sql, now);
       // Once, with the retirement: a repeat would hand back, and tell its maker, again.
       TreeSql.startRetire(context.sql);
@@ -1365,7 +1372,7 @@ async function tellListing(
       );
     return true;
   } catch (error) {
-    console.error("tree/step: the listing", entity.accountId, error);
+    logRefused(`telling the listing of ${entity.accountId}`, error);
     return isFinal(error);
   }
 }
@@ -1393,7 +1400,7 @@ async function revokeChild(
     );
     return true;
   } catch (error) {
-    console.error("tree/step: child", childId, error);
+    logRefused(`child ${childId}`, error);
     return isFinal(error);
   }
 }
@@ -1483,7 +1490,7 @@ async function moveChild(
     );
     return live ? "live" : "ended";
   } catch (error) {
-    console.error("tree/step: moving child", childId, error);
+    logRefused(`moving child ${childId}`, error);
     return isFinal(error) ? "ended" : false;
   }
 }
@@ -1578,7 +1585,7 @@ async function handPage(
           );
           return true;
         } catch (error) {
-          console.error("tree/step: handing back repo", r.repoId, error);
+          logRefused(`handing back repo ${r.repoId}`, error, REPO_GONE);
           return isFinal(error);
         }
       }),
@@ -1586,7 +1593,7 @@ async function handPage(
     if (done.some((d) => !d)) return undefined;
     return { next: page.next, handed: page.repos.length };
   } catch (error) {
-    console.error("tree/step: listing repos for", entity.accountId, error);
+    logRefused(`listing repos for ${entity.accountId}`, error);
     return undefined;
   }
 }
@@ -1682,7 +1689,7 @@ async function workPage(
             failed: false,
           };
         } catch (error) {
-          console.error("tree/step: handing back work in", repoId, error);
+          logRefused(`handing back work in ${repoId}`, error, REPO_GONE);
           if (isFinal(error))
             return {
               done: true,
@@ -1726,7 +1733,7 @@ async function workPage(
       failed: visits.some((v) => v.failed),
     };
   } catch (error) {
-    console.error("tree/step: reading open work of", entity.accountId, error);
+    logRefused(`reading open work of ${entity.accountId}`, error);
     return undefined;
   }
 }
@@ -2038,7 +2045,7 @@ async function rechainPage(
         );
         return true;
       } catch (error) {
-        console.error("tree/step: rechaining child", childId, error);
+        logRefused(`rechaining child ${childId}`, error, CHILD_MOVED_ON);
         return isFinal(error);
       }
     }),
@@ -2157,7 +2164,7 @@ async function narrowPage(
         );
         return true;
       } catch (error) {
-        console.error("tree/step: narrowing child", childId, error);
+        logRefused(`narrowing child ${childId}`, error);
         return isFinal(error);
       }
     }),

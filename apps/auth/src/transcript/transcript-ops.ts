@@ -11,9 +11,9 @@
 //
 // Merging, on the actor queue: an append that leaves MERGE_AT small parts at a
 // transcript's end marks it due, and queues the one transcript/merge message. A merge folds the
-// run's first MERGE_PARTS parts into one object: their bytes read from R2 (≤ MERGE_PARTS gets), the
+// run's parts (MERGE_PARTS at most) into one object: their bytes read from R2 (≤ MERGE_PARTS gets), the
 // merged object put (1), then, in one transaction, their rows become its row and their keys go to
-// the gone list, deleted after GONE_GRACE_MS. A reader sees the same bytes at the same offsets
+// the gone list in one row, deleted after GONE_GRACE_MS. A reader sees the same bytes at the same offsets
 // before, during and after: the old objects outlive any read that found them. An append during a
 // merge lands after its parts, and the swap touches only the parts it read. A large part (SMALL or
 // more) is never merged: the run begins past it. One merge a message; the next is queued if any
@@ -130,11 +130,13 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 
 /**
  * A session the caller may append to, and on a person's machine whether what was said there before
- * the person's yes may go too (undefined for a runner's, which sends all of it).
+ * the person's yes may go too, and which yes that is (both undefined for a runner's, which sends all
+ * of it).
  */
 type Appending = {
   readonly row: Session.Val;
   readonly earlier: boolean | undefined;
+  readonly yes: string | undefined;
 };
 
 /**
@@ -163,7 +165,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined };
+  return { row, earlier: undefined, yes: undefined };
 }
 
 /**
@@ -200,7 +202,7 @@ async function machinesSession(
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
     ? "no-session"
-    : { row: kept, earlier: answer.earlier };
+    : { row: kept, earlier: answer.earlier, yes: answer.yes };
 }
 
 /**
@@ -291,7 +293,7 @@ async function checkTranscript(
   armIfFull(access.context, t);
   const c = checkAt(appending, t, body.start, body.length, now);
   return "ok" in c && appending.earlier !== undefined
-    ? { ok: true, earlier: appending.earlier }
+    ? { ok: true, earlier: appending.earlier, yes: appending.yes }
     : c;
 }
 
@@ -304,6 +306,31 @@ function firstTimeIn(bytes: ArrayBuffer): number | undefined {
   const at = Date.parse(
     /"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{1,20})"/.exec(text)?.[1] ?? "",
   );
+  return Number.isNaN(at) ? undefined : at;
+}
+
+/** When the newest line kept of a session's transcript was written; undefined where that isn't known. */
+const lastSaidAt = (
+  context: Account.Context,
+  session: string,
+): number | undefined =>
+  TranscriptSql.selectLastSaid(context.sql, {
+    accountId: context.entity.accountId,
+    session,
+  });
+
+/** How much of an append's end is read for when its newest line was written. */
+const LAST_SAID_BYTES = 64 * 1024;
+
+/** When the newest line of these bytes with a time was written, by the clock where it was. */
+function lastTimeIn(bytes: ArrayBuffer): number | undefined {
+  const end = new TextDecoder().decode(
+    new Uint8Array(bytes).subarray(-LAST_SAID_BYTES),
+  );
+  const last = [
+    ...end.matchAll(/"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{1,20})"/g),
+  ].at(-1)?.[1];
+  const at = Date.parse(last ?? "");
   return Number.isNaN(at) ? undefined : at;
 }
 
@@ -325,13 +352,22 @@ async function appendTranscript(
   if (typeof appending === "string") return { refused: appending };
   const { row } = appending;
   const length = bytes.byteLength;
+  // Its text was read before it was sent, and the yes it names stands now, so that yes stood while it
+  // was said. Under another, or none, a no may have come between that nobody told the plugin of.
+  if (
+    Machine.onMachine(row.runner) &&
+    length > 0 &&
+    (appending.yes === undefined || params.get("yes") !== appending.yes)
+  )
+    return { refused: "changed" };
   const before = transcriptOf(context, session);
   armIfFull(context, before);
   const first = checkAt(appending, before, start, length, now);
   if (!("ok" in first)) return first;
   const ref = { accountId: context.entity.accountId, session };
   const objectKey = Transcript.partKey(ref, start, crypto.randomUUID());
-  // githost's own credentials in it are redacted before it's stored (transcript-leaks.ts).
+  const saidAt = length > 0 ? lastTimeIn(bytes) : undefined;
+  // Only the conversation in it is stored, its credentials written over (transcript-leaks.ts).
   const scanned =
     length > 0
       ? await TranscriptLeaks.scanAppend(
@@ -339,7 +375,6 @@ async function appendTranscript(
           ref,
           start,
           new Uint8Array(bytes),
-          now,
         )
       : null;
   if (scanned !== null)
@@ -373,6 +408,7 @@ async function appendTranscript(
       final,
       now,
       scanned?.tail,
+      saidAt === undefined ? undefined : Math.min(saidAt, now),
     );
     if (dropped > 0) scheduleGone(context);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
@@ -659,7 +695,7 @@ async function retain(
 ): Promise<void> {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const keys = context.storage.transactionSync(() => {
+  const due = context.storage.transactionSync(() => {
     const mark = TranscriptSql.selectRetention(sql, accountId);
     if (mark?.generation !== generation) return undefined;
     TranscriptSql.deleteRetention(sql, accountId);
@@ -685,10 +721,12 @@ async function retain(
       now,
       Transcript.GONE_PER_PASS,
     );
-    countItems(Transcript.MOVE_PER_PASS - movable + gone.length);
-    return gone;
+    const keys = gone.flatMap((g) => [g.objectKey, ...g.also]);
+    countItems(Transcript.MOVE_PER_PASS - movable + keys.length);
+    return { rows: gone.map((g) => g.objectKey), keys };
   });
-  if (keys === undefined) return;
+  if (due === undefined) return;
+  const { rows, keys } = due;
   // R2 first: a failed delete keeps the keys, for a pass a grace later.
   try {
     if (keys.length > 0) await context.env.transcripts.delete(keys);
@@ -700,7 +738,7 @@ async function retain(
     return;
   }
   context.storage.transactionSync(() => {
-    TranscriptSql.deleteGone(sql, accountId, keys);
+    TranscriptSql.deleteGone(sql, accountId, rows);
     scheduleAfterChange(context);
   });
 }
@@ -776,8 +814,8 @@ async function readParts(
 
 /**
  * The plan for the next merge, or undefined when there's none. A due transcript's run (from
- * runFrom) of MERGE_AT parts or more: its first small parts, MERGE_PARTS at most and up to a large
- * part, are merged when there are two or more, and the run then begins past that large part. Fewer
+ * runFrom) of MERGE_AT parts or more: its first small parts, MERGE_PARTS and MAX_PIECE bytes at most
+ * and up to a large part, are merged when there are two or more, and the run then begins past that large part. Fewer
  * than two before a large part: the run begins past it now, and the next is looked at (MERGE_AT
  * at most, each a read of MERGE_AT rows; past that it stays due, for the next message). A run under
  * MERGE_AT is due no longer. Call it in a transaction.
@@ -799,14 +837,16 @@ function planMerge(context: Account.Context): Transcript.MergePlan | undefined {
       return undefined;
     }
     const cut = run.findIndex((p) => p.length >= Transcript.SMALL);
-    const parts = run.slice(
-      0,
-      cut === -1
-        ? Transcript.MERGE_PARTS
-        : Math.min(cut, Transcript.MERGE_PARTS),
+    const small = cut === -1 ? run : run.slice(0, cut);
+    let bytes = 0;
+    const over = small.findIndex(
+      (p, i) =>
+        i >= Transcript.MERGE_PARTS ||
+        (bytes += p.length) > Transcript.MAX_PIECE,
     );
-    const large =
-      cut !== -1 && cut <= Transcript.MERGE_PARTS ? run[cut] : undefined;
+    const parts = over === -1 ? small : small.slice(0, over);
+    // The large part, when the merge reaches it.
+    const large = over === -1 && cut !== -1 ? run[cut] : undefined;
     const settle = large === undefined ? null : large.start + large.length;
     const first = parts[0];
     const last = parts.at(-1);
@@ -907,10 +947,11 @@ function scheduleWhole(context: Account.Context): void {
 
 /**
  * GET /transcripts/:session/whole: where the session's whole transcript stands. Ready when its
- * assembly reached where the transcript ends now, or, for a session still writing, within
- * WHOLE_FRESH_MS of being assembled (so a reader of a live one isn't chased by its appends). A
- * stale or failed one is assembled again, from where the transcript is kept to its end now; one
- * being assembled says how far it is. No subrequest past the reader's check.
+ * assembly reached where the transcript ends now, or, for a session still writing, for a while after it's
+ * assembled (WHOLE_FRESH_MS until somebody is given it, so a reader isn't chased by its appends, then
+ * WHOLE_GIVEN_MS, so the next to ask gets what came since, githost/program#474). A stale or failed one is
+ * assembled again, from where the transcript is kept to its end now; one being assembled says how far it is.
+ * No subrequest past the reader's check.
  */
 async function askWhole(
   access: Account.ContextAccess,
@@ -930,6 +971,7 @@ async function askWhole(
         objectKey: null,
         from: t.keptFrom,
         to: t.bytes,
+        now: t.bytes,
         final,
       };
     const w = TranscriptSql.selectWhole(context.sql, ref);
@@ -937,15 +979,22 @@ async function askWhole(
       if (
         w.readyAt !== null &&
         (w.upTo === t.bytes ||
-          (!final && now - w.readyAt < Transcript.WHOLE_FRESH_MS))
-      )
+          (!final &&
+            (w.givenAt === null
+              ? now - w.readyAt < Transcript.WHOLE_FRESH_MS
+              : now - w.givenAt < Transcript.WHOLE_GIVEN_MS)))
+      ) {
+        if (!final && w.givenAt === null)
+          TranscriptSql.giveWhole(context.sql, ref, now);
         return {
           ready: true,
           objectKey: w.objectKey,
           from: w.keptFrom,
           to: w.upTo,
+          now: t.bytes,
           final: final && w.upTo === t.bytes,
         };
+      }
       if (w.readyAt === null)
         return {
           ready: false,
@@ -1135,6 +1184,7 @@ export {
   putChanges,
   readChanges,
   appendTranscript,
+  lastSaidAt,
   deletionOf,
   goesOn,
   deleteTranscript,

@@ -283,10 +283,10 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["POST /tokens/full"](CredentialF.makeAFullTokenFromASession, sent),
   },
-  aFullTokenMakesNoFullToken: {
-    f: CredentialF.aFullTokenMakesNoFullToken,
+  aFullTokenMakesAnother: {
+    f: CredentialF.aFullTokenMakesAnother,
     call: (sent) =>
-      CALLS["POST /tokens/full"](CredentialF.aFullTokenMakesNoFullToken, sent),
+      CALLS["POST /tokens/full"](CredentialF.aFullTokenMakesAnother, sent),
   },
   noSuchApp: {
     f: CredentialF.noSuchApp,
@@ -349,11 +349,27 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anAgentsAccountAsksWhetherATokenStands: {
+    f: CredentialF.anAgentsAccountAsksWhetherATokenStands,
+    call: (sent) =>
+      CALLS["POST /tokens/stands"](
+        CredentialF.anAgentsAccountAsksWhetherATokenStands,
+        sent,
+      ),
+  },
   theAgentsATokenMade: {
     f: CredentialF.theAgentsATokenMade,
     call: (sent) =>
       CALLS["GET /tokens/:tokenId/agents"](
         CredentialF.theAgentsATokenMade,
+        sent,
+      ),
+  },
+  authReadsWhatATokenCameFrom: {
+    f: CredentialF.authReadsWhatATokenCameFrom,
+    call: (sent) =>
+      CALLS["GET /tokens/:tokenId/line"](
+        CredentialF.authReadsWhatATokenCameFrom,
         sent,
       ),
   },
@@ -467,6 +483,11 @@ const RATELIMIT_CASES: Readonly<Record<keyof typeof RatelimitF, Case>> = {
     f: RatelimitF.anOwnerCanTSetTheSecondaryLimit,
     call: (sent) =>
       CALLS["PUT /rate"](RatelimitF.anOwnerCanTSetTheSecondaryLimit, sent),
+  },
+  anOwnerCanTSetTheLimitOnPages: {
+    f: RatelimitF.anOwnerCanTSetTheLimitOnPages,
+    call: (sent) =>
+      CALLS["PUT /rate"](RatelimitF.anOwnerCanTSetTheLimitOnPages, sent),
   },
   anAgentLeasesFromItsOwnerSSharedBucket: {
     f: RatelimitF.anAgentLeasesFromItsOwnerSSharedBucket,
@@ -919,6 +940,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.back,
     call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
   },
+  claudeSaved: {
+    f: SessionF.claudeSaved,
+    call: (sent) =>
+      CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
+  },
   removeStranger: {
     f: SessionF.removeStranger,
     call: (sent) => CALLS["POST /remove"](SessionF.removeStranger, sent),
@@ -1114,10 +1140,18 @@ const CAPS_CASES: Readonly<Record<keyof typeof CapsF, Case>> = {
     f: CapsF.aStrangerCanTReadThem,
     call: (sent) => CALLS["GET /caps"](CapsF.aStrangerCanTReadThem, sent),
   },
-  anAdministratorSTokenCanTRaiseOne: {
-    f: CapsF.anAdministratorSTokenCanTRaiseOne,
+  anAdministratorSFullTokenRaisesOne: {
+    f: CapsF.anAdministratorSFullTokenRaisesOne,
     call: (sent) =>
-      CALLS["PUT /caps"](CapsF.anAdministratorSTokenCanTRaiseOne, sent),
+      CALLS["PUT /caps"](CapsF.anAdministratorSFullTokenRaisesOne, sent),
+  },
+  anAdministratorSFineGrainedTokenCanTRaiseOne: {
+    f: CapsF.anAdministratorSFineGrainedTokenCanTRaiseOne,
+    call: (sent) =>
+      CALLS["PUT /caps"](
+        CapsF.anAdministratorSFineGrainedTokenCanTRaiseOne,
+        sent,
+      ),
   },
   aPersonCanTRaiseTheirOwn: {
     f: CapsF.aPersonCanTRaiseTheirOwn,

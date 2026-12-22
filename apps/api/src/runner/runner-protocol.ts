@@ -17,7 +17,8 @@
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
-//        a codespace's: {standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
@@ -32,7 +33,7 @@
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
 //        counted once by its number; or {agent, over: stream}: every report of that container's is answered
-//   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
+//   POST /api/runner/ended {cut?, failed?, crash?: {saved_at}, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
 //   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
@@ -41,7 +42,7 @@
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
 // seal. The header grants nothing: another account has no container for that agent. A person's own codespace is
 // the same with a claim for its person and its runner's id in CODESPACE_HEADER, at auth's POST
-// /codespaces/machine; the engine-only calls about an agent (`claude`, `secrets`, `claude-login`) refuse it. `claude`,
+// /codespaces/machine; its start's `secrets` are its person's, and the engine-only calls about an agent (`claude`, `claude-login`) refuse it. `claude`,
 // `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
 // engine, the second is the agent's spend, and the third starts the container again.
 //
@@ -78,6 +79,7 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
@@ -169,6 +171,12 @@ function containerOf(
         ref: { accountId: Number(owner) },
       }
     : undefined;
+}
+
+/** The person's own codespace an engine's claim is about, by its runner's id; null: an agent's container. */
+function codespaceOf(call: ProtocolCall): string | null {
+  const id = call.request.headers.get(CODESPACE_HEADER);
+  return id === "" ? null : id;
 }
 
 /** A credential that doesn't verify charges its address, as everywhere: past the limit, 429. */
@@ -391,6 +399,7 @@ async function secrets(call: ProtocolCall): Promise<Response> {
         env: call.env,
         directory: call.directory,
         ...container,
+        codespace: codespaceOf(call),
       }),
     );
     response.headers.set("Cache-Control", "no-store");
@@ -415,7 +424,12 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
   try {
     const response = answer(
       await SecretsOps.useSecret(
-        { env: call.env, directory: call.directory, ...container },
+        {
+          env: call.env,
+          directory: call.directory,
+          ...container,
+          codespace: codespaceOf(call),
+        },
         { secret },
       ),
     );
@@ -459,9 +473,9 @@ async function verify(call: ProtocolCall): Promise<Verified> {
   const container = containerOf(call, credential);
   if (container !== undefined) {
     try {
-      const codespace = call.request.headers.get(CODESPACE_HEADER);
+      const codespace = codespaceOf(call);
       const v =
-        codespace === null || codespace === ""
+        codespace === null
           ? await RunnerClient.verifyContainer(container.access, container.ref)
           : await CodespaceClient.verifyMachine(
               container.access,
@@ -707,6 +721,11 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         ? b["claude_signed_in"]
         : undefined,
     setup: machineSetupOf(b["setup"]),
+    // What was never pushed there, as it goes to sleep; null while it's up, or where it can't be read.
+    unpushed:
+      b["unpushed"] === undefined
+        ? undefined
+        : (machineUnpushedOf(b["unpushed"]) ?? null),
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
@@ -756,6 +775,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     codespace: {
       name: opened.name,
+      page: opened.page,
       login: opened.login,
       git: opened.git,
       repository:
@@ -1095,6 +1115,7 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
       ? {}
       : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
+    ...(out.held === undefined ? {} : { held: out.held }),
   });
 }
 
@@ -1123,9 +1144,18 @@ async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
       cut: str(b["cut"], 500),
       failed: b["failed"] === true,
       ...(ran === undefined ? {} : { ran }),
+      ...(b["crash"] === undefined
+        ? {}
+        : { crash: { savedAt: savedAtOf(b["crash"]) } }),
     },
   );
   return answer({});
+}
+
+/** When a crashed codespace's disk was last saved, ms; null: never. */
+function savedAtOf(crash: unknown): number | null {
+  const at: unknown = Reflect.get(Object(crash), "saved_at");
+  return typeof at === "number" ? at : null;
 }
 
 /** When a container ran, for its minutes: passed on as said, and checked where they're charged. */

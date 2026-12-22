@@ -7,8 +7,8 @@
 // live session is the agent's note box (program#379): what's written there reaches this session.
 // Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
 // stands now, its spend and its acts are there, and not said again for its current session.
-// Calls: sessionPage's 16 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 20. Words to it are 3 calls, then a redirect.
+// Calls: sessionPage's 17 at most, then its goal's repository 1 and its title 1, plus the shell's
+// two: 21. Words to it are 3 calls, then a redirect.
 import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import Confirm from "../../../../components/Confirm.astro";
@@ -21,14 +21,18 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
 import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
+import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
-import { didntStartWords, heldWords, neverTaken, overflowWords } from "../../../../lib/where";
-import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { didntStartWords, heldWords, neverTaken } from "@githost/lib/held-words";
+import { placeInCodespace } from "../../../../lib/machine-view";
+import { overflowWords } from "../../../../lib/where";
+import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
+import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
 import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
@@ -88,15 +92,20 @@ const waitingFor = read.session.queued ? {
   list: read.agent.ownerType === "Organization" ? orgAgentsPath(owner) : agentsPath(),
 } : null;
 const runner = read.runners.find((r) => r.id === s.runner)?.name ?? null;
+// The Claude app's way to it, while that's down.
+const linkIsDown = linkDown(s);
 // Just started, and waiting on its computer (the start's redirect says which): said with the computer's name, and how
-// full it is, while it hasn't begun.
+// full it is, while it hasn't begun. In a codespace of the viewer's, the header names it and says what to do there.
 const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
-  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended"
+  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended" && read.codespace === undefined
     ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
     : null;
 const isLive = s.state !== "ended";
+// What it changed and hasn't pushed, as its runner last saw it (githost#709): only where there's some.
+const unpushed = read.notPushed === null ? null : notPushedOf(read.notPushed.clones);
+const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept);
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).
 const isCurrent = isLive && read.renewedBy === null;
 // The agent's budget is the agent's: it shows on its live session only.
@@ -115,6 +124,9 @@ const off = offOf(s, read.runners);
 const offThere = asleepOff(s, off);
 // The agent's header says how this session stands: it's the one the agent is in.
 const inHeader = head.state.session === s.id;
+// Asked for and not begun: where it was sent says why it waits only a moment later, so the header is read again until
+// it begins. "Working" would otherwise stand over an agent that waits for its person (githost/program#474).
+const toBegin = inHeader && s.state === "starting";
 const newer = read.renewedBy ?? undefined;
 const older = read.older;
 // On somebody's own computer nothing renews a session (auth refuses it): its person started another conversation.
@@ -177,8 +189,9 @@ const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "de
 const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
-  <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin}>
+  <AgentHeader slot="header" {...head} tokens={null} level={2} />
+  {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {held !== null && <Flash title={`Asked ${runner ?? "its computer"} to start it.`} focus>{held.line}</Flash>}
@@ -216,7 +229,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
             : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {s.asleepWhy.until !== null
-              ? <>It starts again by itself <Time at={s.asleepWhy.until} />.</>
+              ? <>It goes on by itself where it left off, <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
               : "A comment, a message or an assignment starts it again."}</span>)}
           {latest !== undefined && <span>{asleep ? "Last" : "Latest"}, it {latest.verb} <a href={latest.href}>{latest.what}</a> <Time at={latest.at} />{latest.said !== undefined && <>: <q>{latest.said}</q></>}</span>}
@@ -232,10 +245,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         It's running, but nothing has taken its messages{s.unheardSince !== null ? <> since <Time at={s.unheardSince} /></> : null}, so it doesn't hear its goal or anyone writing to it. Its githost plugin is usually missing or has stopped. Restarting it ends this session, its work kept, and starts a fresh one from its record.{canAct && <> <a href={`${sessionsPath(name, { confirm: "renew" })}#renew`}>Restart…</a></>}
       </Flash>
     )}
-    {s.kept !== null && s.kept.length > 0 && (
+    {((s.kept !== null && s.kept.length > 0) || unpushedWhere !== null) && (
       <section class="ss-kept-box" aria-labelledby="kept-h">
         <h2 id="kept-h" class="ss-h">Its work</h2>
-        <ul class="ss-kept">
+        {unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
+          <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
+        )}
+        {s.kept !== null && s.kept.length > 0 && <ul class="ss-kept">
           {s.kept.map((k) => {
             const where = k.repository ?? (k.folder === "." ? "its folder" : k.folder);
             return (
@@ -250,7 +266,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
               </li>
             );
           })}
-        </ul>
+        </ul>}
       </section>
     )}
     <details class="ss-details">
@@ -261,8 +277,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
         {ranOnWords !== null && <><dt>Model</dt><dd>{ranOnWords.line}</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
-        {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
+        {(s.remoteControl || linkIsDown !== null) && <><dt>Remote Control</dt><dd>{linkIsDown !== null ? <span>{linkIsDown.why}, since <Time at={linkIsDown.since} /></span> : s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
+        <dt>{s.place === "codespace" ? "Ran on" : read.codespace !== undefined ? "Codespace" : "Computer"}</dt><dd>{read.codespace !== undefined ? <a href={isLive ? placeInCodespace(read.codespace.name, name) : ownCodespacePath(read.codespace.name)}>{read.codespace.displayName}</a> : s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>{byHandThere ? "Came after" : "Renewed from"}</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -306,6 +322,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     )}
   </div>
 </ProfileLayout>
+<script>
+  import { keepAsking } from "../../../../lib/live-ask";
+  const short = document.querySelector<HTMLElement>("[data-live-say]")?.dataset["liveSay"] ?? "It";
+  keepAsking(() => `${short} is now: ${document.getElementById("ah-state")?.textContent.trim() ?? ""}.`);
+</script>
 <style>
   .ss { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   /* The session's head: what it was for, then how it stands in one line. */

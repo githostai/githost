@@ -10,25 +10,19 @@ import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import { reposWith } from "@githost/rest/names";
 import {
   codespaceStanding,
   type CodespaceStanding,
   whyAsSentence,
 } from "../codespace-words";
+import { type HeldAgents, NOBODY_HELD } from "../held-agents";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 
 /** Codespaces a page lists. */
 export const CODESPACES_PAGE = 30;
-
-/** Work git said was on its disk alone, when it was last looked at; null: nobody has looked. */
-export interface Unpushed {
-  readonly commits: number;
-  readonly uncommitted: boolean;
-  readonly branch: string | null;
-  readonly at: number;
-}
 
 /** A codespace as its person's pages show it. */
 export interface OwnCodespace {
@@ -54,7 +48,10 @@ export interface OwnCodespace {
   readonly standingBy: boolean;
   /** How many agents have a place there now. */
   readonly agents: number;
-  readonly unpushed: Unpushed | null;
+  /** Those held since its person stopped it, waiting until they let them go on. */
+  readonly held: HeldAgents;
+  /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
+  readonly unpushed: MachineUnpushed | null;
   /**
    * Its machine has never said anything (no setup, no look at its work, no word on Claude's sign-in):
    * it never ran, so nothing is on its disk. Every report githostd makes says at least the sign-in.
@@ -66,6 +63,8 @@ export interface OwnCodespace {
    * unpushed work is saved (#474). Null while it lasts.
    */
   readonly accessEnded: number | null;
+  /** Stopped until its person starts it, since when and by which token's revoke; null: it isn't. */
+  readonly locked: Codespace.Lock | null;
   /** Once access ended, the branch its unpushed work was saved to on its repository, for its owners; null: not saved. */
   readonly savedAs: string | null;
   /** Saving that work failed, and githost keeps trying: the codespace is held meanwhile. */
@@ -147,7 +146,9 @@ async function shown(
         signedIn: c.signedIn,
         standingBy: c.standingBy,
         agents: c.agents,
+        held: c.held,
         accessEndedAt: accessEnded,
+        locked: c.locked,
       }),
       why: c.stateWhy === null ? null : whyAsSentence(c.stateWhy),
       signedIn: c.signedIn,
@@ -159,6 +160,7 @@ async function shown(
       expiresAt: c.expiresAt,
       standingBy: c.standingBy,
       agents: c.agents,
+      held: c.held ?? NOBODY_HELD,
       savedAs:
         c.savedAs === null ? null : c.savedAs.replace(/^refs\/heads\//, ""),
       saveFailed: c.save !== null && c.save.failed !== null,
@@ -166,18 +168,12 @@ async function shown(
       neverRan:
         c.setup === null &&
         c.git === null &&
+        c.unpushed === null &&
         c.signedIn === null &&
         !c.everSignedIn,
-      unpushed:
-        c.git === null
-          ? null
-          : {
-              commits: c.git.ahead,
-              uncommitted: c.git.uncommitted,
-              branch: c.git.ref,
-              at: c.git.at,
-            },
+      unpushed: c.unpushed,
       accessEnded,
+      locked: accessEnded === null ? c.locked : null,
     };
   });
 }
@@ -340,11 +336,16 @@ const chunks = (names: readonly string[]): readonly (readonly string[])[] => {
     : [all.slice(0, Codespace.MAX_AT_ONCE), all.slice(Codespace.MAX_AT_ONCE)];
 };
 
-/** Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20). */
+/**
+ * Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20).
+ * `letGo`: with `start` or `stand-by`, the agents their Stop holds there go on too. Otherwise those wait (program#474, 1570),
+ * so only a button that names them passes it.
+ */
 export function actOnOwn(
   s: Services,
   act: CodespaceAct,
   names: readonly string[],
+  letGo = false,
 ): Promise<number> {
   return s.withSeal(async (on) => {
     const at = await access(s, on);
@@ -358,8 +359,11 @@ export function actOnOwn(
               viewerRef(s),
               some,
               act === "stand-by",
+              letGo,
             )
-          : await CodespaceClient.act(at, viewerRef(s), act, some);
+          : act === "start" && letGo
+            ? await CodespaceClient.letGo(at, viewerRef(s), some)
+            : await CodespaceClient.act(at, viewerRef(s), act, some);
       done += each.filter((a) => a.done).length;
     }
     return done;

@@ -231,12 +231,14 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
   "sign-in": "sign in to Claude in",
   runner: "run githost-runner in",
   offline: "start",
+  stopped: "start",
 };
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>
   w.held !== undefined
     ? name(w.agent) +
-      " can't start until you " +
+      (w.held.reason === "stopped" ? " can't go on" : " can't start") +
+      " until you " +
       (HELD_WORDS[w.held.reason] ?? "look at") +
       " " +
       w.held.machine +

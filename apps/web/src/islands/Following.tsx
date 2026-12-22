@@ -6,12 +6,13 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from "react";
-import { machineUrl, type Whose } from "../lib/machine-view";
+import { isOwn, machineUrl, shutFor, type Whose } from "../lib/machine-view";
 import {
   Follower,
   type Command,
@@ -20,7 +21,9 @@ import {
   type Said,
 } from "../lib/workspace/follow";
 import { Pace, type Sight } from "../lib/workspace/pace";
+import { safeMarkdown } from "../lib/workspace/safe-markdown";
 import { placeOf, travel } from "../lib/workspace/travel";
+import { WriteToIt } from "./workspace/WriteToIt.tsx";
 import type { AgentRun } from "./MachineShell.tsx";
 import type { Beside, WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -84,12 +87,15 @@ export interface Following {
 export function useFollowing({
   whose,
   short,
+  to,
   mark,
   workspace,
   root,
 }: {
   whose: Whose;
   short: string;
+  /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
+  to: string | undefined;
   mark: ReactNode;
   workspace: RefObject<WorkspaceHandle | null>;
   root: RefObject<HTMLElement | null>;
@@ -207,12 +213,7 @@ export function useFollowing({
     const hear = (message: unknown): void => {
       const heard = follower.hear(message);
       if (heard.away !== undefined) {
-        // Nobody at work is how a person's own codespace mostly is, so that's nothing to say there.
-        setDoing(
-          whose.agent === undefined
-            ? { kind: "idle" }
-            : { kind: "away", why: heard.away },
-        );
+        setDoing({ kind: "away", why: heard.away });
         return;
       }
       if (heard.folder !== undefined) setFolder(heard.folder);
@@ -277,8 +278,19 @@ export function useFollowing({
       if (heard.sights.length > 0) step();
     };
 
+    // A person's own files have nobody to follow: an agent there works in a folder of its own (`as`), whose paths
+    // aren't these.
+    if (isOwn(whose)) return;
+
     const connect = (): void => {
-      const url = new URL(machineUrl(whose, "follow"), window.location.href);
+      const url = new URL(
+        machineUrl(
+          whose,
+          "follow",
+          whose.as === undefined ? {} : { session: whose.as },
+        ),
+        window.location.href,
+      );
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const s = new WebSocket(url);
       socket = s;
@@ -288,9 +300,10 @@ export function useFollowing({
       s.addEventListener("message", (e: MessageEvent<unknown>) => {
         if (typeof e.data === "string") hear(JSON.parse(e.data));
       });
-      s.addEventListener("close", () => {
+      s.addEventListener("close", (e) => {
         if (closed || socket !== s || document.visibilityState === "hidden")
           return;
+        if (shutFor(e) !== undefined) return;
         timer = window.setTimeout(
           connect,
           Math.min(30_000, 1000 * 2 ** tries++),
@@ -342,6 +355,16 @@ export function useFollowing({
           {firstSentence(latest.text)}
         </button>
       )}
+      {latest === undefined && to !== undefined && (
+        <button
+          type="button"
+          className="btn btn-sm fl-write"
+          aria-expanded={talk}
+          onClick={() => setTalk((t) => !t)}
+        >
+          Write to {short}
+        </button>
+      )}
       {/* Only once it's been seen at work: before that there's nobody to follow (a person's own codespace). */}
       {!following && face !== undefined && (
         <button
@@ -379,11 +402,12 @@ export function useFollowing({
             ),
           },
     following,
-    // Nothing said yet takes no room: an empty column beside the files reads as something missing.
+    // With nothing said and nobody to write to it takes no room: an empty column reads as something missing.
     words:
-      said.length === 0 ? undefined : (
+      said.length === 0 && to === undefined ? undefined : (
         <WordsSaid
           said={said}
+          to={to}
           short={short}
           open={talk}
           onClose={() => setTalk(false)}
@@ -511,21 +535,32 @@ function RunPanel({
 /** What it said and what was written to it, newest last, beside its files. */
 function WordsSaid({
   said,
+  to,
   short,
   open,
   onClose,
 }: {
   said: readonly Said[];
+  /** The agent, `owner/name`, where the reader can write to it from here. */
+  to: string | undefined;
   short: string;
   /** Over the view, on a phone. */
   open: boolean;
   onClose: () => void;
 }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
+  /** Sent from here and not yet heard: one asleep hears it once it's up, and it's shown as said then. */
+  const [sent, setSent] = useState<
+    readonly { readonly text: string; readonly words: string }[]
+  >([]);
+  const waiting = sent.filter(
+    (m) =>
+      !said.some((w) => w.by !== "agent" && w.text.trim() === m.text.trim()),
+  );
   useLayoutEffect(() => {
     const el = list.current;
     if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [said]);
+  }, [said, sent]);
   return (
     <aside
       className={open ? "fw open" : "fw"}
@@ -540,17 +575,55 @@ function WordsSaid({
             <p className="fw-who">
               {w.by === "agent" ? short : `Written to ${short}`}
             </p>
-            <p className="fw-t">{w.text.trim()}</p>
+            {w.by === "agent" ? (
+              <Its text={w.text} />
+            ) : (
+              <p className="fw-t">{w.text.trim()}</p>
+            )}
           </li>
         ))}
+        {waiting.map((m, i) => (
+          <li key={`sent-${String(i)}`} className="fw-to">
+            <p className="fw-t">{m.text.trim()}</p>
+            <p className="fw-who" role="status">
+              {m.words}
+            </p>
+          </li>
+        ))}
+        {said.length === 0 && waiting.length === 0 && (
+          <li className="fw-who">
+            What {short} says while you're here shows here.
+          </li>
+        )}
       </ol>
+      {to !== undefined && (
+        <WriteToIt
+          to={to}
+          short={short}
+          onSent={(text, words) => setSent((had) => [...had, { text, words }])}
+        />
+      )}
     </aside>
   );
 }
 
-/** The first sentence of what it said, for one line. */
+/** An agent's words, drawn as the Markdown they are. */
+function Its({ text }: { text: string }): ReactNode {
+  const html = useMemo(() => safeMarkdown(text), [text]);
+  return (
+    <div
+      className="markdown notes fw-md"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/** The first sentence of what it said, for one line, without Markdown's marks. */
 function firstSentence(text: string): string {
-  const one = text.trim().split("\n")[0] ?? "";
+  const one = (text.trim().split("\n")[0] ?? "")
+    .replace(/^#+\s+/, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "");
   const end = one.search(/[.!?](\s|$)/);
   return end > 0 ? one.slice(0, end + 1) : one;
 }

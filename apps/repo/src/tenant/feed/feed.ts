@@ -5,6 +5,7 @@
 
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
+import type * as Listing from "../listing/listing.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import type * as Status from "../status/status.ts";
@@ -79,7 +80,7 @@ const NO_SIG = "none";
 const MAX_PULL_SCAN = 2000;
 
 interface PullAnswer {
-  readonly repos?: readonly Directory.RepoEntry[] | undefined;
+  readonly repos?: readonly Directory.OwnedEntry[] | undefined;
   readonly reviews?: readonly Reviews.Listed[] | undefined;
   /** Reviews and search: the matches, when the narrowing asked to count and this was a first page. */
   readonly total?: Reviews.Total | undefined;
@@ -138,8 +139,7 @@ interface AgentStats {
    */
   readonly repos: number;
   /**
-   * Its newest session moment, as its Account delivered it: at work, waiting until a time, failed
-   * (with the runner's or Claude Code's words) or ended. Null when none is known, and for a reader who
+   * Its run as its Account last told it: its state, and the cause where it isn't working. Null when none is known, and for a reader who
    * doesn't read its statuses.
    */
   readonly now: Status.AgentNow | null;
@@ -171,6 +171,11 @@ interface AgentsNowAnswer {
      * once (its listing's run and machine, as `waitsForPlace` reads them for the lists and REST).
      */
     readonly waitsForPlace: boolean;
+    /**
+     * Whom it can't go on without, as its listing keeps it; null when nobody, or a start held on somebody
+     * else's machine, which is theirs alone to hear.
+     */
+    readonly asks: Listing.Asks | null;
   }[];
   readonly refused: readonly number[];
 }

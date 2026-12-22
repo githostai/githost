@@ -457,6 +457,31 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       for (const found of rows) for (const r of found) out.set(r.asked, r.id);
       return out;
     },
+    async kin(repoId, parentId, ids, names) {
+      const [own, named, moved, parent] = await DirectoryRead.batch(r, [
+        DirectoryRead.accountsByIdsQuery(ids),
+        DirectoryRead.accountsByLoginsQuery(names),
+        DirectoryRead.movedFromQuery(
+          parentId === null ? [repoId] : [repoId, parentId],
+        ),
+        DirectoryRead.restorableReposByIdsQuery(
+          parentId === null ? [] : [parentId],
+        ),
+      ]);
+      const out = new Map<string, number>();
+      for (const a of own) out.set(a.login.toLowerCase(), a.id);
+      for (const a of named) out.set(a.asked, a.id);
+      return {
+        ids: out,
+        movedFrom: moved
+          .filter((m) => m.repoId === repoId)
+          .map((m) => m.ownerId),
+        parentOwners: [
+          ...parent.map((p) => p.owner_id),
+          ...moved.filter((m) => m.repoId !== repoId).map((m) => m.ownerId),
+        ],
+      };
+    },
     async logins(ids) {
       const named = await DirectoryRead.namedByIds(r, ids);
       const out = new Map<number, string>();
@@ -755,6 +780,9 @@ function planPort(env: Env): PlanPort.Port {
     },
     async step(input) {
       return PlanClient.step(await access(), input);
+    },
+    async called(input) {
+      return PlanClient.called(await access(), input);
     },
   };
 }
@@ -1058,11 +1086,11 @@ function crossRefsPort(env: Env, r: Reads): CrossRefsPort.Port {
  * project-facts). 404, the Project or its item gone, is the end of that membership.
  */
 function projectFactsPort(env: Env): ProjectFactsPort.Port {
-  const put = async <T>(
+  const put = async (
     projectId: number,
     path: string,
-    told: ProjectFactsPort.Told,
-  ): Promise<T | "gone"> => {
+    told: ProjectFactsPort.Told | Projects.DeletedTold,
+  ): Promise<Response | "gone"> => {
     const token = await mintRepoSeal(env.SERVICE_KEYS, {
       sub: { kind: "service", purpose: "project-facts", anonymous: true },
       rid: crypto.randomUUID(),
@@ -1083,13 +1111,21 @@ function projectFactsPort(env: Env): ProjectFactsPort.Port {
       return "gone";
     }
     if (!res.ok) throw await fromHttpErrorResponse(res);
-    return res.json<T>();
+    return res;
   };
   return {
-    tell: (projectId, told) =>
-      put<Projects.FactsAnswer>(projectId, "/items/facts", told),
-    offer: (projectId, told) =>
-      put<Projects.OfferAnswer>(projectId, "/items/offer", told),
+    tell: async (projectId, told) => {
+      const res = await put(projectId, "/items/facts", told);
+      return res === "gone" ? res : res.json<Projects.FactsAnswer>();
+    },
+    deleted: async (projectId, told) =>
+      (await put(projectId, "/items/deleted", told)) === "gone"
+        ? "gone"
+        : "told",
+    offer: async (projectId, told) => {
+      const res = await put(projectId, "/items/offer", told);
+      return res === "gone" ? res : res.json<Projects.OfferAnswer>();
+    },
   };
 }
 

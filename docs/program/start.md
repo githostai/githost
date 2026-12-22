@@ -10,8 +10,10 @@ Open [Start a program](https://githost.ai/new/program), from the **+** menu. Say
 person. Who it's for and what must not go wrong help most. Everything else on the page has an answer already, and you can change any
 of it.
 
-You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, tells you the most it can
-cost, and gives you a link to this page with everything filled in. Nothing is made until you press **Start** here.
+You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, and tells you what it would
+make, the most it can cost, and whether that's on your Claude plan or billed to an API key. Say "go ahead" and it starts, on githost.
+Or open the link it gives you: this page, with everything filled in, where you can change any of it and press **Start**. Nothing is
+made until you do one or the other. In a repository you have, or before githost has a Claude credential of yours, it starts here.
 
 Before you press **Start**, the page lists what it will make:
 
@@ -34,16 +36,19 @@ The lead needs somewhere to run, with Claude to run on. The page offers what you
   ([which credential an agent uses](../using/agents.md#which-claude-credential-an-agent-uses)). Nothing of yours has to stay on.
 - **On a computer of yours:** [set it up](../using/agents.md#set-up-a-computer-to-run-agents), and agents use the Claude Code
   signed in there.
+- **In your codespaces:** any of your own where you've let agents work, with the Claude signed in there.
 
-If you have neither yet, the page says so and takes you to set one up. What you wrote is there when you come back.
+If it has nowhere to run yet, the page says what's missing and takes you to set it up. Nothing is made until that's done, and what
+you wrote is there when you come back.
 
 ## The first minutes
 
 You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
 
-If something fails partway, the page says what's made and why it stopped. Press **Start** again (or **Go on**, once you're on the
-program's page) and it goes on from there. Nothing is made twice.
+Once you've pressed **Start** you can close the page: everything is made without it. If githost can't make something, such as a lead
+whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
+nothing is made twice.
 
 ## Make it yours
 

@@ -55,7 +55,6 @@ const start = {
     modelFrom: null,
     effortFrom: null,
     ran: null,
-    failed: null,
     goalSetAt: 0,
     goalSetBy: ACCOUNTS.person,
     goalVersion: 0,
@@ -160,7 +159,6 @@ const sessionById = {
     modelFrom: null,
     effortFrom: null,
     ran: null,
-    failed: null,
     goalSetAt: 0,
     goalSetBy: ACCOUNTS.person,
     goalVersion: 0,
@@ -346,6 +344,29 @@ const back = {
   answer: null,
   match: [],
 } satisfies Fixture<Inbound.RunnerBackMessage, null>;
+
+const claudeSaved = {
+  name: "the session-moved consumer tells an agent its person saved a Claude secret",
+  method: "POST",
+  route: "/session/claude-saved",
+  path: "/session/claude-saved",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "claude/saved",
+    agentId: ACCOUNTS.agent,
+    by: { id: ACCOUNTS.person, login: "mona" },
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.ClaudeSavedMessage, null>;
 
 const removeStranger = {
   name: "a stranger can't remove an agent's folder",
@@ -1039,6 +1060,8 @@ const reach = {
     creatorId: ACCOUNTS.person,
     chain: [ACCOUNTS.person],
     session: null,
+    halted: false,
+    held: null,
     exhausted: false,
     manage: true,
     sees: true,
@@ -1067,6 +1090,8 @@ const reachStranger = {
     creatorId: ACCOUNTS.person,
     chain: [ACCOUNTS.person],
     session: null,
+    halted: false,
+    held: null,
     exhausted: false,
     manage: false,
     sees: false,
@@ -1118,6 +1143,7 @@ const SESSION_FIXTURES = {
   machine,
   removed,
   back,
+  claudeSaved,
   removeStranger,
   wakeCheck,
   mod,

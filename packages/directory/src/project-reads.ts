@@ -259,6 +259,33 @@ export interface ListQuery {
   readonly after: number | undefined;
 }
 
+const IS = /(^|\s)is:(open|closed|public|private|template)(?=\s|$)/gi;
+
+/**
+ * A search of Projects as GitHub's `projectsV2(query:)`, REST's `q` and the web's box write it:
+ * `is:open` or `is:closed`, `is:public` or `is:private`, `is:template`, and words for the title. A
+ * later qualifier of a kind wins over an earlier one.
+ */
+export function listSearchOf(
+  text: string,
+): Pick<ListQuery, "query" | "closed" | "visibility" | "template"> {
+  let closed: boolean | undefined;
+  let visibility: "public" | "private" | undefined;
+  let template = false;
+  for (const m of text.matchAll(IS)) {
+    const is = (m[2] ?? "").toLowerCase();
+    if (is === "public" || is === "private") visibility = is;
+    else if (is === "template") template = true;
+    else closed = is === "closed";
+  }
+  return {
+    query: text.replace(IS, " ").replace(/\s+/g, " ").trim(),
+    closed,
+    visibility,
+    template,
+  };
+}
+
 export interface ListPage {
   readonly projects: readonly DirectoryProject[];
   /** How many the query matches, open and closed, of those the caller may see. */

@@ -4,25 +4,35 @@
  * knows of it: what sets it off, whom it starts and what that spent, and how its last run went. A mod on a
  * schedule has when it next runs at the side, in the reader's own zone.
  *
- * @example <ModRow mod={m} allRuns={true} file="/acme/web/blob?ref=main&path=…" />
+ * @example <ModRow mod={m} repo="acme/web" allRuns={true} file="/acme/web/blob?ref=main&path=…" />
  */
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
-import { currentZone } from "../../lib/format";
+import { currentZone, issuePath, pullPath, releasePath } from "../../lib/format";
 import type { Mod } from "../../lib/repo/mods-words";
 import { dollars } from "../../lib/spend/spent";
 
 interface Props {
   mod: Mod;
+  /** owner/name. */
+  repo: string;
   /** Every run the repository keeps was read: one without a run hasn't run yet. */
   allRuns: boolean;
   /** register.ts, on the default branch. */
   file: string;
 }
-const { mod: m, allRuns, file } = Astro.props;
+const { mod: m, repo, allRuns, file } = Astro.props;
 const now = Date.now();
 const whom = m.starts !== null && "agent" in m.starts ? m.starts.agent : "an agent";
+const on = m.failed?.on ?? null;
+/** What the run that failed was about, where that has a page. */
+const about =
+  on === null ? null
+  : on.type === "issue" && /^\d+$/.test(on.id) ? { text: `#${on.id}`, href: issuePath(repo, on.id) }
+  : on.type === "pull_request" ? { text: `#${on.id}`, href: pullPath(repo, on.id) }
+  : on.type === "release" && on.id !== "" ? { text: on.id, href: releasePath(repo, on.id) }
+  : null;
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
 <li class="mod" id={m.name}>
@@ -33,11 +43,13 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       <span>{first(m.when)}</span>
       {m.kind === "push" && <span>can refuse it</span>}
       {m.calls && <span>calls this repository's API</span>}
+      {m.outside && <span>calls addresses outside githost</span>}
       {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}
       {m.spent !== null && m.spent.agents > 0 && <span>{dollars(m.spent.weekMicroUsd)} this week{m.spent.withheld && ", of what you can see"}</span>}
       {m.last === null ? allRuns && <span>hasn't run yet</span> : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word} <Time at={m.last.at} /></span>}
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
+    {m.failed !== null && <p class="mod-why"><Icon name="alert" /> <span>Failed <Time at={m.failed.at} />{about !== null && <> on <a href={about.href}>{about.text}</a></>}{m.failed.why !== null && `: ${m.failed.why.replace(/\.$/, "")}`}.{m.failed.wellSince && " Its runs since went well, or had nothing to do."}</span></p>}
     {m.stopped !== null && <p class="mod-why"><Icon name="alert" /> <span>Stopped partway <Time at={m.stopped.at} />. It may have done some of its work, and githost won't run it again.</span></p>}
     {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>It won't start {whom}: {m.wontStart}</span></p>}
   </div>

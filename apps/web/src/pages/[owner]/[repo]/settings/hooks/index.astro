@@ -1,0 +1,25 @@
+---
+// Repository settings, Webhooks (githost#722): where githost sends this repository's events, and how each
+// address last answered, as GitHub's Settings › Webhooks. Its administrators see it (lib/can.ts
+// "hooks:admin"); its mods, which hear the same events, are on the Mods page, and this says so.
+import { HttpError } from "@githost/lib/http-error";
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import HooksList from "../../../../../components/hooks/HooksList.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { repoParam } from "../../../../../lib/format";
+import { repoPage } from "../../../../../lib/repo/page";
+import { hooksList, repoHooks } from "../../../../../lib/repo/webhooks";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const of = repoHooks(Astro.locals.services, found);
+// Repo has the last word: an admin's grant or token without webhooks is answered 404, as if there were none.
+const hooks = !viewerCan(found.detail, "hooks:admin") ? undefined : await hooksList(of).catch((e: unknown) => {
+  if (e instanceof HttpError && e.status === 404) return undefined;
+  throw e;
+});
+if (hooks === undefined) Astro.response.status = 403;
+---
+<HooksFrame title="Webhooks" found={found} shut={hooks === undefined}>
+  {hooks !== undefined && <HooksList of={of} hooks={hooks} />}
+</HooksFrame>

@@ -20,7 +20,7 @@ import RecentlyDeleted from "../../../components/collab/RecentlyDeleted.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
-import { historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
+import { dueDay, historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
 import { flash, load, loadFound } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -136,7 +136,7 @@ const today = Date.now();
           {form.error !== undefined && <Flash variant="danger" title="Not saved." focus>{form.error}</Flash>}
           {form.number !== undefined && <input type="hidden" name="number" value={String(form.number)} />}
           <div class="field"><label for="ms-title">Title</label><input type="text" id="ms-title" name="title" required maxlength="200" value={form.title} autocomplete="off" /></div>
-          <div class="field"><label for="ms-due">Due date <span class="hint">(optional)</span></label><input id="ms-due" name="due" type="date" value={form.due} class="ms-due" /></div>
+          <div class="field"><label for="ms-due">Due date <span class="hint">(optional)</span></label><input id="ms-due" name="due" type="date" value={form.due} class="input ms-due" /></div>
           <div class="field"><label for="ms-desc">Description <span class="hint">(optional)</span></label><textarea id="ms-desc" name="description" rows="5">{form.description}</textarea></div>
         </div>
         <div class="set-foot">
@@ -171,15 +171,15 @@ const today = Date.now();
                       <p class="ms-when">
                         {m.state === "closed" && m.closedAt !== null ? <span><Icon name="check" /> Closed <Time at={m.closedAt} /></span>
                           : m.dueOn === null ? <span>No due date</span>
-                          : late ? <span class="ms-late"><Icon name="alert" /> Was due <Time at={m.dueOn} /></span>
-                          : <span><Icon name="calendar" /> Due by <Time at={m.dueOn} format="date" /></span>}
+                          : late ? <span class="ms-late"><Icon name="alert" /> Was due {dueDay(m.dueOn)}</span>
+                          : <span><Icon name="calendar" /> Due by {dueDay(m.dueOn)}</span>}
                         <span>Updated <Time at={m.updatedAt} /></span>
                       </p>
                       {m.description !== null && m.description !== "" && <p class="ms-desc">{m.description}</p>}
                     </div>
                     <div class="ms-side">
                       <div class="ms-bar" role="img" aria-label={`${done}% complete`}><span style={`--done:${done}%`}></span></div>
-                      <p class="ms-counts"><strong>{done}%</strong> complete <span>{m.openIssues} open</span> <span>{m.closedIssues} closed</span></p>
+                      <p class="ms-counts"><strong>{done}% complete</strong> <span>{m.openIssues} open</span> <span>{m.closedIssues} closed</span></p>
                       <p class="ms-counts"><a href={repoIssuesPath(name, inIt)}>Issues</a> <a href={repoSearchPath(name, qualifier("milestone", m.title), "pulls")}>Pull requests</a></p>
                       {may && confirming !== m.number && (
                         <form method="post" action={at()} class="ms-actions">
@@ -192,10 +192,10 @@ const today = Date.now();
                       )}
                     </div>
                     {confirming === m.number && (
-                      <Confirm id="delete" title={`Delete ${m.title}?`} action={at()} value="delete" confirm={`Delete ${m.title}`} cancel={at()}>
+                      <div class="ms-ask"><Confirm id="delete" title={`Delete ${m.title}?`} action={at()} value="delete" confirm={`Delete ${m.title}`} cancel={at()}>
                         {total === 0 ? "Nothing is in it." : total === 1 ? "The issue or pull request in it stays, with no milestone." : `The ${total} issues and pull requests in it stay, with no milestone.`} Someone with triage can bring it back, with what was in it, for 90 days.
                         <Fragment slot="fields"><input type="hidden" name="number" value={String(m.number)} /><input type="hidden" name="said" value={m.title} /></Fragment>
-                      </Confirm>
+                      </Confirm></div>
                     )}
                   </li>
                 );
@@ -227,5 +227,5 @@ const today = Date.now();
   .ms-counts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); font-size: var(--text-sm); color: var(--fg-muted); }
   .ms-counts a { color: var(--fg-muted); }
   .ms-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
-  .ms-row :global(.confirm) { flex-basis: 100%; } /* global: Confirm's own box, which takes the row's whole width */
+  .ms-ask { flex-basis: 100%; }
 </style>

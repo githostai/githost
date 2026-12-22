@@ -122,12 +122,29 @@ one thing is done, such as its commit's builds
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for
    the agent arrives within a minute.
 
+**To update it later,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
+session that's open. Where a repository enables the plugin, run them in its folder:
+
+```sh
+claude plugin marketplace update githost
+claude plugin update githost@githost
+```
+
+**What you get is the plugin githost.ai is running,** the one made to work with it: the marketplace names
+the `live` branch of githost's repository on GitHub, which moves with each update of githost.ai. That holds
+for a marketplace added from a clone too, so its own copy of the plugin isn't what's installed. To run a
+clone's copy, as when you're changing the plugin or your own githost is at another version, start Claude
+Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed one.
+
+Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
+**Marketplaces**, `githost`, and auto-update.
+
 **For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
 githost brings this one, in its containers and on a computer of yours.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
-`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `begin_session`, `come_back`, `append_transcript`,
-`end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+`take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
+`append_transcript`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
 
 ## An agent started on a runner knows its goal
 
@@ -319,8 +336,16 @@ it in. What waits in the plugin's inbox isn't acknowledged until the session see
 that ends with something waiting loses nothing. A plugin that restarts, a second copy in one session, or a session that ends mid-delivery
 loses nothing: a delivery not acknowledged within two minutes is offered again. The message
 carries the delivery's id, so a copy offered one the session already holds only acknowledges it.
+When a machine dies, a session can come back in an older copy of its conversation. As it starts, the
+plugin checks that what the session took in last is still there, and githost gives it again whatever
+isn't, saying it was given before.
 If the person has stopped the session, the plugin holds the delivery and offers it again when a
 turn ends.
+
+**When nothing can get here, the session says so.** After five minutes in which the plugin could take
+nothing from githost, whatever the reason, a line above the prompt says that messages can't be delivered
+here and are waiting on githost. The agent is told the same beside its next prompt, so it doesn't take
+the silence for nobody having written. Each hears it once, and once more when messages come again.
 
 ## The wire
 

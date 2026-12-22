@@ -42,11 +42,29 @@ interface RepoEntry {
   /** How many of its pull requests are open. */
   readonly openPulls: number;
   /**
+   * Whether it's archived, and whether its wiki and its issues are on, as its owner's Tenant says
+   * (OwnedEntry). A search's public repositories come from the public facts, which don't, so they
+   * leave these out.
+   */
+  readonly archived?: boolean | undefined;
+  readonly hasWiki?: boolean | undefined;
+  readonly hasIssues?: boolean | undefined;
+  /**
    * The reader's role by the one rule: the lowest over the principal and each link of its chain,
    * before an agent's grant narrows what it may do. Null for a service reading every repository,
    * and for a signed-out reader.
    */
   readonly role: Reach.Role | null;
+}
+
+/** A repository as its owner's Tenant reads it; a search's, from the public facts, says less. */
+interface OwnedEntry extends RepoEntry {
+  /** Whether it's archived: read-only to everyone, so nothing in it waits on anyone. */
+  readonly archived: boolean;
+  /** Whether its wiki is on. */
+  readonly hasWiki: boolean;
+  /** Whether its issues are on. */
+  readonly hasIssues: boolean;
 }
 
 /**
@@ -108,7 +126,7 @@ interface ListReposQuery {
 }
 
 interface ListReposAnswer {
-  readonly repos: readonly RepoEntry[];
+  readonly repos: readonly OwnedEntry[];
   /** The cursor for the next page; null at the end. */
   readonly next: string | null;
   /**
@@ -136,11 +154,7 @@ interface ByNameBody {
 }
 
 /** A repository read by name. */
-interface NamedEntry extends RepoEntry {
-  /** Whether it's archived: read-only to everyone, so nothing in it waits on anyone. */
-  readonly archived: boolean;
-  /** Whether its wiki is on. */
-  readonly hasWiki: boolean;
+interface NamedEntry extends OwnedEntry {
   /**
    * Whether its default branch passes its checks, as its Repo last said. Null: not known yet, which
    * isn't "no checks" (`state: "none"`). Absent: the reader's token or grant may not read its
@@ -204,7 +218,7 @@ interface SearchTotal {
 const MAX_SEARCH_COUNT = 1000;
 
 interface SearchAnswer {
-  readonly repos: readonly RepoEntry[];
+  readonly repos: readonly OwnedEntry[];
   readonly cursor: string | null;
   /** The matches, when the narrowing asked to count and this was a first page. */
   readonly total?: SearchTotal | undefined;
@@ -226,6 +240,7 @@ export type {
   Visibility,
   AccountKind,
   RepoEntry,
+  OwnedEntry,
   LastPush,
   AccountEntry,
   ListReposQuery,

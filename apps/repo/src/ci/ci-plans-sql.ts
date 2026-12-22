@@ -118,6 +118,50 @@ function selectRun(sql: SqlStorage, runId: number): Plans.Run | undefined {
       };
 }
 
+/** The reusable workflows the run calls, in place of its last attempt's. */
+function putCalls(
+  sql: SqlStorage,
+  runId: number,
+  files: readonly Plan.CallFile[],
+): void {
+  sql.exec("DELETE FROM ci_plan_calls WHERE run_id = ?", runId);
+  for (const f of files)
+    sql.exec(
+      "INSERT INTO ci_plan_calls (run_id, path, source, why) VALUES (?, ?, ?, ?)",
+      runId,
+      f.path,
+      "why" in f ? "" : f.content,
+      "why" in f ? f.why : null,
+    );
+}
+
+function selectCalls(sql: SqlStorage, runId: number): Plan.CallFile[] {
+  return sql
+    .exec<{ path: string; content: string; why: string | null }>(
+      "SELECT path, source AS content, why FROM ci_plan_calls WHERE run_id = ? ORDER BY path",
+      runId,
+    )
+    .toArray()
+    .map(({ path, content, why }) =>
+      why === null ? { path, content } : { path, why },
+    );
+}
+
+/** One called file's source; undefined once the run is over. */
+function selectCall(
+  sql: SqlStorage,
+  runId: number,
+  path: string,
+): string | undefined {
+  return sql
+    .exec<{ source: string }>(
+      "SELECT source FROM ci_plan_calls WHERE run_id = ? AND path = ?",
+      runId,
+      path,
+    )
+    .toArray()[0]?.source;
+}
+
 /** Its concurrency group let it go, or it was cancelled: its steps go on. */
 function releaseRun(sql: SqlStorage, runId: number): void {
   sql.exec("UPDATE ci_plans SET held = 0 WHERE run_id = ?", runId);
@@ -145,6 +189,7 @@ function clearTries(sql: SqlStorage, runId: number): void {
 /** The run is over: its plan goes, and all of its jobs' but what a partial re-run needs. */
 function dropRun(sql: SqlStorage, runId: number): void {
   sql.exec("DELETE FROM ci_plans WHERE run_id = ?", runId);
+  sql.exec("DELETE FROM ci_plan_calls WHERE run_id = ?", runId);
   sql.exec(
     "UPDATE ci_job_plans SET needs = '{}', secrets = '[]' WHERE run_id = ? AND needs != '{}'",
     runId,
@@ -176,21 +221,24 @@ type JobRow = {
   readonly computerAsks: string | null;
   readonly computerId: string | null;
   readonly computerName: string | null;
+  readonly call: string | null;
 };
 
 const JOB_COLUMNS =
   "job_id AS jobId, run_id AS runId, file_id AS fileId, matrix, strategy, late, phase, needs, secrets, " +
   "continues, outputs, placed_at AS placedAt, sent_at AS sentAt, next_at AS nextAt, seen_at AS seenAt, " +
   "cancel_at AS cancelAt, tries, error, instance, computer_asks AS computerAsks, computer_id AS computerId, " +
-  "computer_name AS computerName";
+  "computer_name AS computerName, call";
 
 const fromJobRow = ({
   computerAsks,
   computerId,
   computerName,
+  call,
   ...r
 }: JobRow): Plans.Job => ({
   ...r,
+  call: call === null ? undefined : (JSON.parse(call) as Plan.Call),
   computerAsks:
     computerAsks === null
       ? undefined
@@ -212,8 +260,8 @@ const fromJobRow = ({
 /** A job's plan; a late job's own row is put again as the first of the jobs that take its place. */
 function putJob(sql: SqlStorage, j: Plans.JobDef): void {
   sql.exec(
-    "INSERT OR REPLACE INTO ci_job_plans (job_id, run_id, file_id, matrix, strategy, late, phase, continues, outputs) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO ci_job_plans (job_id, run_id, file_id, matrix, strategy, late, phase, continues, outputs, call) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     j.jobId,
     j.runId,
     j.fileId,
@@ -223,6 +271,7 @@ function putJob(sql: SqlStorage, j: Plans.JobDef): void {
     j.phase,
     j.continues ? 1 : 0,
     JSON.stringify(j.outputs),
+    j.call === undefined ? null : JSON.stringify(j.call),
   );
 }
 
@@ -632,6 +681,9 @@ function selectNext(sql: SqlStorage): {
 
 export type { StepMessage, PumpMessage, Trouble, Limits };
 export {
+  putCalls,
+  selectCall,
+  selectCalls,
   toldToStop,
   SEEN_EVERY_MS,
   armPump,

@@ -26,6 +26,7 @@ import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Dispatch from "./ci-dispatch.ts";
 import type * as Plan from "@githost/engine/plan";
+import * as CiCalledOps from "./ci-called-ops.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiConcurrencyOps from "./ci-concurrency-ops.ts";
 import * as CiDefaultSql from "./ci-default-sql.ts";
@@ -42,6 +43,7 @@ import * as CiSql from "./ci-sql.ts";
 import { writesHere } from "./ci-stop-ops.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 
 /**
@@ -49,7 +51,8 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
  * pull's GitHub body named (eventBodyOf) and a planning call; for a fork's pull, whether its author
  * writes here, the loan of its head's packs and whom its held run tells, and for any other, the
  * default branch's files to compare its own with (ownFiles) and, where a file names `vars`, the
- * organization's; with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room
+ * organization's; for one that calls other repositories' workflows, whose they are and the files
+ * (CiCalledOps.read); with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room
  * for a webhook's send beside them; a full batch arms the next step at once.
  */
 const DISPATCH_BATCH = 2;
@@ -65,7 +68,7 @@ const FAILED_RUN_ITEMS = 5;
 /** The most a step registers, in jobs: a dispatch's, and every one of its 100 files a run of its own. */
 const DISPATCH_ITEMS = DISPATCH_BATCH * (STEP_JOBS + FAILED_RUN_ITEMS * 100);
 /** The most subrequests a ci/dispatch step makes. */
-const DISPATCH_COST = 1 + DISPATCH_BATCH * 7;
+const DISPATCH_COST = 1 + DISPATCH_BATCH * (7 + CiCalledOps.READ_COST);
 /** A dispatch nothing could plan for this long fails. */
 const DISPATCH_HORIZON_MS = 6 * 3600_000;
 /** What's shown when a commit's workflow files are past what the engine reads. */
@@ -84,7 +87,7 @@ const OID = /^[0-9a-f]{40}$/;
 function pullActionOf(event: Events.Def): string | undefined {
   if (event.subject.kind !== "pull") return undefined;
   return (
-    WebhooksOps.githubEvents(event).find((w) => w.event === "pull_request")
+    WebhooksEvents.githubEvents(event).find((w) => w.event === "pull_request")
       ?.action ?? undefined
   );
 }
@@ -199,7 +202,7 @@ function releaseDispatchesFor(
   const at = RefsSql.select(sql, ref);
   const sha = at?.peeled ?? at?.oid;
   if (sha === undefined || !OID.test(sha)) return [];
-  return WebhooksOps.githubEvents(event).flatMap((w) =>
+  return WebhooksEvents.githubEvents(event).flatMap((w) =>
     w.event === "release" &&
     w.action !== null &&
     !(draft && DRAFT_QUIET.has(w.action))
@@ -663,15 +666,19 @@ async function eventBodyOf(
   const access = { context, claims: undefined, iss: undefined };
   const ev = WebhooksOps.eventAt(access, Number(seq));
   if (ev === null) return undefined;
-  return eventBody(access, ev, WebhooksOps.eventFacts(ev), { event, action });
+  return eventBody(access, ev, WebhooksEvents.eventFacts(ev), {
+    event,
+    action,
+  });
 }
 
 /**
- * Plan one dispatch and register its runs. Subrequests, at most seven: the Tenant's admission, the
+ * Plan one dispatch and register its runs. Subrequests, at most nine: the Tenant's admission, the
  * engine's read of the workflow files, a pull's or release's GitHub body named (eventBodyOf) and the
  * planner; for a fork's pull, whether its author writes here, the loan of its head's packs and whom its
  * held run tells; for any other, the default branch's files (ownFiles) and, when a file names `vars`, the
- * organization's variables (orgVarsFor). A throw is tried again later.
+ * organization's variables (orgVarsFor); and two for what its runs call elsewhere (CiCalledOps.read).
+ * A throw is tried again later.
  */
 async function planOne(
   access: Repo.ContextAccess,
@@ -724,7 +731,13 @@ async function planOne(
       (judged === undefined || judged.includes(f.path)) &&
       !off.has(f.path),
   );
-  const own = await ownFiles(context, asks, admitted.ok ? asked : [], changed);
+  // Every file, since one that starts may call any of the others.
+  const own = await ownFiles(
+    context,
+    asks,
+    admitted.ok && asked.length > 0 ? files : [],
+    changed,
+  );
   let runs: readonly Plan.Run[];
   let orgVars: Plans.Run["orgVars"] = {};
   let others: Plan.Started["others"] = [];
@@ -733,7 +746,7 @@ async function planOne(
   else {
     if (
       !fromFork(d.body) &&
-      asked.some((f) => CiSecretsOps.namesVars(f.content))
+      files.some((f) => CiSecretsOps.namesVars(f.content))
     )
       orgVars = await CiSecretsOps.orgVarsFor(context);
     const payload = d.body.payload ?? (await eventBodyOf(context, d));
@@ -776,6 +789,28 @@ async function planOne(
       cantRun(named ?? WORKFLOWS_DIR, answer.error ?? "It can't be planned"),
     ];
   }
+  // What its runs call in other repositories. One that isn't to start, or waits for approval, reads nothing.
+  const elsewhere =
+    admitted.ok && !forkWaits
+      ? await CiCalledOps.read(
+          context,
+          names.repo,
+          runs.flatMap((r) => (r.error === undefined ? (r.calls ?? []) : [])),
+          d.body.rerun?.jobs === undefined
+            ? []
+            : (CiRunsSql.selectRun(sql, repoId, d.body.rerun.runId)?.called ??
+                []),
+          d.tries,
+        )
+      : new Map<string, CiCalledOps.Read>();
+  if (
+    !fromFork(d.body) &&
+    [...elsewhere.values()].some(
+      (f) => "content" in f && CiSecretsOps.namesVars(f.content),
+    ) &&
+    !files.some((f) => CiSecretsOps.namesVars(f.content))
+  )
+    orgVars = await CiSecretsOps.orgVarsFor(context);
   // Held in a public repository until an admin allows it: each run shows, failed, saying how.
   const held = isTarget(d.body) ? CiTargetOps.heldWhy(context) : null;
   if (held !== null) runs = runs.map((r) => ({ ...r, error: r.error ?? held }));
@@ -842,7 +877,8 @@ async function planOne(
         access,
         d,
         r,
-        sources.get(r.path) ?? "",
+        sources,
+        elsewhere,
         orgVars,
         own,
         { forkWaits, approvers },
@@ -929,7 +965,8 @@ function registerRun(
   access: Repo.ContextAccess,
   d: Dispatch.Val,
   answer: Plan.Run,
-  source: string,
+  sources: ReadonlyMap<string, string>,
+  elsewhere: ReadonlyMap<string, CiCalledOps.Read>,
   orgVars: Plans.Run["orgVars"],
   own: Own,
   approval: {
@@ -949,7 +986,28 @@ function registerRun(
       ? undefined
       : CiRunsSql.selectRun(sql, repoId, rerun.runId);
   if (rerun !== undefined && last === undefined) return false;
-  const noSecrets = noSecretsWhy(d.body, answer.path, own, last);
+  const source = sources.get(answer.path) ?? "";
+  // The reusable workflows it calls: as its commit has them (one it hasn't is its caller's to say), or as
+  // they were read elsewhere.
+  const calls: Plan.CallFile[] = [];
+  const called: Ci.CalledFrom[] = [];
+  for (const path of answer.calls ?? []) {
+    const content = sources.get(path);
+    const read = elsewhere.get(path);
+    if (content !== undefined) calls.push({ path, content });
+    else if (read !== undefined && "why" in read)
+      calls.push({ path, why: read.why });
+    else if (read !== undefined) {
+      calls.push({ path, content: read.content });
+      called.push({ uses: path, commit: read.commit });
+    }
+  }
+  // Its jobs run what its commit's files say, with its secrets: it has them only if each file may. One
+  // elsewhere is its caller's choice, which is judged with the file that names it.
+  const noSecrets =
+    [answer.path, ...calls.map((f) => f.path).filter((p) => sources.has(p))]
+      .map((path) => noSecretsWhy(d.body, path, own, last))
+      .find((why) => why !== null) ?? null;
   const trusted = noSecrets === null;
   let run: Ci.RunVal;
   if (last === undefined) {
@@ -1002,6 +1060,7 @@ function registerRun(
   }
   const { runId, attempt } = run;
   const planned = withRun(answer, run);
+  CiRunsSql.setCalled(sql, runId, called);
   CiDispatchSql.insertRegistration(sql, d, planned.path, runId, attempt, now);
   // A fork's waits unless its author writes here. A re-run doesn't: it's an approval, or follows one.
   if (last === undefined && approval.forkWaits) {
@@ -1032,13 +1091,19 @@ function registerRun(
     source,
     github: isRecord(planned.github) ? planned.github : {},
     inputs: planned.inputs,
-    orgVars: CiSecretsOps.namesVars(source) ? orgVars : {},
+    orgVars: [source, ...calls.map((f) => ("why" in f ? "" : f.content))].some(
+      (s) => CiSecretsOps.namesVars(s),
+    )
+      ? orgVars
+      : {},
     // The branch a job's checkout stays on: a tag's, or a pull's, is checked out detached.
     branch:
       d.body.pr === undefined || isTarget(d.body) ? branchOf(d.body.ref) : null,
     trusted,
     held: place === "pending",
   });
+  countItems(calls.length);
+  CiPlansSql.putCalls(sql, runId, calls);
   if (last === undefined)
     for (const job of planned.jobs)
       insertJob(
@@ -1080,9 +1145,9 @@ function registerRun(
 const isRecord = (v: Plan.Json): v is Plan.JsonObject =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The keys of the jobs `job` needs: every one of a matrix's. */
+/** The keys of the run's own jobs `job` needs: every one of a matrix's, and of a call's. */
 const keysOf = (jobs: readonly Plan.Job[], job: Plan.Job): readonly string[] =>
-  jobs.filter((j) => job.needs.includes(j.id)).map((j) => j.key);
+  jobs.filter((j) => job.needs.includes(j.call?.via ?? j.id)).map((j) => j.key);
 
 /** A job to make: what it needs, by key, and the result it carries over when it doesn't run again. */
 interface NewJob {
@@ -1136,6 +1201,7 @@ function insertJob(
     jobId: check.checkId,
     runId: run.runId,
     fileId: job.id,
+    call: job.call,
     matrix: job.matrix,
     strategy: job.strategy,
     late: job.late,
@@ -1150,7 +1216,8 @@ function insertJob(
 /**
  * A re-run's jobs. With `asked` (keys of the last attempt's jobs), those run again and so does every
  * job that needs one; the rest carry their last result and outputs over. Without, all run again.
- * A matrix that was worked out from a job that isn't run again is as it was last time.
+ * A matrix that was worked out from a job that isn't run again is as it was last time, and so is a
+ * call of a reusable workflow, whose jobs run again each as they would in a run of their own.
  */
 function insertRerunJobs(
   context: Repo.Context,
@@ -1178,7 +1245,9 @@ function insertRerunJobs(
   const again = new Set([
     ...planned.filter((j) => keys.has(j.key)).map((j) => j.id),
     ...before.flatMap(({ check, plan }) =>
-      plan !== undefined && keys.has(check.key ?? "") ? [plan.fileId] : [],
+      plan !== undefined && keys.has(check.key ?? "")
+        ? [plan.call?.via ?? plan.fileId]
+        : [],
     ),
   ]);
   const after = new Set<string>();
@@ -1193,41 +1262,135 @@ function insertRerunJobs(
         grew = true;
       }
   }
-  const jobs = planned.flatMap((j): Plan.Job[] => {
-    if (!j.late || asked === undefined || after.has(j.id)) return [j];
-    const made = before.flatMap(({ check, plan }) =>
-      plan !== undefined && plan.fileId === j.id && !plan.late
-        ? [
-            {
-              ...j,
-              key: check.key ?? j.key,
-              name: check.name,
-              matrix: plan.matrix,
-              strategy: plan.strategy,
-              late: false,
-            },
-          ]
-        : [],
-    );
-    return made.length === 0 ? [j] : made;
+  const jobs = planned.flatMap((j): NewJob[] => {
+    if (j.late && asked !== undefined && !after.has(j.id)) {
+      const made = before.flatMap(({ check, plan }) =>
+        plan !== undefined &&
+        plan.call === undefined &&
+        plan.fileId === j.id &&
+        !plan.late
+          ? [
+              {
+                job: {
+                  ...j,
+                  key: check.key ?? j.key,
+                  name: check.name,
+                  matrix: plan.matrix,
+                  strategy: plan.strategy,
+                  late: false,
+                },
+                needs: [],
+              },
+            ]
+          : [],
+      );
+      const called = calledAgain(
+        sql,
+        before.filter(({ plan }) => plan?.call?.via === j.id),
+        keys,
+      );
+      // A call that was skipped, or couldn't be made, is one job still, and carries over as one.
+      if (made.length + called.length > 0) return [...made, ...called];
+    }
+    return [{ job: j, needs: [] }];
   });
-  for (const job of jobs) {
+  const all = jobs.map((n) => n.job);
+  for (const n of jobs) {
+    const { job } = n;
     const carried =
-      asked === undefined || after.has(job.id) || keys.has(job.key)
+      n.carried ??
+      (job.call !== undefined ||
+      asked === undefined ||
+      after.has(job.id) ||
+      keys.has(job.key)
         ? undefined
-        : before.find(({ check }) => check.key === job.key);
+        : before.find(({ check }) => check.key === job.key));
     insertJob(
       context,
       run,
       {
         job,
-        needs: keysOf(jobs, job),
+        needs: job.call === undefined ? keysOf(all, job) : n.needs,
         ...(carried === undefined ? {} : { carried }),
       },
       trusted,
       now,
     );
   }
+}
+
+/** A job of the last attempt. */
+interface LastJob {
+  readonly check: Ci.CheckVal;
+  readonly plan: Plans.Job | undefined;
+}
+
+/**
+ * The jobs of one calling job's calls in a re-run of the jobs keyed `keys`: those, and what needs
+ * them within their call, again; the rest carried over. A matrix that needs one that runs again is
+ * worked out again, since its values may be that job's outputs.
+ */
+function calledAgain(
+  sql: Repo.Context["sql"],
+  before: readonly LastJob[],
+  keys: ReadonlySet<string>,
+): NewJob[] {
+  const keyOf = (j: LastJob): string => j.check.key ?? "";
+  const after = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const j of before)
+      if (
+        !after.has(keyOf(j)) &&
+        j.check.needs.some((n) => keys.has(n) || after.has(n))
+      ) {
+        after.add(keyOf(j));
+        grew = true;
+      }
+  }
+  /** The key a job goes by now: a matrix to be worked out again is one job until then. */
+  const now = new Map(
+    before.map((j) => {
+      const { plan } = j;
+      const whole =
+        after.has(keyOf(j)) && Object.keys(plan?.matrix ?? {}).length > 0;
+      return [
+        keyOf(j),
+        whole
+          ? (plan?.call?.key ?? "") + " / " + (plan?.fileId ?? "")
+          : keyOf(j),
+      ];
+    }),
+  );
+  const seen = new Set<string>();
+  return before.flatMap((j): NewJob[] => {
+    const { check, plan } = j;
+    const was = keyOf(j);
+    const key = now.get(was) ?? was;
+    if (plan?.call === undefined || seen.has(key)) return [];
+    seen.add(key);
+    const whole = key !== was;
+    return [
+      {
+        job: {
+          id: plan.fileId,
+          key,
+          name: whole ? plan.call.name + " / " + plan.fileId : check.name,
+          needs: [],
+          permissions: {
+            ...(CiRunsSql.selectJobPerms(sql, check.checkId) ??
+              CiJobsOps.DEFAULT_JOB_PERMS),
+          },
+          matrix: whole ? {} : plan.matrix,
+          strategy: whole ? {} : plan.strategy,
+          late: whole || plan.late,
+          call: plan.call,
+        },
+        needs: [...new Set(check.needs.map((n) => now.get(n) ?? n))],
+        ...(keys.has(was) || after.has(was) ? {} : { carried: j }),
+      },
+    ];
+  });
 }
 
 /** Whether `run`'s latest attempt is a hold: its one job the approval stand-in, action_required. */

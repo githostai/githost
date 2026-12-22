@@ -599,6 +599,7 @@ export type RepoSettingsKey =
   | "actions"
   | "keys"
   | "mirror"
+  | "hooks"
   | "security_analysis"
   | "secrets-actions"
   | "secrets-codespaces";
@@ -655,6 +656,13 @@ export function repoSettingsNav(
       enabled: detail !== undefined && viewerCan(detail, "members:admin"),
     },
     {
+      key: "hooks",
+      label: "Webhooks",
+      icon: "webhook",
+      href: repoSettingsPath(repo, "hooks"),
+      enabled: detail === undefined || viewerCan(detail, "hooks:admin"),
+    },
+    {
       key: "security_analysis",
       label: "Code security",
       icon: "shield-lock",
@@ -690,6 +698,7 @@ export type OrgSettingsKey =
   | "runners"
   | "audit-log"
   | "repositories"
+  | "hooks"
   | "blocked_users"
   | "secrets-actions"
   | "secrets-codespaces"
@@ -767,6 +776,14 @@ export function orgSettingsNav(
       label: "Deleted repositories",
       icon: "trash",
       href: at("/repositories"),
+      enabled: true,
+      group: "Repository",
+    },
+    {
+      key: "hooks",
+      label: "Webhooks",
+      icon: "webhook",
+      href: at("/hooks"),
       enabled: true,
       group: "Repository",
     },

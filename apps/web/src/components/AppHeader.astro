@@ -50,8 +50,11 @@ const me = Astro.locals.me;
 const full = me !== null;
 /** The drawer's id: unique, since the component library and the docs' island can show more than one header. */
 const drawerId = `nav-${crypto.randomUUID().slice(0, 8)}`;
-/** Signed out, both ways in come back to this page (inside the island, Astro.url is the island's). */
-const back = encodeURIComponent(path === Astro.url.pathname ? path + Astro.url.search : path);
+/**
+ * Signed out, both ways in come back to this page (inside the island, Astro.url is the island's). From the page that
+ * says a save didn't happen, back to its form: that page can't be opened again (pages/-/kept.astro).
+ */
+const back = encodeURIComponent(Astro.locals.kept?.back ?? (path === Astro.url.pathname ? path + Astro.url.search : path));
 const unread = Astro.locals.unread ?? 0;
 // Signed out, "Get started" is offered only where someone can join by signing in (front.astro's
 // rule); on an invitation-only instance the header says Sign in alone. A page anyone may read (the
@@ -196,8 +199,11 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       Unsaved.sweep(sessionStorage, login);
       keepBoxes(sessionStorage, login);
       Write.sweep(sessionStorage, login);
-      if (committed) {
-        url.searchParams.delete("committed");
+      // Said for the boxes above, with nothing to show: off the address.
+      const quiet = url.searchParams.get("done") === "";
+      if (quiet) url.searchParams.delete("done");
+      if (committed) url.searchParams.delete("committed");
+      if (committed || quiet) {
         history.replaceState(history.state, "", url);
       }
     }

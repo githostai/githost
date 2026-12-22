@@ -34,8 +34,9 @@ wrong.
 
 **Its times are moved.** githost has no clock a script can set, since test switches don't ship, so everything a seed
 makes would read "just now". `scripts/seed-team-clock.ts` moves the stored times onto a story that ends now. It leaves
-alone times that schedule something, such as leases and alarms, and it can't see a time stored as text or inside JSON. If
-you add a table that keeps times that way, its rows will read "just now".
+alone times that schedule something, such as leases and alarms, and it can't see a time stored as text. Inside JSON it moves
+only the columns its `IN_JSON` names. If you add a table that keeps times that way, name it there, or its rows will read
+"just now".
 
 Home's spend is added up every few minutes, so a picture taken right after seeding can show none. And a page that has
 moved still makes a picture, of whatever is at its old address, so look at each one.

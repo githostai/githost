@@ -7,6 +7,7 @@
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
@@ -48,6 +49,13 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly image?: AgentImage | undefined;
   readonly idleMinutes: number;
   readonly start: boolean;
+  /** With `start` or `press`: what their Stop held goes on too. Left out, it stays held. */
+  readonly letGo?: boolean | undefined;
+  /**
+   * Whether it's locked: until it isn't, nothing brings its machine up but what githost keeps of it. Left out, it
+   * is as it was: an auth deployed before this repo doesn't say. The deploy after makes it required.
+   */
+  readonly locked?: boolean | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;
   /** What they just pressed about that; left out, nothing. */
@@ -340,6 +348,16 @@ interface JobKit {
 /** A kit's most bytes, as JSON: a program's settings and servers are a few lines each. */
 const MAX_KIT = 32 * 1024;
 
+/** Where an agent moved from (githost#237): its computer by name, left out where that was removed. */
+interface JobMovedFrom {
+  readonly session: string;
+  readonly computer?: string | undefined;
+  /** githost has a transcript of that session, for the agent to read; absent: none was kept. */
+  readonly transcript?: true | undefined;
+  /** What that session was started with. */
+  readonly message?: string | undefined;
+}
+
 /** A job as the runner takes it (the runner's wire). */
 interface Job {
   readonly id: string;
@@ -353,6 +371,8 @@ interface Job {
   readonly native_id?: string | undefined;
   readonly goal?: Goal | undefined;
   readonly message?: string | undefined;
+  /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
+  readonly moved_from?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -396,6 +416,12 @@ interface EnqueueBody {
   readonly agentId: number;
   /** The agent's owner: checked against the runner row's owner. */
   readonly ownerId: number;
+  /**
+   * Who asked for this start, or for a wake who the agent answers to last asked it for something, by account
+   * id, and when, ms. Absent: nobody did, and githost starts or wakes it of itself (a hook's start, one
+   * begun again in their name, its turn was cut off, a limit reset, news).
+   */
+  readonly asked?: { readonly by: number; readonly at: number } | undefined;
   /**
    * For a `container` runner, which nobody registers: what its queue is made from when this is its
    * first job. It's the agent's alone. Once the queue exists only its `size` and `image` are taken, and only from auth.
@@ -636,6 +662,11 @@ interface Report {
   /** A codespace's: how its setup stands. Absent: there's been no word of one. */
   readonly setup?: MachineSetup | undefined;
   /**
+   * A codespace's: the work there that no remote has, found as it came to rest. Null: it's up, or what it said
+   * can't be read, so nobody knows. Absent: not a codespace.
+   */
+  readonly unpushed?: MachineUnpushed | null | undefined;
+  /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.
    */
@@ -661,6 +692,11 @@ interface EndedBody {
    * and Shutdown otherwise. A `cut` doesn't say: githostd going idle is also an end nobody asked for.
    */
   readonly failed?: boolean | undefined;
+  /**
+   * A person's codespace that stopped with nobody asking, and when its disk was last saved, ms (null: never): its
+   * next start is from there. A stop its person asked for has none, though it may have a `cut`.
+   */
+  readonly crash?: { readonly savedAt: number | null } | undefined;
   /**
    * When the container started and ended, in ms: its minutes, charged once to its owner's minutes
    * (CI's), keyed by its start. Absent from an engine that doesn't say: nothing is charged.
@@ -699,6 +735,8 @@ interface ReportAnswer {
   readonly stop_workflows?: readonly string[] | undefined;
   /** A codespace's, as it stands with this report's own choice taken or not. */
   readonly standing_by?: StandingBy | undefined;
+  /** A codespace's: the logins of the agents its person's Stop holds there, until they let them go on. */
+  readonly held?: readonly string[] | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */
@@ -711,7 +749,8 @@ interface Folder {
 /** `GET /`: the runner, its live sessions, its folders and its newest jobs. */
 interface ViewAnswer {
   readonly runner: RunnerQueueVal;
-  readonly sessions: readonly QueueSession[];
+  /** `held`: its next turn waits, since its codespace's person stopped it, until they let it go on. */
+  readonly sessions: readonly (QueueSession & { readonly held: boolean })[];
   readonly folders: readonly Folder[];
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */

@@ -8,8 +8,15 @@ import migration0003 from "../../../migrations/runner-queue/codespace/0003-sandb
 import migration0004 from "../../../migrations/runner-queue/codespace/0004-setup.sql";
 import migration0005 from "../../../migrations/runner-queue/codespace/0005-display.sql";
 import migration0006 from "../../../migrations/runner-queue/codespace/0006-keep.sql";
-import migration0007 from "../../../migrations/runner-queue/codespace/0007-no-sandbox.sql";
+import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpushed.sql";
+import migration0008 from "../../../migrations/runner-queue/codespace/0008-stopped.sql";
+import migration0009 from "../../../migrations/runner-queue/codespace/0009-crashes.sql";
+import migration0010 from "../../../migrations/runner-queue/codespace/0010-locked.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
+import {
+  machineUnpushedOf,
+  type MachineUnpushed,
+} from "@githost/lib/machine-unpushed";
 import type * as RunnerQueue from "../runner-queue.ts";
 
 const codespaceMigrations: readonly Migration[] = [
@@ -19,13 +26,21 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 4, name: "setup", sql: migration0004 },
   { aspect: "codespace", version: 5, name: "display", sql: migration0005 },
   { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
-  { aspect: "codespace", version: 7, name: "no-sandbox", sql: migration0007 },
+  { aspect: "codespace", version: 7, name: "unpushed", sql: migration0007 },
+  { aspect: "codespace", version: 8, name: "stopped", sql: migration0008 },
+  { aspect: "codespace", version: 9, name: "crashes", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "locked", sql: migration0010 },
 ];
 
 interface CodespaceVal {
   readonly idleMinutes: number;
   /** Since when its person wants it up though no job waits, ms; null: they don't. */
   readonly wantedAt: number | null;
+  /** When its person stopped it, ms, while that holds; null: it isn't stopped, or fell asleep by itself. */
+  readonly stoppedAt: number | null;
+  /** Whether it's locked (auth's codespace.ts), and when it last stopped being, ms. */
+  readonly locked: boolean;
+  readonly unlockedAt: number | null;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
   /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
@@ -33,6 +48,8 @@ interface CodespaceVal {
   readonly choice: number;
   /** How its setup stands; null: githostd hasn't said. */
   readonly setup: MachineSetup | null;
+  /** The work there that no remote has, as it came to rest; null: it's up, or nobody has looked. */
+  readonly unpushed: MachineUnpushed | null;
   /** The name its person gave it; null: auth hasn't said since it was made. */
   readonly displayName: string | null;
 }
@@ -42,25 +59,34 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
     .exec<{
       readonly idleMinutes: number;
       readonly wantedAt: number | null;
+      readonly stoppedAt: number | null;
+      readonly locked: number;
+      readonly unlockedAt: number | null;
       readonly signedIn: number | null;
       readonly standingBy: number;
       readonly choice: number;
       readonly setup: string | null;
+      readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
     ? undefined
     : {
         ...row,
+        locked: row.locked === 1,
         signedIn: row.signedIn === null ? null : row.signedIn === 1,
         standingBy: row.standingBy === 1,
         setup:
           row.setup === null
             ? null
             : (machineSetupOf(JSON.parse(row.setup)) ?? null),
+        unpushed:
+          row.unpushed === null
+            ? null
+            : (machineUnpushedOf(JSON.parse(row.unpushed)) ?? null),
       };
 }
 
@@ -101,12 +127,56 @@ function setWanted(sql: SqlStorage, now: number | null): void {
     );
 }
 
+/** Its machine stopped with nobody asking, so many times in a row; null: it isn't started again by itself. */
+function setCrashes(sql: SqlStorage, crashes: number | null): void {
+  sql.exec(
+    "UPDATE codespace SET crashes = ?1 WHERE k = 1 AND crashes IS NOT ?1",
+    crashes,
+  );
+}
+
+function selectCrashes(sql: SqlStorage): number | null {
+  return (
+    sql
+      .exec<{ readonly crashes: number | null }>(
+        "SELECT crashes FROM codespace WHERE k = 1",
+      )
+      .toArray()[0]?.crashes ?? null
+  );
+}
+
+/** Its person stopped it at `at`; null: that no longer holds. */
+function setStopped(sql: SqlStorage, at: number | null): void {
+  if (at === null)
+    sql.exec(
+      "UPDATE codespace SET stopped_at = NULL WHERE k = 1 AND stopped_at IS NOT NULL",
+    );
+  else sql.exec("UPDATE codespace SET stopped_at = ? WHERE k = 1", at);
+}
+
+/** It's locked; or isn't any more, from `at`. */
+function setLocked(sql: SqlStorage, locked: boolean, at: number): void {
+  if (locked) sql.exec("UPDATE codespace SET locked = 1 WHERE k = 1");
+  else
+    sql.exec(
+      "UPDATE codespace SET locked = 0, unlocked_at = ? WHERE k = 1",
+      at,
+    );
+}
+
 function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
   sql.exec("UPDATE codespace SET signed_in = ? WHERE k = 1", signedIn ? 1 : 0);
 }
 
 function setSetup(sql: SqlStorage, setup: MachineSetup): void {
   sql.exec("UPDATE codespace SET setup = ? WHERE k = 1", JSON.stringify(setup));
+}
+
+function setUnpushed(sql: SqlStorage, unpushed: MachineUnpushed | null): void {
+  sql.exec(
+    "UPDATE codespace SET unpushed = ? WHERE k = 1",
+    unpushed === null ? null : JSON.stringify(unpushed),
+  );
 }
 
 /** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
@@ -156,9 +226,14 @@ export {
   putSettings,
   selectCodespace as select,
   setSetup,
+  setUnpushed,
+  selectCrashes,
   selectKeep,
+  setCrashes,
   setKeep,
+  setLocked,
   setSignedIn,
   setStanding,
+  setStopped,
   setWanted,
 };

@@ -29,7 +29,9 @@ import state0001 from "../../migrations/session-state/0001-no-compact.sql";
 import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
+import linkTold0001 from "../../migrations/session-link-told/0001-told.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
+import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
 import type * as Started from "./started.ts";
@@ -37,6 +39,7 @@ import activityWaits0001 from "../../migrations/session-activity-waits/0001-wait
 import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import * as Ending from "./ending.ts";
 import * as Session from "./session.ts";
 
 /** The session aspect's migrations, spread into the Domain's list. Append only. */
@@ -72,6 +75,15 @@ const sessionMigrations: readonly Migration[] = [
     name: "stop-cause",
     sql: stopCause0001,
   },
+  // One that ended, or was refused a wake, while its runner's words were still read by whoever asked.
+  {
+    aspect: "session-stop-cause",
+    version: 2,
+    name: "unnamed",
+    run: (storage) => {
+      nameCauses(storage.sql);
+    },
+  },
   // What a session between turns still has going of its own: columns of Session, an aspect of their own.
   {
     aspect: "session-activity-waits",
@@ -95,7 +107,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-from", version: 1, name: "initial", sql: from0001 },
   // SessionState's machine column remade to hold `Queued`: here, after session-from, for the same reason.
   // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
-  // may hold a higher number than any file here, and a session/0014 would be skipped there.
+  // may hold a higher number than any file here under another name, and a session/0014 would stop it
+  // from starting (MigrationNameError).
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
   // How far each writer's turns are counted (SessionTurnMark): here for the same reason.
   { aspect: "session-turns", version: 1, name: "marks", sql: turns0001 },
@@ -116,7 +129,40 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-told", version: 1, name: "told", sql: told0001 },
   // Why a message would wait, as its Inbox was told (githost#200): a column of SessionState, after session-told.
   { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
+  // No session moments any more (githost#373): Session's momentToldAt goes, after everything that made it.
+  { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
+  // That its person was told its Remote Control link is down: a column of SessionState, after session-waits.
+  { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
 ];
+
+/**
+ * Each session that isn't working and keeps no cause, or only a general one, takes what its words say,
+ * as a move does now.
+ */
+function nameCauses(sql: SqlStorage): void {
+  const unnamed = sql
+    .exec<{
+      id: string;
+      state: string;
+      endedWhy: string | null;
+      wakeRefused: string | null;
+      stopCause: string | null;
+    }>(
+      "SELECT id, state, endedWhy, wakeRefused, stopCause FROM Session " +
+        "WHERE coalesce(stopCause, 'ended') IN ('ended', 'start-failed', 'wake-refused') " +
+        "AND (state = 'ended' OR (state = 'asleep' AND wakeRefused IS NOT NULL))",
+    )
+    .toArray();
+  for (const s of unnamed) {
+    const kept = isCause(s.stopCause) ? s.stopCause : null;
+    const cause =
+      s.state === "ended"
+        ? Ending.causeOfEnd(s.endedWhy ?? "", kept)
+        : Ending.causeOfRefusal(s.wakeRefused ?? "", kept);
+    if (cause !== kept)
+      sql.exec("UPDATE Session SET stopCause = ? WHERE id = ?", cause, s.id);
+  }
+}
 
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
@@ -131,13 +177,13 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", s.momentToldAt, s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
 const STATE_COLUMNS =
   "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -434,6 +480,29 @@ function selectLastRan(
 }
 
 /**
+ * The newest start that was to go on with `from`'s conversation and never ran: ended before its runner
+ * said it had begun. What `from` had acknowledged was told to be its (session/left), so the next start
+ * takes it from there too (githost#742).
+ */
+function selectNeverWentOn(
+  sql: SqlStorage,
+  accountId: number,
+  from: Session.Val,
+): Session.Val | undefined {
+  const row = sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? AND s.startedAt >= ? AND s.resumes = ? AND s.nativeId IS NULL " +
+        "ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
+      accountId,
+      from.startedAt,
+      from.id,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : Session.fromRow(row);
+}
+
+/**
  * The goal the agent's last session had, for a start that names none. One on a person's own machine
  * starts without one, so it's passed over unless it was given one since.
  */
@@ -645,8 +714,6 @@ interface SessionMoveSaid {
   readonly refused: string | null;
   /** With `refused`: the cause its runner named for it; null where it named none. */
   readonly refusedCause: Cause | null;
-  /** Its home is told a moment of it, whatever state it comes to. */
-  readonly moment: boolean;
 }
 
 /**
@@ -679,8 +746,6 @@ function moveSession(
       : null;
   const { said } = move;
   const asleep = to === "asleep";
-  const told =
-    said !== undefined && (said.moment || asleep || to === "running");
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
@@ -698,11 +763,10 @@ function moveSession(
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
-        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
-        "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
+        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
         "WHERE accountId = ? AND id = ? RETURNING " +
         COLUMNS +
-        ", momentToldAt, stopCause",
+        ", stopCause",
       to,
       to,
       to,
@@ -724,8 +788,6 @@ function moveSession(
         : said?.refused === null
           ? null
           : (said?.refusedCause ?? null),
-      told ? 1 : 0,
-      now,
       ref.accountId,
       ref.id,
     )
@@ -995,12 +1057,18 @@ function markWoken(
   );
 }
 
-/** The wake it was asked came to nothing: no longer woken by anyone. */
-function clearWoken(sql: SqlStorage, ref: Session.Ref): void {
+/**
+ * The wake it was asked came to nothing: no longer woken by anyone. `tried`: it was given what it was
+ * woken for and never took it, so its sleep counts from that wake (session-ops.ts triedAlready). From
+ * the wake, not from giving up: what came in between has had no try of its own.
+ */
+function clearWoken(sql: SqlStorage, ref: Session.Ref, tried: boolean): void {
   sql
     .exec(
-      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL " +
+      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL, " +
+        "since = CASE WHEN ? THEN wokenAt ELSE since END " +
         "WHERE accountId = ? AND id = ? AND wokenAt IS NOT NULL RETURNING id",
+      tried ? 1 : 0,
       ref.accountId,
       ref.id,
     )
@@ -1037,27 +1105,6 @@ function setWakeRefused(
       ref.id,
     )
     .toArray();
-}
-
-/**
- * Mark that the home has been told a moment of this session; true when it hadn't been before. One
- * write, which a second call finds already done.
- */
-function markMomentTold(
-  sql: SqlStorage,
-  ref: Session.Ref,
-  at: number,
-): boolean {
-  return (
-    sql
-      .exec(
-        "UPDATE Session SET momentToldAt = ? WHERE accountId = ? AND id = ? AND momentToldAt IS NULL RETURNING id",
-        at,
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
 }
 
 /** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
@@ -1582,7 +1629,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1673,6 +1720,21 @@ function setToldWaits(
     .exec(
       "UPDATE SessionState SET toldWaits = ? WHERE accountId = ? RETURNING accountId",
       waits,
+      accountId,
+    )
+    .toArray();
+}
+
+/** Note the down link its person is told of; null once they're told it's over. */
+function setLinkTold(
+  sql: SqlStorage,
+  accountId: number,
+  link: RemoteControlLink | null,
+): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET linkTold = ? WHERE accountId = ? RETURNING accountId",
+      link === null ? null : JSON.stringify(link),
       accountId,
     )
     .toArray();
@@ -1990,6 +2052,7 @@ export {
   selectRunsOn,
   setModelChoice,
   setRan,
+  setLinkTold,
   setRemoteControlLink,
   setRemoteControlUrl,
   deletePrepare,
@@ -2035,6 +2098,7 @@ export {
   selectNewestOnRunner,
   selectLastGoal,
   selectLastRan,
+  selectNeverWentOn,
   selectLive,
   selectLiveLimit,
   selectOpen,
@@ -2046,7 +2110,6 @@ export {
   takeUntold,
   setWakeRefused,
   compactOf,
-  markMomentTold,
   setWaitsUntil,
   upsertGuide,
   writeState,

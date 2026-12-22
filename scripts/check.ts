@@ -138,14 +138,13 @@ const packageOf = (f: string): string | undefined =>
 const ts = files.filter((f) => /\.tsx?$/.test(f));
 const code = files.filter((f) => /\.(?:tsx?|astro)$/.test(f));
 /** What decides everyone's types: a dependency's version, or the settings every package extends. */
-const everyones = changed.some((f) =>
-  [
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    "package.json",
-    "tsconfig.base.json",
-  ].includes(f),
-);
+const EVERYONES = [
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "package.json",
+  "tsconfig.base.json",
+];
+const everyones = changed.some((f) => EVERYONES.includes(f));
 
 // First, and whatever changed: what stops everyone's landing if it reaches main (scripts/paths.ts, sources.ts).
 step("scans", "node", "scripts/gate.ts", "--preflight");
@@ -162,21 +161,82 @@ if (everyones || changed.includes(".oxlintrc.json") || reached.length > 500)
 else if (reached.length > 0)
   step("lint", "pnpm", "exec", "oxlint", ...reached.sort());
 
-if (everyones) step("types", "pnpm", "typecheck");
-else {
-  const typed = new Set([
-    ...reached,
-    ...changed.filter((f) => /(?:^|\/)(?:package|tsconfig)\.json$/.test(f)),
+/**
+ * The parts whose types these files can break, each a tsc of its own: a package's folder, "tests/ui", or "." for the
+ * rest. "all" where one decides everyone's types.
+ */
+function partsOf(
+  of: readonly string[],
+  typed: ReadonlySet<string>,
+): "all" | Set<string> {
+  if (of.some((f) => EVERYONES.includes(f))) return "all";
+  const parts = new Set<string>();
+  for (const f of typed) {
+    parts.add(packageOf(f) ?? ".");
+    if (f.startsWith("tests/ui/")) parts.add("tests/ui");
+    if (f === "tsconfig.json") parts.add(".");
+  }
+  return parts;
+}
+/** The files whose types a change reaches, and the settings it touches. */
+const typedOf = (of: readonly string[], reaches: readonly string[]) =>
+  new Set([
+    ...reaches,
+    ...of.filter((f) => /(?:^|\/)(?:package|tsconfig)\.json$/.test(f)),
   ]);
-  const packages = new Set(
-    [...typed].map(packageOf).filter((p) => p !== undefined),
-  );
-  if ([...typed].some((f) => f.startsWith("tests/ui/")))
-    step("types-ui", "pnpm", "exec", "tsc", "-p", "tests/ui");
-  if (
-    [...typed].some((f) => packageOf(f) === undefined || f === "tsconfig.json")
+const typed = typedOf(changed, reached);
+let parts = partsOf(changed, typed);
+// GATE_CHECKED: the main these types last passed on, before the newest was merged in (land.ts sets it). A part that
+// only this change reaches is as it was then, and one that only main's commits reach is as main has it, so what the two
+// can newly break is what both reach. Without this, a change to pnpm-lock.yaml checked every package, 12 to 14 minutes,
+// each time main moved, and main moved sooner (2026-12-21, #722).
+const checkedOn = process.env.GATE_CHECKED ?? "";
+if (args.includes("--types") && checkedOn !== "") {
+  const theirs = execFileSync(
+    "git",
+    [
+      "-c",
+      "core.quotePath=false",
+      "diff",
+      "--name-only",
+      "--no-renames",
+      checkedOn,
+      base,
+    ],
+    { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 },
   )
-    step("types-root", "pnpm", "exec", "tsc", "-p", ".");
+    .split("\n")
+    .filter((f) => f !== "");
+  const reaches = [
+    ...new Set([...theirs, ...importersOf(root, theirs)]),
+  ].filter((f) => /\.(?:tsx?|astro)$/.test(f) && existsSync(join(root, f)));
+  const its = partsOf(theirs, typedOf(theirs, reaches));
+  const ours = parts;
+  if (ours === "all") parts = its;
+  else if (its !== "all")
+    parts = new Set([...ours].filter((part) => its.has(part)));
+}
+if (parts === "all" && args.includes("--types")) {
+  // `pnpm typecheck` without the pages' own checker, which --types leaves out whatever changed (below, `soon`).
+  step("types-ui", "pnpm", "exec", "tsc", "-p", "tests/ui");
+  step("types-root", "pnpm", "exec", "tsc", "-p", ".");
+  step(
+    "types",
+    "pnpm",
+    "-r",
+    "--filter",
+    "!./apps/astro-check",
+    "--if-present",
+    "typecheck",
+  );
+} else if (parts === "all") step("types", "pnpm", "typecheck");
+else {
+  if (parts.has("tests/ui"))
+    step("types-ui", "pnpm", "exec", "tsc", "-p", "tests/ui");
+  if (parts.has(".")) step("types-root", "pnpm", "exec", "tsc", "-p", ".");
+  const packages = new Set(
+    [...parts].filter((part) => part !== "." && part !== "tests/ui"),
+  );
   if (packages.size > 0)
     step(
       "types",
@@ -340,6 +400,8 @@ if (
     "-D",
     "warnings",
   );
+  // githostd for Windows, where the crates it's made of can break it too: on GitHub's machines alone.
+  step("windows", "node", "scripts/windows.ts");
   const crates = new Set(
     files.flatMap((f) => {
       const dir = /^crates\/[^/]+(?=\/)/.exec(f)?.[0];

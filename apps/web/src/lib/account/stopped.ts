@@ -1,162 +1,142 @@
-// "Which of my agents aren't running, and why?" (program#379): every agent of a person's or an
-// organization's as auth keeps its tree, filtered to those with no live session, each with why its
-// last session ended in the runner's or Claude Code's own words (the owner's Tenant has its newest
-// session moment), the goal it had, and whether the viewer may start it again (auth judges, per
-// agent, as a start would: StopOps.standingOf).
+// "Which of my agents aren't running, and why?" (program#379, githost#675): the agents of a person's or an
+// organization's that ran and aren't at work, newest first, from the same rows /agents reads (the owner's
+// Tenant listing, sort=stopped). Each says why in /agents' own words (condition.ts), since when, the goal
+// it had, and how the viewer brings it back. An agent githost never ran hasn't stopped, and isn't here.
 //
-// A tree page is 50 agents, and the filter keeps those of them that aren't running: a page can
-// hold none, and its Next still goes on, so nobody is missed however large the tree.
-//
-// Bounds, in subrequests: the tree 1 (again from the top for a refused cursor 1), the session
-// moments 1, which goals' repositories the viewer reads 1: 4 at most, whatever the tree's size.
-import * as Ending from "@githost/auth/ending";
-import * as AgentsClient from "@githost/auth/agents-client";
-import type * as Agents from "@githost/auth/agents";
-import { HttpError } from "@githost/lib/http-error";
+// Bounds, in subrequests: the listing 1, which goals' repositories the viewer reads 1: 2 at
+// most, however many agents.
+import { causeWords } from "@githost/auth/cause-words";
 import * as Tenant from "@githost/repo/tenant";
 import type { Goal } from "../sessions";
 import type { Services } from "../services/request";
 import type { AgentsOwner } from "./agents";
-import { compactOf, type ShownCompact } from "./people-index";
-import { TREE_DEPTH, TREE_PAGE, goalsRead, shownGoal } from "./tree";
+import { conditionOf } from "./condition";
+import { onTenant } from "./on-tenant";
+import type { Again } from "./start-again";
+import { goalsRead, shownGoal } from "./tree";
 
-/** Where an agent's newest session stands, as its owner's Tenant has it. */
-export type SessionNow = Tenant.Status.AgentNow;
+/** How many agents a page shows. */
+const STOPPED_PAGE = 30;
 
-/** An agent that isn't running. */
+/** An agent that isn't at work. */
 export interface StoppedRow {
+  /** `owner/name`. */
   readonly login: string;
-  readonly session: ShownCompact;
-  /** Its newest session moment: why it isn't running, with the runner's words. Null: none known. */
-  readonly now: SessionNow | null;
-  /** When its last session ended; null where githost has none that ended. */
-  readonly endedAt: number | null;
+  /** Why, as a person reads it: "Stopped by you: too slow", "Ran out of budget". */
+  readonly why: string;
+  /** Something went wrong, that nobody chose and that won't pass by itself. */
+  readonly failed: boolean;
+  /** Since when, by what stopped it; null where the viewer isn't told. */
+  readonly since: number | null;
+  /** When githost starts it again by itself; null where it won't. */
+  readonly until: number | null;
   /** The goal it had, where the viewer may read its repository. */
   readonly on: Goal | null;
-  /**
-   * githost never ran a session for it. It may still have worked: one run elsewhere, with its own token,
-   * has statuses and commits here and no session.
-   */
-  readonly noSession: boolean;
-  /** The viewer may start it again (auth's judgment for this page). */
-  readonly mayStart: boolean;
-  /** Its organization's person left, so it's stopped until someone in the organization takes it. */
-  readonly creatorLeft: boolean;
+  /** How the viewer brings it back; null where they can't, or it goes on by itself. */
+  readonly act: "fund" | Again | null;
 }
 
 export interface StoppedPage {
   readonly rows: readonly StoppedRow[];
-  /** How many agents the page looked through, running or not. */
-  readonly scanned: number;
   /** The cursor for the next page; null: the last. */
   readonly next: string | null;
 }
 
-/** Whether an agent has no live session: never started, ended, failed, or out of budget. */
-export function notRunning(a: Agents.Listed): boolean {
-  const c = compactOf(a);
-  return (
-    !a.key.revoked && ["none", "exhausted", "unavailable"].includes(c.state)
-  );
-}
-
 /**
- * A page of `owner`'s agents that aren't running, or of those below one (`under`), after `after`
- * (null: from the top). null where auth refuses the viewer the tree (403, 404). A cursor auth
- * refuses (400) reads the first page.
+ * A page of `owner`'s agents that aren't at work, or of those `maker` made (an agent reading its own),
+ * after `after` (null: the newest). Null where the listing isn't the viewer's to read. A cursor it refuses
+ * reads the first page.
  */
 export async function stoppedPage(
   s: Services,
   owner: AgentsOwner,
-  under: number | null,
+  maker: number | null,
   after: string | null,
+  viewer: string | null,
 ): Promise<StoppedPage | null> {
-  const ask = (cursor: string | null) =>
-    s.withSeal(async (on) => {
-      s.budget.spend("auth agents tree");
-      return AgentsClient.agentTree(
-        {
-          AccountDomain: (await s.env()).AccountDomain,
-          token: on ?? undefined,
-        },
-        { accountId: owner.id },
-        { under, depth: TREE_DEPTH, after: cursor, limit: TREE_PAGE },
-      );
-    });
-  const page = await ask(after).catch((e: unknown) => {
-    if (!(e instanceof HttpError)) throw e;
-    if (after !== null && e.status === 400) return ask(null);
-    if (e.status === 403 || e.status === 404) return null;
-    throw e;
-  });
-  if (page === null) return null;
-  const stopped = page.agents.filter(notRunning);
-  const [moments, reads] = await Promise.all([
-    sessionMoments(
-      s,
-      owner,
-      stopped.map((a) => a.key.accountId),
+  const page = await onTenant(s, "tenant agents listing", (a) =>
+    Tenant.listing(
+      a,
+      { tenantId: owner.id },
+      {
+        sort: "stopped",
+        incident: null,
+        below: null,
+        ready: false,
+        withMe: false,
+        creator: maker,
+        repo: null,
+        // A place in this order is a time and an id: anything else reads from the newest.
+        after: after !== null && /^\d+\.\d+$/.test(after) ? after : null,
+        limit: STOPPED_PAGE,
+      },
     ),
-    goalsRead(s, stopped),
-  ]);
+  );
+  if (page === null) return null;
+  const reads = await goalsRead(s, page.agents);
   return {
-    rows: stopped.map((a) => ({
-      login: a.key.login,
-      session: compactOf(a),
-      now: moments.get(a.key.accountId) ?? null,
-      endedAt: a.session.state === "ended" ? a.session.since : null,
-      noSession: a.session.state === "none",
-      on: shownGoal(a.goal, reads, a.mayStart),
-      mayStart: a.mayStart,
-      creatorLeft: a.creatorLeft,
-    })),
-    scanned: page.agents.length,
+    rows: page.agents.map((a) =>
+      rowOf(a, owner.login, reads, viewer, s.viewerId),
+    ),
     next: page.next,
   };
 }
 
-/** Each of `ids`' newest session moment, from the owner's Tenant (1): none where it won't say. */
-async function sessionMoments(
-  s: Services,
-  owner: AgentsOwner,
-  ids: readonly number[],
-): Promise<ReadonlyMap<number, SessionNow>> {
-  if (ids.length === 0) return new Map();
-  const answer = await s
-    .withSeal(async (on) => {
-      s.budget.spend("tenant feed agents");
-      return Tenant.feedAgents(
-        {
-          TenantDomain: (await s.env()).TenantDomain,
-          token: on ?? undefined,
-        },
-        { tenantId: owner.id },
-        ids,
-      );
-    })
-    .catch((e: unknown) => {
-      // The list stands without why: refused, or the Tenant down, each is "none known".
-      if (e instanceof HttpError) return null;
-      throw e;
-    });
-  return new Map(
-    (answer?.agents ?? []).flatMap((x) =>
-      x.now === null ? [] : [[x.agentId, x.now] as const],
-    ),
-  );
+function rowOf(
+  a: Tenant.Listing.Listed,
+  owner: string,
+  reads: ReadonlySet<string>,
+  viewer: string | null,
+  viewerId: number | null,
+): StoppedRow {
+  const c = conditionOf(a, viewer);
+  // They answer for it (auth judges the act itself), and it isn't them.
+  const steers = !a.spendWithheld && a.accountId !== viewerId;
+  // What stopped it ends at a time (its Claude usage comes back), and githost starts it again then.
+  const until = a.stop === null ? (a.incident?.until ?? null) : null;
+  const passes = until !== null;
+  return {
+    // The listing keeps an agent's name; its login is its owner's and that.
+    login: `${owner}/${a.login}`,
+    why: whyWords(a, viewer),
+    failed: c.state === "stopped" && !c.chosen && !a.creatorLeft && !passes,
+    since: c.since,
+    until,
+    on: shownGoal(a.goal, reads, !a.spendWithheld),
+    act:
+      !steers || a.unavailable || a.creatorLeft || passes
+        ? null
+        : c.state === "exhausted"
+          ? "fund"
+          : {
+              stopped: a.stop !== null,
+              by:
+                a.run.state === "none"
+                  ? a.run.last === null
+                    ? null
+                    : "start"
+                  : "wake",
+            },
+  };
 }
 
-/**
- * Why an agent isn't running, as a person reads it (@githost/auth/ending, the one table): "Lost
- * contact with its machine", "Couldn't fetch its repository", "Ran out of budget".
- */
-export function whyWords(now: SessionNow | null, row: StoppedRow): string {
-  if (row.creatorLeft) return "Stopped: the person it worked for left";
-  if (row.session.state === "unavailable") return "Not available";
-  if (row.session.state === "exhausted") return "Ran out of budget";
-  if (now === null || now.cause === null)
-    return now === null && row.noSession
-      ? "No session on githost"
-      : "Its session ended";
-  return Ending.causeWords(now.cause, null);
+/** Why an agent isn't at work: what holds it, as /agents says it, else how its last session ended. */
+export function whyWords(
+  a: Tenant.Listing.Listed,
+  viewer: string | null,
+): string {
+  const c = conditionOf(a, viewer);
+  switch (c.state) {
+    case "unavailable":
+      return "Not available";
+    case "exhausted":
+      return "Ran out of budget";
+    case "stopped":
+      return c.chosen ? `Stopped ${c.why ?? ""}` : `Stopped: ${c.why ?? ""}`;
+    default: {
+      const words =
+        a.run.cause === null ? "its session ended" : causeWords(a.run.cause);
+      return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+  }
 }

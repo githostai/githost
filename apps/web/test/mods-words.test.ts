@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { Listing } from "@githost/repo/pushhooks";
 import {
   canOf,
+  linesNaming,
   modsOf,
   saidOf,
   scheduledOf,
@@ -50,6 +51,7 @@ const listing = (over: Partial<Listing>, hooks: Hook[]): Listing => ({
   permissions: { issues: "write" },
   landed: { by: "ana", pull: null, startProblem: null, starts: [] },
   stopped: [],
+  failed: [],
   registering: { count: 0, limit: 100, resets: 0 },
   schedules: [],
   runs: [],
@@ -376,11 +378,13 @@ void test("no hook is registered with something the page doesn't know of", () =>
   assert.equal(KNOWN.start, true);
 });
 
-void test("a mod that calls githost's API says so, and what it can do then", () => {
+void test("a mod that calls githost's API or addresses outside it says so, and what it can do then", () => {
   const { mods } = modsOf(
     listing({}, [
       hook("triage", { event: "issues.opened", fetch: ["githost"] }),
       hook("quiet", { event: "issues.opened" }),
+      hook("chat", { event: "issues.opened", fetch: ["https"] }),
+      hook("both", { event: "issues.opened", fetch: ["githost", "https"] }),
     ]),
     [],
     null,
@@ -388,7 +392,11 @@ void test("a mod that calls githost's API says so, and what it can do then", () 
   );
   assert.deepEqual(
     mods.map((m) => m.calls),
-    [true, false],
+    [true, false, false, true],
+  );
+  assert.deepEqual(
+    mods.map((m) => m.outside),
+    [false, false, true, true],
   );
   const both = canOf({ issues: "write", pull_requests: "write" }, true);
   assert.equal(
@@ -453,4 +461,81 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     writer?.last?.why,
     "githost answered 422. It may have changed something before it failed",
   );
+});
+
+void test("a failure stays on the row after later runs go well, until one fails again", () => {
+  const broke = run(1, "a", {
+    outcome: "threw",
+    message: "threw: no table named",
+    cause: {
+      event: "issues.labeled",
+      subject: { type: "issue", id: "8" },
+      by: { accountId: 1, login: "ana" },
+    },
+  });
+  const of = (
+    runs: Run[],
+    words = true,
+    failed: Run = broke,
+    over: Partial<Hook> = {},
+  ) =>
+    modsOf(
+      listing({ runs, failed: [failed] }, [
+        hook("a", { event: "issues.labeled", ...over }),
+      ]),
+      [],
+      null,
+      words,
+    ).mods[0]?.failed;
+  assert.deepEqual(of([run(3, "a"), broke]), {
+    at: 1000,
+    on: { type: "issue", id: "8" },
+    why: "no table named",
+    wellSince: true,
+  });
+  // While a later one is going, nothing is said of how it went.
+  assert.equal(
+    of([run(3, "a", { outcome: "running" }), broke])?.wellSince,
+    false,
+  );
+  // The last run says it itself, whether it's this one or a later failure.
+  assert.equal(of([broke]), null);
+  assert.equal(of([run(3, "a", { outcome: "timeout" }), broke]), null);
+  // A schedule's next run is the same work, so one that went well answers it.
+  assert.equal(
+    of([run(3, "a"), broke], true, broke, {
+      event: "schedule",
+      schedule: { every: "day", at: "07:00" },
+    }),
+    null,
+  );
+  // Someone who can't write there is told that it failed, never why or on what.
+  const { cause: _, ...untold } = broke;
+  assert.deepEqual(of([run(3, "a")], false, { ...untold, message: null }), {
+    at: 1000,
+    on: null,
+    why: null,
+    wellSince: true,
+  });
+  assert.equal(
+    of([run(3, "a")], false, {
+      ...untold,
+      outcome: "pass",
+      message: null,
+      startRefused: true,
+    })?.why,
+    "didn't start its agent",
+  );
+});
+
+void test("a secret is named where register.ts writes its placeholder, not where a comment says its name", () => {
+  const source = [
+    "// CHAT_TOKEN goes to the chat",
+    'const a = "Bearer ${{ secrets.CHAT_TOKEN }}";',
+    'const b = "${{secrets.CHAT_TOKEN}} ${{ secrets.OTHER }}";',
+    'const c = "${{ secrets.CHAT_TOKEN_OLD }} ${{ secrets.chat_token }}";',
+  ].join("\n");
+  assert.deepEqual(linesNaming(source, "CHAT_TOKEN"), [2, 3]);
+  assert.deepEqual(linesNaming(source, "OTHER"), [3]);
+  assert.deepEqual(linesNaming(source, "GONE"), []);
 });

@@ -41,9 +41,10 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort !== "changed" &&
     sort !== "status" &&
     sort !== "incident" &&
-    sort !== "machine"
+    sort !== "machine" &&
+    sort !== "stopped"
   )
-    throw invalid("sort: tree, changed, status, incident or machine");
+    throw invalid("sort: tree, changed, status, incident, machine or stopped");
   const cause = params.get("cause");
   const about = params.get("about");
   if ((sort === "incident") !== (cause !== null && about !== null))
@@ -57,8 +58,8 @@ function queryOf(params: URLSearchParams): Listing.Query {
     throw invalid("below: in tree order only");
   if (ready && sort !== "changed")
     throw invalid("ready: in changed order only");
-  if (creator !== null && sort !== "status")
-    throw invalid("creator: in status order only");
+  if (creator !== null && sort !== "status" && sort !== "stopped")
+    throw invalid("creator: in status or stopped order only");
   const repoText = params.get("repo");
   const repo = repoText === null ? null : Number(repoText);
   if (repo !== null && !(Number.isSafeInteger(repo) && repo > 0))
@@ -175,6 +176,23 @@ function machineListed(
     repoId: reads ? repoId : null,
     mayOpen: loginOf === null || loginOf === reader,
   };
+}
+
+/**
+ * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). A start held on its person names their machine and why, so it's theirs alone
+ * (githost/program#474).
+ */
+function asksHeardBy(
+  asks: Listing.Asks | null,
+  reader: number | null,
+): Listing.Asks | null {
+  return asks !== null &&
+    Listing.isHeldOn(asks.on) &&
+    reader !== null &&
+    reader !== asks.account
+    ? null
+    : asks;
 }
 
 /**
@@ -312,15 +330,7 @@ async function listedOf(
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
-      // A start held on its person names their machine and why: theirs alone to hear (githost/program#474).
-      asks:
-        !told ||
-        (row.asks !== null &&
-          Listing.isHeldOn(row.asks.on) &&
-          reader !== null &&
-          reader !== row.asks.account)
-          ? null
-          : row.asks,
+      asks: told ? asksHeardBy(row.asks, reader) : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,
@@ -535,6 +545,7 @@ async function rows(
 }
 
 export {
+  asksHeardBy,
   idsOf,
   incidents,
   incidentsOf,

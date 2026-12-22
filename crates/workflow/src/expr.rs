@@ -685,10 +685,87 @@ fn call(name: &str, args: &[Expr], scope: &Scope) -> Result<Value, ExprError> {
         }
         "fromjson" => {
             let s = to_string(&a[0]);
-            serde_json::from_str(&s).map_err(|e| ExprError(format!("fromJSON: invalid JSON {s:?}: {e}")))?
+            serde_json::from_str(&s).or_else(|e| serde_json::from_str(&strict_json(&s)).map_err(|_| ExprError(format!("fromJSON: invalid JSON {s:?}: {e}"))))?
         }
         _ => return err(format!("unknown function {name}()")),
     })
+}
+
+/// `s` as JSON proper, from what GitHub's `fromJSON` also reads (Newtonsoft's reader): text and keys in
+/// single quotes, keys with none, comments, and a comma after the last item. What's neither stays as it
+/// is, for the parser to refuse.
+fn strict_json(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 16);
+    // Where the last comma is in `out`, while only space or a comment has come since.
+    let mut comma = None;
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            q @ ('"' | '\'') => {
+                comma = None;
+                out.push('"');
+                i += 1;
+                while i < c.len() && c[i] != q {
+                    match c[i] {
+                        '\\' if c.get(i + 1) == Some(&'\'') => {
+                            out.push('\'');
+                            i += 1;
+                        }
+                        '\\' => {
+                            out.push('\\');
+                            out.extend(c.get(i + 1));
+                            i += 1;
+                        }
+                        '"' => out.push_str("\\\""),
+                        ch => out.push(ch),
+                    }
+                    i += 1;
+                }
+                if i < c.len() {
+                    out.push('"');
+                }
+                i += 1;
+            }
+            '/' if c.get(i + 1) == Some(&'/') => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+            }
+            '/' if c.get(i + 1) == Some(&'*') => {
+                i += 2;
+                while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
+                    i += 1;
+                }
+                i += 2;
+            }
+            ch if ch.is_alphabetic() || matches!(ch, '_' | '$') => {
+                comma = None;
+                let from = i;
+                while i < c.len() && (c[i].is_alphanumeric() || matches!(c[i], '_' | '$')) {
+                    i += 1;
+                }
+                let word: String = c[from..i].iter().collect();
+                let key = c[i..].iter().find(|x| !x.is_whitespace()) == Some(&':');
+                out.push_str(&if key { format!("\"{word}\"") } else { word });
+            }
+            ch => {
+                match ch {
+                    ',' => comma = Some(out.len()),
+                    ']' | '}' => {
+                        if let Some(at) = comma.take() {
+                            out.remove(at);
+                        }
+                    }
+                    ch if ch.is_whitespace() => {}
+                    _ => comma = None,
+                }
+                out.push(ch);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 /// `more` after `out`, within MAX_TEXT: a short expression can ask for any amount.
@@ -946,6 +1023,9 @@ mod tests {
         assert_eq!(ev("join(fromJSON('[\"a\",\"b\"]'))"), json!("a,b"));
         assert_eq!(ev("toJSON(matrix)"), json!("{\n  \"os\": \"linux\",\n  \"n\": 3\n}"));
         assert_eq!(ev("fromJSON('{\"a\": [1, true]}').a[1]"), json!(true));
+        // What GitHub's reads beyond JSON; an expression writes a quote as two.
+        assert_eq!(ev("fromJSON('[''ubuntu-latest'', ''it\\''s \"x\"'',]')"), json!(["ubuntu-latest", "it's \"x\""]));
+        assert_eq!(ev("fromJSON('{a: 1.5e3, b_2 : ''c'', /* x */ \"d\": [true, null], // end\n}')"), json!({"a": 1500.0, "b_2": "c", "d": [true, null]}));
         // hashFiles parses; outside a step (no github.workspace) it says so.
         assert!(parse("hashFiles('**/*.lock', '!x')").is_ok());
         let no_ws = Scope { contexts: Map::new(), status: Default::default() };

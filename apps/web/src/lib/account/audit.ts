@@ -22,6 +22,17 @@ export const AUDIT_PAGE = 50;
 /** The `what`s and `why`s a page filters by: short fixed words. */
 export const auditWord = (w: string): boolean => /^[a-z][a-z-]{0,39}$/.test(w);
 
+/** What a page with no entries says. The log is looked through a stretch at a time, so a kind of change can be further back. */
+export function emptyWords(q: {
+  readonly first: boolean;
+  readonly narrowed: boolean;
+  readonly more: boolean;
+}): string {
+  if (q.more) return "None in this part of the log. Next looks further back.";
+  if (!q.first) return "No earlier entries.";
+  return q.narrowed ? "None of this kind." : "Nothing recorded yet.";
+}
+
 /** One entry as the list shows it. */
 export interface AuditRow {
   readonly seq: number;
@@ -127,6 +138,8 @@ const WHY: Readonly<Record<string, string>> = {
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "token-ended": "as the token it was added with ended",
+  "maker-token-revoked": "as the token it was made with was revoked",
+  "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
   "stopped-above": "with everyone it works with",
@@ -146,6 +159,7 @@ const WHY: Readonly<Record<string, string>> = {
   "revoked-above": "as access above it was taken back",
   "access-set": "as its access was written down",
   "made-by-agent": "as an agent made it",
+  "program-started": "as a program was started",
   granted: "as its grant names them",
   "key-deleted": "as the key was deleted",
   reassigned: "as it was moved",
@@ -154,7 +168,7 @@ const WHY: Readonly<Record<string, string>> = {
   "credential-reused": "as a code or token of the app's was used twice",
   "sign-in-link": "with an administrator's sign-in link",
   joined: "on joining",
-  "credential-leaked": "as it was found somewhere public",
+  "credential-leaked": "as it was found somewhere it shouldn't be",
 };
 
 /** A provider's name (auth's providers); one not listed reads as its id. */
@@ -216,6 +230,7 @@ const FIELD: Readonly<Record<string, string>> = {
   repositories: "Repositories",
   full: "Access",
   allotted: "Budget",
+  recorded: "Recorded",
   shutOut: "Shut out",
   givenBy: "Given by",
   givenAt: "Given",
@@ -374,10 +389,19 @@ function valueWords(
   if (v === null) return k === "refs" || k === "paths" ? "all" : "none";
   if (typeof v === "boolean") return v ? "yes" : "no";
   // A moment: the page writes it in the reader's zone.
-  if (typeof v === "number" && (k.endsWith("At") || k === "until"))
+  if (
+    typeof v === "number" &&
+    (k.endsWith("At") ||
+      k === "until" ||
+      (what === "funds" && k === "recorded"))
+  )
     return { at: v };
-  // Who gave or saved what stood (a key's `givenBy`): an account.
-  if (typeof v === "number" && k.endsWith("By")) return named(v);
+  // Who gave or saved what stood (a key's `givenBy`), or whose budget money moved between: an account.
+  if (
+    typeof v === "number" &&
+    (k.endsWith("By") || (what === "funds" && k === "from"))
+  )
+    return named(v);
   // The agents a page of a withdrawal reached (role-below), by name.
   if (k === "accounts" && Array.isArray(v))
     return v.length === 0
@@ -401,6 +425,7 @@ const UNSHOWN = new Set([
   "token",
   "madeBy",
   "agentsOrg",
+  "madeAgents",
   "id",
   "owner",
   "creator",
@@ -434,6 +459,12 @@ const ENDINGS = [
   { field: "retiredAt", ended: "retired" },
   { field: "revokedAt", ended: "revoked" },
 ] as const;
+
+/** Whether a budget went down: its `from` is then where the money went back to. */
+const lowered = (before: Audit.State | null, after: Audit.State): boolean =>
+  typeof before?.["allotted"] === "number" &&
+  typeof after["allotted"] === "number" &&
+  after["allotted"] < before["allotted"];
 
 /**
  * The fields that moved between two states, in the order the later one has them. Where the whole of
@@ -480,10 +511,22 @@ function changesOf(
       )
       // The commit says which register.ts it is.
       .filter((k) => what !== "mods" || (k !== "file" && k !== "declared"))
+      // Where a budget's money came from, when that's another budget: its ledger's own words for the row aren't
+      // a reader's.
+      .filter(
+        (k) =>
+          what !== "funds" ||
+          (k !== "kind" &&
+            k !== "entry" &&
+            (k !== "from" || after[k] !== null)),
+      )
       // A rule's branches are in its sentence.
       .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
       .map((k) => ({
-        name: fieldName(k, what),
+        name:
+          what === "funds" && k === "from" && lowered(before, after)
+            ? "Returned to"
+            : fieldName(k, what),
         before: before === null ? "—" : valueWords(k, before[k], named, what),
         after:
           k === "repos" && Array.isArray(after[k])

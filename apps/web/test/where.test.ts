@@ -3,14 +3,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Place from "@githost/auth/place";
 import {
-  didntStartWords,
-  heldWords,
-  neverTaken,
   choiceOf,
   heldIn,
   markedIn,
   overflowWords,
   placeWords,
+  stillThere,
   whereChoices,
   whereOf,
   type ClaudeHere,
@@ -18,6 +16,13 @@ import {
   type WhereCodespace,
   type WhereRunner,
 } from "../src/lib/where.ts";
+import {
+  didntStartWords,
+  heldWords,
+  inCodespacesWords,
+  neverTaken,
+  type InCodespaces,
+} from "@githost/lib/held-words";
 
 const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   id,
@@ -32,6 +37,7 @@ const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
 const wren: WhereCodespace = {
   id: "cs1",
+  name: "wren-x1",
   displayName: "wren",
   capacity: 2,
   standingBy: true,
@@ -48,10 +54,12 @@ const offered = (
   here: ClaudeHere | null,
   maySet = true,
   codespaces: readonly WhereCodespace[] = [],
+  inCodespaces: InCodespaces | null = null,
 ) =>
   whereChoices({
     runners,
     codespaces,
+    inCodespaces,
     claude: here,
     maySet,
     whose: "your",
@@ -67,6 +75,7 @@ void describe("what a form offers", () => {
       value: "cs1",
       label: "On wren, your codespace",
       detail: `With the Claude signed in there. Standing by, up to 2 at once.${names}`,
+      link: null,
       spend: STOPS,
       onlyNamed: false,
     });
@@ -90,6 +99,23 @@ void describe("what a form offers", () => {
       offered([studio], null).map((c) => c.value),
       ["r1"],
     );
+  });
+
+  void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
+    const spend = (credential: NonNullable<ClaudeHere["credential"]>) =>
+      offered([], claude(credential)).find((c) => c.value === "githost")?.spend;
+    const plan = `${STOPS} It runs on your Claude plan.`;
+    const billed = `${STOPS} Anthropic bills your Claude API key for what it uses.`;
+    const by = (secret: string) => spend({ state: "kept", secret });
+    assert.equal(by("CLAUDE_CODE_OAUTH_TOKEN"), plan);
+    assert.equal(by("ANTHROPIC_API_KEY"), billed);
+    assert.equal(
+      spend({ state: "not-chosen", secret: "CLAUDE_CODE_OAUTH_TOKEN" }),
+      plan,
+    );
+    assert.equal(spend({ state: "none" }), billed);
+    assert.equal(spend({ state: "kept" }), STOPS);
+    assert.equal(spend({ state: "unsure" }), STOPS);
   });
 
   void it("says which computers are standing by, and that an offline one starts it later", () => {
@@ -211,6 +237,7 @@ void describe("a choice", () => {
       chosen: null,
       holds: null,
       next,
+      codespaces: null,
     });
     const computer = view({ place: "computer", runner: null });
     const githost = view({ place: "githost", runner: null });
@@ -230,7 +257,12 @@ void describe("a choice", () => {
 
   void it("counts a codespace standing by as somewhere any start may go, and never one that isn't", () => {
     const next = { place: "computer", runner: null } as const;
-    const view: Place.View = { chosen: null, holds: null, next };
+    const view: Place.View = {
+      chosen: null,
+      holds: null,
+      next,
+      codespaces: null,
+    };
     const away = { ...wren, id: "cs0", displayName: "away", standingBy: false };
     const both = [away, wren];
     const words = (
@@ -297,6 +329,7 @@ void describe("heldWords", () => {
     waking: false,
     standingBy: true,
     signedIn: true,
+    full: false,
   } as const;
   void it("says what a held start waits for, and that it starts by itself", () => {
     assert.equal(
@@ -360,5 +393,178 @@ void describe("didntStartWords", () => {
     );
     assert.equal(neverTaken("disk full"), false);
     assert.equal(neverTaken(null), false);
+  });
+});
+
+void describe("any of a person's own codespaces", () => {
+  const at = { name: "wren-1", displayName: "wren" };
+  const fresh = { back: false, left: null } as const;
+  const line = (now: InCodespaces | null) =>
+    offered([laptop], null, true, [wren], now).find(
+      (c) => c.value === "codespaces",
+    );
+  const here = "/codespaces/wren-1";
+
+  void it("says what a start there does now, and links the one to act on", () => {
+    const never =
+      " Never on your own computer, or in a container of githost's.";
+    const ready = { state: "ready", at, ...fresh } as const;
+    assert.equal(
+      line({ ...ready, wakes: false })?.detail,
+      `A start goes to one with room.${never}`,
+    );
+    assert.equal(
+      line({ ...ready, wakes: true })?.detail,
+      `A start goes to one with room, and wakes it first.${never}`,
+    );
+    const full = line({ state: "full", at, ...fresh });
+    assert.match(full?.detail ?? "", /waits for room in wren\./);
+    assert.deepEqual(full?.link, {
+      href: "/codespaces/new?agents=1",
+      label: "Make another codespace",
+    });
+    // One it goes back to waits for room there: another codespace wouldn't start it sooner.
+    assert.equal(
+      line({ state: "full", at, back: true, left: null })?.link,
+      null,
+    );
+    const signIn = line({ state: "sign-in", at, ...fresh });
+    assert.match(
+      signIn?.detail ?? "",
+      /waits for you to sign in from wren's terminal\./,
+    );
+    assert.deepEqual(signIn?.link, { href: here, label: "Open wren" });
+    const none = line({ state: "not-standing-by", at, ...fresh });
+    assert.match(
+      none?.detail ?? "",
+      /^Agents can't work in any of them now\. Never/,
+    );
+    assert.deepEqual(none?.link, {
+      href: here,
+      label: "Let agents work in wren",
+    });
+  });
+
+  void it("says where an agent goes back to, and when it can't because its person stopped agents there", () => {
+    const back = { at, back: true, left: null } as const;
+    assert.equal(
+      inCodespacesWords({ state: "ready", wakes: true, ...back }),
+      "It goes back to wren, where its last conversation is, and wakes it first.",
+    );
+    assert.equal(
+      inCodespacesWords({ state: "full", ...back }),
+      "It goes back to wren, where its last conversation is, and waits for room there.",
+    );
+    const left = { name: "harbor-3-x", displayName: "harbor-3" };
+    const other = line({ state: "ready", wakes: false, at, back: false, left });
+    assert.match(
+      other?.detail ?? "",
+      /^Its last conversation is in harbor-3, where you've stopped agents\. It'll start a new one in another codespace\. A start goes to one with room\./,
+    );
+    assert.deepEqual(other?.link, {
+      href: "/codespaces/harbor-3-x",
+      label: "Let agents work in harbor-3",
+    });
+    // Its own is the only one: nothing says it'll start in another.
+    assert.doesNotMatch(
+      inCodespacesWords({
+        state: "not-standing-by",
+        at: left,
+        back: false,
+        left,
+      }),
+      /another/,
+    );
+  });
+
+  void it("says a full codespace makes room by itself", () => {
+    assert.match(
+      heldWords({
+        on: "codespace",
+        name: "wren",
+        waking: false,
+        standingBy: true,
+        signedIn: true,
+        full: true,
+      }).line,
+      /^Waiting for room in wren\. It starts by itself/,
+    );
+  });
+
+  void it("isn't offered with none, or for an agent that isn't the viewer's own", () => {
+    assert.equal(line({ state: "none", ...fresh }), undefined);
+    assert.equal(line(null), undefined);
+  });
+
+  void it("is kept as itself, and is never marked as a computer or one codespace", () => {
+    const held: Place.Choice = { place: "codespaces", runner: null };
+    assert.deepEqual(choiceOf(whereOf(held)), held);
+    assert.equal(
+      heldIn(
+        offered([laptop], null, true, [wren], {
+          state: "ready",
+          wakes: false,
+          at,
+          ...fresh,
+        }),
+        held,
+      ),
+      "codespaces",
+    );
+    // With none left the form asks: neither a laptop nor githost stands in for it.
+    assert.equal(heldIn(offered([laptop], kept, true, [wren]), held), null);
+    assert.equal(
+      placeWords(held, [laptop], [wren], "your"),
+      "in your codespaces",
+    );
+  });
+});
+
+void describe("a session still where its agent no longer runs", () => {
+  const box = { ...laptop, id: "r3", name: "githost", kind: "container" };
+  const still = (
+    choice: Place.Choice,
+    runner: string,
+    asleep = true,
+  ): string | null =>
+    stillThere(choice, { runner, asleep }, [studio, laptop, box], [wren]);
+  const inThem = { place: "codespaces", runner: null } as const;
+
+  void it("asleep on a laptop, still wakes there once codespaces are chosen", () => {
+    assert.equal(
+      still(inThem, "r2"),
+      "It's asleep on laptop, and still wakes there. To move it, stop it, then start it again.",
+    );
+    assert.equal(
+      still(inThem, "r2", false),
+      "The session it has now is on laptop, and stays there. To move it, stop it, then start it again.",
+    );
+    assert.match(still(inThem, "r3") ?? "", /^It's asleep on githost,/);
+  });
+
+  void it("says nothing where it's within the choice", () => {
+    assert.equal(still(inThem, "cs1"), null);
+    assert.equal(still({ place: "computer", runner: null }, "r2"), null);
+    assert.equal(still({ place: "computer", runner: "r2" }, "r2"), null);
+    assert.equal(still({ place: "githost", runner: null }, "r3"), null);
+    assert.equal(
+      still({ place: "computer-or-githost", runner: "r2" }, "r3"),
+      null,
+    );
+  });
+
+  void it("names a codespace, and another computer than the one chosen", () => {
+    assert.match(
+      still({ place: "githost", runner: null }, "cs1") ?? "",
+      /^It's asleep in wren,/,
+    );
+    assert.match(
+      still({ place: "computer", runner: "r1" }, "r2") ?? "",
+      /^It's asleep on laptop,/,
+    );
+  });
+
+  void it("says nothing of a runner the viewer isn't shown", () => {
+    assert.equal(still(inThem, "r9"), null);
   });
 });

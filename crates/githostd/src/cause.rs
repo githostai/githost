@@ -38,8 +38,6 @@ pub enum Cause {
     NoKey,
     /// Asleep: started or woken with something to do, it never began, nor when it was tried again.
     Unanswered,
-    /// Asleep: every command it ran failed, since Claude Code's sandbox can't run on its computer.
-    SandboxFailed,
     /// No sign-in for the model.
     Credential,
     /// Asleep: the harness died in the middle of its turn with nobody stopping it. Its session is
@@ -75,7 +73,6 @@ const ALL: &[Cause] = &[
     Cause::NoModel,
     Cause::NoKey,
     Cause::Unanswered,
-    Cause::SandboxFailed,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::MachineLost,
@@ -102,7 +99,6 @@ impl Cause {
             Cause::NoModel => "no-model",
             Cause::NoKey => "no-key",
             Cause::Unanswered => "unanswered",
-            Cause::SandboxFailed => "sandbox-failed",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::MachineLost => "machine-lost",
@@ -127,7 +123,7 @@ impl Cause {
             Cause::Stopped => "It was stopped.",
             Cause::Retired => "Its agent was retired.",
             Cause::Renewed => "A new session took its place.",
-            // auth's session.ts waitsOnBudget reads "budget is spent" in it.
+            // auth's ending.ts reads "budget is spent" in it.
             Cause::BudgetSpent => "Its budget is spent: funding it wakes it, with its memory.",
             Cause::Limit => {
                 "The model provider's usage limit was reached: it wakes when the limit resets."
@@ -140,11 +136,6 @@ impl Cause {
             // githost lets this through by its words (packages/lib/src/failed-turn.ts).
             Cause::Unanswered => {
                 "It hasn't answered since it was last started, though it was tried again."
-            }
-            // githost lets this through by its words (packages/lib/src/failed-turn.ts), and auth
-            // reads its cause in them (ending.ts).
-            Cause::SandboxFailed => {
-                "Every command it ran failed: its sandbox can't run on this computer."
             }
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",

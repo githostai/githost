@@ -29,6 +29,10 @@ interface FakeJob {
   /** `runs-on: self-hosted`: what it asks of a computer. */
   readonly computer?: Plan.Computer;
   readonly permissions?: { readonly [scope: string]: string };
+  /** It calls the reusable workflow at this path, passing these of its secrets on: the called name, then its own. */
+  readonly uses?: string;
+  readonly pass?: { readonly [called: string]: string } | "inherit";
+  readonly with?: Plan.JsonObject;
 }
 
 interface FakeWorkflow {
@@ -70,7 +74,34 @@ const jobOf = (id: string, j: FakeJob): Plan.Job => ({
   permissions: j.permissions ?? { contents: "read" },
   matrix: {},
   strategy: j.matrix === undefined ? {} : { "fail-fast": j.failFast ?? true },
-  late: j.matrix === "late",
+  late: j.matrix === "late" || j.uses !== undefined,
+});
+
+/** A call's jobs, keyed and named under the calling job's (plan.rs in_call), without its cap on permissions. */
+const callOf = (id: string, j: FakeJob, called: FakeWorkflow): Plan.Job[] => {
+  const call: Plan.Call = {
+    via: id,
+    key: id,
+    name: id,
+    path: j.uses ?? "",
+    inputs: j.with ?? {},
+    inherit: j.pass === "inherit",
+    secrets: j.pass === undefined || j.pass === "inherit" ? {} : j.pass,
+  };
+  return Object.entries(called.jobs ?? {})
+    .flatMap(([of, x]) =>
+      Array.isArray(x.matrix)
+        ? made(of, x, x.matrix as string[])
+        : [jobOf(of, x)],
+    )
+    .map((m) => within(call, m));
+};
+
+const within = (call: Plan.Call, j: Plan.Job): Plan.Job => ({
+  ...j,
+  key: `${call.key} / ${j.key}`,
+  name: `${call.name} / ${j.name}`,
+  call,
 });
 
 /** A workflow file's content, JSON or YAML; anything but a map can't be planned. */
@@ -153,6 +184,7 @@ function start(i: Plan.Start): Plan.Started {
             ? made(id, j, j.matrix as string[])
             : [jobOf(id, j)],
         ),
+        calls: Object.values(w.jobs ?? {}).flatMap((j) => j.uses ?? []),
       },
     ];
   });
@@ -167,12 +199,23 @@ function start(i: Plan.Start): Plan.Started {
 
 function step(i: Plan.Step): Plan.Stepped {
   const w = read(i.source);
+  const called = new Map(
+    (i.calls ?? []).flatMap((f) =>
+      "why" in f ? [] : [[f.path, read(f.content)] as const],
+    ),
+  );
+  const unread = new Map(
+    (i.calls ?? []).flatMap((f) =>
+      "why" in f ? [[f.path, f.why] as const] : [],
+    ),
+  );
   const jobs = i.jobs.map((j) => ({ ...j }));
   const out = {
     expand: [] as { key: string; jobs: Plan.Job[] }[],
     end: [] as {
       key: string;
       conclusion: "failure" | "cancelled" | "skipped";
+      error?: string;
     }[],
     ready: [] as Plan.Ready[],
     cancel: [] as string[],
@@ -186,6 +229,7 @@ function step(i: Plan.Step): Plan.Stepped {
     jobs.some(
       (q) =>
         q.id === j.id &&
+        q.call?.key === j.call?.key &&
         q.key !== j.key &&
         q.state === "done" &&
         result(q) === "failure",
@@ -195,8 +239,11 @@ function step(i: Plan.Step): Plan.Stepped {
     for (let n = 0; n < jobs.length; n++) {
       const j = jobs[n];
       if (j === undefined || j.state !== "waiting") continue;
-      const def = w.jobs?.[j.id] ?? {};
-      const needs = jobs.filter((q) => def.needs?.includes(q.id) === true);
+      const file = j.call === undefined ? w : called.get(j.call.path);
+      const def = file?.jobs?.[j.id] ?? {};
+      const named = (q: Plan.JobNow): string =>
+        q.call?.key === j.call?.key ? q.id : (q.call?.via ?? "");
+      const needs = jobs.filter((q) => def.needs?.includes(named(q)) === true);
       const end = (conclusion: "cancelled" | "skipped"): void => {
         jobs[n] = { ...j, state: "done", conclusion };
         out.end.push({ key: j.key, conclusion });
@@ -209,11 +256,25 @@ function step(i: Plan.Step): Plan.Stepped {
         needs.some((q) => result(q) !== "success")
       )
         end("skipped");
-      else if (j.late) {
+      else if (unread.has(def.uses ?? "")) {
+        jobs[n] = { ...j, state: "done", conclusion: "failure" };
+        out.end.push({
+          key: j.key,
+          conclusion: "failure",
+          error: unread.get(def.uses ?? "") ?? "",
+        });
+        changed = true;
+      } else if (j.late) {
         const values = JSON.parse(
           needs[0]?.outputs["values"] ?? "[]",
         ) as string[];
-        const its = made(j.id, def, values);
+        const { call } = j;
+        const its =
+          def.uses !== undefined
+            ? callOf(j.id, def, called.get(def.uses) ?? {})
+            : made(j.id, def, values).map((m) =>
+                call === undefined ? m : within(call, m),
+              );
         out.expand.push({ key: j.key, jobs: its });
         jobs.splice(
           n,
@@ -234,7 +295,7 @@ function step(i: Plan.Step): Plan.Stepped {
           key: j.key,
           needs: Object.fromEntries(
             (def.needs ?? []).map((id) => {
-              const its = needs.filter((q) => q.id === id);
+              const its = needs.filter((q) => named(q) === id);
               return [
                 id,
                 {
@@ -252,7 +313,11 @@ function step(i: Plan.Step): Plan.Stepped {
             ? {}
             : { concurrency: def.concurrency }),
           continues: def.continues ?? false,
-          secrets: def.secrets ?? [],
+          secrets: (def.secrets ?? []).flatMap((name) =>
+            j.call === undefined || j.call.inherit
+              ? [name]
+              : (j.call.secrets[name] ?? []),
+          ),
           allSecrets: def.allSecrets ?? false,
           ...(def.instance === undefined ? {} : { instance: def.instance }),
           ...(def.computer === undefined ? {} : { computer: def.computer }),
@@ -270,6 +335,13 @@ function step(i: Plan.Step): Plan.Stepped {
 const fakePlanner = (log: {
   readonly asked: (Plan.Start | Plan.Step)[];
   readonly down: () => boolean;
+  /** The workflows on github.com, by `uses`; one it hasn't isn't there. */
+  readonly elsewhere: ReadonlyMap<
+    string,
+    { readonly commit: string; readonly content: string }
+  >;
+  readonly reads: string[][];
+  readonly elsewhereDown: () => boolean;
 }): PlanPort.Port => {
   const answer = <I extends Plan.Start | Plan.Step, T>(
     i: I,
@@ -283,13 +355,30 @@ const fakePlanner = (log: {
       return Promise.resolve({ error: String(e) });
     }
   };
-  return { start: (i) => answer(i, start), step: (i) => answer(i, step) };
+  return {
+    start: (i) => answer(i, start),
+    step: (i) => answer(i, step),
+    called: ({ uses }) => {
+      log.reads.push([...uses]);
+      if (log.down() || log.elsewhereDown())
+        return Promise.reject(new Error("github.com is down"));
+      return Promise.resolve({
+        files: uses.map((u) => {
+          const f = log.elsewhere.get(u);
+          return f === undefined
+            ? { uses: u, why: u + " isn't there" }
+            : { uses: u, ...f };
+        }),
+      });
+    },
+  };
 };
 
 /** A planner for tests that start no run. */
 const NO_PLANNER: PlanPort.Port = {
   start: () => Promise.reject(new Error("no planner in this test")),
   step: () => Promise.reject(new Error("no planner in this test")),
+  called: () => Promise.reject(new Error("no planner in this test")),
 };
 
 export type { FakeJob, FakeWorkflow };

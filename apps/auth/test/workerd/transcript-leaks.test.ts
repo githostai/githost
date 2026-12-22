@@ -1,6 +1,6 @@
 // githost credentials in a transcript append (src/transcript/transcript-leaks.ts): redacted before
 // they're stored; those of anyone outside the agent's chain ended at once; the agent's own and its
-// person's left working, unless one was split across appends, whose first half is stored already.
+// person's left working. And only the conversation is stored (@githost/lib/conversation).
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -119,6 +119,13 @@ async function verifies(as: FixtureAccount, token: string): Promise<number> {
   return r.status;
 }
 
+/** A line of the conversation. */
+const said = (text: string): string =>
+  JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "text", text }] },
+  }) + "\n";
+
 const secretOf = (token: string): string => token.slice(4, 47);
 
 describe("a transcript append holding githost credentials", () => {
@@ -126,7 +133,7 @@ describe("a transcript append holding githost credentials", () => {
     await world();
     const stranger = await rawToken("admin", "personal", "admin");
     const person = await rawToken("person", "personal", "person");
-    const line = `{"out":"ADMIN=${stranger} OWNER=${person}"}\n`;
+    const line = said(`ADMIN=${stranger} OWNER=${person}`);
     await append(0, line);
     const text = await stored();
     expect(text.length).toBe(line.length);
@@ -137,17 +144,16 @@ describe("a transcript append holding githost credentials", () => {
     expect(await verifies("person", person)).toBe(200);
   });
 
-  it("stars out another service's key, whole in one append or its end in the next", async () => {
+  it("stars out another service's key", async () => {
     await world();
     // Made up, and put together here, so no scanner takes this file for a leak.
     const key = `sk_live_${"aB3dE5fG7hJ9kLmNpQrStUvW"}`;
     const claude = `sk-ant-api03-${"aB3dE5fG7hJ9kLmNpQrStUvWxYz01_-".repeat(3)}AA`;
-    const first = `{"out":"STRIPE=${key}"}\n${claude.slice(0, 60)}`;
-    await append(0, first);
-    await append(first.length, `${claude.slice(60)} done\n`);
-    expect(await stored()).toBe(
-      `{"out":"STRIPE=sk_live_${"*".repeat(24)}"}\n${claude.slice(0, 60)}${"*".repeat(claude.length - 60)} done\n`,
-    );
+    await append(0, said(`STRIPE=${key}`) + said(`${claude} done`));
+    const text = await stored();
+    expect(text).toContain(`STRIPE=sk_live_${"*".repeat(24)}"`);
+    expect(text).toMatch(/sk-ant-api03-\*+ done"/);
+    expect(text).not.toContain("aB3dE5fG7hJ9");
   });
 
   it("hides a computer's key and tells the agent's person, whose key it is, leaving it working", async () => {
@@ -167,7 +173,7 @@ describe("a transcript append holding githost credentials", () => {
         createdBy: ACCOUNTS.person,
       });
     });
-    await append(0, `{"out":"KEY=${key}"}\n`);
+    await append(0, said(`KEY=${key}`));
     expect(await stored()).not.toContain(secretOf(key));
     const computer = await runInDurableObject(
       stubOf("person"),
@@ -184,22 +190,63 @@ describe("a transcript append holding githost credentials", () => {
     expect(computer.keyFound?.kept).toBe(false);
   });
 
-  it("ends the agent's own token when it's split across two appends", async () => {
+  it("keeps nothing of a line cut across appends, so no part of a token in it, and goes on at the next line", async () => {
     await world();
     const own = await rawToken("agent", "personal", "agent");
-    const first = `{"out":"T=${own.slice(0, 30)}`;
-    const second = `${own.slice(30)}"}\n`;
-    await append(0, first);
-    await append(first.length, second);
-    expect(await verifies("agent", own)).toBe(401);
-    // What could still be redacted was: none of the second half's secret is stored.
-    expect(await stored()).not.toContain(own.slice(30, 47));
+    const cut = said(`T=${own}`);
+    const at = cut.indexOf(own) + 30;
+    const pieces = [
+      said("before") + cut.slice(0, at),
+      // One wholly inside the line, too.
+      cut.slice(at, at + 5),
+      cut.slice(at + 5) + said("after"),
+    ];
+    let start = 0;
+    for (const piece of pieces) {
+      await append(start, piece);
+      start += piece.length;
+    }
+    expect(await stored()).toBe(
+      said("before") + " ".repeat(cut.length - 1) + "\n" + said("after"),
+    );
+    // None of it is stored, so it goes on working.
+    expect(await verifies("agent", own)).toBe(200);
+  });
+
+  it("stores the conversation and nothing else of the harness's file, every line where it was", async () => {
+    await world();
+    const kept = said("hello");
+    const other =
+      JSON.stringify({ type: "a-later-type", text: "NOT KEPT" }) + "\n";
+    const more =
+      JSON.stringify({
+        type: "assistant",
+        requestId: "NOT KEPT",
+        message: { content: [{ type: "text", text: "ask ada@example.com" }] },
+      }) + "\n";
+    await append(0, kept + other + more + "NOT KEPT, not JSON\n" + kept);
+    const lines = (await stored()).split("\n");
+    expect(lines.map((l) => l.length + 1).slice(0, -1)).toEqual([
+      kept.length,
+      other.length,
+      more.length,
+      19,
+      kept.length,
+    ]);
+    expect(lines.map((l) => l.trimEnd())).toEqual([
+      kept.trimEnd(),
+      "",
+      said("ask " + "*".repeat(15)).trimEnd(),
+      "",
+      kept.trimEnd(),
+      "",
+    ]);
   });
 
   it("leaves the agent's own token working when it's whole in one append", async () => {
     await world();
     const own = await rawToken("agent", "personal", "agent");
-    await append(0, `{"out":"T=${own}"}\n`);
+    await append(0, said(`T=${own}`));
     expect(await stored()).not.toContain(secretOf(own));
     expect(await verifies("agent", own)).toBe(200);
   });

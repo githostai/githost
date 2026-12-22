@@ -48,6 +48,20 @@ function actorOf(access: Account.ContextAccess): Audit.Actor {
   return selfActor(context.entity);
 }
 
+/**
+ * What an actor acted on, as whatever they make keeps it (Token's madeWith and madeWithId): the kind of
+ * credential, and with "token" that token's id, at its own account. Both null for nobody.
+ */
+interface Maker {
+  readonly madeWith: string | null;
+  readonly madeWithId: string | null;
+}
+
+const makerOf = ({ through }: Audit.Actor): Maker => ({
+  madeWith: through?.kind ?? null,
+  madeWithId: through?.kind === "token" ? through.id : null,
+});
+
 /** An act: who, when, and what else it says. */
 interface ActParams {
   readonly actor: Audit.Actor;
@@ -75,13 +89,22 @@ function act<T>(
   );
 }
 
-/** Run `change` in one transaction, as the request's caller; its copies queued with it. */
+/** Run `change` in one transaction, as the request's caller, or as part of the press it follows from; its copies queued with it. */
 function byCaller<T>(
   access: Account.ContextAccess,
   now: number,
   change: () => T,
   given: CallerAct = PLAIN,
 ): T {
+  // A program's start: its person's press, which began it.
+  if (access.press !== undefined)
+    return following(
+      access.context,
+      now,
+      "program-started",
+      change,
+      access.press,
+    );
   return act(
     access.context,
     {
@@ -145,5 +168,5 @@ function within<T>(
   return result;
 }
 
-export type { ActParams, CallerAct };
-export { act, actorOf, byCaller, following, selfActor, within };
+export type { ActParams, CallerAct, Maker };
+export { act, actorOf, byCaller, following, makerOf, selfActor, within };

@@ -65,6 +65,7 @@ interface Begun {
   session: string;
   transcripts: string;
   earlier: boolean;
+  yes?: string;
   again: boolean;
   live: number;
 }
@@ -99,12 +100,38 @@ async function liveCount(): Promise<number> {
   return (await sessions()).filter((s) => s.state !== "ended").length;
 }
 
+/** The yes last heard: a closed transcript's ask says only that it's closed. */
+let lastYes: string | undefined;
+
+/** Which yes the person's answer is now, as the plugin asks: with no text, where githost's copy ends. */
+async function yesNow(session: string): Promise<string | undefined> {
+  let start = 0;
+  for (;;) {
+    const r = await call(
+      AGENT,
+      await agent(),
+      "PUT",
+      "/transcripts/" + session,
+      { start, length: 0 },
+    );
+    const said = r.body as { yes?: string; have?: number; refused?: string };
+    if (said.have === undefined) {
+      if (said.refused !== "closed") lastYes = said.yes;
+      return lastYes;
+    }
+    start = said.have;
+  }
+}
+
+/** A piece, under the yes that stands unless `yes` names another. */
 async function append(
   session: string,
   start: number,
   text: string,
   final = false,
+  yes?: string,
 ): Promise<unknown> {
+  const under = yes ?? (await yesNow(session)) ?? "";
   return (
     await call(
       AGENT,
@@ -114,7 +141,9 @@ async function append(
         session +
         "?start=" +
         String(start) +
-        (final ? "&final=true" : ""),
+        (final ? "&final=true" : "") +
+        "&yes=" +
+        under,
       text,
     )
   ).body;
@@ -126,6 +155,9 @@ async function sessionOf(
 ): Promise<{ status: number; body: unknown }> {
   return await call(AGENT, bearer, "GET", "/session/" + id, null);
 }
+
+/** A line of the conversation, which is all that's stored of a transcript. */
+const LINE = '{"type":"user","message":{"content":"hi"}}\n';
 
 describe("an agent's session on a person's own machine", () => {
   it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {
@@ -225,7 +257,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(first).toMatchObject({ transcripts: "unasked", again: false });
 
     // Nothing is taken before the person answers.
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
+    expect(await append(first.session, 0, LINE)).toEqual({
       refused: "not-chosen",
     });
 
@@ -265,15 +297,16 @@ describe("an agent's session on a person's own machine", () => {
       session: first.session,
       transcripts: "githost",
       earlier: false,
+      yes: expect.any(String) as string,
       again: true,
       live: first.live,
     });
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
-      bytes: 8,
+    expect(await append(first.session, 0, LINE)).toEqual({
+      bytes: LINE.length,
       final: false,
     });
     // By offset, as the runner's: a repeat says what githost has.
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({ have: 8 });
+    expect(await append(first.session, 0, LINE)).toEqual({ have: LINE.length });
 
     // Its owner reads it; a stranger finds no such session, and no transcript.
     const read = await call(
@@ -284,7 +317,7 @@ describe("an agent's session on a person's own machine", () => {
       null,
     );
     expect(read.status).toBe(200);
-    expect(read.body).toMatchObject({ text: '{"a":1}\n' });
+    expect(read.body).toMatchObject({ text: LINE });
     expect(
       (
         await call(
@@ -320,7 +353,7 @@ describe("an agent's session on a person's own machine", () => {
       expect(r.status).toBe(200);
     };
     await answer("machine");
-    expect(await append(first.session, 8, '{"b":2}\n')).toEqual({
+    expect(await append(first.session, LINE.length, LINE)).toEqual({
       refused: "not-chosen",
     });
     const check = await call(
@@ -329,14 +362,14 @@ describe("an agent's session on a person's own machine", () => {
       "PUT",
       "/transcripts/" + first.session,
       {
-        start: 8,
-        length: 8,
+        start: LINE.length,
+        length: LINE.length,
       },
     );
     expect(check.body).toEqual({ refused: "not-chosen" });
     await answer("githost");
-    expect(await append(first.session, 8, '{"b":2}\n')).toEqual({
-      bytes: 16,
+    expect(await append(first.session, LINE.length, LINE)).toEqual({
+      bytes: 2 * LINE.length,
       final: false,
     });
     // A yes says whether what was said before it may go too: off unless chosen with it, and
@@ -349,12 +382,16 @@ describe("an agent's session on a person's own machine", () => {
           "PUT",
           "/transcripts/" + first.session,
           {
-            start: 16,
+            start: 2 * LINE.length,
             length: 0,
           },
         )
       ).body;
-    expect(await asked()).toEqual({ ok: true, earlier: false });
+    expect(await asked()).toEqual({
+      ok: true,
+      earlier: false,
+      yes: expect.any(String) as string,
+    });
     const withEarlier = await call(
       PERSON,
       await person(),
@@ -366,7 +403,11 @@ describe("an agent's session on a person's own machine", () => {
       answer: "githost",
       earlier: true,
     });
-    expect(await asked()).toEqual({ ok: true, earlier: true });
+    expect(await asked()).toEqual({
+      ok: true,
+      earlier: true,
+      yes: expect.any(String) as string,
+    });
     expect((await begin()).earlier).toBe(true);
     const no = await call(
       PERSON,
@@ -391,36 +432,36 @@ describe("an agent's session on a person's own machine", () => {
 
     // Closed by its last piece, it takes what was kept on the machine only while the person's
     // yes sends earlier conversations too, and stays closed (githost/githost#479).
-    expect(await append(first.session, 16, "", true)).toEqual({
-      bytes: 16,
+    expect(await append(first.session, 2 * LINE.length, "", true)).toEqual({
+      bytes: 2 * LINE.length,
       final: true,
     });
-    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
+    expect(await append(first.session, 2 * LINE.length, LINE)).toEqual({
       refused: "closed",
     });
     await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
       answer: "githost",
       earlier: true,
     });
-    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
-      bytes: 24,
+    expect(await append(first.session, 2 * LINE.length, LINE)).toEqual({
+      bytes: 3 * LINE.length,
       final: true,
     });
     const after = await call(
       AGENT,
       await person(),
       "GET",
-      "/transcripts/" + first.session + "?from=16",
+      "/transcripts/" + first.session + `?from=${2 * LINE.length}`,
       null,
     );
     expect(after.body).toMatchObject({
-      from: 16,
-      text: '{"c":3}\n',
+      from: 2 * LINE.length,
+      text: LINE,
       next: null,
       final: true,
     });
     await answer("githost");
-    expect(await append(first.session, 24, '{"d":4}\n')).toEqual({
+    expect(await append(first.session, 3 * LINE.length, LINE)).toEqual({
       refused: "closed",
     });
 
@@ -430,7 +471,7 @@ describe("an agent's session on a person's own machine", () => {
       AGENT,
       await runnerSeal("r1", "person"),
       "POST",
-      "/transcripts/" + first.session + "?start=24",
+      "/transcripts/" + first.session + `?start=${3 * LINE.length}`,
       "x\n",
     );
     expect(byRunner.body).toEqual({ refused: "no-session" });
@@ -477,14 +518,14 @@ describe("an agent's session on a person's own machine", () => {
 
     // The first conversation waited on the machine, unasked: the person's yes opens it too, ended
     // as it is.
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
+    expect(await append(first.session, 0, LINE)).toEqual({
       refused: "not-chosen",
     });
     await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
       answer: "githost",
     });
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
-      bytes: 8,
+    expect(await append(first.session, 0, LINE)).toEqual({
+      bytes: LINE.length,
       final: false,
     });
     expect(await begin("9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d")).toMatchObject({
@@ -506,6 +547,94 @@ describe("an agent's session on a person's own machine", () => {
     expect((await sessionOf(next.session, await person())).body).toMatchObject({
       state: "ended",
     });
+  });
+
+  it("takes text only under the yes that stands: a no in between makes the next yes another (githost/githost#657)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const { session } = await begin();
+    const say = async (path: string, body: object): Promise<void> => {
+      const r = await call(
+        path.startsWith("/machines") ? PERSON : AGENT,
+        await person(),
+        "PUT",
+        path + MACHINE.id,
+        body,
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    };
+    const machine = (answer: string, earlier = false): Promise<void> =>
+      say("/machines/", { answer, earlier });
+    const alone = (answer: string | null, earlier = false): Promise<void> =>
+      say("/machine-choices/", { answer, earlier });
+    const now = async (): Promise<string> => {
+      const yes = await yesNow(session);
+      if (yes === undefined) throw new Error("no yes");
+      return yes;
+    };
+    const changed = { refused: "changed" };
+
+    await machine("githost");
+    const first = await now();
+    expect((await begin()).yes).toBe(first);
+    let held = 0;
+    const takes = async (yes: string): Promise<void> => {
+      expect(await append(session, held, LINE, false, yes)).toEqual({
+        bytes: held + LINE.length,
+        final: false,
+      });
+      held += LINE.length;
+    };
+    await takes(first);
+    // Text under no yes, or one never given.
+    expect(await append(session, held, LINE, false, "")).toEqual(changed);
+    expect(await append(session, held, LINE, false, "ab12")).toEqual(changed);
+
+    // Choosing earlier conversations, or not, is no no.
+    await machine("githost", true);
+    await machine("githost");
+    expect(await now()).toBe(first);
+
+    // A no and a yes the plugin never heard: nothing goes under the first yes.
+    await machine("machine");
+    await machine("githost");
+    const second = await now();
+    expect(second).not.toBe(first);
+    expect(await append(session, held, LINE, false, first)).toEqual(changed);
+    await takes(second);
+
+    // A no for this agent alone, taken back: the computer's yes never changed, this agent's answer did.
+    await alone("machine");
+    await alone(null);
+    const third = await now();
+    expect(third).not.toBe(second);
+    expect(await append(session, held, LINE, false, second)).toEqual(changed);
+    await takes(third);
+    // And the same again, as the row that says so is kept.
+    await alone("machine");
+    await alone(null);
+    expect(await now()).not.toBe(third);
+
+    // Its own yes stands whatever the computer's answer does.
+    await alone("githost");
+    const own = await now();
+    await machine("machine");
+    await alone("githost", true);
+    expect(await now()).toBe(own);
+    await takes(own);
+    await alone("machine");
+    await alone("githost");
+    expect(await now()).not.toBe(own);
+    expect(await append(session, held, LINE, false, own)).toEqual(changed);
+
+    // A window that takes its run back hears which yes stands now.
+    const back = await call(
+      AGENT,
+      await agent(),
+      "POST",
+      "/session/machine/back",
+      { nativeId: NATIVE, machine: MACHINE },
+    );
+    expect(back.body).toMatchObject({ back: true, yes: await now() });
   });
 
   it("is live in the window its person last typed in: from A to B and back, one session each, one live at every step (githost#315)", async () => {

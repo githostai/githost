@@ -11,6 +11,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as OpenedWithOps from "./opened-with-ops.ts";
 import * as LeakedOps from "./leaked-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as EndingSql from "./ending-sql.ts";
@@ -188,8 +189,8 @@ async function getTokens(access: Account.ContextAccess): Promise<Response> {
 }
 
 /**
- * POST /tokens: a personal token, for the account itself, its person owner or an administrator; or
- * one auth issues (a new agent's first token), under `S(auth, issue)`.
+ * POST /tokens: a personal token, for whoever makes this account's (AccountOps.requireTokenMaker); one auth
+ * issues (a new agent's first token), under `S(auth, issue)`; or a stand-in's full-access one, for a site administrator.
  */
 async function postTokens(
   access: Account.ContextAccess,
@@ -208,15 +209,25 @@ async function postTokens(
         access,
         "A personal token is made by its person.",
       );
+    if (await AccountOps.givesStandIn(access)) {
+      const at = Date.now();
+      const asked = CredentialOps.parseTokenBody(
+        "User",
+        await AccountOps.readJson(request),
+        at,
+      );
+      return AccountOps.json(
+        await CredentialOps.createStandInToken(access, asked, at),
+        201,
+      );
+    }
     await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
   if (issued !== undefined) {
     // A new agent's first token, for its creator.
-    const { madeWith, origin, ...first } = CredentialOps.parseIssueBody(
-      await AccountOps.readJson(request),
-      now,
-    );
+    const { madeWith, madeWithId, origin, ...first } =
+      CredentialOps.parseIssueBody(await AccountOps.readJson(request), now);
     const madeBy = issued.acting.kind === "for" ? issued.acting.id : null;
     return AccountOps.json(
       await CredentialOps.createToken(
@@ -226,6 +237,7 @@ async function postTokens(
         {
           madeBy,
           madeWith,
+          madeWithId,
           origin,
           // As its body says: whoever asked has worked it out from the token they're on.
           end: null,
@@ -242,6 +254,7 @@ async function postTokens(
     now,
   );
   if (body.full) throw CredentialOps.fullIsMadeInASession();
+  await recordGiven(access);
   return AccountOps.json(
     await CredentialOps.createToken(
       access.context,
@@ -251,6 +264,29 @@ async function postTokens(
       false,
     ),
     201,
+  );
+}
+
+/**
+ * Record at the caller's Account (1) that the token they're on gives this agent one, before it's given,
+ * so they find it once they revoke theirs (GET /tokens/:tokenId/agents, and the revoke's audit entry).
+ * Nothing for an agent's own, which its account's line has, nor for a caller on no token.
+ */
+async function recordGiven(access: Account.ContextAccess): Promise<void> {
+  const principal = AccountOps.principalOf(access);
+  const tokenId = AgentsOps.tokenUsed(access);
+  if (
+    access.context.entity.type !== "Bot" ||
+    principal === undefined ||
+    tokenId === null ||
+    AccountOps.isSelf(access)
+  )
+    return;
+  await AgentsOps.recordTokenAgent(
+    access,
+    principal.id,
+    tokenId,
+    access.context.entity.accountId,
   );
 }
 
@@ -428,6 +464,24 @@ function getTokenAgents(
   } satisfies Credential.TokenAgents);
 }
 
+/**
+ * GET /tokens/:tokenId/line: auth, about to add a way to sign in or make a sign-in link with this account's
+ * token (`S(auth, sign-in)`): the token and what it came from. 401 once it has ended, so it adds none.
+ */
+function getTokenLine(
+  access: Account.ContextAccess,
+  tokenId: string,
+): Response {
+  const { context } = access;
+  requireForThis(access);
+  if (CredentialOps.isEnded(context, tokenId, Date.now()))
+    throw CredentialOps.badCredentials();
+  const { accountId } = context.entity;
+  return AccountOps.json({
+    tokens: CredentialSql.selectLine(context.sql, { accountId, tokenId }),
+  } satisfies Credential.TokenLine);
+}
+
 /** auth's own claim acting for this account, which records what its token makes: 403 otherwise. */
 function requireForThis({ caller, context }: Account.ContextAccess): void {
   if (
@@ -478,7 +532,7 @@ async function postTokenRunner(
 
 /**
  * POST /tokens/:tokenId/agents `{agentId}`: auth recording, for this account, an agent its token is
- * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing.
+ * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing; 401 once the token has ended.
  */
 async function postTokenAgent(
   access: Account.ContextAccess,
@@ -497,7 +551,11 @@ async function postTokenAgent(
     agentId <= 0
   )
     throw invalid("agentId: an account id");
-  CredentialSql.insertTokenAgent(context.sql, tokenId, agentId, Date.now());
+  const now = Date.now();
+  // Its seal outlasts its revoke by up to a minute: it gives nothing in that time.
+  if (CredentialOps.isEnded(context, tokenId, now))
+    throw CredentialOps.badCredentials();
+  CredentialSql.insertTokenAgent(context.sql, tokenId, agentId, now);
   return new Response(null, { status: 204 });
 }
 
@@ -608,6 +666,18 @@ async function postTokensEnding(
   return new Response(null, { status: 204 });
 }
 
+/** POST /tokens/stands: whether what opened a way into an agent's machine still stands, asked by its Account. */
+async function postTokensStands(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const by = OpenedWithOps.parse(await AccountOps.readJson(request));
+  return AccountOps.json({
+    token: OpenedWithOps.idOf(access.context, by, Date.now()) ?? null,
+  } satisfies Credential.Standing);
+}
+
 /**
  * POST /tokens/made-with `{agents: [[id, …above]]}`: another owner's list asking, of agents this account's
  * tokens gave one to, whether such a token was revoked since (`S(auth, tree)`). In the same order.
@@ -712,6 +782,8 @@ async function postTokenRotate(
     AccountOps.requirePerson(access, "A personal token is made by its person.");
   else AccountOps.requireFullCredential(access);
   await AccountOps.requireTokenMaker(access);
+  // One renewed by the stand-in would outlast what its administrator gave it.
+  if (access.context.entity.standIn) throw CredentialOps.onlyAnAdministrator();
   const now = Date.now();
   const { expires } = CredentialOps.parseRotateBody(
     request.headers.get("content-length") === "0" || request.body === null
@@ -726,12 +798,13 @@ async function postTokenRotate(
       message:
         "A token can't renew itself to a new end: renew it signed in, or with another full-access token",
     });
+  await recordGiven(access);
   const { rotated, bumped } = await CredentialOps.rotateToken(
     access.context,
     tokenId,
     now,
     CredentialOps.giverOf(access),
-    AccountOps.isSelf(access) || (await AccountOps.isSiteAdmin(access)),
+    AccountOps.isSelf(access),
     expires,
   );
   // The new token is shown either way: a 503 here would lose it, and the old one is already over.
@@ -750,6 +823,7 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
+  getTokenLine,
   getTokens,
   getTokensEnding,
   postBrowserCode,
@@ -763,6 +837,7 @@ export {
   postTokens,
   postTokensEnding,
   postTokensMadeWith,
+  postTokensStands,
   postTokensFull,
   postTokensMadeBy,
   postVerify,

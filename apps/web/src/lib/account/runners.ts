@@ -28,6 +28,7 @@ import { repoByName } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import { onRepo } from "../repo/collab";
 import type { Runner } from "../sessions";
+import type { InCodespaces } from "@githost/lib/held-words";
 import type { WhereCodespace } from "../where";
 import type { Services } from "../services/request";
 import { makeJoin, type JoinMade } from "./join";
@@ -166,9 +167,14 @@ export async function listPlaces(
 ): Promise<{
   readonly runners: Runner[];
   readonly codespaces: readonly WhereCodespace[];
+  /** What a start in any of them would do now; null where they aren't the viewer's. */
+  readonly inCodespaces: InCodespaces | null;
 }> {
-  const { runners, codespaces } = await runnersAndRemoved(s, owner);
-  return { runners, codespaces };
+  const { runners, codespaces, inCodespaces } = await runnersAndRemoved(
+    s,
+    owner,
+  );
+  return { runners, codespaces, inCodespaces };
 }
 
 /** A computer removed lately, and who removed it: its owner, or the computer itself. */
@@ -194,6 +200,8 @@ export async function runnersAndRemoved(
   readonly runners: Runner[];
   readonly removed: readonly RemovedRunner[];
   readonly codespaces: readonly WhereCodespace[];
+  /** What a start in any of them would do now; null where they aren't the viewer's. */
+  readonly inCodespaces: InCodespaces | null;
 }> {
   const list = await s.withSeal(async (on) => {
     s.budget.spend("auth runners");
@@ -220,12 +228,18 @@ export async function runnersAndRemoved(
     ),
     codespaces: list.codespaces.map((c) => ({
       id: c.id,
+      name: c.name,
       displayName: c.displayName,
       capacity: c.capacity,
       standingBy: c.standingBy,
       state: c.state,
       signedIn: c.signedIn,
     })),
+    // Of an agent that never ran in one; an agent that did is said by its own place read.
+    inCodespaces:
+      list.inCodespaces === null
+        ? null
+        : { ...list.inCodespaces, back: false, left: null },
   };
 }
 

@@ -40,7 +40,7 @@ import type * as Timeline from "./timeline/timeline.ts";
 import type * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
 
 /** One call to the Tenant at `ref`; a non-2xx answer is thrown as the HttpError it carries. */
 async function callTenant(
@@ -904,6 +904,25 @@ async function putTenantAccess(
       "PUT",
       "/reach/access/" + seg(repoId) + "/" + seg(accountId),
       body,
+    )
+  ).json<Reach.GrantPut>();
+}
+
+/** The same, S(auth, program): a program's start gives its lead write here, for the person who pressed it. */
+async function putTenantAccessByProgram(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+  accountId: number,
+  cause: Audit.Cause,
+): Promise<Reach.GrantPut> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "PUT",
+      "/reach/access/" + seg(repoId) + "/" + seg(accountId),
+      { cause },
     )
   ).json<Reach.GrantPut>();
 }
@@ -2435,6 +2454,7 @@ async function listMakers(
 export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
 
 export {
+  callTenant,
   listBlocks,
   blockOf,
   putBlock,
@@ -2503,6 +2523,7 @@ export {
   pullTenantFeed as pull,
   putTenantAccess as putAccess,
   putAccessByAdmin,
+  putTenantAccessByProgram as putAccessByProgram,
   putBaseByAdmin,
   putMemberByAdmin,
   nameTenantOwner as nameOwner,

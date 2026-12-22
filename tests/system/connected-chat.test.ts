@@ -515,6 +515,15 @@ void describe("a connected chat on serve:system", () => {
     const repo = "/api/v3/repos/ines/old-street-names-lisbon";
     strictEqual((await call("GET", repo)).status, 404);
 
+    // Asked to start it here, where githost has no Claude credential of hers: it says so, and makes nothing.
+    const notYet = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      start: true,
+    });
+    strictEqual(field(notYet, "state"), "open");
+    strictEqual((await call("GET", repo)).status, 404);
+
     // The page it links to, with nothing left to type.
     const html = await (
       await asBrowser("GET", link.pathname + link.search)
@@ -584,27 +593,22 @@ void describe("a connected chat on serve:system", () => {
       version,
     });
     const why = await start.text();
-    // A press is two requests: the form's, then the page after Start's, which a browser sends the
-    // same form on to (a 307).
-    strictEqual(start.status, 307, why.replace(/<[^>]*>/g, " ").slice(0, 3000));
+    strictEqual(start.status, 303, why.replace(/<[^>]*>/g, " ").slice(0, 3000));
     strictEqual(start.headers.get("location"), "/new/program/" + id);
-    const rest = await asBrowser("POST", "/new/program/" + id, {
-      ...pressed,
-      version,
-    });
-    strictEqual(
-      rest.status,
-      303,
-      (await rest.text()).replace(/<[^>]*>/g, " ").slice(0, 3000),
-    );
-    strictEqual(rest.headers.get("location"), "/new/program/" + id);
-    strictEqual((await call("GET", repo)).status, 200);
 
-    // Back in the chat, it's started, and the chat carries on from there.
-    const started = await tool(chat, "propose_program", {
+    // Back in the chat, it's going on by itself, and once it's started the chat carries on from there.
+    let started = await tool(chat, "propose_program", {
       repo: undefined,
       proposal: id,
     });
+    for (let i = 0; i < 60 && field(started, "state") === "starting"; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      started = await tool(chat, "propose_program", {
+        repo: undefined,
+        proposal: id,
+      });
+    }
+    strictEqual((await call("GET", repo)).status, 200);
     deepStrictEqual(
       ["state", "repository", "lead", "budget_usd"].map((k) =>
         field(started, k),

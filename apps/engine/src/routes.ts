@@ -51,6 +51,12 @@ const SEND = 1 + 3 + HEALTH_TRIES;
 /** A forwarded call (engine-domain.ts forward): the packs to forget, when any, then the call. */
 const FORWARD = 2 * SEND;
 
+/**
+ * Most reusable workflows in other repositories the runs of one event may call together: what one POST
+ * /plan/called reads, two requests each.
+ */
+const MAX_CALLED = 20;
+
 const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "instance",
@@ -78,6 +84,15 @@ const SERVICE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "What a run does next, from its workflow file and its jobs as they stand: {path, source, github, inputs, vars, cancelled, jobs} (plan.ts). {ok} or {error}, which is final.",
+  },
+  {
+    aspect: "plan",
+    method: "POST",
+    path: "/plan/called",
+    accepts: [service(["repo"], "ci.plan")],
+    subrequests: MAX_CALLED * 2,
+    summary:
+      "The reusable workflows a run calls in repositories on github.com: {uses}, at most MAX_CALLED (called-files.ts). {files}: each at the commit its ref names now, or why it can't be had. For each, github.com's refs and then the file, with no sign-in. 502 when github.com doesn't answer, to try again.",
   },
   {
     aspect: "packs",
@@ -295,6 +310,15 @@ const CONTAINER_ROUTES: readonly Route[] = [
   {
     aspect: "container",
     method: "POST",
+    path: "/idle",
+    accepts: [service(["repo"], "container.idle")],
+    subrequests: 0,
+    summary:
+      "A person's codespace stays up unused for `idleMinutes` from now on: its next check goes by it. It starts nothing.",
+  },
+  {
+    aspect: "container",
+    method: "POST",
     path: "/forget",
     accepts: [service(["repo"], "container.forget")],
     subrequests: 0,
@@ -342,7 +366,7 @@ const CONTAINER_ROUTES: readonly Route[] = [
   ),
 ];
 
-/** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal; a codespace's are /api/runner's alone. */
+/** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal; a codespace's are /api/runner's and /disk's. */
 const CONTAINER_EGRESS_PATHS: readonly (readonly [
   Method,
   string,
@@ -359,9 +383,9 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
     "May the agent spend (1), then Claude's API (1); then what the call used, handed to the container's object (1), once more if that fails (1).",
   ],
   ["GET", "/claude/*", 2, "May the agent spend (1), then Claude's models (1)."],
-  ["GET", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
-  ["PUT", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
-  ["DELETE", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
+  ["GET", "/disk/:name", 1, "One R2 call, in this container's own folder."],
+  ["PUT", "/disk/:name", 1, "One R2 call, in this container's own folder."],
+  ["DELETE", "/disk/:name", 1, "One R2 call, in this container's own folder."],
   // login.internal, the owner's sign-in under Remote Control (agent-login.ts).
   [
     "GET",
@@ -499,6 +523,7 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 };
 
 export {
+  MAX_CALLED,
   DOMAIN_ROUTES,
   EGRESS_ROUTES,
   ENGINE_ROUTES,

@@ -1,20 +1,25 @@
-// Proposals at a person's own object: a connected chat or the page writes one, only the person
-// themselves presses it, and the request that takes a start's steps writes down each thing it made.
+// Proposals at a person's own object: a connected chat or the page writes one, its person presses it, and the
+// press queues the start's steps (proposal-steps.ts), so nobody has to stay for them.
 //
 // The press hands out access and money, so it takes the person themselves (lib's actsAsPerson: signed
-// in, on their full-access token, in a browser it opened, or in an app they connected): a fine-grained
-// token and an agent are refused. The steps themselves are asked by the page on the
-// person's own seal, each at the object that decides it. Nothing here acts for them.
+// in, on their full-access token, in a browser it opened, or through an app they connected): a fine-grained
+// token and an agent are refused.
 import { actsAsPerson } from "@githost/lib/claims";
+import * as Audit from "@githost/lib/audit";
+import { noCodespaceWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import { reservedAgentName, validAgentName } from "../account/names.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as InCodespaces from "../place/in-codespaces.ts";
 import * as PlaceOps from "../place/place-ops.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import { signInRequired } from "../route-guard.ts";
 import * as Proposal from "./proposal.ts";
 import * as ProposalSql from "./proposal-sql.ts";
+import * as ProposalSteps from "./proposal-steps.ts";
+import { AGENTS_FILE, ROLE_FILES } from "./proposal-words.ts";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -146,7 +151,9 @@ const isPath = (value: unknown): value is string =>
   value !== "" &&
   value.length <= MAX_PATH &&
   !value.startsWith("/") &&
-  !value.split("/").includes("..");
+  !value.split("/").includes("..") &&
+  // Only what a start has words for.
+  (value === AGENTS_FILE || ROLE_FILES.some((r) => value.endsWith(`/${r}.md`)));
 
 /** The plan a press freezes. Every field is there: nothing the person wasn't shown is filled in after. */
 function parsePlan(value: unknown): Proposal.Plan {
@@ -162,7 +169,11 @@ function parsePlan(value: unknown): Proposal.Plan {
   if (!isVisibility(visibility))
     throw invalid("plan.repository.visibility: private or public");
   if (!Array.isArray(files) || files.length > MAX_FILES || !files.every(isPath))
-    throw invalid("plan.files: at most " + String(MAX_FILES) + " paths");
+    throw invalid(
+      "plan.files: at most " +
+        String(MAX_FILES) +
+        " paths, each one a start writes",
+    );
   const place = PlaceOps.parseChoice(value["place"]);
   if (place === null) throw invalid("plan.place: where the lead runs");
   return {
@@ -189,38 +200,6 @@ function parsePress(body: unknown): Proposal.PressBody {
   return {
     plan: parsePlan(body["plan"]),
     version: version === null ? null : parseVersion(version),
-  };
-}
-
-/** POST /proposals/:id/made: {hold, made, end}. */
-function parseMade(body: unknown): Proposal.MadeBody {
-  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { hold, made, end } = body;
-  if (typeof hold !== "string" || !ID.test(hold))
-    throw invalid("hold: what the press answered");
-  if (!AccountOps.isRecord(made)) throw invalid("made: an object");
-  if (end !== "done" && end !== "stopped" && end !== null)
-    throw invalid("end: done, stopped or null");
-  const { repoId, commit, issue, agentId, sessionId } = made;
-  for (const [name, id] of Object.entries({ repoId, issue, agentId }))
-    if (id !== undefined && !AccountOps.isId(id))
-      throw invalid("made." + name + ": an id");
-  for (const [name, text] of Object.entries({ commit, sessionId }))
-    if (
-      text !== undefined &&
-      (typeof text !== "string" || !/^[0-9a-z-]{1,64}$/.test(text))
-    )
-      throw invalid("made." + name + ": an id");
-  return {
-    hold,
-    made: {
-      ...(AccountOps.isId(repoId) ? { repoId } : {}),
-      ...(typeof commit === "string" ? { commit } : {}),
-      ...(AccountOps.isId(issue) ? { issue } : {}),
-      ...(AccountOps.isId(agentId) ? { agentId } : {}),
-      ...(typeof sessionId === "string" ? { sessionId } : {}),
-    },
-    end,
   };
 }
 
@@ -358,19 +337,54 @@ function change(
 }
 
 /**
+ * Whether the lead has somewhere to run, asked before anything is made: its first session is the start's last step, and
+ * a place refused there leaves a repository, an issue and a lead with nowhere to work. A place that would only have the
+ * session wait is fine. An organization's computers are its own object's to judge, as the lead is made.
+ */
+function requireSomewhere(
+  access: Account.ContextAccess,
+  { place, repository }: Proposal.Plan,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  if (repository.ownerId !== accountId) {
+    if (place.place === "codespaces")
+      throw invalid(
+        "Codespaces are a person's own, and an organization's agents don't run in them. Choose where else it runs",
+      );
+    return;
+  }
+  PlaceOps.requirePlaceable(access, place, accountId);
+  if (place.place !== "codespaces") return;
+  // As the lead's own first start would be sent (runner-ops.ts pickCodespace).
+  const to = InCodespaces.standing(RunnerOps.codespacesOf(context));
+  if (to.state === "none" || to.state === "not-standing-by")
+    throw new HttpError({
+      status: 422,
+      type: "no-codespace",
+      message: noCodespaceWords(to.state === "none" ? null : to.at.displayName),
+    });
+}
+
+/**
  * PUT /proposals/:id/plan: the press, and pressing again. The first freezes the plan. A later one may
- * change what hasn't been made yet, such as a name that was taken. `hold` goes to one request at a time.
+ * change what hasn't been made yet, such as a name that was taken. It queues the steps, in the transaction that
+ * keeps the plan; one whose steps are going already, or are done, is answered as it is.
  */
 function press(
   access: Account.ContextAccess,
   id: string,
   body: Proposal.PressBody,
   now: number,
-): Proposal.Pressed {
+): Proposal.View {
   const accountId = requirePresser(access);
   if (!ID.test(id)) throw notFound();
-  const { context } = access;
+  const { context, caller } = access;
   const { plan } = body;
+  // requirePresser found a principal, so there are claims.
+  const cause = Audit.causeOf(
+    caller.kind === "claims" ? caller.opened.claims : undefined,
+  );
   return context.storage.transactionSync(() => {
     let p = ProposalSql.select(context.sql, accountId, id);
     if (p === undefined) {
@@ -393,19 +407,13 @@ function press(
         now,
       );
     }
-    if (p.doneAt !== null) return { proposal: viewOf(p, now), hold: null };
-    if (p.expiresAt <= now) throw expired();
+    const state = Proposal.stateOf(p, now);
+    if (state === "started" || state === "starting") return viewOf(p, now);
+    if (state === "expired") throw expired();
     if (p.plan === null && p.client !== null && p.version !== body.version)
       throw changed(
         "This proposal changed after the page was drawn: look at it again before you start it",
       );
-    const held = ProposalSql.selectHold(context.sql, accountId, id);
-    if (
-      held?.hold !== undefined &&
-      held.hold !== null &&
-      (held.heldUntil ?? 0) > now
-    )
-      return { proposal: viewOf(p, now), hold: null };
     if (p.plan !== null) {
       const what = Proposal.frozen(p.plan, plan, p.made);
       if (what !== null)
@@ -413,57 +421,17 @@ function press(
           "This start has already made " + what + ", so that can't change here",
         );
     }
-    const hold = newId();
-    return {
-      proposal: viewOf(
-        ProposalSql.press(
-          context.sql,
-          accountId,
-          id,
-          plan,
-          hold,
-          p.plan !== null && Proposal.sameRepository(p.plan, plan)
-            ? (p.pressedAt ?? now)
-            : now,
-          now,
-        ),
-        now,
-      ),
-      hold,
-    };
-  });
-}
-
-/** POST /proposals/:id/made: written once each, by the request that has the hold. */
-function made(
-  access: Account.ContextAccess,
-  id: string,
-  body: Proposal.MadeBody,
-  now: number,
-): Proposal.View {
-  const accountId = requirePresser(access);
-  const { context } = access;
-  return context.storage.transactionSync(() => {
-    const p = found(access, accountId, id);
-    const held = ProposalSql.selectHold(context.sql, accountId, id);
-    if (held?.hold !== body.hold)
-      throw new HttpError({
-        status: 409,
-        type: "not-held",
-        message: "Another request is taking this start's steps now",
-      });
-    // Written once: a thing made is never replaced by another.
-    return viewOf(
-      ProposalSql.record(
-        context.sql,
-        accountId,
-        id,
-        { ...body.made, ...p.made },
-        body.end,
-        now,
-      ),
+    if (p.made.agentId === undefined) requireSomewhere(access, plan);
+    const started = ProposalSql.press(
+      context.sql,
+      accountId,
+      id,
+      plan,
+      cause,
       now,
     );
+    ProposalSteps.queue(context, { id, act: cause.act, attempt: 0 }, now);
+    return viewOf(started, now);
   });
 }
 
@@ -471,10 +439,8 @@ export {
   change,
   create,
   get,
-  made,
   parseAsk,
   parseChange,
-  parseMade,
   parsePlan,
   parsePress,
   press,

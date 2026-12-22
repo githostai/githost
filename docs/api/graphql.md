@@ -48,12 +48,16 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 
 - `Bot.agentOwner: Actor`: who the agent acts for (REST's `agent_owner`), wherever a Bot appears (`author`, `mergedBy`, `enabledBy`, `enqueuer`, `viewer`).
 
-`PullRequest.mergedBy` is GitHub's, answered from the pull request (no extra call).
+`PullRequest.mergedBy` and `mergeCommit` are GitHub's, answered from the pull request (no extra call). `potentialMergeCommit` is always null: githost makes no commit to test a merge with.
 
 `userContentEdits` on an issue, a pull request and a comment is its body's history, as GitHub lists it: newest first, each edit with its `editor`, `editedAt` and the text it left (`diff`), and last the text the body was created with, by its author. It's one read of the history and one of the names it holds (2), so it's refused under a list. githost keeps what each edit replaced for 90 days, and a version deleted from a history is gone, not listed as deleted, so the created text is there only while the first edit is. It's null for a reader who may not see the history: who may make the change does (docs/contributing/issues.md).
 
+**A repository's facts** (`gh repo view --json`) come from the view the query opened, with no call of their own: `repositoryTopics`, `homepageUrl`, `archivedAt`, `deleteBranchOnMerge`, `isEmpty`, `forkCount`, `watchers { totalCount }`, `viewerSubscription`, `viewerCanAdminister` and `isInOrganization`. A repository on a list, or a fork's `parent`, has its topics, `isArchived`, `hasIssuesEnabled`, `hasWikiEnabled`, `viewerCanAdminister` and `isInOrganization`; the others, and `hasProjectsEnabled` and the merge methods it allows, are refused there by name (`UNPROCESSABLE`), so ask `repository(owner:, name:)`. githost has no templates, mirrors, discussions, stars or pinned issues, and reads no license or language from the code, so `isTemplate`, `isMirror`, `hasDiscussionsEnabled`, `viewerHasStarred` and `Issue.isPinned` are false, `stargazerCount` is 0, and `templateRepository`, `mirrorUrl`, `licenseInfo` and `primaryLanguage` are null, as REST's are.
+
+**A commit's own fields** (`message`, `messageHeadline`, `messageBody`, `committedDate`, `authoredDate`, `author`, `committer`, `authors`) come with a list of commits: a pull request's `commits`, or `Commit.history(first:, after:, path:)`, newest first, a page in 3 calls with no `totalCount`. A commit reached alone, such as a review's, a merge's or a branch's (`Ref.target` on `defaultBranchRef` or a pull request's `baseRef`), is one read of 3 calls. So those fields are refused on each of a list's objects, such as every branch `refs` lists: `RESOURCE_LIMITS_EXCEEDED`.
+
 **Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
-`id`, a number that can pass 32 bits), and `Organization.rulesets`, an empty list, since rules are each repository's (`gh ruleset list --org`); `Repository.issueTypes` and `Organization.issueTypes`, the organization's issue types, oldest first or by name, in one call (`gh issue create --type`; a person's repositories have none); `Repository.labels` (by name) and `milestones`, a page
+`id`, a number that can pass 32 bits), and `Organization.rulesets`, an empty list, since rules are each repository's (`gh ruleset list --org`); `Repository.issueTypes` and `Organization.issueTypes`, the organization's issue types, oldest first or by name, in one call (`gh issue create --type`; a person's repositories have none); `User.organizations`, the caller's own, as REST's `/user/orgs` lists them (`gh org list`; an agent is in none, and another person's are FORBIDDEN); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
 `Repository.refs`, a repository's branches (`refPrefix: "refs/heads/"`) or tags (`"refs/tags/"`) by name either way up, `query` keeping those whose name past the prefix holds it, ignoring case, the same way: each ref's `target` is its commit, or an annotated tag's `Tag`, whose `target` is the commit it tags (`orderBy: {field: TAG_COMMIT_DATE}` is refused);
 `assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
@@ -75,8 +79,8 @@ however many labels) and `replaceActorsForAssignable` (logins, an agent's as `ow
 directory read); `reopenPullRequest`, `convertPullRequestToDraft`, `markPullRequestReadyForReview`;
 `updatePullRequest` (a new `baseRefName` changes the base, with
 [what that does to approvals](pulls.md)); and `requestReviewsByLogin` (`union: false` replaces the requested set; a
-`teamSlugs` entry is an agent's `owner/name` and requests that agent, as gh sends one; any other
-slug is `UNPROCESSABLE`, and a team is requested with `POST …/pulls/{n}/requested_reviewers`). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
+`teamSlugs` entry that is an agent's `owner/name` requests that agent, as gh sends one; any other is a
+team of the repository's organization, as `slug` or `org/slug`, and `NOT_FOUND` when it has none by that name). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
 fields with `... on Issue` or `... on PullRequest`.
 
 **What someone's on** is GitHub's user status, and githost's [status](statuses.md): an account's newest

@@ -4,7 +4,13 @@
 // pressed: joining draws its whole screen. islands/TerminalView.tsx is the terminal itself.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
-import { machineUrl, placeOf, type Whose } from "../lib/machine-view";
+import {
+  isOwn,
+  machineUrl,
+  placeOf,
+  RUNNER_TITLE,
+  type Whose,
+} from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
 
 interface Props {
@@ -63,7 +69,14 @@ export default function MachineShell({
   onBeside,
   running,
 }: Props): ReactNode {
-  const [asked, setAsked] = useState<Asked>({ n: 0, join: "", take: false });
+  // In a codespace, an agent is stepped into by its session, since others may work there too.
+  const itsOwn = whose.as === undefined ? "agent" : `agent:${whose.as}`;
+  // An agent's place in a codespace opens on its session: that's what somebody came to see.
+  const [asked, setAsked] = useState<Asked>({
+    n: 0,
+    join: whose.as === undefined ? "" : itsOwn,
+    take: false,
+  });
   const [here, setHere] = useState<string | null>(null);
   const [list, setList] = useState<readonly TerminalHere[]>([]);
   /** Ending the one showing: asked about first, since what runs in it stops too. */
@@ -89,10 +102,14 @@ export default function MachineShell({
     if (typing) setUnseen(true);
     else setOnRun(true);
   }, [runId]);
-  const own = list.filter((t) => t.agent !== true);
-  const session = list.find((t) => t.agent === true);
+  // A codespace's terminals are the person's own and each agent's, and this shows only those of whose place it is.
+  const ofPlace = list.filter(
+    (t) => whose.codespace === undefined || (t.as ?? undefined) === whose.as,
+  );
+  const own = ofPlace.filter((t) => t.agent !== true);
+  const session = ofPlace.find((t) => t.agent === true);
   const inSession =
-    asked.join === "agent" || (here !== null && here === session?.id);
+    asked.join === itsOwn || (here !== null && here === session?.id);
   const open = (join: string, take: boolean): void => {
     setOnRun(false);
     setHere(null);
@@ -127,14 +144,14 @@ export default function MachineShell({
               )}
             </button>
           )}
-          {/* An agent's own session is a terminal only on its machine: a person's codespace has none. */}
-          {whose.agent !== undefined && (
+          {/* An agent's own session is a terminal in its place, and never among a person's own. */}
+          {!isOwn(whose) && (
             <button
               type="button"
               aria-pressed={!onRun && inSession}
               onClick={() => {
                 if (onRun && inSession) setOnRun(false);
-                else if (!inSession) open(session?.id ?? "agent", false);
+                else if (!inSession) open(session?.id ?? itsOwn, false);
               }}
             >
               {short}'s session
@@ -151,7 +168,7 @@ export default function MachineShell({
                 else setOnRun(false);
               }}
             >
-              Terminal {i + 1}
+              {t.title === RUNNER_TITLE ? RUNNER_TITLE : `Terminal ${i + 1}`}
             </button>
           ))}
         </div>
@@ -194,8 +211,8 @@ export default function MachineShell({
         hidden={onRun && run !== undefined}
       >
         {inSession
-          ? `This is ${short} at work. What you type is its next turn, and closing this leaves it running.`
-          : whose.agent === undefined
+          ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
+          : isOwn(whose)
             ? "Commands here run in your codespace. They go on when you close this page."
             : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
       </p>
@@ -246,7 +263,7 @@ export default function MachineShell({
           setList(rest);
           setHere(null);
           // Ended from here, so the next of theirs shows. One that ended by itself stays, to be read.
-          const next = rest.find((t) => t.agent !== true);
+          const next = own.find((t) => t.id !== here);
           if (end === "yes" && next !== undefined) open(next.id, false);
         }}
       />

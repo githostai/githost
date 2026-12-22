@@ -80,6 +80,14 @@ describe("POST /credential/leaked", () => {
     const text = await notices.text();
     expect(text).toContain("was found pushed to acme/widgets");
     expect(text).not.toContain(token);
+    // Its audit log says the token ended, by nobody, and why.
+    const ends = await runInDurableObject(stubOf("person"), (_i, state) =>
+      AuditSql.selectAfter(state.storage.sql, 0, 100)
+        .map((row) => row.entry)
+        .filter((e) => e.from?.why === "credential-leaked")
+        .map((e) => [e.what, e.by, e.after]),
+    );
+    expect(ends).toEqual([["token", null, null]]);
   });
 
   it("refuses a claim for another account, and any other purpose", async () => {
@@ -215,11 +223,12 @@ describe("POST /credential/leaked, a connector token", () => {
           redirectUri: "https://client.example/cb",
           resource: "https://mcp.example/",
           scope: "repo",
-          acts: "",
           createdAt: now,
           endsAt: now + 3_600_000,
           lastUsedAt: now,
           revokedAt: null,
+          madeWith: "signed-in",
+          madeWithId: null,
         };
         AuditSql.act(state.storage, { actor: NOBODY, now }, () =>
           ConnectorSql.insertGrant(state.storage.sql, grant),

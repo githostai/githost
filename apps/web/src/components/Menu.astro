@@ -20,6 +20,7 @@
 import type { IconName } from "./icons";
 import Icon from "./Icon.astro";
 import Popover from "./Popover.astro";
+import { filled } from "../lib/slots";
 interface Props {
   /** The button's accessible name (and its visible text unless `icon` or a `summary` slot is given). */
   label: string;
@@ -44,7 +45,8 @@ interface Props {
   class?: string;
 }
 const { label, icon, caret = false, align = "start", summaryClass, open = false, shown = false, focus = false, panelClass, wide = false, class: cls } = Astro.props;
-const custom = Astro.slots.has("summary");
+const summary = await filled(Astro.slots, "summary");
+const custom = summary !== "";
 const iconOnly = icon !== undefined || custom;
 ---
 <Popover
@@ -58,7 +60,7 @@ const iconOnly = icon !== undefined || custom;
   {...(iconOnly ? { label } : {})}
 >
   <Fragment slot="button">
-    {custom ? <slot name="summary" /> : icon !== undefined ? <Icon name={icon} /> : label}
+    {custom ? <Fragment set:html={summary} /> : icon !== undefined ? <Icon name={icon} /> : label}
     {caret && <Icon name="triangle-down" class="caret" />}
   </Fragment>
   <slot />

@@ -6,6 +6,7 @@
 // This file holds the aspect's entity types, the wire types of its routes (the contract its callers
 // code against) and the Domain's Context.
 
+import type * as Audit from "@githost/lib/audit";
 import type * as Agents from "../agents/agents.ts";
 import type { Reads } from "@githost/directory/d1";
 import type {
@@ -65,6 +66,11 @@ interface AccountValFields {
    * only; when it was really made is its audit log's. False for everyone else.
    */
   readonly placeholder: boolean;
+  /**
+   * A stand-in: a person nobody signs in as, whom the site's administrators act as (githost#747). Decided as
+   * the account is made and never changed after. False for everyone else.
+   */
+  readonly standIn: boolean;
 }
 
 /** The whole account: what the account itself, its person owner and an administrator see. */
@@ -103,6 +109,8 @@ type AccountCreateBody =
       readonly bio?: string | undefined;
       /** The site administrator who made it; absent when the person joined. */
       readonly madeBy?: number | undefined;
+      /** A stand-in (AccountValFields); only a site administrator makes one. */
+      readonly standIn?: boolean | undefined;
     }
   | {
       readonly accountId: number;
@@ -219,11 +227,31 @@ interface AccountContextAccess {
    * change judges with an answer of its own.
    */
   readonly asked?: Map<string, Promise<unknown>>;
+  /** The press a program's start follows from, where that start is the caller: what it changes joins that act. */
+  readonly press?: Audit.Cause | undefined;
+}
+
+/** Whether this account is a site administrator: PUT /site-admin's body. */
+interface AccountSiteAdmin {
+  readonly siteAdmin: boolean;
 }
 
 /** GET /site-admin: whether this account is a site administrator (auth's own check). */
-interface AccountSiteAdmin {
-  readonly siteAdmin: boolean;
+interface AccountSiteAdminView extends AccountSiteAdmin {
+  /**
+   * Whether what they made as one still stands on them: an administrator, their account live, and with
+   * `?token=` that token of theirs live too.
+   */
+  readonly acts: boolean;
+}
+
+/** POST /site-admin/tokens: a token an administrator made for a stand-in, for their own audit log. */
+interface AccountStandInToken {
+  readonly accountId: number;
+  readonly login: string;
+  readonly tokenId: string;
+  readonly expiresAt: number | null;
+  readonly cause: Audit.Cause;
 }
 
 /** The SQL row: siteAdmin as 0 or 1. */
@@ -239,6 +267,7 @@ type AccountRow = {
   readonly revokedAt: number | null;
   readonly retiredAt: number | null;
   readonly placeholder: number;
+  readonly standIn: number;
 };
 
 function fromAccountRow(row: AccountRow): AccountVal {
@@ -252,6 +281,7 @@ function fromAccountRow(row: AccountRow): AccountVal {
     revokedAt: row.revokedAt,
     retiredAt: row.retiredAt,
     placeholder: row.placeholder !== 0,
+    standIn: row.standIn !== 0,
   };
   // The table's CHECK ties ownerId to Bot; a row that breaks it is a bug, not a kind.
   if (row.type === "Bot" && row.ownerId !== null)
@@ -293,6 +323,8 @@ export type {
   AccountKept as Kept,
   AccountContextAccess as ContextAccess,
   AccountSiteAdmin as SiteAdmin,
+  AccountSiteAdminView as SiteAdminView,
+  AccountStandInToken as StandInToken,
 };
 export {
   fromAccountRow as fromRow,

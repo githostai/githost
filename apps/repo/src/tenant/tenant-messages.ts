@@ -1,26 +1,34 @@
 // The Tenant Domain's actor queue: every aspect's messages, dispatched by type (backend-actor).
 import * as Queue from "@githost/lib/queue";
+import * as ClaudeSavedActor from "./claude-saved/claude-saved-actor.ts";
+import * as DeletedIssuesOps from "./deleted-issues/deleted-issues-ops.ts";
 import * as FactsActor from "./facts/facts-actor.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
+import * as OrgHooksActor from "./org-hooks/org-hooks-actor.ts";
 import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
 import * as ReachActor from "./reach/reach-actor.ts";
 import * as RetentionActor from "./retention/retention-actor.ts";
+import * as ReviewsActor from "./reviews/reviews-actor.ts";
 import type * as Tenant from "./tenant.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as ViewsActor from "./views/views-actor.ts";
 
 type TenantMessage =
+  | ClaudeSavedActor.Message
+  | DeletedIssuesOps.Message
   | FactsActor.Message
   | IngestActor.Message
   | ListingActor.Message
   | MachineTimeActor.Message
   | OrgCodespacesActor.Message
+  | OrgHooksActor.Message
   | PlacesActor.Message
   | ReachActor.Message
   | RetentionActor.Message
+  | ReviewsActor.Message
   | UsageActor.Message
   | ViewsActor.Message;
 
@@ -30,6 +38,12 @@ async function receiveTenantMessage(
 ): Promise<void> {
   // By the whole type, which narrows the message for each aspect's receiver.
   switch (message.type) {
+    case "claude/saved":
+      return ClaudeSavedActor.receive(access, message);
+    case "deleted-issues/tell":
+    case "deleted-issues/clear":
+      DeletedIssuesOps.receive(access, message);
+      return;
     case "facts/write":
       return FactsActor.receive(access, message);
     case "ingest/replay":
@@ -43,6 +57,8 @@ async function receiveTenantMessage(
       return MachineTimeActor.receive(access, message);
     case "codespaces/look":
       return OrgCodespacesActor.receive(access, message);
+    case "org-hooks/fanout":
+      return OrgHooksActor.receive(access, message);
     case "places/free":
     case "places/lapsed":
       return PlacesActor.receive(access, message);
@@ -68,6 +84,9 @@ async function receiveTenantMessage(
       return ReachActor.receive(access, message);
     case "retention/prune":
       return RetentionActor.receive(access, message);
+    case "reviews/merge":
+      ReviewsActor.receive(access, message);
+      return;
     case "usage/notice":
     case "usage/expired":
       return UsageActor.receive(access, message);
@@ -81,14 +100,18 @@ async function receiveTenantMessage(
 }
 
 const tenantPolicies: Queue.Policies<TenantMessage> = {
+  ...ClaudeSavedActor.policies,
+  ...DeletedIssuesOps.policies,
   ...FactsActor.policies,
   ...IngestActor.policies,
   ...ListingActor.policies,
   ...MachineTimeActor.policies,
   ...OrgCodespacesActor.policies,
+  ...OrgHooksActor.policies,
   ...PlacesActor.policies,
   ...ReachActor.policies,
   ...RetentionActor.policies,
+  ...ReviewsActor.policies,
   ...UsageActor.policies,
   ...ViewsActor.policies,
 };

@@ -5,6 +5,8 @@
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. `gh codespace`
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
+import type { ImageAsked } from "@githost/lib/devcontainer";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
   useCallback,
@@ -13,24 +15,32 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { runnersPath, sessionsPath } from "../lib/format";
-import { heldWords } from "../lib/where";
+import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
+import { heldWords } from "@githost/lib/held-words";
 import {
+  type AgentThere,
+  folderOf,
+  isOwn,
   limitedAtOf,
   limitLookMs,
   machineUrl,
   type MachineChange,
   type MachineListing,
   type HeldIn,
-  type ImageMissing,
   type MachineRefusal,
+  placeInCodespace,
   placeOf,
   type StandIn,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
+import { notLive, refusedMs } from "../lib/live-page";
+import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
+import { CrashLine } from "./workspace/CrashLine.tsx";
+import { HeldLine } from "./workspace/HeldLine.tsx";
+import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -53,8 +63,16 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
+  /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
+  locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
-  imageMissing?: ImageMissing | undefined;
+  imageMissing?: ImageAsked | undefined;
+  /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
+  crashes?: readonly MachineCrash[] | undefined;
+  /** Who's at work in one's own codespace, on its page and in each one's place there. */
+  agents?: readonly AgentThere[] | undefined;
+  /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
+  codespaceName?: string | undefined;
 }
 
 /** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
@@ -76,7 +94,9 @@ interface Opened {
  * the agent stays asleep, which takes about a minute.
  */
 export default function Machine(props: Props): ReactNode {
-  const { whose, short, back } = props;
+  const { whose, back } = props;
+  // Until it's open, what there is to say is of the machine: in an agent's place in a codespace, the codespace.
+  const short = props.codespaceName ?? props.short;
   const [state, setState] = useState<
     | { readonly kind: "arriving" }
     | { readonly kind: "open"; readonly opened: Opened }
@@ -85,7 +105,9 @@ export default function Machine(props: Props): ReactNode {
   >(
     props.ended === true
       ? { kind: "refused", refusal: { kind: "access-ended" } }
-      : { kind: "arriving" },
+      : props.locked !== undefined
+        ? { kind: "refused", refusal: { kind: "locked" } }
+        : { kind: "arriving" },
   );
   const [tick, setTick] = useState(0);
 
@@ -117,33 +139,36 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
-  const wake = useCallback(async () => {
-    // Said at once: the request is on its way, and a press that shows nothing reads as broken.
-    setTick(0);
-    setState({ kind: "waking", since: Date.now() });
-    const res = await fetch(machineUrl(whose, "wake"), {
-      method: "POST",
-      credentials: "same-origin",
-    }).catch(() => null);
-    if (res === null)
-      setState({
-        kind: "refused",
-        refusal: { kind: "unreachable", status: 0 },
-      });
-    else if (!res.ok) {
-      const { type, message, body } = await refusalBody(res);
-      setState({
-        kind: "refused",
-        refusal: refusalOf(res.status, type, message, body),
-      });
-    }
-  }, [whose]);
+  const wake = useCallback(
+    async (evenIfLocked: boolean) => {
+      // Said at once: the request is on its way, and a press that shows nothing reads as broken.
+      setTick(0);
+      setState({ kind: "waking", since: Date.now() });
+      const res = await fetch(
+        machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
+        { method: "POST", credentials: "same-origin" },
+      ).catch(() => null);
+      if (res === null)
+        setState({
+          kind: "refused",
+          refusal: { kind: "unreachable", status: 0 },
+        });
+      else if (!res.ok) {
+        const { type, message, body } = await refusalBody(res);
+        setState({
+          kind: "refused",
+          refusal: refusalOf(res.status, type, message, body),
+        });
+      }
+    },
+    [whose],
+  );
 
   // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
   // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
   // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
-  const onEnded = useCallback(() => {
-    setState({ kind: "refused", refusal: { kind: "access-ended" } });
+  const onShut = useCallback((kind: "access-ended" | "locked") => {
+    setState({ kind: "refused", refusal: { kind } });
   }, []);
 
   const down = (r: MachineRefusal): boolean =>
@@ -152,7 +177,7 @@ export default function Machine(props: Props): ReactNode {
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
   useEffect(() => {
-    if (props.ended === true) return;
+    if (props.ended === true || props.locked !== undefined) return;
     void (async () => {
       const r = await arrive();
       if (
@@ -161,7 +186,7 @@ export default function Machine(props: Props): ReactNode {
           (r.kind === "asleep" &&
             new URLSearchParams(window.location.search).has("wake")))
       ) {
-        await wake();
+        await wake(false);
         return;
       }
       setState(
@@ -229,9 +254,11 @@ export default function Machine(props: Props): ReactNode {
   }, [waits, arrive]);
 
   if (state.kind === "open")
-    return <Open {...props} {...state.opened} onEnded={onEnded} />;
+    return <Open {...props} {...state.opened} onShut={onShut} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
+  // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
+  const asLeft = (props.crashes ?? []).length === 0;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
@@ -285,7 +312,7 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
-            onStart={() => void wake()}
+            onStart={() => void wake(false)}
           />
         </div>
       </div>
@@ -313,7 +340,7 @@ export default function Machine(props: Props): ReactNode {
         <section className="mc-wait" aria-labelledby="mc-wake-h">
           {mark}
           <h1 id="mc-wake-h">Starting {short}</h1>
-          <p>Its files are as you left them.</p>
+          {asLeft && <p>Its files are as you left them.</p>}
           <p className="mc-meta" role="status">
             {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
             <a href={back}>Back to {backTo}</a>
@@ -349,6 +376,7 @@ export default function Machine(props: Props): ReactNode {
     );
   }
   const r = state.refusal;
+  const locked = props.locked;
   const computerName =
     r.kind === "offline" && r.computer !== undefined
       ? r.computer.name
@@ -392,14 +420,16 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Its files are as you left them."
+              ? asLeft
+                ? "Its files are as you left them."
+                : "It stopped unexpectedly. Once it's running, it says what time its files are from."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => void wake()}
+              onClick={() => void wake(false)}
             >
               {own ? `Start ${short}` : "Wake its machine"}
             </button>
@@ -451,6 +481,32 @@ export default function Machine(props: Props): ReactNode {
             work or stop it from its page.
           </p>
           <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "in-codespace" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short} works in your codespace {r.in.displayName}
+          </h1>
+          <p>
+            Its files and terminals are there, with yours and those of any other
+            agent you let work in it.
+          </p>
+          <div className="mc-acts">
+            <a
+              className="btn btn-primary"
+              href={
+                whose.agent === undefined
+                  ? ownCodespacePath(r.in.name)
+                  : placeInCodespace(r.in.name, whose.agent)
+              }
+            >
+              Open {short} in {r.in.displayName}
+            </a>
             <a className="btn" href={back}>
               Back to {backTo}
             </a>
@@ -512,12 +568,12 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>Its files are as you left them.</p>
+              {asLeft && <p>Its files are as you left them.</p>}
               <div className="mc-acts">
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => void wake()}
+                  onClick={() => void wake(false)}
                 >
                   Start {short}
                 </button>
@@ -562,6 +618,40 @@ export default function Machine(props: Props): ReactNode {
             again. Your codespaces says what becomes of its work.
           </p>
           <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "locked" && (
+        <>
+          <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
+          <p>
+            The token that made it
+            {locked !== undefined && locked.token !== "" && (
+              <>
+                , <strong>{locked.token}</strong>,
+              </>
+            )}{" "}
+            was revoked
+            {locked !== undefined && (
+              <>
+                {" "}
+                <Ago at={locked.at} />
+              </>
+            )}
+            , so it was stopped with everything running in it. Its files are as
+            they were, and nothing runs there until you start it.
+          </p>
+          <div className="mc-acts">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void wake(true)}
+            >
+              Start {props.codespaceName ?? short}
+            </button>
             <a className="btn" href={back}>
               Back to {backTo}
             </a>
@@ -652,15 +742,20 @@ function Starting({
     waking: false,
     standingBy: held.held !== "not-standing-by",
     signedIn: held.held !== "sign-in",
+    full: held.held === "full",
   });
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
-      <p>{words.line} This page looks again by itself.</p>
+      {/* The heading has said its first sentence. */}
+      <p>
+        {words.line.replace(`${words.head}. `, "")} This page looks again by
+        itself.
+      </p>
       <div className="mc-acts">
         <a
           className="btn btn-primary"
-          href={`/codespaces/${encodeURIComponent(held.name)}`}
+          href={`${ownCodespacePath(held.name)}?view=terminal`}
         >
           Open {held.displayName}
         </a>
@@ -710,9 +805,11 @@ const START_MS = 180_000;
 function useStanding(
   whose: Whose,
   first: number | null,
-  onEnded: () => void,
+  onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
+  /** What to say while the page can't hear how things stand, and may show what's old. */
+  readonly stale: string | undefined;
   /** How many times it has come back since the page opened. */
   readonly starts: number;
   readonly limit: {
@@ -723,8 +820,12 @@ function useStanding(
 } {
   const [at, setAt] = useState(first);
   const [looked, setLooked] = useState(() => Date.now());
+  /** Refused for the hour's pages, it asks nothing until then. */
+  const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
+  /** Looks in a row that weren't answered. */
+  const [missed, setMissed] = useState(0);
   useEffect(() => {
     let over = false;
     const look = async (): Promise<void> => {
@@ -738,6 +839,12 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
+      // One that says the machine is down is an answer too.
+      if (res?.ok === true || (r !== undefined && isDown(whose, r)))
+        setMissed(0);
+      else setMissed((n) => n + 1);
+      if (res?.status === 429)
+        setUntil(Date.now() + refusedMs(res.headers.get("retry-after")));
       if (res?.ok === true) {
         void res.body?.cancel();
         setAt(limitedAtOf(res.headers));
@@ -746,7 +853,7 @@ function useStanding(
           setUp({ kind: "up" });
         }
       } else if (r !== undefined) {
-        if (r.kind === "access-ended") onEnded();
+        if (r.kind === "access-ended") onShut(r.kind);
         else if (isDown(whose, r))
           setUp((had) =>
             had.kind === "down" ||
@@ -761,12 +868,17 @@ function useStanding(
       () => {
         if (document.visibilityState === "visible") void look();
       },
-      up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
+      Math.max(
+        until - Date.now(),
+        up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
+      ),
     );
     const seen = (): void => {
       if (document.visibilityState !== "visible") return;
       window.clearTimeout(t);
-      void look();
+      // Still refused, it's drawn again only to set its timer, which did nothing if it ran out while hidden.
+      if (Date.now() < until) setLooked(Date.now());
+      else void look();
     };
     document.addEventListener("visibilitychange", seen);
     return () => {
@@ -774,7 +886,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, up.kind, onEnded]);
+  }, [whose, at, looked, until, up.kind, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
@@ -783,12 +895,26 @@ function useStanding(
         credentials: "same-origin",
       }).catch(() => null);
       if (res?.ok === true) return;
-      const said = res === null ? undefined : (await refusalBody(res)).message;
-      setUp({ kind: "down", failed: said ?? "githost didn't answer" });
+      const said = res === null ? undefined : await refusalBody(res);
+      if (said?.type === "locked") onShut("locked");
+      else
+        setUp({
+          kind: "down",
+          failed: said?.message ?? "githost didn't answer",
+        });
     })();
-  }, [whose]);
+  }, [whose, onShut]);
   return {
     up,
+    // Refused, it says so at once. Unanswered once is a passing hiccup, and twice isn't.
+    stale:
+      up.kind !== "up" || missed === 0
+        ? undefined
+        : until > looked
+          ? notLive(until)
+          : missed > 1
+            ? notLive(undefined)
+            : undefined,
     starts,
     limit:
       at === null || at > looked
@@ -801,6 +927,15 @@ function useStanding(
   };
 }
 
+/** Who waits, and goes on waiting once it's started, when the line with their choices shows (HeldLine). */
+function whoWaits(held: readonly AgentThere[]): string {
+  const [one] = held;
+  if (one === undefined) return "";
+  return held.length === 1
+    ? ` ${one.name} waits. Once it's running, you can let it go on.`
+    : ` ${String(held.length)} agents wait. Once it's running, you can let them go on.`;
+}
+
 /**
  * What an open page says once its machine went down under it, with the way to have it back. It promises nothing
  * of the files: after a crash they're as of the last save, up to half an hour earlier (program#474, 1499).
@@ -809,11 +944,14 @@ function WentDown({
   whose,
   short,
   up,
+  held,
   onStart,
 }: {
   whose: Whose;
   short: string;
   up: Exclude<Up, { kind: "up" }>;
+  /** Agents there whose work waits, since its person stopped it. Starting it here leaves them waiting. */
+  held: readonly AgentThere[];
   onStart: () => void;
 }): ReactNode {
   const own = whose.agent === undefined;
@@ -835,11 +973,14 @@ function WentDown({
           <>
             <b>
               {own
-                ? `${short} stopped or went to sleep.`
+                ? held.length > 0
+                  ? `You stopped ${short}.`
+                  : `${short} stopped or went to sleep.`
                 : "Its machine stopped or went to sleep."}
             </b>{" "}
             What you typed here is kept. Commands that were running have
             stopped.
+            {whoWaits(held)}
           </>
         )}
       </p>
@@ -868,19 +1009,32 @@ function Open({
   now,
   pushes,
   imageMissing,
+  crashes = [],
+  agents = [],
+  codespaceName,
   limitedAt: limitedAtFirst,
-  onEnded,
-}: Props & Opened & { onEnded: () => void }): ReactNode {
-  const { up, starts, limit, start } = useStanding(
+  onShut,
+}: Props &
+  Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
+  const { up, stale, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,
-    onEnded,
+    onShut,
+  );
+  const here = useWhoIsHere(
+    whose.codespace,
+    agents,
+    `${String(starts)} ${up.kind}`,
+  );
+  const held = here.agents.filter(
+    (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const following = useFollowing({
     whose,
     short,
+    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
     mark: (
       <span
         className="mark critter square"
@@ -892,28 +1046,39 @@ function Open({
     workspace,
     root,
   });
+  const face = (
+    <span
+      className="mark critter square"
+      style={{ "--size": "28px" } as React.CSSProperties}
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: mark.day + mark.night }}
+    />
+  );
   return (
     <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
         <a
           className="mc-back"
           href={back}
-          aria-label={`Back to ${backTo ?? (whose.agent === undefined ? "your codespaces" : short)}`}
+          aria-label={`Back to ${codespaceName !== undefined ? `your files in ${codespaceName}` : (backTo ?? (whose.agent === undefined ? "your codespaces" : short))}`}
         >
-          <span
-            className="mark critter square"
-            style={{ "--size": "28px" } as React.CSSProperties}
-            aria-hidden="true"
-            dangerouslySetInnerHTML={{ __html: mark.day + mark.night }}
-          />
-          <span className="mc-name">{short}</span>
+          {codespaceName === undefined && face}
+          <span className="mc-name">{codespaceName ?? short}</span>
         </a>
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
-        <h1 className="mc-title">
-          {whose.agent === undefined ? "Your codespace" : "Its machine"}
-        </h1>
+        {codespaceName === undefined ? (
+          <h1 className="mc-title">
+            {whose.agent !== undefined ? "Its machine" : "Your codespace"}
+          </h1>
+        ) : (
+          // The same file names are in both, so whose folder this is shows at every width.
+          <h1 className="mc-title mc-whose">
+            {face}
+            {folderOf(whose, short)}
+          </h1>
+        )}
         <span className="mc-state">
           <span
             className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
@@ -927,7 +1092,15 @@ function Open({
                 ? "stopped"
                 : "not running"}
         </span>
-        {following.line}
+        {!isOwn(whose) && following.line}
+        {whose.codespace !== undefined && (
+          <WhoIsHere
+            codespace={whose.codespace}
+            agents={here.agents}
+            except={whose.as}
+            up={up.kind === "up"}
+          />
+        )}
       </div>
       <div role="status">
         {limit !== null && (
@@ -940,13 +1113,40 @@ function Open({
             githost raises the limit.
           </p>
         )}
+        {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind !== "up" && limit?.stopped !== true && (
-          <WentDown whose={whose} short={short} up={up} onStart={start} />
+          <WentDown
+            whose={whose}
+            short={codespaceName ?? short}
+            up={up}
+            held={held}
+            onStart={start}
+          />
         )}
       </div>
-      {whose.agent === undefined && imageMissing !== undefined && (
-        <ImageLine codespace={whose.codespace} missing={imageMissing} />
+      {isOwn(whose) && (
+        <div role="status">
+          <CrashLine
+            whose={whose}
+            short={short}
+            crashes={crashes}
+            starts={starts}
+          />
+        </div>
       )}
+      {whose.codespace !== undefined && up.kind === "up" && (
+        <HeldLine
+          codespace={whose.codespace}
+          short={codespaceName ?? short}
+          held={held}
+          onDone={here.look}
+        />
+      )}
+      {whose.agent === undefined &&
+        isOwn(whose) &&
+        imageMissing !== undefined && (
+          <ImageLine codespace={whose.codespace} missing={imageMissing} />
+        )}
       <div className="mc-with">
         <Workspace
           ref={workspace}

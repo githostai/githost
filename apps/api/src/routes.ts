@@ -145,7 +145,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{admin?, fullName?, bio?, token?}: a person or an agent made, by the name GET /api/admin/accounts/:name reads it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/by-admin with S(api, admin) (1), its token once unless token is false. 201; 400 for the name or body; 409 for a name taken; 422 for an owner that isn't here.",
+      "{admin?, fullName?, bio?, token?, stand_in?}: a person or an agent made, by the name GET /api/admin/accounts/:name reads it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. With stand_in, a person nobody signs in as (its login ends in -stand-in, 422 otherwise, and never with admin), whose token an administrator makes. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/by-admin with S(api, admin) (1), its token once unless token is false. 201; 400 for the name or body; 409 for a name taken; 422 for an owner that isn't here.",
   },
   {
     aspect: "admin",
@@ -489,7 +489,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?, writes_per_minute?, writes_per_hour?} | null} (another field 422): the caller, the site-admin check (1), the directory (1), the Account's PUT /rate (1). 403 for anyone not a site administrator; 422 a cap that isn't a positive whole number.",
+      "{rate_limit: {core?, graphql?, pages?, writes_per_minute?, writes_per_hour?} | null} (another field 422): the caller, the site-admin check (1), the directory (1), the Account's PUT /rate (1). 403 for anyone not a site administrator; 422 a cap that isn't a positive whole number.",
   },
   {
     aspect: "admin",
@@ -577,9 +577,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:agent/reach",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "?repo=owner/name: what a comment box shows about an agent, for the viewer on that repository (rest/reach-ops.ts). The repository and the agent by name (one directory batch), the agent's Account GET /session/reach with S(api, reach) (1), its owner's and creator's names with the repository's Tenant (one batch), the Tenant's GET /reach/mentioned (1), and an issue goal's title (1). Someone outside (neither its tree nor a writer where it works) gets one fixed answer. 401 anonymous; 404 a repository the viewer can't read, and the same for an agent that neither works there nor is one whose sessions they read, as for a name that's nobody's; 422 no repo.",
+      "?repo=owner/name: what a comment box shows about an agent, for the viewer on that repository (rest/reach-ops.ts). The repository and the agent by name (one directory batch), the agent's Account GET /session/reach with S(api, reach) (1), its owner's and creator's names with the repository's Tenant (one batch), the Tenant's GET /reach/mentioned (1), an issue goal's title (1), and with ?issue=n whether the agent has read its assignment to it, or with &review=1 the request for its review (1). Someone outside (neither its tree nor a writer where it works) gets one fixed answer. 401 anonymous; 404 a repository the viewer can't read, and the same for an agent that neither works there nor is one whose sessions they read, as for a name that's nobody's; 422 no repo.",
   },
   {
     aspect: "rest",
@@ -656,6 +656,33 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/repos/:owner/:repo/codespaces/devcontainers",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?ref= (the default branch): the devcontainer.json files a codespace opened there can be set up by, GitHub's {total_count, devcontainers: [{path, name?, display_name}]}, for whoever reads the code: two code reads, the folder and the files' text (2). rest repoDevcontainers.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/codespaces/machines",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The same machine types by the repository's id, as gh codespace create asks: its name (1), then as by name (2). rest repoMachines.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/codespaces/devcontainers",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The same files by the repository's id, as gh codespace create asks: its name (1), then as by name (2). rest repoDevcontainers.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/codespaces/:codespace_name",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
@@ -714,7 +741,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}. Or {runs_on: {place: computer | githost | computer-or-githost, runner?} | null}: where it runs from its next start, at its owner (auth's PUT /places/:agentId): {login, runs_on, runs_on_now}.",
+      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}. Or {runs_on: {place: computer | codespaces | githost | computer-or-githost, runner?} | null}: where it runs from its next start, at its owner (auth's PUT /places/:agentId): {login, runs_on, runs_on_now}.",
   },
   {
     aspect: "rest",
@@ -1027,6 +1054,103 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The organization's list, for its owners (anyone else 404): 204, unblocked: blocks block (≤2: one directory batch, the Tenant's DELETE /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's webhooks, which hear every repository it owns (its owners, on a credential for every repository; changing one, pinging it or redelivering takes an owner in person, never an agent): the organization (1), its Tenant's GET /webhooks (1) (rest listHooks).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/hooks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name?: web, config: {url, content_type?, secret?, insecure_ssl?}, events?, active?}: a webhook, pinged when active: rest createHook (≤2). 201 with Location; 422 for a URL that isn't public http(s), a secret past 1,000 characters, events past 100, or past 20 hooks.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One webhook, its secret masked: rest getHook (≤2). 404 for an id that isn't a positive integer.",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/hooks/:hook_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{config?, events?, add_events?, remove_events?, active?}: absent fields kept, checked as on create: rest updateHook (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/hooks/:hook_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary: "Delete a webhook and its deliveries: rest deleteHook (≤2). 204.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/config",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary: "A webhook's config, its secret masked: rest getHookConfig (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/config",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{url?, content_type?, secret?, insecure_ssl?}: rest updateHookConfig (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/pings",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Ping a webhook: rest pingHook (≤2), one queue send in the Tenant. 204.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/deliveries",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100): rest listDeliveries (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/deliveries/:delivery_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One delivery with its request and response: rest getDelivery (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/deliveries/:delivery_id/attempts",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Redeliver under its guid: rest redeliver (≤2). 202; 422 when its body was cut and its event has gone.",
   },
   {
     aspect: "rest",
@@ -2571,6 +2695,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/users/:username/received_events",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What others did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: repo's merged reads (1), then the names (1) and the repositories as the caller reads them (1). Only the caller's own username (an agent's `owner/name`, one segment or two): anyone else's 404. rest listReceivedEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/repos/:owner/:repo/activity",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
@@ -3999,9 +4132,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/code",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "GitHub's code search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (one reads call), 5 in all, `incomplete_results` when the owner has more: each one's code index read on the caller's claim, one call a repository (rest searchCode), merged by score; text_matches with the text-match media type. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `unindexed` names those whose code isn't indexed yet.",
+      "GitHub's code search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (its name and its Tenant's list, 2 calls), 5 in all, `incomplete_results` when the owner has more: each one's code index read on the caller's claim, one call a repository (rest searchCode), merged by score; text_matches with the text-match media type. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `unindexed` names those whose code isn't indexed yet.",
   },
   {
     aspect: "rest",
@@ -4017,9 +4150,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/commits",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "GitHub's commit search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (one reads call), 5 in all, `incomplete_results` when the owner has more: each one's commit index of its default branch read on the caller's claim, one call a repository (rest searchCommits), merged best first or by author-date or committer-date; words and GitHub's commit qualifiers. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `incomplete_results` while a history is still being indexed.",
+      "GitHub's commit search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (its name and its Tenant's list, 2 calls), 5 in all, `incomplete_results` when the owner has more: each one's commit index of its default branch read on the caller's claim, one call a repository (rest searchCommits), merged best first or by author-date or committer-date; words and GitHub's commit qualifiers. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `incomplete_results` while a history is still being indexed.",
   },
   {
     aspect: "rest",
@@ -5977,7 +6110,16 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{scopes?, note?}: the caller's own full-access token, made at their Account object on the text of their own web session or full-access token (the bearer): the directory (1), Account POST /tokens/full (1). 201 with the token, once, and when it ends; 403 for a fine-grained token as the bearer or for someone else, 404 for no such login, 422 for an organization or an agent.",
+      "{scopes?, note?}: the caller's own full-access token, made at their Account object on the text of their own web session or full-access token (the bearer): the directory (1), Account POST /tokens/full (1). Or a stand-in's, for a site administrator, at its Account's POST /tokens on their seal (1 in its place), ending in 7 days at most. 201 with the token, once, and when it ends; 403 for a fine-grained token as the bearer or for someone else, 404 for no such login, 422 for an organization or an agent.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/admin/users/:username/authorizations",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "End every token and web session of a stand-in, for a site administrator or itself: the directory (1), its Account's GET / (1), which says it's one, and DELETE /credentials (1), on the caller's seal. 204; 403 for anyone else's or for anyone else, 404 for no such login.",
   },
   {
     aspect: "principals",
@@ -6309,7 +6451,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, login, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
+      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, page, login, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
   },
   {
     aspect: "runner",
@@ -6334,9 +6476,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",

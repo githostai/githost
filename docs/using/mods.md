@@ -628,12 +628,21 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
 - **When a schedule next runs,** in your own time zone.
 - **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
+- **Its latest failure in the past week,** even after later runs went well, with what it was about. A mod runs each time
+  its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed
+  `register.ts` clears it. So does a schedule's next good run, since that's the same work again.
 - **Why its start would be refused now,** if it would and you could start that agent by hand.
 - **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
   such a mod can do here.
+- **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send
+  what they see to any public https address.
 - **A run still waiting or running,** with when it was set off.
 - **A run that stopped partway,** however old, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
+
+If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
+the addresses it may go to and the lines of `register.ts` that name it, never its value, and **Take back** stops the mods sending one. The Actions secret
+stays, and only an administrator can let the mods send it again.
 
 ## What hooks judge
 
@@ -848,17 +857,20 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
       "created_at": "2026-12-19T22:48:39Z", "wrote": false, "start_refused": false,
       "start_refusal": null }
   ],
-  "stopped": []
+  "stopped": [],
+  "failed": []
 }
 ```
 
 A hook with `fetch` is listed as soon as it's set off, `running`, and keeps that place when it ends. `wrote` is
 true once it has called for anything but a read, so it may have changed something. `stopped` holds each hook's
-latest run that stopped partway, however old, since someone has to look at what it did.
+latest run that stopped partway, however old, since someone has to look at what it did. `failed` holds each hook's
+latest run that failed or didn't start its agent, in the past week and by the `register.ts` registered now, whatever ran
+since.
 
 **Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
 out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
-`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs` and `stopped` alike.
+`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs`, `stopped` and `failed` alike.
 `start_refused` is true on a run whose start of a named agent was refused, and it's told to anyone who can read
 the run, with no name. `start_refusal`, why, is told only to someone who could start that agent by hand; it's `null`
 to everyone else, writers included. Checking that asks at most 3 agents' owners for a page; an agent of any other

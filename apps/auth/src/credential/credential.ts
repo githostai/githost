@@ -103,6 +103,20 @@ interface TokenLimits {
   readonly paths: readonly string[] | null;
 }
 
+/**
+ * What a way into a person's machine was opened with, where the call names it: a browser's session by its
+ * hash, or a token by its id (credential/opened-with-ops.ts).
+ */
+type OpenedWith = { readonly session: string } | { readonly token: string };
+
+/** POST /tokens/stands: the id of what was named, while it stands; else null. */
+interface CredentialStanding {
+  readonly token: string | null;
+}
+
+/** The header a page's call into a machine names its browser's session in, by its hash (hashToken). */
+const SESSION_HEADER = "x-githost-session";
+
 /** The kind of credential a token's maker presented. */
 type MadeWith = Claims.Credential["kind"];
 
@@ -145,6 +159,8 @@ interface TokenVal extends TokenDef {
    */
   readonly originBy: number | null;
   readonly originAt: number | null;
+  /** The token that made it, by id in its maker's account, when a token did; null otherwise. */
+  readonly madeWithId: string | null;
 }
 
 /** Whose token another came from, and when they made it: what ends with their standing. */
@@ -177,6 +193,7 @@ type TokenRow = {
   readonly appId: number | null;
   readonly originBy: number | null;
   readonly originAt: number | null;
+  readonly madeWithId: string | null;
 };
 
 /** A stored row that doesn't decode: the row is damaged, never the caller's error. */
@@ -387,10 +404,13 @@ const SESSION_COOKIE_S = SESSION_MAX_MS / 1000;
  */
 const TOUCH_MS = 3_600_000;
 
-/** A token as its account and those over it see it: never its hash, opener, app id or origin. */
+/**
+ * A token as its account and those over it see it: never its hash, opener, app id, origin or the token
+ * that made it (the audit log's entry for its making names that, as the credential it was made with).
+ */
 type TokenView = Omit<
   TokenVal,
-  "hash" | "openedBy" | "appId" | "originBy" | "originAt"
+  "hash" | "openedBy" | "appId" | "originBy" | "originAt" | "madeWithId"
 >;
 
 /**
@@ -447,11 +467,10 @@ interface CredentialPrincipal {
 interface CredentialViewer {
   /** Display-only: whether a link shows. Every administrator's route asks the caller's Account. */
   readonly siteAdmin: boolean;
-  /**
-   * The person signed in to this session themselves; false when a token opened it. auth's sign-in
-   * flow links an identity only for the first: one a leaked token linked would outlive the token.
-   */
+  /** It's a person's: they signed in, or their full-access token opened it. False for an agent's. */
   readonly signedIn: boolean;
+  /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
+  readonly openedBy: string | null;
 }
 
 /**
@@ -492,9 +511,12 @@ interface CredentialSessionOpened {
  * for an agent's, or with the token that gives it), a time within a
  * year (MAX_TOKEN_MS), or never, which an agent's token may be (an agent supervisor runs for months
  * on one token) and a person's fine-grained one (as GitHub's), but never a person's full token.
+ * `in` is a length from now, as a form offers: where what gives the token ends sooner, it ends then.
+ * `at` names a time, so one past that is refused, never moved.
  */
 type TokenExpiry =
   | { readonly kind: "default" }
+  | { readonly kind: "in"; readonly ms: number }
   | { readonly kind: "at"; readonly at: number }
   | { readonly kind: "never" };
 
@@ -552,6 +574,8 @@ interface CredentialFullTokenBody {
  */
 interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly madeWith: MadeWith | null;
+  /** The token the creator presented, by id, when it's a token (TokenVal's madeWithId). */
+  readonly madeWithId: string | null;
   readonly origin: TokenOrigin | null;
 }
 
@@ -574,6 +598,14 @@ interface CredentialTokenAgents {
 interface CredentialApp {
   readonly appId: number;
   readonly name: string;
+}
+
+/**
+ * GET /tokens/:tokenId/line: the token, what made it, and so on up to one made signed in, for what's kept
+ * outside this account to name what made it for good.
+ */
+interface CredentialTokenLine {
+  readonly tokens: readonly string[];
 }
 
 /** POST /tokens/:tokenId/agents: the agent the token made, issued a token for or changed the grant of. */
@@ -820,6 +852,7 @@ export type {
   CredentialTokenRunnerBody as TokenRunnerBody,
   CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
+  CredentialTokenLine as TokenLine,
   CredentialApp as App,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
@@ -844,12 +877,15 @@ export type {
   VerifiedTokenKind as VerifiedKind,
   ParsedToken as Parsed,
   TokenRef as Ref,
+  OpenedWith,
+  CredentialStanding as Standing,
   TokenLimits as Limits,
   TokenDef as Def,
   TokenVal as Val,
   TokenRow as Row,
 };
 export {
+  SESSION_HEADER,
   fromTokenRow as fromRow,
   hashToken as hash,
   verifiable,

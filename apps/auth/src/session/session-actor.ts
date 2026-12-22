@@ -54,6 +54,19 @@ interface SessionAsleepMessage {
 }
 
 /**
+ * Tell the agent's Inbox that another session went on from this one at `at` (githost#742). `since`: that
+ * one knows nothing of what this one took in from then on, so it's given again. `to`: that one has this
+ * one's conversation, and is asked about what this one took in. `attempt`: failures before it.
+ */
+interface SessionLeftMessage {
+  readonly type: "session/left";
+  readonly session: string;
+  readonly at: number;
+  readonly next: { readonly since: number } | { readonly to: string };
+  readonly attempt?: number | undefined;
+}
+
+/**
  * Tell the agent's Inbox why a message to it would wait now, as of `at` (githost#200): a key of the
  * causes table, or null when what's sent is taken up. `attempt`: failures before it.
  */
@@ -64,11 +77,25 @@ interface SessionWaitsMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Copy whether someone has stopped the agent into the directory (githost#200). `attempt`: failures before it. */
+interface SessionStopMarkMessage {
+  readonly type: "session/stop-mark";
+  readonly stopped: boolean;
+  readonly at: number;
+  readonly attempt?: number | undefined;
+}
+
 /** Wake a session that slept on its owner's Claude limit, now that it's reset; `attempt`: failures before it. */
 interface SessionWaitedMessage {
   readonly type: "session/waited";
   readonly session: string;
   readonly attempt?: number | undefined;
+}
+
+/** Something woke a session asleep on a computer that's offline: it has waited long enough for it, and may move. */
+interface SessionMoveMessage {
+  readonly type: "session/move";
+  readonly session: string;
 }
 
 /**
@@ -124,6 +151,27 @@ interface SessionUnheardMessage {
 }
 
 /**
+ * Look at the agent's Remote Control link: the down one that began at `since`, once it has lasted, or,
+ * null, whether the one its person was told of is over (SessionOps.tellLink). `attempt`: failures before it.
+ */
+interface SessionLinkMessage {
+  readonly type: "session/link";
+  readonly since: number | null;
+  readonly attempt?: number | undefined;
+}
+
+/**
+ * Look at a session that nothing took for while it was still coming up, once it's had COMING_UP_MS
+ * (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
+ * never reported.
+ */
+interface SessionComingUpMessage {
+  readonly type: "session/coming-up";
+  readonly session: string;
+  readonly wake: number | null;
+}
+
+/**
  * Tell its home a session is between turns once that has lasted, so lists say it's done for now
  * (SessionOps.tellResting). One waits for a session at most: when it's due is read from the session.
  */
@@ -136,13 +184,18 @@ type SessionMessage =
   | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
+  | SessionLinkMessage
+  | SessionComingUpMessage
   | SessionListedMessage
   | SessionToldMessage
   | SessionLineMessage
   | SessionAsleepMessage
+  | SessionLeftMessage
   | SessionWaitsMessage
+  | SessionStopMarkMessage
   | SessionStopMessage
   | SessionWaitedMessage
+  | SessionMoveMessage
   | SessionCutMessage
   | SessionRestedMessage
   | SessionRetireMessage;
@@ -160,6 +213,20 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
     rows: { read: 6, written: 4 },
+  },
+  "session/link": {
+    kind: "must-not-be-lost",
+    why: "A person who works with an agent in the Claude app can't see that its link is down until they try it, and only this tells them. Lost, they aren't told; or, once told, the line stays when the link is back. Scheduled for a while after the link went down, so one that comes back by itself says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the link's own time, so a repeat lands once.",
+    cost: 1,
+    // The open session, the agent's state and stop read; the told mark, or a successor, written.
+    rows: { read: 6, written: 4 },
+  },
+  "session/coming-up": {
+    kind: "must-not-be-lost",
+    why: "Nothing took what was sent to a session that had only just come up, and it's looked at once it has had a minute. For a turn its plugin never reported, or the last message sent to it, nothing else may look again: lost, an agent whose plugin never reaches githost looks at work on every page. It reads the session as it stands and marks it only if nothing has taken for it since, so a repeat changes nothing.",
+    cost: 0,
+    // The open session and the agent's state read; the mark, its home's record and session/unheard written.
+    rows: { read: 26, written: 10 },
   },
   "session/prepare": {
     kind: "must-not-be-lost",
@@ -198,9 +265,23 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
   },
+  "session/left": {
+    kind: "must-not-be-lost",
+    why: "Queued with a start that goes on from another session (githost#742): only this tells the agent's Inbox what that one took in and this one can't know of. Lost, what the agent was asked on a computer that went offline is never said to it again. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
   "session/waits": {
     kind: "must-not-be-lost",
     why: "Queued when why a message to the agent would wait changes (recompact, githost#200): only this tells its Inbox, which says it to whoever writes to the agent. Lost, writers are told a stale reason until the next change. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox keeps the newest by `at`, so a late repeat changes nothing.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
+  "session/stop-mark": {
+    kind: "must-not-be-lost",
+    why: "Queued when someone stops the agent or starts it again (recompact, githost#200): only this copies it into the directory, which a comment that mentions the agent reads to say it won't be read yet. Lost, commenters are told a stale reason until the next stop or start. The receiver never throws: a write that may pass later queues its own successor with backoff. The directory keeps the newest by `at`, so a late repeat changes nothing.",
     cost: 1,
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
@@ -221,6 +302,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // The session, stop and budget read, and the wake's mark written; or, the budget spent, the wait
     // ended, the hold and what its home is told.
     rows: { read: 45, written: 10 },
+  },
+  "session/move": {
+    kind: "must-not-be-lost",
+    why: "Scheduled for when an agent something woke has waited long enough for its computer: the wake it has is held there until the computer is back, so without this it stays put for as long as that takes. A send that fails throws, and is tried again.",
+    cost: 1,
+    // Its session read; the wake is sent on.
+    rows: { read: 6, written: 0 },
   },
   "session/cut": {
     kind: "must-not-be-lost",
@@ -257,6 +345,11 @@ async function receiveSessionMessage(
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
       return await SessionOps.tellUnheard(access.context, message);
+    case "session/link":
+      return await SessionOps.tellLink(access.context, message);
+    case "session/coming-up":
+      SessionOps.lookUnheard(access.context, message, Date.now());
+      return;
     case "session/listed":
       return await SessionOps.tellListed(access.context, message.attempt ?? 0);
     case "session/told":
@@ -270,12 +363,18 @@ async function receiveSessionMessage(
       );
     case "session/asleep":
       return await SessionOps.tellAsleep(access.context, message);
+    case "session/left":
+      return await SessionOps.tellLeft(access.context, message);
     case "session/waits":
       return await SessionOps.tellWaits(access.context, message);
+    case "session/stop-mark":
+      return await SessionOps.markStopped(access.context, message);
     case "session/stop":
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
       return await SessionOps.tellWaited(access.context, message);
+    case "session/move":
+      return await SessionOps.askMove(access.context, message);
     case "session/cut":
       return await SessionOps.tellCut(access.context, message);
     case "session/rested":
@@ -296,8 +395,11 @@ export type {
   SessionLineMessage as LineMessage,
   SessionAsleepMessage as AsleepMessage,
   SessionWaitsMessage as WaitsMessage,
+  SessionStopMarkMessage as StopMarkMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
+  SessionLinkMessage as LinkMessage,
+  SessionComingUpMessage as ComingUpMessage,
   SessionWaitedMessage as WaitedMessage,
   SessionCutMessage as CutMessage,
   SessionRestedMessage as RestedMessage,

@@ -17,7 +17,17 @@ import {
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
+import { changeOwn } from "../../../lib/account/codespaces";
+import { writeToAgent } from "../../../lib/account/write-to";
+import {
+  agentsThere,
+  ownCodespace,
+  settleHeld,
+} from "../../../lib/own-codespace";
 import { isOwnName } from "@githost/rest/own-codespaces";
+
+/** The most a message says, as its box on the agent's page. */
+const MOST_WRITTEN = 16_384;
 
 const refuse = (status: number, message: string, type?: string): Response =>
   new Response(JSON.stringify({ message, type }), {
@@ -88,8 +98,129 @@ async function relay(
   }
 }
 
+/** `GET /-/machine/agents?codespace=`: who's at work in the viewer's own codespace. Bounds: 3. */
+async function agents(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  return Response.json(await agentsThere(locals.services, c), {
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+/**
+ * `POST /-/machine/tell?agent=`, `{text}`: a message to the agent, as its own page's box sends one; who may is the
+ * Inbox's to say. Bounds: 2 (writeToAgent).
+ */
+async function tell(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages send this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const agent = url.searchParams.get("agent") ?? "";
+  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
+    return refuse(400, "agent is <owner>/<name>");
+  const body: unknown = await request.json().catch(() => null);
+  const text: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "text")
+      : undefined;
+  if (typeof text !== "string" || text.length > MOST_WRITTEN)
+    return refuse(422, "text is what to say, 16,384 characters at most");
+  const form = new FormData();
+  form.set("action", "message");
+  form.set("text", text);
+  const written = await writeToAgent(locals.services, agent, form);
+  if (written === null) return refuse(400, "Nothing to send");
+  if ("failed" in written) return refuse(422, written.failed);
+  return Response.json(written, { headers: { "cache-control": "no-store" } });
+}
+
+/**
+ * `GET /-/machine/crashes?codespace=`: the times the viewer's own codespace stopped with nobody asking, that they
+ * haven't put away. `POST …&seen=<at>` puts away that one and those before it. Bounds: 1.
+ */
+async function crashes(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const headers = { "cache-control": "no-store" };
+  if (request.method === "GET") {
+    const c = await ownCodespace(locals.services, name);
+    if (c === undefined) return refuse(404, "Not found");
+    return Response.json(c.crashes, { headers });
+  }
+  const seen = Number(url.searchParams.get("seen") ?? "");
+  if (!Number.isSafeInteger(seen) || seen <= 0)
+    return refuse(400, "seen is when the newest one shown stopped");
+  try {
+    await changeOwn(locals.services, name, {
+      crashesSeen: seen,
+      evenIfDue: false,
+    });
+    return new Response(null, { status: 204, headers });
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500)
+      return refuse(e.status, e.message, e.type);
+    throw e;
+  }
+}
+
+/** An agent held in the viewer's own codespace goes on, or its session ends. Bounds: 4. */
+async function settle(
+  what: "go-on" | "end",
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  try {
+    await settleHeld(
+      locals.services,
+      c,
+      url.searchParams.get("session") ?? "",
+      what,
+    );
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500)
+      return refuse(e.status, e.message, e.type);
+    throw e;
+  }
+  return new Response(null, {
+    status: 202,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
+  if (op === "crashes" && request.method === "GET")
+    return await crashes(url, request, locals);
+  if (op === "agents" && request.method === "GET")
+    return await agents(url, request, locals);
   if (op === "tunnel") return await relay(url, request, locals);
   if (!isMachineCall(op, request.method)) return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))
@@ -106,10 +237,22 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
       codespace !== null
         ? op === "ports"
           ? await codespacePortsCall(locals.services, codespace, request)
-          : await codespaceCall(locals.services, codespace, op, request)
+          : await codespaceCall(
+              locals.services,
+              codespace,
+              op,
+              request,
+              locals.session,
+            )
         : op === "ports"
           ? await portsCall(locals.services, agent, request)
-          : await machineCall(locals.services, agent, op, request);
+          : await machineCall(
+              locals.services,
+              agent,
+              op,
+              request,
+              locals.session,
+            );
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
@@ -154,9 +297,14 @@ export const PUT = handle;
 
 /**
  * `POST /-/machine/wake?agent=`: its machine up for a visit, the agent left asleep. `?codespace=`: the viewer's own
- * codespace started, as opening it does. 202.
+ * codespace started, as opening it does, and what its person's Stop held stays held. `POST /-/machine/go-on` and `/end`,
+ * `?codespace=&session=`: what an agent there was in the middle of goes on, or its session ends (settleHeld). 202.
  */
 export const POST: APIRoute = async ({ params, url, request, locals }) => {
+  if (params.op === "crashes") return await crashes(url, request, locals);
+  if (params.op === "go-on" || params.op === "end")
+    return await settle(params.op, url, request, locals);
+  if (params.op === "tell") return await tell(url, request, locals);
   if (params.op !== "wake") return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))
     return refuse(403, "Only githost's own pages wake a machine");
@@ -169,7 +317,12 @@ export const POST: APIRoute = async ({ params, url, request, locals }) => {
     return refuse(400, "codespace is its name");
   try {
     if (codespace === null) await wakeMachine(locals.services, agent);
-    else await startCodespace(locals.services, codespace);
+    else
+      await startCodespace(
+        locals.services,
+        codespace,
+        url.searchParams.get("locked") === "start",
+      );
     return new Response(null, {
       status: 202,
       headers: { "cache-control": "no-store" },

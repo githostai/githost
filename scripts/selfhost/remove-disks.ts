@@ -8,8 +8,9 @@
 // When a codespace is deleted, githost forgets its disk at once and lists the disk's id: an object at
 // `forgotten-disks/<id>` in the instance's folders bucket (apps/engine/src/forgotten-disks.ts). githost has
 // no Cloudflare credential to delete it with, since the narrowest one reaches every container in the
-// account. So this runs beside a deploy, or on a schedule, with the operator's own sign-in. A disk nobody
-// removes goes by itself 30 days after it was saved or last started.
+// account. So every deploy runs this as its last step (selfhost-system.ts), with the operator's own sign-in,
+// and it can run by itself between deploys. A disk nobody removes goes by itself 30 days after it was saved
+// or last started.
 //
 // It deletes what's on the list and nothing else, whatever else it finds: a disk can't be brought back, and
 // one that isn't listed may be somebody's. In particular, a disk built on a listed one is left, and the
@@ -269,16 +270,47 @@ async function main(): Promise<void> {
     );
     return;
   }
-  const { gone, going, held } = await remove(run, list, ids);
-  console.log(
-    `${gone.length} removed, ${going.length} still being removed, ${held.length} left.${later}`,
-  );
-  for (const { id, why, on } of held) {
-    console.log(`left ${id}: ${why}`);
-    for (const c of on)
-      console.log(
-        `  ${c} is built on it, and isn't ready to remove, or githost hasn't listed it`,
-      );
+  for (const line of report(await remove(run, list, ids))) console.log(line);
+  if (later !== "") console.log(later.trim());
+}
+
+/** What a run did, a line each. */
+export function report({ gone, going, held }: Removed): string[] {
+  return [
+    `${gone.length} removed, ${going.length} still being removed, ${held.length} left.`,
+    // By name: once it's removed it's off the list, and this is all that says which it was.
+    ...gone.map((id) => `removed ${id}`),
+    ...going.map((id) => `still being removed ${id}`),
+    ...held.flatMap(({ id, why, on }) => [
+      `left ${id}: ${why}`,
+      ...on.map(
+        (c) =>
+          `  ${c} is built on it, and isn't ready to remove, or githost hasn't listed it`,
+      ),
+    ]),
+  ];
+}
+
+/**
+ * Remove what githost has forgotten, as a deploy's last step, and say what came of it. It never throws:
+ * the deploy is done by then, and what's left stays listed for the next one.
+ */
+export async function removeForgotten(
+  run: Run,
+  bucket: string,
+  now: number,
+): Promise<string[]> {
+  try {
+    const list = listIn(run, bucket);
+    const ids = await toRemove(run, list, now);
+    return ids.length === 0
+      ? ["none to remove"]
+      : report(await remove(run, list, ids));
+  } catch (error) {
+    return [
+      `not finished: ${error instanceof Error ? error.message : String(error)}`,
+      "what's left stays on the list, and the next deploy goes on with it",
+    ];
   }
 }
 

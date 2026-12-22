@@ -1,0 +1,26 @@
+---
+// Changing a webhook (githost#722): the same form as adding one, filled in. Its secret is never shown; left
+// empty it stays. A refusal shows the form again with what was typed and the Repo's reason beside its field.
+import HookNew from "../../../../../../components/hooks/HookNew.astro";
+import HooksFrame from "../../../../../../components/hooks/HooksFrame.astro";
+import { viewerCan } from "../../../../../../lib/can";
+import { repoParam } from "../../../../../../lib/format";
+import { repoPage } from "../../../../../../lib/repo/page";
+import { hookOne, repoHooks } from "../../../../../../lib/repo/webhooks";
+import { hookFormPost } from "../../../../../../lib/repo/webhooks-post";
+import { deliveryParam } from "../../../../../../lib/repo/webhooks-words";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const of = repoHooks(Astro.locals.services, found);
+const webhookId = deliveryParam(Astro.params.id ?? null);
+const shut = !viewerCan(found.detail, "hooks:admin");
+const hook = shut || webhookId === undefined ? undefined : await hookOne(of, webhookId);
+if (webhookId === undefined || (!shut && hook === undefined)) return Astro.redirect(`${of.list}?did=gone`, 303);
+const form = hook === undefined ? undefined : await hookFormPost(Astro, of, hook);
+if (form instanceof Response) return form;
+if (shut) Astro.response.status = 403;
+---
+<HooksFrame title="Change webhook" found={found} shut={shut}>
+  {form !== undefined && <HookNew of={of} hook={hook} {...form} />}
+</HooksFrame>

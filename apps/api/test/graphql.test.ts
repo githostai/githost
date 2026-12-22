@@ -595,6 +595,10 @@ const PIN_ENTRY = {
   visibility: "private",
   createdAt: 1,
   description: "The pin",
+  topics: ["git"],
+  archived: true,
+  hasWiki: true,
+  hasIssues: false,
   defaultBranch: "main",
   parentId: null,
   updatedAt: 2,
@@ -868,9 +872,10 @@ describe("a Project's items whose repositories' owners weren't all asked", () =>
 });
 
 describe("a Project item's repository", () => {
-  // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
+  // The Repository fields GitHub never answers null that its owner's Tenant knows; the rest are the
+  // repository's own settings, refused by name (the #204 tests at the end).
   const WHOLE =
-    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed createdAt updatedAt";
+    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled createdAt updatedAt viewerCanAdminister isInOrganization isTemplate isMirror hasDiscussionsEnabled stargazerCount viewerHasStarred";
 
   it("answers every non-null field through an item's content and its Repository value, reading every item's together once", async () => {
     const fields = [...FIELDS, field(22, "Repository", "REPOSITORY")];
@@ -937,13 +942,16 @@ describe("a Project item's repository", () => {
       isArchived: false,
       visibility: "PUBLIC",
       hasIssuesEnabled: expect.any(Boolean) as boolean,
-      hasWikiEnabled: expect.any(Boolean) as boolean,
-      hasProjectsEnabled: expect.any(Boolean) as boolean,
-      mergeCommitAllowed: expect.any(Boolean) as boolean,
-      rebaseMergeAllowed: expect.any(Boolean) as boolean,
-      squashMergeAllowed: expect.any(Boolean) as boolean,
+      hasWikiEnabled: true,
       createdAt: expect.any(String) as string,
       updatedAt: expect.any(String) as string,
+      viewerCanAdminister: false,
+      isInOrganization: true,
+      isTemplate: false,
+      isMirror: false,
+      hasDiscussionsEnabled: false,
+      stargazerCount: 0,
+      viewerHasStarred: false,
     };
     for (const n of [0, 1]) {
       expect(items[n]?.content.repository).toEqual(whole);
@@ -1886,6 +1894,7 @@ describe("a fork head's repository", () => {
     visibility: "public",
     archived: false,
     hasWiki: true,
+    hasIssues: true,
     createdAt: 1,
     description: "mona's fork",
     topics: [],
@@ -2117,7 +2126,7 @@ describe("gh repo list, release list and view, pr view --json files, repo create
                 description: "The pin",
                 isPrivate: true,
                 isFork: false,
-                isArchived: false,
+                isArchived: true,
                 createdAt: "1970-01-01T00:00:00Z",
                 pushedAt: "1970-01-01T00:00:00Z",
                 visibility: "PRIVATE",
@@ -2304,19 +2313,6 @@ describe("gh repo list, release list and view, pr view --json files, repo create
     expect(answerOf(head).errors).toEqual([]);
     expect(w.sent.filter((s) => s.path === "/code/compare")).toHaveLength(1);
     bounded(head);
-
-    // A commit reached otherwise (a review's) has no list to answer from: said before any read.
-    const elsewhere = answerOf(
-      await gql(
-        w,
-        '{ repository(owner:"acceptance",name:"pin"){ pullRequest(number:' +
-          String(PULL.issue.number) +
-          "){ reviews(first:1){ nodes{ commit{ messageHeadline } } } } } }",
-      ),
-    );
-    expect(JSON.stringify(elsewhere.errors)).toContain(
-      "answered on a pull request's `commits`",
-    );
   });
 
   it("answers a pull request's commits and files together, as gh pr view --json commits,files asks", async () => {
@@ -3043,7 +3039,7 @@ describe("a pull request's state, draft, fields and reviewers (gh pr ready, reop
     ]);
   });
 
-  it("adds reviewers with union, an agent by owner/name even as gh sends it (a team slug), and refuses a team", async () => {
+  it("adds reviewers with union, an agent by owner/name even as gh sends it (a team slug), and a team by its slug (#614)", async () => {
     const w = world();
     const r = await gql(
       w,
@@ -3058,12 +3054,28 @@ describe("a pull request's state, draft, fields and reviewers (gh pr ready, reop
         { reviewers: [2 ** 40 + 1] },
       ],
     ]);
-    const teams = await gql(
+    // gh pr edit --add-reviewer acceptance/core, and a bare slug as GitHub takes one.
+    for (const slug of ["acceptance/core", "core"]) {
+      const w2 = world();
+      const team = await gql(
+        w2,
+        `mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,teamSlugs:["${slug}"],union:true}){ clientMutationId } }`,
+        { id: PR_ID },
+      );
+      expect(answerOf(team).errors).toEqual([]);
+      bounded(team);
+      expect(pullCalls(w2)).toEqual([
+        ["POST /pulls/" + n + "/requested_reviewers", { teams: [7] }],
+      ]);
+    }
+    const none = await gql(
       w,
-      'mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,teamSlugs:["core"]}){ clientMutationId } }',
+      'mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,userLogins:["mona"],teamSlugs:["nobody"],union:true}){ clientMutationId } }',
       { id: PR_ID },
     );
-    expect(JSON.stringify(answerOf(teams).errors)).toContain("names none");
+    expect(answerOf(none).errors).toMatchObject([
+      { type: "NOT_FOUND", message: expect.stringContaining("Team") as string },
+    ]);
     expect(pullCalls(w)).toHaveLength(1);
   });
 });
@@ -3380,6 +3392,7 @@ describe("links to issues in other repositories", () => {
                 createdAt: 1,
                 archived: false,
                 hasWiki: true,
+                hasIssues: true,
                 description: null,
                 topics: [],
                 defaultBranch: "main",
@@ -4302,6 +4315,20 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect(got.numbers).toEqual(numbers);
   });
 
+  it.each([
+    // What gh's --project sends, for a Project's name to be found among the open ones (#204).
+    ["is:open", [4, 2, 1]],
+    ["is:closed", [3]],
+    ["is:open board", [1]],
+    ["road IS:CLOSED", [3]],
+    ["road is:open", []],
+    ["is:private", [2]],
+  ] as const)("reads query %s as GitHub does", async (query, numbers) => {
+    const got = await listed(world(), `first: 10, query: "${query}"`);
+    expect(got.numbers).toEqual(numbers);
+    expect(got.total).toBe(numbers.length);
+  });
+
   it("pages forward with no Project repeated or lost, in any order", async () => {
     for (const [order, all] of [
       ["", [4, 3, 2, 1]],
@@ -4481,6 +4508,56 @@ describe("closing references (#204: gh's --json closingIssuesReferences and clos
     );
     bounded(whole);
     expect(answerOf(whole).errors).toEqual([]);
+  });
+});
+
+describe("a person's organizations (#204: gh org list)", () => {
+  // As gh org list asks it.
+  const LIST =
+    "query($user: String!, $limit: Int!, $endCursor: String) { user(login: $user) { login organizations(first: $limit, after: $endCursor) { totalCount nodes { login } pageInfo { hasNextPage endCursor } } } }";
+
+  it("lists the caller's own: those they're a member of, not one they only collaborate in", async () => {
+    const w = world();
+    const r = await gql(w, LIST, { user: "mona", limit: 30 });
+    bounded(r);
+    const answer = answerOf(r);
+    expect(answer.errors).toEqual([]);
+    expect(answer.data).toMatchObject({
+      user: {
+        login: "mona",
+        organizations: {
+          totalCount: 1,
+          nodes: [{ login: "acceptance" }],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    });
+    expect(w.sent.filter((s) => s.path === "/views/sources")).toHaveLength(1);
+  });
+
+  it("answers an agent's as none, and refuses another person's by name", async () => {
+    const w = world();
+    const agent = await gql(
+      w,
+      "{ viewer { organizations(first: 30) { totalCount nodes { login } } } }",
+      {},
+      { auth: "Bearer " + w.accounts.agent.token },
+    );
+    expect(answerOf(agent)).toEqual({
+      data: { viewer: { organizations: { totalCount: 0, nodes: [] } } },
+      errors: [],
+    });
+    const other = await gql(w, LIST, {
+      user: "acceptance-agents",
+      limit: 30,
+    });
+    expect(answerOf(other).errors).toMatchObject([
+      {
+        type: "FORBIDDEN",
+        message: expect.stringMatching("Only your own") as unknown,
+      },
+    ]);
+    expect(w.sent.filter((s) => s.path === "/views/sources")).toEqual([]);
   });
 });
 
@@ -4668,5 +4745,271 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
       "ending in a slash",
     );
     expect(repoCalls(w)).toEqual([]);
+  });
+});
+
+describe("what gh's --json asks of a repository, a merged pull request and an issue (#204)", () => {
+  // gh repo view --json, each field with the selection gh gives it.
+  const VIEWED =
+    "archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers{totalCount} viewerSubscription viewerCanAdminister isInOrganization isTemplate templateRepository{id,name,owner{id,login}} isMirror mirrorUrl hasDiscussionsEnabled stargazerCount viewerHasStarred licenseInfo{key,name,nickname} primaryLanguage{name} repositoryTopics(first:100){nodes{topic{name}}}";
+  const held: Repo.View = {
+    ...REPO_VIEW,
+    repo: {
+      ...REPO_VIEW.repo,
+      topics: ["git", "agents"],
+      homepage: "https://pin.test",
+      archivedAt: 1000,
+      settings: { ...REPO_VIEW.repo.settings, deleteBranchOnMerge: true },
+    },
+    permission: "admin",
+    forksCount: 3,
+    subscribersCount: 4,
+    subscribed: true,
+  };
+
+  it("answers a repository's own facts from the view it opened, with no call of their own", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.method === "GET" && s.path === "/"
+          ? { status: 200, body: held }
+          : graphqlRepo(s),
+      tenant: graphqlTenant,
+    });
+    const ask = (fields: string) =>
+      gql(w, `{ repository(owner:"acceptance",name:"pin"){ ${fields} } }`);
+    const names = await ask("name");
+    const r = await ask(VIEWED);
+    bounded(r);
+    expect(r.planned).toBe(names.planned);
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          archivedAt: "1970-01-01T00:00:01Z",
+          deleteBranchOnMerge: true,
+          homepageUrl: "https://pin.test",
+          isEmpty: false,
+          forkCount: 3,
+          watchers: { totalCount: 4 },
+          viewerSubscription: "SUBSCRIBED",
+          viewerCanAdminister: true,
+          isInOrganization: true,
+          isTemplate: false,
+          templateRepository: null,
+          isMirror: false,
+          mirrorUrl: null,
+          hasDiscussionsEnabled: false,
+          stargazerCount: 0,
+          viewerHasStarred: false,
+          licenseInfo: null,
+          primaryLanguage: null,
+          repositoryTopics: {
+            nodes: [{ topic: { name: "git" } }, { topic: { name: "agents" } }],
+          },
+        },
+      },
+      errors: [],
+    });
+  });
+
+  it("answers a list's from what the list has, and refuses the rest by name", async () => {
+    const list = (fields: string) =>
+      gql(
+        world(),
+        `{ repositoryOwner(login:"acceptance"){ repositories(first:5){ nodes{ ${fields} } } } }`,
+      );
+    const r = await list(
+      "isArchived hasWikiEnabled hasIssuesEnabled isInOrganization stargazerCount repositoryTopics(first:100){nodes{topic{name}}}",
+    );
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        repositoryOwner: {
+          repositories: {
+            nodes: [
+              {
+                isArchived: true,
+                hasWikiEnabled: true,
+                hasIssuesEnabled: false,
+                isInOrganization: true,
+                stargazerCount: 0,
+                repositoryTopics: { nodes: [{ topic: { name: "git" } }] },
+              },
+            ],
+          },
+        },
+      },
+      errors: [],
+    });
+    for (const field of [
+      "forkCount",
+      "isEmpty",
+      "homepageUrl",
+      "hasProjectsEnabled",
+      "mergeCommitAllowed",
+    ])
+      expect(answerOf(await list(field)).errors).toMatchObject([
+        {
+          type: "UNPROCESSABLE",
+          message: expect.stringMatching(
+            new RegExp("^" + field + " is answered on one repository"),
+          ) as string,
+        },
+      ]);
+  });
+
+  it("answers a pull request's merge commit once it's merged, on one and on a list", async () => {
+    const merged: Pulls.Val = {
+      ...PULL_VAL,
+      merged: {
+        at: 2000,
+        by: PULL_VAL.issue.author,
+        oid: "c".repeat(40),
+        method: "merge",
+      },
+    };
+    const number = String(PULL.issue.number);
+    const one = `{ repository(owner:"acceptance",name:"pin"){ pullRequest(number: ${number}){ mergeCommit{oid} potentialMergeCommit{oid} } } }`;
+    const open = await gql(world(), one);
+    expect(answerOf(open)).toEqual({
+      data: {
+        repository: {
+          pullRequest: { mergeCommit: null, potentialMergeCommit: null },
+        },
+      },
+      errors: [],
+    });
+    const w = fakeWorld({
+      repo: (s) =>
+        s.method === "GET" && (s.path.split("?")[0] ?? "").endsWith("/view")
+          ? { status: 200, body: { ...VIEW, pull: merged } }
+          : graphqlRepo(s),
+      tenant: graphqlTenant,
+    });
+    const r = await gql(w, one);
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        repository: { pullRequest: { mergeCommit: { oid: "c".repeat(40) } } },
+      },
+      errors: [],
+    });
+    const listed = await gql(
+      world(),
+      '{ repository(owner:"acceptance",name:"pin"){ pullRequests(first:5){ nodes{ mergeCommit{oid} } } } }',
+    );
+    bounded(listed);
+    expect(answerOf(listed).errors).toEqual([]);
+  });
+
+  it("says no issue is pinned", async () => {
+    const r = await gql(
+      world(),
+      '{ repository(owner:"acceptance",name:"pin"){ issue(number:1){ isPinned } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: { repository: { issue: { isPinned: false } } },
+      errors: [],
+    });
+  });
+});
+
+describe("a commit off a pull request (#614)", () => {
+  const PIN_Q = (fields: string) =>
+    `{ repository(owner:"acceptance",name:"pin"){ ${fields} } }`;
+  const logs = (w: FakeWorld) =>
+    w.sent
+      .filter((s) => s.path === "/code/log")
+      .map((s) => fieldOf(s.body, "params"));
+
+  it("answers a branch's latest commit whole, in one read of its tip", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      PIN_Q(
+        "defaultBranchRef{ name target{ oid ... on Commit{ messageHeadline committedDate author{ name email } } } }",
+      ),
+    );
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        repository: {
+          defaultBranchRef: {
+            name: "main",
+            target: {
+              oid: expect.stringMatching(/^[0-9a-f]{40}$/) as string,
+              messageHeadline: expect.stringMatching(/./) as string,
+              committedDate: expect.stringMatching(/Z$/) as string,
+              author: { name: expect.stringMatching(/./) as string },
+            },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(logs(w)).toEqual([{ ref: "refs/heads/main", limit: 2 }]);
+  });
+
+  it("pages a branch's history, each commit whole from the page's read", async () => {
+    const w = world();
+    const page = async (after: string) => {
+      const r = await gql(
+        w,
+        PIN_Q(
+          `defaultBranchRef{ target{ ... on Commit{ history(first: 3${after}){ nodes{ oid message author{ name } } pageInfo{ hasNextPage endCursor } } } } }`,
+        ),
+      );
+      bounded(r);
+      expect(answerOf(r).errors).toEqual([]);
+      return (
+        answerOf(r).data as {
+          repository: {
+            defaultBranchRef: {
+              target: {
+                history: {
+                  nodes: { oid: string }[];
+                  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+                };
+              };
+            };
+          };
+        }
+      ).repository.defaultBranchRef.target.history;
+    };
+    const one = await page("");
+    expect(one.nodes).toHaveLength(3);
+    expect(one.pageInfo.hasNextPage).toBe(true);
+    // Its tip and the page: two reads, however many commits.
+    expect(logs(w)).toHaveLength(2);
+    const two = await page(`, after: "${String(one.pageInfo.endCursor)}"`);
+    expect(two.nodes).toHaveLength(2);
+    expect(two.pageInfo).toEqual({ hasNextPage: false, endCursor: null });
+    expect(new Set([...one.nodes, ...two.nodes].map((c) => c.oid)).size).toBe(
+      5,
+    );
+  });
+
+  it("reads one commit reached alone (a review's), and refuses a list's, one read each", async () => {
+    const w = world();
+    const one = await gql(
+      w,
+      PIN_Q(
+        `pullRequest(number:${String(PULL.issue.number)}){ reviews(first:1){ nodes{ commit{ messageHeadline } } } }`,
+      ),
+    );
+    bounded(one);
+    expect(answerOf(one).errors).toEqual([]);
+    expect(logs(w)).toHaveLength(1);
+    for (const fields of [
+      'refs(refPrefix:"refs/heads/",first:5){ nodes{ target{ ... on Commit{ message } } } }',
+      // A pull's head has its checks in the pull's view; the commits behind it don't.
+      `pullRequest(number:${String(PULL.issue.number)}){ commits(last:1){ nodes{ commit{ history(first:5){ nodes{ statusCheckRollup{ state } } } } } } }`,
+    ]) {
+      const w2 = world();
+      const r = await gql(w2, PIN_Q(fields));
+      expect(answerOf(r).errors).toMatchObject([
+        { type: "RESOURCE_LIMITS_EXCEEDED" },
+      ]);
+      expect(w2.sent).toEqual([]);
+    }
   });
 });

@@ -27,6 +27,22 @@ fn socket(home: &Path) -> PathBuf {
     home.join("standing-by.sock")
 }
 
+/// `githost-runner held`, as a shell over ssh opens (ssh-env.sh): the line `held_line` has, or nothing. It never
+/// holds the shell up for long.
+pub fn say_held(home: &Path) {
+    let Ok(mut s) = UnixStream::connect(socket(home)) else {
+        return;
+    };
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(1)));
+    let mut line = String::new();
+    if writeln!(s, "held").is_ok()
+        && BufReader::new(s).read_line(&mut line).is_ok()
+        && !line.trim().is_empty()
+    {
+        print!("{line}");
+    }
+}
+
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
@@ -144,6 +160,7 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                 let told = r.stand_by(false).is_ok();
                 writeln!(w, "{}", if told { STOPPED } else { STOPPED_UNTOLD })?;
             }
+            "held" => writeln!(w, "{}", r.held_line().unwrap_or_default())?,
             // `setup` from the person's own terminal; `setup <session>` from an agent's, by its key.
             "setup" => {
                 let session = Some(terminal).filter(|t| !t.is_empty());

@@ -14,7 +14,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import tailOnRow from "../../migrations/transcript/0005-tail-on-row.sql";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
@@ -157,8 +157,18 @@ async function emptyBucket(): Promise<void> {
   if (keys.length > 0) await env.transcripts.delete(keys);
 }
 
-const LINE1 = '{"type":"user","n":1}\n';
-const LINE2 = '{"type":"assistant","n":2}\n';
+/** A line of the conversation, as it's stored: nothing in it but what the session page shows. */
+const said = (text: string, type = "assistant"): string =>
+  JSON.stringify({ type, message: { content: [{ type: "text", text }] } }) +
+  "\n";
+/** One of `size` bytes, filled out with two-byte characters after `text`. */
+const saidAt = (size: number, text = ""): string => {
+  const left = size - said(text).length;
+  return said(text + "x".repeat(left % 2) + "é".repeat(Math.floor(left / 2)));
+};
+
+const LINE1 = said("one", "user");
+const LINE2 = said("two");
 
 describe("appending", () => {
   it("goes at the end only, so a retry repeats nothing, and a closed transcript takes no more", async () => {
@@ -383,12 +393,36 @@ describe("reading", () => {
     expect(await from()).toBe(Date.parse(old));
   });
 
+  it("keeps when its newest line was written, and never later than it came (githost#742)", async () => {
+    await world();
+    const last = () => inAgent((c) => TranscriptOps.lastSaidAt(c, "s1"));
+    expect(await last()).toBe(undefined);
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const line = (timestamp?: string) =>
+      JSON.stringify({
+        type: "user",
+        ...(timestamp === undefined ? {} : { timestamp }),
+      }) + "\n";
+    const newest = at(-60_000);
+    const first = line(at(-3_600_000)) + line(newest) + line();
+    await append(0, first);
+    expect(await last()).toBe(Date.parse(newest));
+    // A part with no time in it leaves it, and a clock that runs ahead counts as now.
+    await append(first.length, line());
+    expect(await last()).toBe(Date.parse(newest));
+    const before = Date.now();
+    await append(first.length + line().length, line(at(3_600_000)));
+    expect(await last()).toBeGreaterThanOrEqual(before);
+    expect(await last()).toBeLessThanOrEqual(Date.now());
+  });
+
   it("returns at most `limit` bytes, and never more than PAGE_BYTES, cut before a character", async () => {
     await world();
-    // One part of 2 MiB: "é" is two bytes, so a cut at an odd byte falls inside one.
-    const big = "é".repeat(1 << 20);
-    await append(0, big, true);
+    // One part of 2 MiB: "é" is two bytes, so of two cuts a byte apart, one falls inside one.
     const size = 2 << 20;
+    const big = saidAt(size);
+    const lead = big.indexOf("é");
+    await append(0, big, true);
     const page = async (from: number, limit?: number) =>
       (
         await call(
@@ -403,15 +437,15 @@ describe("reading", () => {
     const bytes = (s: string) => new TextEncoder().encode(s).length;
     // No limit: PAGE_BYTES, not the whole part.
     const first = await page(0);
-    expect(bytes(first.text)).toBe(Transcript.PAGE_BYTES);
-    expect(first.next).toBe(Transcript.PAGE_BYTES);
+    const whole = Transcript.PAGE_BYTES - ((Transcript.PAGE_BYTES - lead) % 2);
+    expect(bytes(first.text)).toBe(whole);
+    expect(first.next).toBe(whole);
     // A limit past PAGE_BYTES is held to it.
-    expect(bytes((await page(0, 99_999_999)).text)).toBe(Transcript.PAGE_BYTES);
-    // An odd limit stops before the character it would split.
-    const odd = await page(0, 40_001);
-    expect(bytes(odd.text)).toBe(40_000);
+    expect(bytes((await page(0, 99_999_999)).text)).toBe(whole);
+    // A limit inside a character stops before it.
+    const odd = await page(lead, 40_001);
     expect(odd.text).toBe("é".repeat(20_000));
-    expect(odd.next).toBe(40_000);
+    expect(odd.next).toBe(lead + 40_000);
     // Read on from next to the end: every byte, once, in pages of at most the limit.
     let from = 0;
     let read = 0;
@@ -442,7 +476,7 @@ describe("reading", () => {
     await append(0, LINE1);
     expect(await get("latest=1")).toMatchObject({ from: 0, text: LINE1 });
     // Lines of 1,001 bytes ("é" is two), so the last PAGE_BYTES start inside one, and may start inside a character.
-    const line = "é".repeat(500) + "\n";
+    const line = saidAt(1_001);
     const lines = line.repeat(2_000);
     const start = new TextEncoder().encode(LINE1).length;
     await append(start, lines, true);
@@ -451,7 +485,7 @@ describe("reading", () => {
     expect(page.from).toBeGreaterThanOrEqual(size - Transcript.PAGE_BYTES);
     expect(page.from).toBeLessThan(size - Transcript.PAGE_BYTES + 1_001);
     expect((page.from - start) % 1_001).toBe(0);
-    expect(page.text.startsWith("é".repeat(500) + "\n")).toBe(true);
+    expect(page.text.startsWith(line)).toBe(true);
     expect(page.next).toBeNull();
     expect(page.from + new TextEncoder().encode(page.text).length).toBe(size);
   });
@@ -1110,7 +1144,7 @@ async function mergeState(): Promise<{
 
 /** A line of its own, `n` in it, `pad` long or so. */
 const lineOf = (n: number, pad = 0): string =>
-  JSON.stringify({ type: "assistant", n, text: "x".repeat(pad) }) + "\n";
+  said(String(n) + "x".repeat(pad));
 
 /** Append lines from `at` through the route, one part each: the text appended. */
 async function appendLines(
@@ -1464,7 +1498,7 @@ describe("the whole transcript (program#390)", () => {
   it("is assembled on the queue, then served whole and byte for byte, to its readers only", async () => {
     await world();
     await emptyBucket();
-    const text = LINE1 + "é→" + LINE2;
+    const text = LINE1 + said("é→") + LINE2;
     await append(0, LINE1);
     await append(LINE1.length, text.slice(LINE1.length), true);
     expect((await whole("stranger")).status).toBe(404);
@@ -1485,8 +1519,10 @@ describe("the whole transcript (program#390)", () => {
   it("past one window is an R2 multipart upload, a uniform part a step, each step within WHOLE_COST", async () => {
     await world();
     await emptyBucket();
-    const piece = (n: number) =>
-      ("x".repeat(Transcript.MAX_PIECE - 1) + "\n").replace(/^x/, String(n));
+    const piece = (n: number) => {
+      const bare = said(String(n)).length;
+      return said(String(n) + "x".repeat(Transcript.MAX_PIECE - bare));
+    };
     const pieces = [piece(1), piece(2), piece(3)];
     let start = 0;
     for (const [i, p] of pieces.entries()) {
@@ -1508,27 +1544,53 @@ describe("the whole transcript (program#390)", () => {
     expect(head?.etag).toMatch(/-3$/);
   });
 
-  it("is assembled again once the session has written more and its last is no longer fresh", async () => {
+  it("is given for a moment while its session writes on, says when it stops short, and is assembled again for the next to ask", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
     expect((await whole()).status).toBe(202);
     await drainWholes();
-    expect((await whole()).status).toBe(200);
     await append(LINE1.length, LINE2);
-    // Fresh: still served, as far as it went, while the session writes on.
+    // Whoever asked for it gets it, as far as it went, though the session has written on.
     const fresh = await whole();
     expect(fresh.status).toBe(200);
     expect(fresh.headers.get("x-githost-transcript-to")).toBe(
       String(LINE1.length),
     );
+    expect(fresh.headers.get("x-githost-transcript-now")).toBe(
+      String(LINE1.length + LINE2.length),
+    );
     expect(fresh.headers.get("x-githost-transcript-complete")).toBe("false");
-    // Its session closes: no longer fresh enough, it's assembled again to the end.
-    await append(LINE1.length + LINE2.length, "", true);
+    // Asked for again at once, as when a download breaks off, it's the same one. That doesn't make it last
+    // longer, or a script that polls would go on getting it.
+    const given = (): Promise<number | null | undefined> =>
+      inAgent(
+        (c) =>
+          TranscriptSql.selectWhole(c.sql, { accountId: AGENT, session: "s1" })
+            ?.givenAt,
+      );
+    const first = await given();
+    expect(first).toEqual(expect.any(Number));
+    expect((await whole()).status).toBe(200);
+    expect(await given()).toBe(first);
+    // The next to ask, after that, gets what came since.
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE TranscriptWhole SET givenAt = givenAt - ?",
+        Transcript.WHOLE_GIVEN_MS,
+      );
+    });
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect(new TextDecoder().decode((await whole()).bytes)).toBe(LINE1 + LINE2);
+    // With nothing new, the same one does.
+    expect((await whole()).status).toBe(200);
+    // Its session closes with one more line: assembled again to the end.
+    await append(LINE1.length + LINE2.length, LINE1, true);
     expect((await whole()).status).toBe(202);
     await drainWholes();
     const after = await whole();
-    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2);
+    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2 + LINE1);
     expect(after.headers.get("x-githost-transcript-complete")).toBe("true");
   });
 
@@ -1569,15 +1631,15 @@ describe("the whole transcript (program#390)", () => {
 });
 
 describe("the tail on the transcript's row (#373)", () => {
-  it("an append writes its part and its transcript, and the next is scanned with the tail it kept", async () => {
+  it("an append writes its part and its transcript, and keeps the last byte, for the next to know whether it begins inside a line", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
     await inAgent(async (c) => {
       const ref = { accountId: AGENT, session: "s1" };
       const tail = TranscriptSql.selectTail(c.sql, ref, LINE1.length);
-      expect(new TextDecoder().decode(tail)).toBe(LINE1);
-      // Anywhere else, it scans alone.
+      expect(new TextDecoder().decode(tail)).toBe("\n");
+      // Only at the transcript's end.
       expect(TranscriptSql.selectTail(c.sql, ref, 3).length).toBe(0);
       // The next append's own writes: its part and its transcript.
       const spent = await spentBy(c, (inner) => {
@@ -1589,6 +1651,7 @@ describe("the tail on the transcript's row (#373)", () => {
             false,
             Date.now(),
             new TextEncoder().encode(LINE2),
+            undefined,
           ),
         );
       });
@@ -1634,5 +1697,106 @@ describe("the tail on the transcript's row (#373)", () => {
           .one().n,
       ).toBe(0);
     });
+  });
+});
+
+describe("an hour somebody watches (#373)", () => {
+  const object = () =>
+    env.AccountDomain.getByName(Account.objectName({ accountId: AGENT }));
+
+  /** The rows the agent's object writes from here on, its alarms' own included. */
+  async function writing(): Promise<{ readonly written: () => number }> {
+    const cursors: { readonly rowsWritten: number }[] = [];
+    let alarms = 0;
+    await runInDurableObject(object(), (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const sql = instance.context?.sql ?? state.storage.sql;
+      const storage = instance.context?.storage ?? state.storage;
+      const exec = sql.exec.bind(sql);
+      const setAlarm = storage.setAlarm.bind(storage);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+      // Each is billed as a row written.
+      Object.defineProperty(storage, "setAlarm", {
+        configurable: true,
+        value: (at: number) => {
+          alarms++;
+          return setAlarm(at);
+        },
+      });
+    });
+    return {
+      written: () => cursors.reduce((n, c) => n + c.rowsWritten, alarms),
+    };
+  }
+
+  /** Whether any of the transcript's queued work is due. */
+  const due = (): Promise<boolean> =>
+    inAgent(
+      (c) =>
+        c.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE type LIKE 'transcript/%' AND scheduled <= ?",
+            Date.now(),
+          )
+          .one().n > 0,
+    );
+
+  it("writes under 5 rows a piece, its merges and their clean-up included", async () => {
+    await world();
+    await emptyBucket();
+    // The session's first piece, with what it says of the run besides.
+    await append(0, LINE1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const rows = await writing();
+      const PIECES = 120;
+      let text = LINE1;
+      for (let i = 0; i < PIECES; i++) {
+        vi.setSystemTime(Date.now() + 30_000);
+        text += await appendLines(text.length, [lineOf(i)]);
+        for (let n = 0; n < 5 && (await due()); n++)
+          await runDurableObjectAlarm(object());
+      }
+      // Measured: 587, where merging 8 parts at a time, a gone row for each, took 1,177. 240 are the
+      // pieces' own two; the rest is what folding them costs.
+      expect(rows.written()).toBeLessThanOrEqual(PIECES * 5);
+      expect((await mergeState()).parts).toBeLessThan(Transcript.MERGE_AT);
+      expect(await readAll()).toBe(text);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
+  it("folds no more than an append's bytes at once", async () => {
+    await world();
+    await emptyBucket();
+    const text = await appendLines(
+      0,
+      Array.from({ length: Transcript.MERGE_AT }, (_, i) =>
+        lineOf(i, Transcript.SMALL - 1024),
+      ),
+    );
+    await inAgent((c) => TranscriptOps.mergeParts(c));
+    const parts = await inAgent((c) =>
+      c.sql
+        .exec<{ length: number }>(
+          "SELECT length FROM TranscriptPart WHERE session = 's1' ORDER BY start",
+        )
+        .toArray()
+        .map((p) => p.length),
+    );
+    // Eight fit; the other eight stay as they are, past the merged one.
+    expect(parts).toHaveLength(1 + Transcript.MERGE_AT / 2);
+    expect(parts[0]).toBeGreaterThan(Transcript.SMALL);
+    expect(parts[0]).toBeLessThanOrEqual(Transcript.MAX_PIECE);
+    expect(await readAll()).toBe(text);
   });
 });

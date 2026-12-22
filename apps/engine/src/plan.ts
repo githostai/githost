@@ -72,7 +72,22 @@ interface PlanGroup {
   readonly cancelInProgress: boolean;
 }
 
-/** A job of a run: one of the file's, or one combination of its matrix. */
+/** The call of a reusable workflow a job is part of: one combination of the calling job (plan.rs CallOf). */
+interface PlanCall {
+  /** The calling job's id in the run's file. */
+  readonly via: string;
+  /** The calling job's key and name, which its jobs' start with. */
+  readonly key: string;
+  readonly name: string;
+  /** The called file: its jobs' ids are that file's. */
+  readonly path: string;
+  readonly inputs: JsonObject;
+  /** It gets its caller's secrets by their own names. */
+  readonly inherit: boolean;
+  /** Otherwise each it's passed: the called workflow's name for it, and the caller's. */
+  readonly secrets: { readonly [called: string]: string };
+}
+/** A job of a run: one of the file's, or one combination of its matrix, or one of a call's. */
 interface PlanJob {
   readonly id: string;
   readonly key: string;
@@ -81,8 +96,10 @@ interface PlanJob {
   readonly permissions: { readonly [scope: string]: string };
   readonly matrix: JsonObject;
   readonly strategy: JsonObject;
-  /** It stands for a matrix that waits for an earlier job's outputs. */
+  /** It stands for a matrix that waits for an earlier job's outputs, or for a call. */
   readonly late: boolean;
+  /** Absent for one of the run's own file's. */
+  readonly call?: PlanCall | undefined;
 }
 
 interface PlanRun {
@@ -95,6 +112,8 @@ interface PlanRun {
   readonly github: Json;
   readonly inputs: Json;
   readonly jobs: readonly PlanJob[];
+  /** The reusable workflows its jobs call: the commit's own by path, another repository's by its whole `uses`. */
+  readonly calls?: readonly string[] | undefined;
 }
 
 interface PlanStarted {
@@ -115,6 +134,7 @@ interface PlanJobNow {
   readonly conclusion: string | null;
   readonly continues: boolean;
   readonly outputs: { readonly [name: string]: string };
+  readonly call?: PlanCall | undefined;
 }
 
 /** POST /plan/step: what a run does next. */
@@ -126,6 +146,32 @@ interface PlanStep {
   readonly vars: { readonly [name: string]: string };
   readonly cancelled: boolean;
   readonly jobs: readonly PlanJobNow[];
+  /** The reusable workflows it calls, of those `start` named: its commit's, or as they were read elsewhere. */
+  readonly calls?: readonly PlanCallFile[] | undefined;
+}
+
+/** A called workflow's file, by the name `start` gave it, or why it couldn't be had. */
+type PlanCallFile =
+  | { readonly path: string; readonly content: string }
+  | { readonly path: string; readonly why: string };
+
+/** POST /plan/called: the workflows a run calls in repositories on github.com, each by its whole `uses`. */
+interface PlanCallsAsked {
+  readonly uses: readonly string[];
+}
+
+/** One of them at the commit its ref names now; `why`, when it can't be had, is for the run to say. */
+type PlanCalledFile =
+  | {
+      readonly uses: string;
+      readonly commit: string;
+      readonly content: string;
+      readonly why?: undefined;
+    }
+  | { readonly uses: string; readonly why: string };
+
+interface PlanCalled {
+  readonly files: readonly PlanCalledFile[];
 }
 
 /** A Container size a job's `runs-on` may name (crates/workflow runs_on.rs SIZES). */
@@ -136,7 +182,7 @@ interface PlanReady {
   readonly needs: JsonObject;
   readonly concurrency?: PlanGroup | undefined;
   readonly continues: boolean;
-  /** The secrets it names. */
+  /** The secrets it names; a called job's, by its caller's names. */
   readonly secrets: readonly string[];
   /** It reads them in a way that names none, so it needs every one its run may have. */
   readonly allSecrets: boolean;
@@ -179,6 +225,11 @@ export type {
   Json,
   JsonObject,
   PlanEvent as Event,
+  PlanCall as Call,
+  PlanCallFile as CallFile,
+  PlanCalled as Called,
+  PlanCalledFile as CalledFile,
+  PlanCallsAsked as CallsAsked,
   PlanGroup as Group,
   PlanInstance as Instance,
   PlanComputer as Computer,

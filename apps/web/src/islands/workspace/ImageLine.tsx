@@ -2,16 +2,16 @@
 // it runs on githost's standard image, and somebody whose tools are missing should know why. Put away, it stays
 // away in this browser for that codespace, until it's a different image that's missing.
 import { useState, type ReactNode } from "react";
-import type { ImageMissing } from "../../lib/machine-view";
+import type { ImageAsked } from "@githost/lib/devcontainer";
 import { Ico } from "./Ico.tsx";
 
 const keyOf = (codespace: string): string =>
   `githost:image-missing:${codespace}`;
-const saidOf = (missing: ImageMissing): string =>
+const saidOf = (missing: ImageAsked): string =>
   missing.by === "image" ? missing.image : missing.by;
 
 /** Whether this browser was told, and put it away. A browser that keeps nothing shows it again. */
-function putAway(codespace: string, missing: ImageMissing): boolean {
+function putAway(codespace: string, missing: ImageAsked): boolean {
   try {
     return localStorage.getItem(keyOf(codespace)) === saidOf(missing);
   } catch {
@@ -21,7 +21,7 @@ function putAway(codespace: string, missing: ImageMissing): boolean {
 
 export function ImageLine(props: {
   codespace: string;
-  missing: ImageMissing;
+  missing: ImageAsked;
 }): ReactNode {
   const { codespace, missing } = props;
   // Drawn only once the machine has answered, so always in a browser (islands/Machine.tsx `Open`).

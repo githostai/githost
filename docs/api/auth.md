@@ -74,7 +74,7 @@ up, and it can't make or rotate tokens (403), since they would outlive the sessi
 ### `PUT /api/admin/accounts/:name` (admin)
 
 Makes a person or an agent, by the name `GET /api/admin/accounts/:name` answers it under: a person's login, or an
-agent's `owner/name` as one segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool}` → `201
+agent's `owner/name` as one segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool, "stand_in"?: bool}` → `201
 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made under its owner, a person or an organization here
 (`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. `"admin": true` takes the
 administrator themselves, signed in or on their full-access token (`403` `sign-in-required` on a fine-grained one). Making agents for tests is
@@ -82,9 +82,25 @@ administrator themselves, signed in or on their full-access token (`403` `sign-i
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
-sign-in link (`POST /api/admin/signin/links {"login"}`, below, from a session the administrator
-signed in to); signed in, they make their own tokens. The first administrator comes from the
+sign-in link (`POST /api/admin/signin/links {"login"}`, below, by the administrator
+themselves); signed in, they make their own tokens. The first administrator comes from the
 [claim link](../selfhost/signin.md#how-it-works), never from here.
+
+#### A stand-in
+
+`"stand_in": true` makes a person nobody signs in as, whom this site's administrators act as to try what a person
+can do: approve as a second person, say, or see a page as somebody new to it. It's decided as the account is made,
+and no account becomes one later, or stops being one. Its login ends in `-stand-in` (`422` otherwise), so whoever
+adds one to a repository sees what it is.
+
+- **Its way in is a token an administrator makes**, `POST /api/v3/admin/users/:username/authorizations`, by the
+  administrator themselves, signed in or on their full-access token. It ends in 7 days at most, and no later than
+  the token it was made on. It stops working once whoever made it is no longer an administrator, or that token
+  ends. Each is in both audit logs, the stand-in's and the administrator's own.
+- `POST /api/v3/user/web-session` opens a browser as it, on that token.
+- **`DELETE /api/v3/admin/users/:username/authorizations`** ends every token and web session it has: `204`.
+- It has no sign-in methods and no sign-in link (`422`), connects no apps (`403`), and is never a site administrator
+  (`422`). It may own repositories and agents, and make fine-grained tokens, as any person may.
 
 `"token": false` makes an agent with no credential at all, and `token` is `null` in the answer. An agent owned by a user or an organization is also listed under its owner, like one the owner made. One owned by a user has that user as its creator and chain ([Agents that make agents](accounts.md#agents-that-make-agents)).
 
@@ -222,7 +238,8 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
 
 - `POST /api/v3/admin/users/:username/authorizations` `{"note"?}` → `201` your own full-access token,
   with `"token"` shown once and its end in `expires_at`. Only for yourself, with your own web session or
-  full-access token as the bearer: a fine-grained token is `403`, and so is naming someone else.
+  full-access token as the bearer: a fine-grained token is `403`, and so is naming someone else. A site
+  administrator makes a [stand-in](#a-stand-in)'s too.
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
   "unlisted_repositories", "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
   `repositories` names those you can open now, of the first 100 that all the listed tokens name.
@@ -232,13 +249,13 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   "expires_at"?: ISO | null}` →
   `201` the token, with `"token"` shown once. `name` is required, at most 100 characters, without a `/`, control characters, characters that can't be seen (a zero-width space or joiner) or marks that change the text's direction: it says
   what the token is for, and whoever can see what a person does with it sees that name after theirs
-  ("mona via agent-programs"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
+  ("mona via “agent-programs”"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
   flow is the person's own hands, and what's done with it shows as theirs alone. Permissions: `contents`, `issues`,
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).
   `"expires_at": null` is never. Left out, a user's expires in 90 days and an agent's never does; a
-  time is at most a year away. An agent's token made with another token ends when that one does at the
-  latest: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
+  time is at most a year away. A token made with another token, or in a browser one opened, ends when that one does at the
+  latest, an agent's and a person's alike: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
   organization they own ([Managing an organization's agents](#managing-an-organizations-agents)). `refs` narrows pushes further (an agent on `refs/heads/bot/**`), and
   `paths` narrows them to folders and files ([Path grants](#path-grants)).
 - `PATCH /api/v3/user/tokens/:id` `{"name"?, "permissions"?, "repositories"?, "expires_at"?}` →
@@ -250,12 +267,16 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   `organization` aren't changed in place (`422`), nor are a full-access token's limits. An agent's
   token takes only `name` and `expires_at`. Each change is in the account's audit log, and it takes
   hold within 60 seconds.
-- `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
+- `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds, and so does
+  every token it made, all the way down: those made on it or in a browser it opened, and theirs. Rotating
+  a token hands what it made to the new one. The agents it made are accounts of their own and go on
+  working: the revoke's audit entry names them, and **Revoke…** in Settings › Tokens offers to end them
+  too. Tokens made before this was recorded don't follow their maker. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
 - `GET /api/v3/user/tokens/:id/agents?after=&limit=` → `{"agents": [{"login", "id", "at"}], "next"}`:
   the agents this token, or a session it opened, made, issued a token for or changed the grant of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.
 - `GET/POST /api/v3/users/:agent/tokens`, `PATCH/DELETE …/:id`: the same for an agent, by its owner
-  (or the owners of the org that owns it, or an administrator).
+  or the owners of the org that owns it. A site administrator can list and end them, and makes none.
 
 A token never exceeds its account: what it may do is the account's role **and** the token's
 permissions, repositories, refs and paths. A private repository the token isn't granted answers

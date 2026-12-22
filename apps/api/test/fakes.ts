@@ -676,6 +676,7 @@ function rateCaps(caps: unknown): Rate.Caps | null {
   return {
     core: cap("core"),
     graphql: cap("graphql"),
+    web: cap("web"),
     writesPerMinute: cap("writesPerMinute"),
     writesPerHour: cap("writesPerHour"),
   };
@@ -1066,6 +1067,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
           revokedAt: null,
           retiredAt: null,
           placeholder: false,
+          standIn: false,
         }
       : agent
         ? {
@@ -1080,6 +1082,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             revokedAt: null,
             retiredAt: null,
             placeholder: false,
+            standIn: false,
           }
         : {
             accountId: 101,
@@ -1093,6 +1096,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             revokedAt: null,
             retiredAt: null,
             placeholder: false,
+            standIn: false,
           };
   // GET /whoami: the account as GET / gives it, and an agent's current session (s-1).
   if (s.method === "GET" && s.path === "/whoami")
@@ -1114,6 +1118,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         caps: {
           core: 9000,
           graphql: null,
+          web: null,
           writesPerMinute: null,
           writesPerHour: null,
         },
@@ -1364,6 +1369,7 @@ function fakeAccount(s: Sent): Answer {
         revokedAt: null,
         retiredAt: null,
         placeholder: false,
+        standIn: false,
       } satisfies Account.Val,
     };
   if (s.method === "POST" && s.path === "/tokens/full")
@@ -1965,6 +1971,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       visibility: "public",
       archived: false,
       hasWiki: true,
+      hasIssues: true,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -2579,7 +2586,7 @@ async function fakeTenant(
             via: "agent-programs",
             session: null,
             steering: true,
-            heard: { at: at + 3, session: "s-1" },
+            heard: { at: at + 3, session: "s-1", again: null },
           },
           {
             id: "p501.9",
@@ -3580,7 +3587,7 @@ async function fakeRepo(
 }
 
 /**
- * A Repo's webhook 1 and its delivery 1, as the Repo answers its admin; any other hook is Not Found,
+ * A Repo's webhook 1 and its delivery 1, or an organization's, as its keeper answers its admin; any other hook is Not Found,
  * and so is every hook route to a caller who sends no seal (the repository isn't public).
  */
 function fakeWebhooks(s: Sent): Answer | undefined {
@@ -3590,7 +3597,6 @@ function fakeWebhooks(s: Sent): Answer | undefined {
   const asked: unknown = s.body;
   const url = field(asked, "url");
   const hook: Webhooks.Val = {
-    repoId: 501,
     webhookId: 1,
     name: "web",
     active: field(asked, "active") !== false,
@@ -3790,6 +3796,7 @@ function fakeCi(s: Sent): Answer | undefined {
     suiteId: 2,
     cancelRequested: false,
     noSecrets: null,
+    called: [],
     canceled: null,
     approved: null,
     dispatch: null,
@@ -5044,6 +5051,7 @@ function agentRow(
     name: g.name,
     retired_at: "retired_at" in g ? g.retired_at : null,
     revoked: 0,
+    stopped: "stopped" in g ? 1 : 0,
     created_at: 1,
     placeholder: 0,
     owner_deleted_at: null,
@@ -5462,6 +5470,8 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
       chain: [...(reach.above ?? []), 101],
       grant: reach.grant ?? null,
       session: reach.session,
+      halted: false,
+      held: null,
       exhausted: reach.exhausted,
       manage: viewer === 101,
       sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
@@ -5744,6 +5754,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             sent,
             async (s) =>
               options.tenant?.(s) ??
+              fakeWebhooks(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
                 : s.path === "/usage/machines"

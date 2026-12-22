@@ -59,6 +59,8 @@
 //!   `{diff, truncated}`, a unified diff.
 //! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
+//! - `GET /unpushed`: in a person's codespace, the work in every clone there that no remote has, looked at now
+//!   (left_here.rs). Somebody asks before they delete it, so it's no visit either.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
 //!   by itself on news.
@@ -71,7 +73,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started.
+//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
 //!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
@@ -180,8 +183,20 @@ pub trait Machine: Send + Sync {
     /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
     /// that session's can't be had, since any other would be someone else's.
     fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
+    /// On a person's own computer: what it's called, and what marks the processes of `session` there
+    /// (sweep.rs). None in a machine of githost's.
+    fn computer(&self, session: Option<&str>) -> Option<Computer> {
+        let _ = session;
+        None
+    }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
+        None
+    }
+    /// What to start in the place of a person's `shell`, that becomes it once it can start where they work
+    /// (first_shell.rs). `first`: it's their first terminal.
+    fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
+        let _ = (shell, first);
         None
     }
     /// What a person's first terminal says before its shell does, as lines.
@@ -215,6 +230,13 @@ pub trait Machine: Send + Sync {
         let _ = session;
         Err("no agent runs here".into())
     }
+}
+
+/// A person's own computer, as `Machine::computer` says it.
+pub struct Computer {
+    pub name: String,
+    /// The session's nonce; empty where it has none now.
+    pub nonce: String,
 }
 
 /// An agent's session at work here, as a page follows it (follow.rs).
@@ -267,6 +289,8 @@ pub enum OfCodespace {
     State,
     Rest,
     Rise,
+    /// What a delete would take with it, looked at now.
+    Unpushed,
 }
 
 pub struct Door {
@@ -278,7 +302,6 @@ pub struct Door {
     tunnels: AtomicUsize,
     open: AtomicUsize,
     /// Requests to apps' ports being carried.
-    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
     apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
@@ -309,6 +332,7 @@ impl Door {
             self.terminals.open(by, &Which::New, None, |_| Setup {
                 shell: &program,
                 run: None,
+                before: self.machine.before(&program, true),
                 folder: &folder,
                 env: &env,
                 // The window that joins it gives its own size.
@@ -424,6 +448,25 @@ impl Door {
     }
 
     /// The environment a shell from the door gets (`Machine::env`).
+    #[cfg(unix)]
+    /// What listens that a person is shown, and what the computer is called where it's a person's own: there,
+    /// only what the agent's session has running.
+    #[cfg(unix)]
+    pub(crate) fn ports(
+        &self,
+        session: Option<&str>,
+    ) -> (Vec<crate::ports::Listening>, Option<String>) {
+        let Some(c) = self.machine.computer(session) else {
+            return (crate::ports::list(), None);
+        };
+        let theirs = self
+            .machine
+            .folder(session)
+            .map(|f| crate::ports::of_session(&c.nonce, &f))
+            .unwrap_or_default();
+        (theirs, Some(c.name))
+    }
+
     #[cfg(unix)]
     pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
         let mut env = self.machine.env(session)?;
@@ -631,6 +674,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("GET", "/machine") => Some(OfCodespace::State),
         ("POST", "/machine/rest") => Some(OfCodespace::Rest),
         ("POST", "/machine/rise") => Some(OfCodespace::Rise),
+        ("GET", "/unpushed") => Some(OfCodespace::Unpushed),
         _ => None,
     };
     if let Some(ask) = ask {
@@ -695,7 +739,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     }
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
-        return w.write_all(&json_answer(&crate::ports::json()));
+        let (ports, computer) = door.ports(whose(&h));
+        let mut said = crate::ports::json(ports);
+        if let Some(name) = computer {
+            said["computer"] = serde_json::json!(name);
+        }
+        return w.write_all(&json_answer(&said));
     }
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {
@@ -746,7 +795,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             })
         }
         ("PUT", "/file") => {
-            let kept = kept_of(door, &h);
+            let kept = kept_of(door, &h, &folder);
             let over = kept.as_ref().and_then(|_| text_of(&folder, rel));
             let r = write_file(&folder, rel, &h, &mut r);
             if matches!(r, Ok(Saved::Kept(_))) {
@@ -780,11 +829,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         }
         ("PUT", "/commit") => commit(door, &folder, rel, &h, &mut r, &mut w),
         ("GET" | "PUT", "/draft") => {
-            let Some(kept) = kept_of(door, &h) else {
-                return w.write_all(&plain(
-                    404,
-                    "unsaved words are kept for somebody named, in the machine's own folder",
-                ));
+            let Some(kept) = kept_of(door, &h, &folder) else {
+                return w.write_all(&plain(404, "unsaved words are kept for somebody named"));
             };
             w.write_all(&match draft(&kept, rel, &h, &mut r) {
                 Ok(v) => json_answer(&v),
@@ -891,6 +937,7 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
 }
 
 /// `plain`, with these headers beside its own.
+#[cfg(unix)]
 pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     typed_with(status, refusal_type(status), text, more)
 }
@@ -1144,13 +1191,15 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
     }
 }
 
-/// What's kept for the person this call is by. Only for the machine's own folder: one path in an agent's session's
-/// folder is another file, and its words would be taken for this one's.
-fn kept_of(door: &Door, h: &Head) -> Option<crate::unsaved::Kept> {
+/// What's kept for the person this call is by. An agent's session's folder has its own, apart from the machine's:
+/// one path in each is another file. It's by the folder and not by the session, since the folder is the agent's and
+/// stays while its sessions come and go, and words left in it are there when its person comes back.
+fn kept_of(door: &Door, h: &Head, folder: &Path) -> Option<crate::unsaved::Kept> {
+    let mut root = door.machine.keeps()?;
     if whose(h).is_some() {
-        return None;
+        root = root.join("agents").join(crate::unsaved::name(folder));
     }
-    crate::unsaved::Kept::of(&door.machine.keeps()?, h.header("x-githost-by")?)
+    crate::unsaved::Kept::of(&root, h.header("x-githost-by")?)
 }
 
 /// The whole of a file a page could edit.
@@ -1998,7 +2047,9 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
                 continue;
             };
             if m.is_dir() {
-                if !SKIP.iter().any(|s| e.file_name() == *s) {
+                // The runner's own folder, at the top, is nobody's work.
+                let own = d == root && e.file_name() == crate::ended::RUNNERS_OWN;
+                if !own && !SKIP.iter().any(|s| e.file_name() == *s) {
                     stack.push(e.path());
                 }
             } else if m.is_file() {
@@ -2430,6 +2481,10 @@ fn shell(
         Setup {
             shell: &program,
             run: agent.as_ref().map(|a| a.show.clone()),
+            before: match session {
+                None => machine.before(&program, first),
+                Some(_) => None,
+            },
             folder: &folder,
             env: &env,
             cols: cols.clamp(2, 1000),
@@ -2633,6 +2688,7 @@ mod tests {
                     OfCodespace::State => Ok(serde_json::json!({ "resting": false })),
                     OfCodespace::Rest => Err("a job here is still under way".into()),
                     OfCodespace::Rise => Ok(serde_json::json!({})),
+                    OfCodespace::Unpushed => Ok(crate::left_here::not_looked(1)),
                 })
             }
         }
@@ -3084,8 +3140,10 @@ mod tests {
 
     struct Keeping(PathBuf);
     impl Machine for Keeping {
-        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
-            Ok(self.0.join("work"))
+        fn folder(&self, session: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self
+                .0
+                .join(if session.is_some() { "agent" } else { "work" }))
         }
         fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
             Ok(Vec::new())
@@ -3168,6 +3226,30 @@ mod tests {
         let (_, v) = call("GET", "/draft?path=a.txt&saved=1", "7", "", "");
         assert_eq!(v["text"], "mine");
         assert_eq!(std::fs::read_dir(d.join("work")).unwrap().count(), 1);
+
+        // Beside an agent, in its folder: the same path there is another file, so its words are apart, and they're
+        // there still when the agent has gone on in another session.
+        std::fs::create_dir(d.join("agent")).unwrap();
+        std::fs::write(d.join("agent/a.txt"), "one").unwrap();
+        let theirs = "/draft?path=a.txt&tab=t1&as=s1";
+        assert_eq!(call("PUT", theirs, "7", "", &words).0, 200);
+        assert_eq!(
+            call("GET", "/draft", "7", "", "").1["drafts"],
+            serde_json::json!([])
+        );
+        let (_, v) = call("GET", "/draft?path=a.txt&tab=t1&as=s2", "7", "", "");
+        assert_eq!(v["text"], "one\r\nmine");
+        assert_eq!(
+            call("GET", "/draft?as=s1", "8", "", "").1["drafts"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            call("PUT", "/file?path=a.txt&tab=t1&as=s2", "7", &seen, "b").0,
+            200
+        );
+        assert_eq!(call("GET", theirs, "7", "", "").0, 404, "saved");
+        let (_, v) = call("GET", "/draft?path=a.txt&saved=1", "7", "", "");
+        assert_eq!(v["text"], "mine");
     }
 
     #[test]
@@ -3249,6 +3331,8 @@ mod tests {
             "a refused write leaves no temporary file"
         );
 
+        std::fs::create_dir_all(d.join(".xdg/state")).unwrap();
+        std::fs::write(d.join(".xdg/state/lock"), "1").unwrap();
         let used = door.last_activity();
         let (s, _, body) = get(port, "/lately?within=600");
         assert_eq!(s, 200);
@@ -3264,7 +3348,12 @@ mod tests {
             paths.contains(&"a/b/new.txt") && paths.contains(&"log.txt"),
             "{paths:?}"
         );
-        assert!(!paths.iter().any(|p| p.contains(".git")), "{paths:?}");
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.contains(".git") || p.contains(".xdg")),
+            "{paths:?}"
+        );
 
         let (s, h, body) = get(port, "/tar?path=a");
         assert_eq!(s, 200);
@@ -3446,15 +3535,27 @@ mod tests {
         }
 
         /// Read until `done`, or fail after ten seconds.
+        /// What it was sent, for a test that fails to say.
+        fn shown(&self) -> String {
+            String::from_utf8_lossy(&self.seen).into_owned()
+        }
         fn until(&mut self, what: &str, done: impl Fn(&Win) -> bool) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while !done(self) {
                 let left = deadline.saturating_duration_since(Instant::now());
-                let shown = String::from_utf8_lossy(&self.seen).to_string();
-                assert!(!left.is_zero(), "{what}: {:?} {shown:?}", self.told);
+                assert!(
+                    !left.is_zero(),
+                    "{what}: {:?} {:?}",
+                    self.told,
+                    self.shown()
+                );
                 self.s.set_read_timeout(Some(left)).unwrap();
                 let Some((op, p)) = server_frame(&mut self.r) else {
-                    panic!("{what}: the socket ended: {:?} {shown:?}", self.told);
+                    panic!(
+                        "{what}: the socket ended: {:?} {:?}",
+                        self.told,
+                        self.shown()
+                    );
                 };
                 match op {
                     1 => self.told.push(serde_json::from_slice(&p).unwrap()),
@@ -3767,9 +3868,9 @@ mod tests {
         slow.id();
         slow.acks = false;
         let mut quick = Win::open(port, "7", "");
-        slow.types("seq 1 400000; echo all-\"\"done\r");
+        slow.types("seq -f %070g 1 13000; echo all-\"\"done\r");
         quick.shows("all-done");
-        // It was sent its share, and no more waits for it anywhere.
+        // It was sent its share, of about 0.9 MB, and no more waits for it anywhere.
         slow.s
             .set_read_timeout(Some(Duration::from_millis(500)))
             .unwrap();

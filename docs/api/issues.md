@@ -24,7 +24,7 @@ then as the app's `name` (and a `slug` of it), and as its `owner` the person the
 never whoever made the token. Its `id` is the token's own, random and kept when the token is
 rotated, so it stays the same for everything done through that token, and its `node_id` follows
 from it. githost's program is a token, not a registered app, so `permissions` and `events` are
-empty. The page shows it as GitHub does, "mona via agent-programs", in plain words: a token's name is
+empty. The page shows it as GitHub does, "mona via “agent-programs”", in plain words: a token's name is
 whatever its owner typed, so it has no app badge or link, and pointing at it says "named by mona's
 token".
 
@@ -39,7 +39,8 @@ their own Claude login, or with gh's device flow) and for an agent's, which is i
 
 **Whether a mention was heard (ours).** A comment that mentions agents carries `mentioned`: each
 agent it mentions, in mention order, with `read_at` and `read_in: {session, at}` once that agent's
-session took in the delivery that carried the mention, and both null until then. An agent hears
+session took in the delivery that carried the mention, and both null until then. One that hasn't, and that
+someone has stopped, has `stopped: true`: it reads the comment when it's started again. An agent hears
 at most the 20 newest mentions on one subject between two of its acknowledgments, so older ones on
 a busy thread stay null. They mean what
 they mean on a note in an agent's stream ([Statuses](statuses.md)). People aren't in it: they read

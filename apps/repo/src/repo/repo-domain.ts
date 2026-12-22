@@ -601,13 +601,14 @@ class RepoDomain extends DurableObject<Env> {
       );
     // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
     if (segment !== "roles") await WikiOps.follow(context);
-    // A site administrator can export one that can still be undeleted: there's no other way to read it.
+    // A site administrator can export one that can still be undeleted: there's no other way to read it. And an
+    // organization's webhooks hear that it was deleted, which its own log says (WebhooksOps.bodyFor).
     if (
       context.entity.state !== "live" &&
       !(
         context.entity.state === "deleted" &&
-        segment === "export" &&
-        isBackup(opened)
+        ((segment === "export" && isBackup(opened)) ||
+          routing.path === "/webhooks/body")
       )
     )
       return notFound();
@@ -697,6 +698,19 @@ class RepoDomain extends DurableObject<Env> {
         );
         const body = Messages.parseHandBack(await readJson(routing.request));
         return json(await AgentWorkOps.handBack(access, body, Date.now()));
+      }
+      case "made": {
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        const entry = AuditSql.ofAct(
+          access.context.sql,
+          routing.url.searchParams.get("act") ?? "",
+          "repository",
+        );
+        return json({ made: entry !== undefined && entry.before === null });
       }
       case "transfer":
         return this.routeTransfer(access, next, opened);

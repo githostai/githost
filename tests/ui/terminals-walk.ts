@@ -11,6 +11,9 @@
 // opens with one press where it sits (window.open is caught, so nothing leaves this machine), and a made-up
 // code pasted back reaches the terminal. Enter is never pressed, so no code is sent anywhere. The containers
 // it made, and only those (Docker is shared), are removed at the end. COUNT=<n> makes fewer than ten.
+// On Linux (away.ts) containers share the machine's network, so one door answers at a time: use COUNT=1 there,
+// and ten on a Mac. The image carries its own githostd: docker build -f crates/githostd/Dockerfile
+// -t githost-agent:walk . , then GITHOST_AGENT_IMAGE=githost-agent:walk and no GITHOST_AGENT_GITHOSTD.
 //
 // KEEP=1 keeps the serve up after the walk, until stopped, and writes its address and mara's session to
 // <folder>/serve.json, for looking at the page in another browser. That file signs in as mara: keep it local.
@@ -236,7 +239,7 @@ try {
       const tiles = await p.locator(".tt-tile, .tt-q-row").count();
       check(`all ${String(TEN)} are on it`, tiles === TEN, tiles);
       note(
-        `their states: ${(await p.locator(".tt-tile").evaluateAll((ts) => ts.map((t) => t.getAttribute("data-standing") ?? "?"))).join(", ")}`,
+        `their states: ${(await p.locator(".tt-tile [data-standing]").evaluateAll((ts) => ts.map((t) => t.getAttribute("data-standing") ?? "?"))).join(", ")}`,
       );
     } finally {
       await c.close();
@@ -250,16 +253,17 @@ try {
         const p = await c.newPage();
         const until = Date.now() + 8 * 60_000;
         let states: string[] = [];
+        // Loaded once: what it says of each moves on by itself.
+        await p.goto(BASE + TERMINALS, { waitUntil: "load" });
         while (Date.now() < until) {
-          await p.goto(BASE + TERMINALS, { waitUntil: "load" });
           states = await p
-            .locator(".tt-tile, .tt-q-row")
+            .locator(".tt-tile [data-standing], .tt-q-row [data-standing]")
             .evaluateAll((ts) =>
               ts.map((t) => t.getAttribute("data-standing") ?? "quiet"),
             );
           if (states.length === TEN && states.every((s) => s === "sign_in"))
             break;
-          await p.waitForTimeout(10_000);
+          await p.waitForTimeout(2_000);
         }
         note(`their states: ${states.join(", ")}`);
         check(
@@ -347,9 +351,13 @@ try {
             .locator(".mc-term-f")
             .innerText()
             .catch(() => "");
+          const state = await tile
+            .locator(".mc-term-state")
+            .innerText({ timeout: 500 })
+            .catch(() => "");
           const id = (await tile.getAttribute("id")) ?? "?";
           note(
-            `${id} shows: ${JSON.stringify(lines.slice(-6))} foot ${JSON.stringify(foot)}`,
+            `${id} shows: ${JSON.stringify(lines.slice(-6))} says ${JSON.stringify(state)} foot ${JSON.stringify(foot)}`,
           );
           // Its sockets, what each joined and the terminals the machine listed: titles and ids, nothing typed.
           const frames = await p.evaluate((id) => {
@@ -458,12 +466,166 @@ try {
       }
     });
 
+  // One terminal in a wide window and a narrow one: it's drawn at the size of the last that asked, and the wide
+  // one takes its own back when its person turns to it.
+  if (CONTAINERS)
+    // Each try is one of the reader's 2,000 pages an hour (#749).
+    await step("a terminal that can't connect", async () => {
+      const c = await context(1440, "light");
+      try {
+        let tries = 0;
+        await c.routeWebSocket(/\/-\/machine\/shell/, (ws) => {
+          tries++;
+          void ws.close({ code: 1011, reason: "dropped" });
+        });
+        const p = await open(c, TERMINALS);
+        const tiles = await p.locator(".tt-tile").count();
+        const see = async (hidden: boolean): Promise<void> => {
+          await p.evaluate((is) => {
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              get: () => is,
+            });
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => (is ? "hidden" : "visible"),
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+        };
+        await p.waitForTimeout(6000);
+        const inView = tries;
+        await see(true);
+        await p.waitForTimeout(1000);
+        const hidden = tries;
+        await p.waitForTimeout(20_000);
+        const after = tries;
+        await see(false);
+        await p.waitForTimeout(800);
+        check(
+          "a dropped terminal tries again in view, never in a hidden tab, and at once when it's looked at",
+          tiles > 0 &&
+            inView >= 2 * tiles &&
+            after === hidden &&
+            tries >= after + tiles,
+          { tiles, inView, hidden, after, back: tries },
+        );
+      } finally {
+        await c.close();
+      }
+    });
+  if (CONTAINERS)
+    await step("the hour's pages used up", async () => {
+      for (const [w, scheme] of [
+        [1440, "light"],
+        [390, "dark"],
+      ] as const) {
+        const c = await context(w, scheme);
+        try {
+          const p = await open(c, TERMINALS);
+          let asked = 0;
+          await p.route("**" + TERMINALS, async (r) => {
+            asked++;
+            await r.fulfill({
+              status: 429,
+              headers: { "retry-after": "1200" },
+              body: "Too many requests",
+            });
+          });
+          const line = p.locator("[data-live-page] > .flash-attention");
+          await line.waitFor({ timeout: 20_000 });
+          const said = await line.innerText();
+          const once = asked;
+          await p.locator("h1").first().click();
+          await p.waitForTimeout(8000);
+          check(
+            `refused at ${String(w)}: it says it isn't live, and waits as long as it's told`,
+            once === 1 &&
+              asked === 1 &&
+              /isn't live just now.*by itself at \d/.test(said),
+            { said, asked },
+          );
+          if (OUT !== "" && (await p.locator(".tt-tile").count()) > 0)
+            writeFileSync(
+              join(OUT, `refused-${String(w)}-${scheme}.png`),
+              await frame(p, w, w < 500 ? 844 : 900),
+            );
+        } finally {
+          await c.close();
+        }
+      }
+    });
+  if (CONTAINERS)
+    await step("two windows on one terminal", async () => {
+      const [wide, narrow] = [
+        await context(1440, "light"),
+        await context(390, "light"),
+      ];
+      try {
+        // The columns each codespace's machine last said, on each window's page.
+        for (const c of [wide, narrow])
+          await c.addInitScript(() => {
+            const Real = window.WebSocket;
+            const said: Record<string, unknown> = {};
+            Object.defineProperty(window, "columns", { value: said });
+            window.WebSocket = class extends Real {
+              constructor(url: string | URL, protocols?: string | string[]) {
+                super(url, protocols);
+                const on =
+                  new URL(this.url).searchParams.get("codespace") ?? "";
+                this.addEventListener("message", (e: MessageEvent<unknown>) => {
+                  if (typeof e.data !== "string") return;
+                  const size: unknown = Reflect.get(
+                    Object(JSON.parse(e.data)),
+                    "size",
+                  );
+                  if (Array.isArray(size)) said[on] = size[0];
+                });
+              }
+            };
+          });
+        const cols = async (p: Page): Promise<number> =>
+          Number(
+            await p.evaluate(() => {
+              const all: unknown = Reflect.get(window, "columns");
+              const first = document.querySelector(".tt-tile")?.id ?? "";
+              return String(Reflect.get(Object(all), first) ?? 0);
+            }),
+          );
+        const until = async (
+          p: Page,
+          is: (n: number) => boolean,
+        ): Promise<number> => {
+          for (const end = Date.now() + 60_000; Date.now() < end;) {
+            if (is(await cols(p))) break;
+            await p.waitForTimeout(250);
+          }
+          return cols(p);
+        };
+        const w = await open(wide, TERMINALS);
+        const first = await until(w, (n) => n > 0);
+        const n = await open(narrow, TERMINALS);
+        const small = await until(n, (c) => c > 0 && c < first);
+        const drawn = await until(w, (c) => c === small);
+        await w.locator(".tt-tile .xterm-screen").first().click();
+        const back = await until(w, (c) => c === first);
+        check(
+          "a wide window drawn narrow by another takes its width back when it's pressed",
+          small < first && drawn === small && back === first,
+          { first, small, drawn, back },
+        );
+      } finally {
+        await wide.close();
+        await narrow.close();
+      }
+    });
+
   // Signed in, a codespace folds to its line and the page leads with those still waiting. The sign-in is a
   // stand-in: a made-up login in the container, with Anthropic's hosts unreachable so it's never checked
   // (as tests/system's walk of one's own codespace does). Then, as a person would, Ctrl-C at githost-runner's
   // prompt and run it again, from the page.
-  const SIGNED = 2;
-  if (CONTAINERS && TEN > SIGNED)
+  const SIGNED = Math.min(2, TEN);
+  if (CONTAINERS)
     await step("signed in, folded", async () => {
       const c = await context(1440, "light");
       try {
@@ -483,13 +645,34 @@ try {
           SIGNED,
         )) {
           await tile.scrollIntoViewIfNeeded();
-          // The terminal's prompt names its machine: the container's hostname, the start of its id.
-          const host =
-            /agent@([0-9a-f]{12})/.exec(
-              await tile.locator(".xterm-rows").innerText(),
-            )?.[1] ?? "";
+          // Once it shows the sign-in, Ctrl-C leaves that for a prompt, and the shell says which container it's in.
+          const rows = async (): Promise<string> =>
+            tile
+              .locator(".xterm-rows")
+              .innerText()
+              .catch(() => "");
+          const type = tile.locator(".xterm-helper-textarea");
+          for (const end = Date.now() + 90_000; Date.now() < end;) {
+            if ((await rows()).includes("Paste code here")) break;
+            await p.waitForTimeout(1000);
+          }
+          await type.focus();
+          await p.keyboard.press("Control+C");
+          await p.waitForTimeout(1500);
+          const mine = containers().filter((id) => !before.has(id));
+          let host = mine.length === 1 ? (mine[0] ?? "") : "";
+          if (host === "") await p.keyboard.type("hostname\n");
+          for (
+            const end = Date.now() + 30_000;
+            host === "" && Date.now() < end;
+          ) {
+            host = /^([0-9a-f]{12})\s*$/m.exec(await rows())?.[1] ?? "";
+            await p.waitForTimeout(500);
+          }
           if (host === "" || before.has(host))
-            throw new Error("no container of this walk's in the prompt");
+            throw new Error(
+              "the terminal didn't name a container of this walk's",
+            );
           docker(
             "exec",
             "-u",
@@ -506,13 +689,21 @@ try {
             "-c",
             `mkdir -p ~/.claude && umask 077 && printf %s '${signIn}' > ~/.claude/.credentials.json`,
           );
-          await tile.locator(".xterm-helper-textarea").focus();
-          await p.keyboard.press("Control+C");
-          await p.waitForTimeout(1500);
+          await type.focus();
           await p.keyboard.type("githost-runner\n");
           signed.push((await tile.getAttribute("id")) ?? "");
         }
         const until = Date.now() + 180_000;
+        // On the page as it was opened, each says so where it is: nothing folds away under whoever's working there.
+        const here = p.locator('.tt-tile [data-standing="standing_by"]');
+        while (Date.now() < until && (await here.count()) < SIGNED)
+          await p.waitForTimeout(1000);
+        const kept = await p.locator(".tt-tile").count();
+        check(
+          `the ${String(SIGNED)} signed in say so where they are, without a reload`,
+          (await here.count()) === SIGNED && kept === TEN,
+          { say: await here.count(), tiles: kept },
+        );
         let ready: string[] = [];
         let tiles = 0;
         while (Date.now() < until) {
@@ -525,7 +716,7 @@ try {
           await p.waitForTimeout(5000);
         }
         check(
-          `the ${String(SIGNED)} signed in fold to their line, and the ${String(TEN - SIGNED)} still waiting lead`,
+          `opened again, the ${String(SIGNED)} signed in fold to their line, and the ${String(TEN - SIGNED)} still waiting lead`,
           signed.every((n) => ready.includes(n)) && tiles === TEN - SIGNED,
           { folded: ready.length, tiles },
         );
@@ -612,7 +803,7 @@ try {
               for (const screen of screens) {
                 const r = screen.getBoundingClientRect();
                 const inView = r.bottom > 0 && r.top < window.innerHeight;
-                if (inView) seen++;
+                let links = 0;
                 const rows = screen.querySelector(".xterm-rows");
                 const term = screen.closest(".xterm");
                 if (
@@ -635,12 +826,17 @@ try {
                   // Opaque, in the terminal's own surface: a box that lets the link through hides nothing.
                   box.style.cssText = `position:absolute;left:0;right:0;top:${String(row.offsetTop)}px;height:${String(row.offsetHeight)}px;background:var(--bg-inset);font:inherit;font-style:italic;opacity:1;z-index:10;color:var(--fg-muted)`;
                   screen.append(box);
-                  if (!starts || !inView) continue;
-                  // Counted only where the box is what's drawn on top, at the link's own row.
+                  links++;
+                  // Each of the link's rows that's in view is counted, and covered only where the box is what's
+                  // drawn on top of it, at the middle of what shows of it.
                   const at = row.getBoundingClientRect();
+                  const from = Math.max(0, at.top);
+                  const to = Math.min(window.innerHeight, at.bottom);
+                  if (to <= from) continue;
+                  seen++;
                   const top = document.elementFromPoint(
                     at.left + at.width / 2,
-                    at.top + at.height / 2,
+                    (from + to) / 2,
                   );
                   const solid =
                     /^rgba?\([^)]*\)$/.test(
@@ -651,10 +847,12 @@ try {
                     );
                   if (top === box && solid) n++;
                 }
+                // One in view with no link drawn may draw it before the picture's taken: never safe.
+                if (inView && links === 0) seen++;
               }
               return { n, seen };
             });
-          // With containers every terminal in the picture shows its link; one not covered keeps it from being kept.
+          // One row of a link not covered, or a terminal yet to draw its link, keeps the picture from being kept.
           const safe = !CONTAINERS || covered.n === covered.seen;
           check(
             `terminals ${String(w)} ${scheme}: every link left out of the picture`,
@@ -671,6 +869,73 @@ try {
           await c.close();
         }
       });
+
+  // Asleep, those still to be signed in to are a group of their own, first, with a press for just them.
+  if (CONTAINERS)
+    await step("asleep", async () => {
+      const c = await context(1440, "light");
+      try {
+        const p = await open(c, TERMINALS);
+        await p.evaluate(async () => {
+          const f = new FormData();
+          f.set("action", "stop");
+          for (const e of document.querySelectorAll(".tt-tile, .tt-q-row"))
+            f.append("name", e.id);
+          await fetch("/codespaces", { method: "POST", body: f });
+        });
+        const heads = p.locator(".tt-q-h");
+        for (const end = Date.now() + 120_000; Date.now() < end;) {
+          await p.goto(BASE + TERMINALS, { waitUntil: "load" });
+          const going = await p.locator('[data-standing="stopping"]').count();
+          if (going === 0 && (await p.locator(".tt-tile").count()) === 0) break;
+          await p.waitForTimeout(3000);
+        }
+        const said = await heads.allInnerTexts();
+        const toSign = TEN - SIGNED;
+        check(
+          "asleep, those to sign in to come first and apart from those that are done",
+          toSign === 0
+            ? said.length === 1 && !(said[0] ?? "").includes("signed in")
+            : said.length === 2 && (said[0] ?? "").includes("signed in"),
+          said,
+        );
+        const pressed = await p
+          .locator(".tt-quiet")
+          .first()
+          .locator(".tt-q-head input[name=name]")
+          .count();
+        check(
+          "its button wakes just those",
+          pressed ===
+            (toSign > 1 ? toSign : toSign === 1 || TEN === 1 ? 0 : TEN),
+          pressed,
+        );
+      } finally {
+        await c.close();
+      }
+    });
+  if (CONTAINERS && OUT !== "")
+    for (const w of [390, 1440])
+      for (const scheme of ["light", "dark"] as const)
+        await step(`asleep ${String(w)} ${scheme}`, async () => {
+          const c = await context(w, scheme);
+          try {
+            const p = await open(c, TERMINALS);
+            await p.waitForTimeout(500);
+            const live = await p.locator(".xterm-screen").count();
+            check(
+              `asleep ${String(w)} ${scheme}: no terminal shows`,
+              live === 0,
+            );
+            if (live === 0)
+              writeFileSync(
+                join(OUT, `asleep-${String(w)}-${scheme}.png`),
+                await frame(p, w, w < 500 ? 844 : 900),
+              );
+          } finally {
+            await c.close();
+          }
+        });
 
   if (KEEP && OUT !== "") {
     writeFileSync(

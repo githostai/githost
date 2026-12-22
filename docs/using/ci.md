@@ -34,7 +34,7 @@ jobs:
 A workflow you have on GitHub usually runs here as it is: `run` steps, matrices, `needs`, `if`,
 concurrency, artifacts, caches, secrets and variables, and published actions such as
 `actions/setup-node`, `sudo`, and Docker (`container:`, `services:` and actions that are images).
-A job that calls a reusable workflow (`uses:` at the job) fails, saying so. A file that doesn't parse
+A job can call a [reusable workflow](#reusable-workflows). A file that doesn't parse
 still makes a run: one failed job whose log lists every error with its line.
 [The workflow reference](#workflow-files-the-supported-subset) says exactly what's supported.
 
@@ -306,7 +306,7 @@ twin can't both be given.
 | `permissions`                                  | yes               | Replaces the workflow's for this job. See [GITHUB_TOKEN](#github_token).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `environment`                                  | accepted, ignored | The log says so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `container`, `services`                        | yes               | From any registry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `uses`, `with`, `secrets` (reusable workflows) | no                | The job fails saying so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `uses`, `with`, `secrets` (reusable workflows) | yes               | See [Reusable workflows](#reusable-workflows).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Job ids start with a letter or `_` and hold letters, digits, `-` and `_`.
 
@@ -314,6 +314,49 @@ Job ids start with a letter or `_` and hold letters, digits, `-` and `_`.
 in order; a job with a fixed `name:` gets the values appended; a `name:` with `${{ }}` is used
 as evaluated. `include` and `exclude` follow GitHub's documented rules (an include extends
 every combination it doesn't contradict, else adds one).
+
+### Reusable workflows
+
+A job can run another workflow file in place of steps, one of the same commit or one published on
+github.com:
+
+```yaml
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    with:
+      node: "24"
+    secrets: inherit
+  publish:
+    needs: test
+    uses: octo-org/shared/.github/workflows/publish.yml@v2
+    secrets:
+      token: ${{ secrets.NPM_TOKEN }}
+```
+
+The called file says `on: workflow_call`, with the `inputs` and `secrets` it takes and the `outputs` it
+gives back. Its jobs appear in the caller's run as `test / unit`, and a job that needs `test` waits for all
+of them and reads the call's outputs as `needs.test.outputs`. The calling job may have `name`, `needs`,
+`if`, `strategy`, `permissions`, `with` and `secrets`, and nothing else.
+
+- **Secrets reach a called workflow only when they're passed:** all of them by `secrets: inherit`, or each
+  by name (`secrets: { token: ${{ secrets.NPM_TOKEN }} }`). A value is one secret's reference, not text
+  built around one. `secrets: inherit` works only for a workflow of the same owner's.
+- **Its `GITHUB_TOKEN` can do no more than the calling job's.** `permissions` in the called file can only
+  take away.
+- **The caller's `env` doesn't reach it,** as on GitHub. Pass what it needs as inputs, up to 16 KiB in all.
+- **`<owner>/<repository>/.github/workflows/<file>@<ref>` is read from github.com,** from a public
+  repository, even when an account here has the same name. The ref is a tag, a branch or a full commit id,
+  and a commit id is the one that can't change under you. Copy it from the repository's own page:
+  github.com also answers for commits that exist only in somebody's fork. The run says which commit each file came from.
+  Re-running failed jobs, or one job, uses that commit again; re-running everything reads the ref again.
+- **A name that belongs here is never read there:** the repository's own owner, an owner it was moved from,
+  or an owner of the repository it's a fork of. On github.com that name may be somebody else's, so the
+  calling job fails and says what to write.
+- **At most 20 workflows on github.com** are called by all that one event starts.
+- **Not supported yet,** and the calling job fails saying which: a workflow in another repository on this
+  host, or at another ref of this one, a called workflow that calls another, and
+  `concurrency` on the calling job or at the top of the called file (its jobs may have their own).
 
 ### Concurrency
 
@@ -743,7 +786,8 @@ computer offered that matches fails at once, saying what to offer.
   labels. Its size is a label of Cloudflare's instance names
   (`standard-4`), not GitHub's larger-runner names, which run at the default size.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
-  built in; other actions come from github.com. A job that calls a reusable workflow fails, saying so.
+  built in; other actions come from github.com. A [reusable workflow](#reusable-workflows) is called
+  from the same commit or from github.com, not yet from another repository here, and can't call another.
 - Artifacts download only within their run; the archive endpoint streams the zip instead of
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
