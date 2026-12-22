@@ -1556,9 +1556,10 @@ async function answerLine(
     readonly inReplyTo: number;
     readonly resolve: boolean;
     readonly body: string | undefined;
+    readonly pictured: boolean;
   } & ReturnType<typeof mentionsAmong>,
 ): Promise<ToolResult> {
-  const { resolve: settle, body, ...said } = answer;
+  const { resolve: settle, body, pictured, ...said } = answer;
   const settled = () =>
     ctx.call("repo", (token) =>
       PullsClient.resolveThread(
@@ -1592,7 +1593,7 @@ async function answerLine(
       }),
     ),
   );
-  const again = sentAgain(made);
+  const again = sentAgain(made, pictured);
   let refused: string | undefined;
   if (settle)
     try {
@@ -1704,6 +1705,7 @@ const comment: Tool = {
         inReplyTo,
         resolve: a["resolve"] === true,
         body,
+        pictured: images.length > 0,
         ...mentionsAmong(names, body, full),
       });
     if (body === undefined) return badArguments("markdown is required");
@@ -1723,7 +1725,7 @@ const comment: Tool = {
         }),
       ),
     );
-    const again = sentAgain(made);
+    const again = sentAgain(made, images.length > 0);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
     return toolResult(

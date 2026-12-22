@@ -116,15 +116,24 @@ async function sendOnce<T>(
   }
 }
 
-/** What a result says of something an earlier send had already posted. */
-function sentAgain(made: Answered<unknown>): {
-  readonly fields: { readonly sent_before?: { readonly same: boolean } };
+/**
+ * What a result says of something an earlier send had already posted. With `pictured`, words that differ
+ * say nothing: its images went up again under new ids, so the text differs though nobody changed it.
+ */
+function sentAgain(
+  made: Answered<unknown>,
+  pictured = false,
+): {
+  readonly fields: { readonly sent_before?: { readonly same?: boolean } };
   readonly words: string;
 } {
   if (made.sentBefore === undefined) return { fields: {}, words: "" };
+  const { same } = made.sentBefore;
+  const unknown = pictured && !same;
   return {
-    fields: { sent_before: made.sentBefore },
-    words: made.sentBefore.same
+    fields: { sent_before: unknown ? {} : { same } },
+    words:
+      same || unknown
       ? " (it had been posted the first time, so nothing was posted now)"
       : " (the first time, with other words, which stand: edit it to change them)",
   };

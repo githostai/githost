@@ -578,4 +578,5 @@ what starting it would make, the most it can spend, and a button that opens its 
 `comment`, `open_issue` and `review_pull_request` send once more by themselves when no answer comes. If there's
 still none, nobody knows whether it was posted, and the error says so and gives a `sent_id`. Call the tool again
 later with the same words and that `sent_id`: it's posted once, whichever it was. If it had been posted the first
-time, the answer has `sent_before`.
+time, the answer has `sent_before`. With `images` it doesn't say whether the words were the same: they go up again
+each time, so the text always differs.

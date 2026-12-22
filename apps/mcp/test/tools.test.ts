@@ -3829,6 +3829,56 @@ describe("the issue tools", () => {
     }
   });
 
+  it("comment sent again with images says it had been posted, and never that its words differ: they went up again under new ids (githost#787)", async () => {
+    const run = async (extra: Readonly<Record<string, unknown>>) => {
+      const w = fakeWorld({
+        repo: (sent) => {
+          const made = repoAnswer(sent);
+          return sent.method === "POST"
+            ? {
+                ...made,
+                body: { ...(made.body as object), sentBefore: { same: false } },
+              }
+            : made;
+        },
+        reads: (s) =>
+          s.path.endsWith("/images") && s.method === "POST"
+            ? {
+                status: 201,
+                body: {
+                  imageId: crypto.randomUUID(),
+                  type: "image/png",
+                  bytes: 8,
+                },
+              }
+            : { status: 404, body: { message: "Not Found" } },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        markdown: "Look",
+        sent_id: "the-one-before",
+        ...extra,
+      });
+      return {
+        sent: at(r.body, "result", "structuredContent", "sent_before"),
+        text: JSON.stringify(at(r.body, "result", "content")),
+      };
+    };
+    const png = btoa(
+      String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+    );
+    const images = [{ content_base64: png, alt: "The page" }];
+    for (const where of [{}, { in_reply_to: 31 }]) {
+      const pictured = await run({ ...where, images });
+      expect(pictured.sent).toEqual({});
+      expect(pictured.text).toContain("had been posted the first time");
+      const plain = await run(where);
+      expect(plain.sent).toEqual({ same: false });
+      expect(plain.text).toContain("with other words");
+    }
+  });
+
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
     const ids = [
       "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
