@@ -36,7 +36,7 @@ interface Props {
   secs: number;
   /** It's up, and its repository is being cloned there: a terminal can be used, and its files are on their way. */
   cloning: boolean;
-  /** It didn't come up, or starting it was refused: say so, and offer to start it again. */
+  /** It didn't come up, or starting it was refused: say so, and offer to start it again unless a limit holds it. */
   down: boolean;
   /** Starting it was refused for a limit reached this month: that, in place of "isn't running". */
   limit: Omit<LimitWords, "lift"> | undefined;
@@ -274,9 +274,9 @@ export default function Starting(props: Props): ReactNode {
             <p className="ws-note">
               {cloning
                 ? `Open a file to read it while ${standIn.repo} is cloned.`
-                : limit === undefined
-                  ? `Open a file to read it while ${short} starts.`
-                  : "Open a file to read it."}{" "}
+                : down
+                  ? "Open a file to read it."
+                  : `Open a file to read it while ${short} starts.`}{" "}
               You can change it once {ready}.
             </p>
           ) : shown.kind === "reading" ? (
@@ -350,13 +350,15 @@ export default function Starting(props: Props): ReactNode {
                 {limit.link.text}
               </a>
             )}
-            <button
-              type="button"
-              className={`btn btn-sm${limit === undefined ? " btn-primary" : ""}`}
-              onClick={props.onStart}
-            >
-              Start {short}
-            </button>
+            {limit === undefined && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={props.onStart}
+              >
+                Start {short}
+              </button>
+            )}
           </>
         ) : (
           <>

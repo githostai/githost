@@ -4,8 +4,10 @@ import * as ClaudeSavedActor from "./claude-saved/claude-saved-actor.ts";
 import * as DeletedIssuesOps from "./deleted-issues/deleted-issues-ops.ts";
 import * as FactsActor from "./facts/facts-actor.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
+import * as KeyGivenActor from "./key-given/key-given-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
+import * as NeedsActor from "./needs/needs-actor.ts";
 import * as OrgHooksActor from "./org-hooks/org-hooks-actor.ts";
 import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
@@ -23,8 +25,10 @@ type TenantMessage =
   | DeletedIssuesOps.Message
   | FactsActor.Message
   | IngestActor.Message
+  | KeyGivenActor.Message
   | ListingActor.Message
   | MachineTimeActor.Message
+  | NeedsActor.Message
   | OrgCodespacesActor.Message
   | OrgHooksActor.Message
   | PlacesActor.Message
@@ -53,12 +57,17 @@ async function receiveTenantMessage(
     case "ingest/replay":
       IngestActor.receive(access, message);
       return;
+    case "key/given":
+      return KeyGivenActor.receive(access, message);
     case "listing/spend":
       ListingActor.receive(access, message);
       return;
     case "machines/lifted":
     case "machines/lapsed":
       return MachineTimeActor.receive(access, message);
+    case "needs/tell":
+      NeedsActor.receive(access, message);
+      return;
     case "codespaces/look":
       return OrgCodespacesActor.receive(access, message);
     case "org-hooks/fanout":
@@ -114,8 +123,10 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...DeletedIssuesOps.policies,
   ...FactsActor.policies,
   ...IngestActor.policies,
+  ...KeyGivenActor.policies,
   ...ListingActor.policies,
   ...MachineTimeActor.policies,
+  ...NeedsActor.policies,
   ...OrgCodespacesActor.policies,
   ...OrgHooksActor.policies,
   ...PlacesActor.policies,

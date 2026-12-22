@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leftWorkOf, leftWorkWords } from "../src/lib/account/left-work.ts";
+import {
+  leftElsewhere,
+  leftWorkOf,
+  leftWorkWords,
+} from "../src/lib/account/left-work.ts";
 
 const kept = (
   result: "nothing" | "skipped" | "failed" | null,
@@ -17,10 +21,12 @@ const said = (
   results: readonly ReturnType<typeof kept>[] | null,
   on: string | null = "harbor",
   place: string | null = null,
+  state = "ended",
 ) =>
   leftWorkWords(
     leftWorkOf({
       id: "s1",
+      state,
       runner: "r1",
       place,
       retiredWork: work,
@@ -51,7 +57,7 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
 
 void test("a retired agent's work in a codespace: waiting for its next start, tried again, staying there, or gone", () => {
   assert.deepEqual(said("later", null), {
-    line: "What it hadn't pushed is saved when harbor next starts.",
+    line: "What it hadn't pushed isn't saved until harbor next starts.",
     more: null,
     warn: false,
   });
@@ -82,4 +88,73 @@ void test("saved says where; a clone githost never had, or nothing left, says no
   assert.equal(said(null, [kept("skipped"), kept("nothing")]), null);
   assert.equal(said("saved", [kept("nothing")]), null);
   assert.equal(said(null, null), null);
+  // Its session ends only once the codespace answers: said before then too, asleep or not.
+  assert.equal(
+    said(null, null, "harbor", "codespace", "stopping")?.line,
+    "What it hadn't pushed isn't saved yet. If harbor is asleep, that's done when it next starts.",
+  );
+  // On githost's own machine nothing has to start for it.
+  assert.equal(
+    said("later", null, null, "githost")?.line,
+    "What it hadn't pushed is being saved.",
+  );
+});
+
+void test("what a live agent left in a codespace it no longer runs in: only what's still there, and not where it went back to", () => {
+  const ran = (
+    id: string,
+    runner: string,
+    retiredWork: "saved" | "later" | "left" | "none" | "gone" | null,
+    state = "ended",
+    nativeId: string | null = id,
+  ) => ({
+    id,
+    nativeId,
+    runner,
+    state,
+    place: "codespace",
+    retiredWork,
+    kept: null,
+  });
+  const left = (...sessions: ReturnType<typeof ran>[]) =>
+    leftElsewhere(sessions).map((w) => w.session);
+  assert.deepEqual(
+    left(
+      ran("s9", "laptop", null, "running"),
+      ran("s8", "harbor", "later"),
+      ran("s7", "quay", "left"),
+      ran("s6", "harbor", "later"),
+    ),
+    ["s8", "s7"],
+  );
+  assert.deepEqual(
+    left(ran("s9", "harbor", null, "asleep"), ran("s8", "harbor", "left")),
+    [],
+  );
+  // A start there that never ran leaves it as it was.
+  assert.deepEqual(
+    left(ran("s9", "harbor", null, "ended", null), ran("s8", "harbor", "left")),
+    ["s8"],
+  );
+  assert.deepEqual(
+    left(
+      ran("s9", "laptop", null, "running"),
+      ran("s8", "harbor", "saved"),
+      ran("s7", "quay", "gone"),
+      ran("s6", "pier", "none"),
+      ran("s5", "dock", null),
+    ),
+    [],
+  );
+  // Being saved right now on githost's own machine: nothing to do about it.
+  assert.deepEqual(
+    leftElsewhere([{ ...ran("s8", "container", "later"), place: "githost" }]),
+    [],
+  );
+  const [one] = leftElsewhere([ran("s8", "harbor", "later")]);
+  assert.ok(one !== undefined);
+  assert.equal(
+    leftWorkWords(one, "harbor", "an earlier session")?.line,
+    "What an earlier session hadn't pushed isn't saved until harbor next starts.",
+  );
 });

@@ -907,20 +907,22 @@ type PullRequestReview implements Node {
   reactionGroups: [ReactionGroup!]
   url: URI!
 }
-"""A conversation on a line of a pull request: a comment and its replies, resolved or not."""
+"""A conversation on a line or a file of a pull request: a comment and its replies, resolved or not."""
 type PullRequestReviewThread implements Node {
   id: ID!
   isResolved: Boolean!
   "Who resolved it, a person or an agent."
   resolvedBy: Actor
-  "A later push changed the line it's on."
+  "A later push changed the line it's on, or took its file out of the pull request."
   isOutdated: Boolean!
   "Whether it's shown closed until opened, as a resolved one is."
   isCollapsed: Boolean!
   viewerCanResolve: Boolean!
   viewerCanUnresolve: Boolean!
   path: String!
-  "null once it's outdated."
+  "FILE: it's on the whole file, and has no line."
+  subjectType: PullRequestReviewThreadSubjectType!
+  "null on a whole file, and once it's outdated."
   line: Int
   startLine: Int
   originalLine: Int
@@ -951,6 +953,7 @@ type PullRequestReviewComment implements Node {
   "The review it was left in, if it was: its id is free, and anything more is a read of its own."
   pullRequestReview: PullRequestReview
   path: String!
+  subjectType: PullRequestReviewThreadSubjectType!
   line: Int
   startLine: Int
   originalLine: Int
