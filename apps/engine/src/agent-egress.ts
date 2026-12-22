@@ -401,6 +401,10 @@ interface Message {
         readonly model: string;
         /** The most output tokens it may be answered with. */
         readonly maxTokens: number;
+        /** In fast mode, at its higher price. */
+        readonly fast: boolean;
+        /** In the US alone, at its higher price. */
+        readonly us: boolean;
       }
     | undefined;
 }
@@ -440,7 +444,12 @@ async function messageOf(request: Request): Promise<Message | "too large"> {
       typeof maxTokens === "number" &&
       Number.isSafeInteger(maxTokens) &&
       maxTokens > 0
-        ? { model, maxTokens }
+        ? {
+            model,
+            maxTokens,
+            fast: Reflect.get(Object(json), "speed") === "fast",
+            us: Reflect.get(Object(json), "inference_geo") === "us",
+          }
         : undefined,
   };
 }
@@ -479,7 +488,11 @@ function counted(
 ): Response {
   if (answer.body === null) return answer;
   const type = answer.headers.get("content-type") ?? "";
-  const { body, used, ended } = ClaudeUsage.reading(answer.body, type);
+  const { body, used, ended } = ClaudeUsage.reading(
+    answer.body,
+    type,
+    message.asks,
+  );
   egress.afterwards(
     Promise.all([used, ended]).then(async ([read, whole]) => {
       const usage = owed(
@@ -535,6 +548,9 @@ function owed(
     cacheCreation: 0,
     cacheRead: 0,
     cacheCreation1h: 0,
+    fast: asks.fast,
+    us: asks.us,
+    searches: 0,
   };
 }
 

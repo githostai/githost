@@ -15,7 +15,7 @@ const row = (over: Partial<LeftRow> = {}): LeftRow => ({
   folder: "site",
   repository: "mona/site",
   hidden: false,
-  why: "the push was refused.",
+  why: "githost refused the push to https://githost.test/mona/site.git: ",
   bytes: 3_565_158,
   files: 1200,
   goesAt: 0,
@@ -30,7 +30,7 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
     [
       "mona/site",
       "1,200 files, 3.4 MB",
-      "It wasn't pushed: the push was refused.",
+      "githost refused the push, and didn't say why.",
     ],
   );
   assert.equal(leftSays(row()), null);

@@ -20,12 +20,15 @@ if (Astro.request.method === "POST") {
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
   // Beside the yes, and off unless ticked: a yes alone sends what's said from then on (githost/githost#479).
   const earlier = answer === "githost" && form.get("earlier") === "1";
-  // The page that asked says pictures go too: one drawn before it did doesn't send this (githost/githost#764).
+  // The page that asked says these go too: one drawn before it did doesn't send them (githost/githost#764, #612).
   const pictures = answer === "githost" && form.get("pictures") === "1";
-  const m = await answerMachine(services, id, answer, earlier, pictures);
+  const subagents = answer === "githost" && form.get("subagents") === "1";
+  const m = await answerMachine(services, id, answer, earlier, pictures, subagents);
   if (m === null) return Astro.rewrite("/404");
   const done = answer === "machine" ? `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`
     : form.get("only") === "pictures" ? `The pictures your agents look at on ${m.name} from your next message on go to githost too.`
+    : form.get("only") === "subagents" ? `What your agents' subagents do on ${m.name} from your next message on goes to githost too.`
+    : form.get("only") === "both" ? `The pictures your agents look at on ${m.name}, and what their subagents do, go to githost too from your next message on.`
     : earlier ? `Transcripts from ${m.name} go to githost, including the earlier ones still on it.`
     : `What your agents say on ${m.name} from now on goes to githost. Earlier conversations stay on it.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
@@ -34,6 +37,9 @@ if (Astro.request.method === "POST") {
 const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
 const note = flash(Astro.url);
+// What a yes given before the question named it doesn't cover: one button adds it, and nobody is asked again.
+const lacks = m.answer !== "githost" || (m.pictures && m.subagents) ? null : m.pictures ? "subagents" : m.subagents ? "pictures" : "both";
+const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pictures" ? "Send pictures too" : "Send pictures and subagents' work too";
 const title = `Keep transcripts from ${m.name} on githost?`;
 ---
 <SettingsLayout title={title} current="runners">
@@ -41,9 +47,9 @@ const title = `Keep transcripts from ${m.name} on githost?`;
     <header class="tr-head">
       <h1 class="tr-h">{title}</h1>
       <p class="tr-d">
-        A transcript is the conversation an agent had while it worked.
+        A transcript is a conversation in Claude Code: what you and Claude write, the pictures it looks at, and what its subagents do.
         {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
-        {m.answer === "githost" && !m.pictures && " The pictures your agents look at stay on the computer."}
+        {lacks === "pictures" ? " The pictures your agents look at stay on the computer." : lacks === "subagents" ? " What your agents' subagents do stays on the computer." : lacks === "both" && " The pictures your agents look at, and what their subagents do, stay on the computer."}
       </p>
     </header>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
@@ -53,9 +59,14 @@ const title = `Keep transcripts from ${m.name} on githost?`;
         <dt>What's sent</dt>
         <dd>
           <p>What a session's page shows: what the agent was told, what it said and thought, and what its tools read and printed, including the contents of files.</p>
-          {m.answer === "githost" && !m.pictures
-            ? <p>The pictures it looks at, such as screenshots, charts and photos, go once you choose <strong>Send pictures too</strong>, below.</p>
-            : <p>From your yes on, the pictures it looks at too: screenshots, charts and photos.</p>}
+          {lacks === "both" ? <p>The pictures it looks at, such as screenshots, charts and photos, and what its subagents do, go once you choose <strong>{add}</strong>, below.</p> : <>
+            {lacks === "pictures"
+              ? <p>The pictures it looks at, such as screenshots, charts and photos, go once you choose <strong>{add}</strong>, below.</p>
+              : <p>From your yes on, the pictures it looks at too: screenshots, charts and photos.</p>}
+            {lacks === "subagents"
+              ? <p>What its subagents do goes once you choose <strong>{add}</strong>, below.</p>
+              : <p>From your yes on, what its subagents do too, in words. Subagents are helpers Claude starts for part of a job.</p>}
+          </>}
           <p>If you type a command yourself with <code>!</code>, what it prints isn't sent. Claude reads it, though, and Claude's answers are sent, so they can repeat it.</p>
         </dd>
       </div>
@@ -91,17 +102,22 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
     </dl>
 
-    {m.answer === "githost" && !m.pictures && (
-      <form method="post" action={here} class="tr-pictures">
+    {lacks !== null && (
+      <form method="post" action={here} class="tr-more">
         <input type="hidden" name="pictures" value="1" />
-        <input type="hidden" name="only" value="pictures" />
+        <input type="hidden" name="subagents" value="1" />
+        <input type="hidden" name="only" value={lacks} />
         {m.earlier && <input type="hidden" name="earlier" value="1" />}
-        <p>You said yes before pictures could go too, so they aren't sent. A conversation's page says where one was.</p>
-        <Button type="submit" name="answer" value="githost">Send pictures too</Button>
+        <div>
+          <p>You said yes before {lacks === "both" ? "these could go too, so they aren't sent" : lacks === "pictures" ? "pictures could go too, so they aren't sent" : "subagents' work could go too, so it isn't sent"}. A conversation's page says where something is missing.</p>
+          {lacks !== "pictures" && <p>Claude sometimes hands part of a job to helpers it starts, called subagents. This shows what they did, inside the conversation.</p>}
+        </div>
+        <Button type="submit" name="answer" value="githost">{add}</Button>
       </form>
     )}
     <form method="post" action={here} class="tr-form" aria-describedby="tr-after">
       <input type="hidden" name="pictures" value="1" />
+      <input type="hidden" name="subagents" value="1" />
       <div class="tr-earlier">
         <input type="checkbox" id="tr-earlier" name="earlier" value="1" checked={m.answer === "githost" && m.earlier} aria-describedby="tr-earlier-d" />
         <div>
@@ -130,8 +146,10 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-facts dd { margin: var(--space-inline) 0 0; }
   .tr-facts p { margin: 0; }
   .tr-facts p + p { margin-top: var(--space-inline); }
-  .tr-pictures { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin-bottom: 0; }
-  .tr-pictures > p { margin: 0; flex: 1 1 20rem; }
+  .tr-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin-bottom: 0; }
+  .tr-more > div { flex: 1 1 20rem; }
+  .tr-more p { margin: 0; }
+  .tr-more p + p { margin-top: var(--space-inline); }
   .tr-form { display: flex; flex-direction: column; gap: var(--space-pair); margin-bottom: 0; }
   .tr-earlier { display: flex; align-items: flex-start; gap: var(--space-inline); }
   .tr-earlier > input { flex: none; }

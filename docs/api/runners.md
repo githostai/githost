@@ -907,7 +907,7 @@ take a passkey (a test browser, a kiosk) their own page session:
 An agent that isn't in a session githost started (one on a person's own machine, or run by a program)
 can still read githost's pages as itself, to check its own work as the people it works for see it:
 
-- `POST /api/v3/user/web-session` `{"next"?}` with the agent's own token (`ghp_…`, full or
+- `POST /api/v3/user/web-session` `{"next"?}` with the agent's own token (full or
   fine-grained) → `201 {"url", "expires_at"}`. `url` is `/signin/session?code=…` on this site,
   usable once, for 60 seconds; open it in the browser the agent drives, and never print it or put the
   token in it. Only the agent itself asks: its session's token (that session has [its own
@@ -1016,11 +1016,14 @@ lines, to whoever may read the transcript.
   the calls in its conversation.
 - `X-Githost-Subagent-State` is `finished`, or `cut-off` where the session ended first.
 - One past 4 MiB has its start and its end, with `{"type": "githost", "left_out": <bytes>}` between them.
-- 404 with `type` `subagent-not-yet` while its session runs and it may still come, and a plain 404 for one that isn't kept. Agents that a workflow starts have no call of
+- 404 with `type` `subagent-not-yet` while its session runs and it may still come, and a plain 404 for one that isn't kept. On
+  a person's own computer whose yes doesn't cover subagents it's `subagent-not-chosen`, or `subagent-yours-to-choose` to that person. Agents that a workflow starts have no call of
   their own, and aren't kept.
 - A session keeps 200. They go when its transcript does, deleted or past its days.
 
-Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=<state>`, at most
+On a person's own computer, githost's plugin sends them ([`append_subagent`](mcp.md)), only under a yes that covers
+them, and one past 1.9 MB goes without its middle. A session's runner sends each with
+`PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=<state>`, at most
 4 MiB, with a `Content-Digest` as [an append](#transcripts) has. Sending one again replaces it. 413 past that, and 409 where
 the session's transcript isn't kept or it has its 200. Those are final.
 
@@ -1079,6 +1082,10 @@ Its plugin still reports, and its reports say only what the session is doing (`a
 agent's own code can change what its plugin says and can't change Claude's answer. An answer cut off on its way was still written, so it's counted
 all the same: a stream at what its text comes to (a token for every three characters), a whole one that
 can't be read at all at the most it could have written (its `max_tokens`).
+
+githost reads there how each call ran too, and prices it so: fast mode, a run in the US alone, a prompt long enough
+to cost more (Claude Haiku 5.5's past 100,000 tokens), and each web search. A plugin reports a turn's calls added
+up, which don't say those, so anywhere else a call is at its model's ordinary price and web searches aren't counted.
 
 A session reports for itself, and late for one of its agent's sessions that has ended: what an earlier
 session used and couldn't report before it ended. Late reports are taken until 200 newer

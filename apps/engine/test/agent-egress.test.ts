@@ -433,7 +433,11 @@ void describe("ContainerEgress", () => {
   void it("counts a message it couldn't read at the most it asked for, and refuses one too big to read", async () => {
     spend = await signs(KEY);
     says = { status: 200, body: "{cut off", type: "application/json" };
-    const body = JSON.stringify({ model: "claude-opus-5-5", max_tokens: 500 });
+    const body = JSON.stringify({
+      model: "claude-opus-5-5",
+      max_tokens: 500,
+      speed: "fast",
+    });
     await call("POST", "/claude/v1/messages", { ...SENT, body });
     for (let i = 0; i < 100 && asked.length < 2; i++)
       await new Promise((ok) => setTimeout(ok, 20));
@@ -448,6 +452,9 @@ void describe("ContainerEgress", () => {
       cacheCreation: 0,
       cacheRead: 0,
       cacheCreation1h: 0,
+      fast: true,
+      us: false,
+      searches: 0,
     });
     const big = await call("POST", "/claude/v1/messages", {
       ...SENT,
@@ -547,6 +554,9 @@ void describe("ContainerEgress", () => {
       cacheCreation: 0,
       cacheRead: 70,
       cacheCreation1h: 0,
+      fast: false,
+      us: false,
+      searches: 0,
     });
   });
 
