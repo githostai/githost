@@ -1291,12 +1291,13 @@ async function requireNoKeys(
     { tenantId: agent.ownerId },
     agent.accountId,
   );
-  if (keys.repoIds.length === 0 && !keys.below) return;
+  const has = keys.repoIds.length + keys.accountIds.length > 0;
+  if (!has && !keys.below) return;
   throw new HttpError({
     status: 403,
     type: "agent-has-keys",
     message:
-      (keys.repoIds.length > 0
+      (has
         ? agent.login + " has been given a saved key"
         : "An agent under " + agent.login + " has been given a saved key") +
       ", so replacing its token takes an owner signed in to githost, not a limited token",

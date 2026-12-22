@@ -16,7 +16,7 @@ import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
 import { askOf, isPeopleNews } from "../lib/inbox/subject";
-import { READY_WORDS, readyAct, readyKindOf } from "../lib/ready";
+import { READY_WORDS, readyAct, readyKindOf, standing } from "../lib/ready";
 
 interface Props {
   thread: Inbox.Thread;
@@ -30,10 +30,12 @@ interface Props {
   also?: readonly Inbox.Thread[];
   /** The reader's own agents by their short names, in words githost wrote ("scout", not "ines/scout"). */
   short?: (text: string) => string;
+  /** What asked something of the reader there, where they've read it and the thread holds its words no more. */
+  asked?: string | undefined;
   /** Its repository has since been archived: it says so, and asks nothing. */
   archived?: boolean;
 }
-const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false } = Astro.props;
+const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false, asked } = Astro.props;
 /** Done takes this many of a folded line's threads at once, newest first: a fixed number of calls. */
 const DONE_AT_ONCE = 6;
 const times = also.length + 1;
@@ -94,8 +96,12 @@ const HAPPENED: Record<string, string> = {
 const changed = t.reason === "hook" ? t.summary : t.changed;
 // A notice about the account or an agent says itself in its title: no "Following" beside it.
 const notice = t.repository === null && hidden === undefined && t.subject.type !== "Message";
+/** What still waits on the reader, where the newest news is something else (lib/ready.ts standing). */
+const stands = notice ? undefined : standing(t);
 const said =
-  notice
+  stands !== undefined
+    ? stands
+    : notice
     ? (t.summary ?? null)
     : t.tier === "ready_for_you"
     ? (ASKS[t.reason] ?? t.summary ?? null)
@@ -119,7 +125,7 @@ const unsigned = (text: string): string => (t.subject.type === "Message" ? Inbox
 function quoted(): { line: string; whole: string; rest: string | undefined } {
   const said = t.said ?? [];
   const item = said.find((w) => w.mentions_you) ?? said.at(-1);
-  const words = item?.quote ?? "";
+  const words = item?.quote ?? asked ?? "";
   const text = words !== "" ? words : (() => {
     const m = (t.message?.text ?? "").trim();
     const first = m.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
@@ -162,11 +168,11 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
  * button (lib/ready.ts), so the two lists read alike. A run's own line says what waits in its title ("Deploy
  * to production: Fix sign-in"), so it goes first.
  */
-const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
+const kind = stands === undefined && t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
+const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>
@@ -188,7 +194,7 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
     <p class="facts-line n-meta">
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
       {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
-      {kind === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
+      {kind === undefined && stands === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {template !== undefined && t.actor && <span>Filed by <Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired{typeof t.retired_mention.at === "string" && <>, written <Time at={Date.parse(t.retired_mention.at)} /></>}</span>}
       {place !== null && <span class="n-where">{place}</span>}

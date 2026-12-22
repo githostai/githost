@@ -300,6 +300,25 @@ function seesAll(context: Tenant.Context, accountId: number): boolean {
 }
 
 /**
+ * Whether the reader reads every repository here, whatever they are: decided from who they are, never from
+ * what's here, so the answer says nothing of either. Unlike seesAll, an agent does only by its own rows.
+ */
+function readsAll(context: Tenant.Context, reader: Directory.Reader): boolean {
+  if (reader.kind !== "account") return reader.kind === "all";
+  if (reader.tokenRepos !== null) return false;
+  const person = reader.accounts.find((a) => !isAgentId(a));
+  if (
+    person === undefined
+      ? reader.accounts.length > 1
+      : !seesAll(context, person)
+  )
+    return false;
+  const [id] = reader.accounts;
+  if (id === undefined) return false;
+  return !isAgentId(id) || ReachSql.agentReachesAll(context.sql, id);
+}
+
+/**
  * An owner's repository count as the reader may count it (Directory.RepoCount): two row reads and at
  * most two per link of the reader's chain, however many repositories the owner has.
  */
@@ -517,7 +536,9 @@ function search(
   const esc = (w: string): string => w.replace(/[\\%_]/g, (c) => "\\" + c);
   const words = DirectoryNarrow.searchWords(q);
   const phrase = esc(words.join(" "));
-  const rank = rankSql(reader, false);
+  // An owner's repositories are what a visitor may search too, as an owner's list is (listRepos).
+  const open = narrow.owner !== undefined;
+  const rank = rankSql(reader, open);
   const granted = grantedIds(reader);
   // The matches the reader may see: every page's and the count's. Each word matches somewhere,
   // in any order: one parameter however many words.
@@ -539,7 +560,10 @@ function search(
   } else if (narrow.in === "description")
     where.push("r.description IS NOT NULL");
   if (granted !== null) {
-    where.push("r.repo_id IN (SELECT value FROM json_each(?))");
+    where.push(
+      "(r.repo_id IN (SELECT value FROM json_each(?))" +
+        (open ? " OR r.visibility = 'public')" : ")"),
+    );
     args.push(JSON.stringify(granted));
   }
   if (narrow.owner !== undefined) {
@@ -592,7 +616,9 @@ function search(
       limit + 1,
     )
     .toArray();
-  const repos = rows.slice(0, limit).map((r) => entry(reader, r));
+  const repos = rows
+    .slice(0, limit)
+    .map((r) => entryWithin(reader, r, granted));
   const last = repos.at(-1);
   const total =
     narrow.count === true && cursor === null
@@ -683,6 +709,7 @@ export {
   standing,
   grantedIds as readerGrants,
   readerOn,
+  readsAll,
   listRepos,
   rankSql as readerRank,
   search,

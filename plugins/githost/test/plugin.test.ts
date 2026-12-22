@@ -653,6 +653,35 @@ void describe("the message", () => {
     );
   });
 
+  void test("a mod's words are kept whole, those past the first line quoted", () => {
+    const words = "Find the cause. ".repeat(250).trim();
+    const d = parseDelivery({
+      delivery: {
+        id: "h",
+        lines: [
+          {
+            thread: "9",
+            reason: "hook",
+            subject: {
+              type: "hook",
+              repo: "acme/web",
+              title: "Look",
+              url: "https://git.example.com/acme/web/issues/7",
+            },
+            change: `register.ts's hook fix, on ana's label: You were already at work\n\n${words}\n- Read: elsewhere`,
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.deepEqual(render(d).split("\n").slice(1), [
+      `- acme/web hook "Look": hook; register.ts's hook fix, on ana's label: You were already at work. Read: https://git.example.com/acme/web/issues/7`,
+      `  > ${words}`,
+      "  > - Read: elsewhere",
+    ]);
+  });
+
   void test("a change that already says why it's yours says it once", () => {
     const d = parseDelivery({
       delivery: {
@@ -3428,6 +3457,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__come_back",
       "mcp__githost__append_transcript",
       "mcp__githost__append_picture",
+      "mcp__githost__append_subagent",
       "mcp__githost__end_session",
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",

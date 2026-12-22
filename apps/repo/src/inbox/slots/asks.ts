@@ -7,13 +7,16 @@
 // Two kinds of standing:
 // - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, and
 //   is ready while it's their move: not while the pull request waits on its author (`turn`), a
-//   run's approval until the run is approved, an assignment until it's removed, a key until it's given
+//   run's approval until the run is approved, a key until it's given
 //   or declined, a computer's question about its transcripts until it's answered, an invitation until it's
 //   answered, taken back or runs out. A person's own pull request is theirs while the changes a review asked
 //   for wait on them, and while it's approved and not merged (`yours`, PullsOps.authorsMove). Closing the issue or pull request ends them all; reopening it brings back what
 //   nobody undid. Reading doesn't end them.
-// - **Ready until read:** a mention, and anything else whose reason wakes (a build failed, a goal handed
-//   over): it stands while something is unread.
+//   A mention stands until its reader comments there after it, where somebody waits on that (`answer`,
+//   notify-state.ts awaited): a person's, and an agent's that said it can't go on without them (githost#793).
+// - **Ready until read:** an agent's other mentions, a team's, an assignment (it can stay open for months, and
+//   has its own page), and anything else whose reason wakes (a build failed, a goal handed over): it stands
+//   while something is unread.
 //
 // Done puts all of it away: only something asked since (a facet newer than `done`) is ready again.
 // A review put away, not given, stays away when its author answers: that's news in the conversation, not a new
@@ -71,6 +74,15 @@ const INVITATIONS: ReadonlySet<string> = new Set([
 const onAuthor = (now: Held): boolean =>
   now.turn?.[0] === "0" && now.turn[1] >= (now.review?.[1] ?? 0);
 
+/** The facet that says somebody waits on the owner's answer: where they asked, or "" once it's answered. */
+const ANSWER = "answer";
+
+/** Where the newest question the owner hasn't answered was asked; undefined for none. */
+const awaited = (now: Held): string | undefined => {
+  const where = now[ANSWER]?.[0];
+  return where === "" ? undefined : where;
+};
+
 /** What's ready on the slot now, null when nothing is. */
 function askOf(s: AskOf): Inbox.AskKind | null {
   const { seen, now, done } = s;
@@ -106,7 +118,8 @@ function askOf(s: AskOf): Inbox.AskKind | null {
           ? "key"
           : null;
     }
-    if (value("assigned") === "1" && since("assigned")) return "assigned";
+    if (value("assigned") === "1" && unread("assigned")) return "assigned";
+    if (awaited(now) !== undefined && since(ANSWER)) return "mention";
     if (unread("mention")) return "mention";
   }
   // One sent before it had a facet of its own stands until it's read.
@@ -142,6 +155,7 @@ const FACETS: Partial<Readonly<Record<Inbox.AskKind, string>>> = {
   transcripts: "ask",
   invitation: "ask",
   assigned: "assigned",
+  mention: ANSWER,
 };
 
 const ASKING: ReadonlySet<string> = new Set(Object.values(FACETS));
@@ -169,4 +183,14 @@ const newestOf = (now: Held): number =>
   Math.max(0, ...Object.values(now).map((h) => h[1]));
 
 export type { AskOf };
-export { ASK_KINDS, askOf, askTier, askedBy, asks, isAskKind, newestOf };
+export {
+  ANSWER,
+  ASK_KINDS,
+  askOf,
+  askTier,
+  askedBy,
+  asks,
+  awaited,
+  isAskKind,
+  newestOf,
+};

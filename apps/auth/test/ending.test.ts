@@ -2,7 +2,7 @@
 // writes today reads as a plain sentence with a fixed cause and the act beside it, and the
 // runner's text stays as detail.
 
-import { causeRow } from "@githost/lib/causes";
+import { causeRow, COMMAND_STOPPED } from "@githost/lib/causes";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "@githost/lib/causes";
@@ -341,6 +341,18 @@ void describe("ending: a session that isn't running", () => {
       "couldn't reach githost as its turn ended, several times in a row",
     );
     assert.equal(causeRow("goal-unasked").messageWakes, true);
+    // A command stopped at its limit, and again once it had been told (githost/program#474).
+    const stopped = endingOf(
+      asleep({
+        cause: "command-stopped",
+        wakeRefused: `failed: ${COMMAND_STOPPED}: write to it and it goes on`,
+      }),
+    );
+    assert.equal(
+      stopped?.why,
+      "a command it left running reached the two-hour limit and was stopped",
+    );
+    assert.equal(causeRow("command-stopped").messageWakes, true);
     assert.equal(
       endingOf(
         asleep({
@@ -540,7 +552,10 @@ void describe("ending: a failure in a notice, in plain words", () => {
         asleep({ wakeRefused: "failed: " + why, cause: null }),
       );
       assert.equal(e?.cause, "no-key", why);
-      assert.equal(e.why, "there's no Claude secret for it to use");
+      assert.equal(
+        e.why,
+        "there's no Claude secret for it to use: give it one, and it goes on by itself",
+      );
     }
     assert.deepEqual(
       toldOf(

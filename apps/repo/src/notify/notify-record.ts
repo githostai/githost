@@ -1127,20 +1127,25 @@ function deliver(
   const stateOf = (
     accountId: number,
     reason: Inbox.Reason | null,
-  ): Inbox.SlotState =>
-    NotifyState.stateFor(
-      event,
-      base.event,
-      change,
+  ): Inbox.SlotState => {
+    const own =
       // A review given answers the request for it: their ask ends (inbox slots/asks.ts).
       event.type === "pulls.review_submitted" &&
-        accountId === event.actor?.accountId
+      accountId === event.actor?.accountId
         ? NotifyState.facet("review", "1", "0")
         : accountId === named
           ? NotifyState.namedChange(event.type)
-          : (over.get(accountId) ?? NotifyState.UNCHANGED),
+          : (over.get(accountId) ?? NotifyState.UNCHANGED);
+    return NotifyState.stateFor(
+      event,
+      base.event,
+      change,
+      accountId === event.actor?.accountId && NotifyState.isWriting(event.type)
+        ? NotifyState.both(own, NotifyState.ANSWERED)
+        : own,
       reason,
     );
+  };
   if (pass.kind === "watchers") {
     // Told already: by the event itself, or as the item's subscribers. Unsubscribed from it: silent.
     const own = IssuesSql.selectSubscriptionsOf(sql, number, pass.members);

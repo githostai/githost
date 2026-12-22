@@ -76,6 +76,25 @@ describe("the ranked search tree", () => {
     }
   });
 
+  it("takes as many words as a search may have, in names, descriptions or both", async () => {
+    const words = Array.from({ length: 16 }, (_, i) => "ibex" + String(i));
+    await indexFacts({ reads: reads(env.facts), expected: FACTS_MIGRATIONS }, [
+      repo(880011, words.join("-"), words.join(" ")),
+    ]);
+    for (const narrow of [{}, { in: "name" }, { in: "description" }] as const) {
+      const res = await search(await seal("rank"), {
+        query: query(words.join(" "), { narrow }),
+        from: 0,
+        to: 1,
+      });
+      const answer = await res.json<RankAnswer>();
+      expect(answer).toMatchObject({ count: 1, incomplete: false });
+      expect(new Map(answer.stats.df)).toEqual(
+        new Map(words.map((w) => [w, 1])),
+      );
+    }
+  });
+
   it("lets in only repo's rank seal, and refuses a body that isn't one", async () => {
     const body = { query: query("quokka"), from: 0, to: 1 };
     expect((await search(await seal("sources"), body)).status).toBe(403);

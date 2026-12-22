@@ -90,14 +90,14 @@ body:
       label: What did you see?
 ```
 
-| `type`       | What it asks for                                                                                                                  |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `input`      | A line of text. `min_length` under `validations` sets the fewest characters.                                                      |
-| `textarea`   | Markdown, with images. With `render: shell`, or another language, the answer is written as a block of code.                       |
-| `dropdown`   | One of its `options`, or several with `multiple: true`. `default` is the one chosen to begin with, counted from 0.                |
-| `checkboxes` | Boxes to tick, each with a `label`, and `required: true` for one that has to be.                                                  |
-| `upload`     | A box for Markdown and images. Other files can't be attached, so `accept` has no effect.                                          |
-| `markdown`   | Nothing: its `value` is shown in the form and left out of the issue.                                                              |
+| `type`       | What it asks for                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `input`      | A line of text. `min_length` under `validations` sets the fewest characters.                                       |
+| `textarea`   | Markdown, with images. With `render: shell`, or another language, the answer is written as a block of code.        |
+| `dropdown`   | One of its `options`, or several with `multiple: true`. `default` is the one chosen to begin with, counted from 0. |
+| `checkboxes` | Boxes to tick, each with a `label`, and `required: true` for one that has to be.                                   |
+| `upload`     | A box for Markdown and images. Other files can't be attached, so `accept` has no effect.                           |
+| `markdown`   | Nothing: its `value` is shown in the form and left out of the issue.                                               |
 
 The issue is opened with each question as a heading and its answer under it, as GitHub writes it, and
 can be edited like any other. `required: true` under a field's `validations` holds in every repository,
@@ -124,7 +124,7 @@ confirms it's done.
 
 To arrange issues in columns, put them in order or plan them by date, add them to a
 [Project](projects.md). It can hold issues from many repositories. **Projects** in an issue's sidebar,
-and in a pull request's, lists the Projects it's in with its Status in each, or *No Status* until it's
+and in a pull request's, lists the Projects it's in with its Status in each, or _No Status_ until it's
 placed. Anyone who can triage can press the Status to change it there, from that Project's options, and
 under **Edit** can check the Projects it should be in and press **Save**, which adds it to those newly
 checked and takes it out of those left unchecked, up to five changes at once. **Fields**, beside each

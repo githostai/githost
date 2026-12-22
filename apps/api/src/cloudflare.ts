@@ -86,6 +86,8 @@ interface ApiBindings {
   readonly EngineService: DomainStub;
   /** The directory's D1, read only (a D1Database satisfies D1Like). */
   readonly directory: D1Like;
+  /** Search's facts, read only: whether a repository that isn't answering is public. */
+  readonly facts: D1Like;
   /** Where an issue search's next page resumes (a KVNamespace satisfies it); absent, pages go by number. */
   readonly searchPages?: SearchPages | undefined;
   /** Each address's, credential's or account's limits, counted on its own object (auth's LimitDomain; @githost/lib/limits). */

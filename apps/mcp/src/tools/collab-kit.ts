@@ -10,6 +10,7 @@ import {
 } from "@githost/directory/read";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as RepoClient from "@githost/repo/repo-client";
+import type { Answered } from "@githost/repo/sends";
 import { HttpError } from "@githost/lib/http-error";
 import { agentWaits, type AgentWaits } from "@githost/lib/causes";
 import { candidates } from "@githost/rest/bodies";
@@ -46,6 +47,97 @@ const EDIT = {
   idempotentHint: true,
   openWorldHint: false,
 } as const;
+
+/** How long a send waits for its answer, each of the two times it's tried. A slow one took under a second. */
+const SEND_WAIT_MS = 10_000;
+
+/** The type of the error that says a send may have been posted: it stands as it is (transport-ops.ts). */
+const MAYBE_POSTED = "maybe-posted";
+
+/** The argument a send is tried again with. */
+const SENT_ID = {
+  type: "string",
+  description:
+    "Only when this tool said it couldn't tell whether it posted this: the sent_id it gave you, with the same words. It's then posted once, whichever it was.",
+} as const;
+
+const waited = async <T>(sent: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      sent,
+      new Promise<never>((_, fail) => {
+        timer = setTimeout(
+          () =>
+            fail(
+              new HttpError({
+                status: 503,
+                type: "unavailable",
+                message: "no answer in time",
+              }),
+            ),
+          SEND_WAIT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
+/**
+ * Posts something that carries an id, so it's made once however often it's sent (githost#787). With no
+ * answer it's sent once more with the same id. With none again, nobody knows whether it was posted, and
+ * the error says so, with the id to send it with again. Two calls at most.
+ */
+async function sendOnce<T>(
+  args: ToolArgs,
+  where: { readonly full: string; readonly what: string },
+  send: (sentId: string) => Promise<T>,
+): Promise<T> {
+  const sentId = str(args, "sent_id") ?? crypto.randomUUID();
+  const unanswered = (error: unknown): boolean =>
+    error instanceof HttpError && error.status >= 500;
+  try {
+    return await waited(send(sentId));
+  } catch (error) {
+    if (!unanswered(error)) throw error;
+  }
+  try {
+    return await waited(send(sentId));
+  } catch (error) {
+    if (!unanswered(error)) throw error;
+    console.error("mcp: a send had no answer, twice:", error);
+    throw new HttpError({
+      status: 503,
+      type: MAYBE_POSTED,
+      message: `${where.full} isn't answering, so it isn't known whether ${where.what} was posted. Try again in a minute or two, with the same words and sent_id: "${sentId}". It's then posted once, whichever it was. Without the sent_id it could be posted twice.`,
+    });
+  }
+}
+
+/**
+ * What a result says of something an earlier send had already posted. With `pictured`, words that differ
+ * say nothing: its images went up again under new ids, so the text differs though nobody changed it.
+ */
+function sentAgain(
+  made: Answered<unknown>,
+  pictured = false,
+): {
+  readonly fields: { readonly sent_before?: { readonly same?: boolean } };
+  readonly words: string;
+} {
+  if (made.sentBefore === undefined) return { fields: {}, words: "" };
+  const { same } = made.sentBefore;
+  const unknown = pictured && !same;
+  return {
+    fields: { sent_before: unknown ? {} : { same } },
+    words:
+      same || unknown
+        ? " (it had been posted the first time, so nothing was posted now)"
+        : " (the first time, with other words, which stand: edit it to change them)",
+  };
+}
 
 const S = {
   repo: {
@@ -327,7 +419,7 @@ async function resolve(
   const noted = ctx.about.repo;
   if (noted !== undefined && noted.id !== repo.id)
     throw new Error("a call is about one repository: " + noted.full);
-  ctx.about.repo = { id: repo.id, full };
+  ctx.about.repo = { id: repo.id, ownerId: repo.ownerId, full };
   return { ...names, repo };
 }
 
@@ -368,6 +460,10 @@ function viaField(a: { readonly via?: string | undefined } | null): {
 export type { Resolved };
 
 export {
+  MAYBE_POSTED,
+  SENT_ID,
+  sendOnce,
+  sentAgain,
   agentWords,
   agoWords,
   viaField,

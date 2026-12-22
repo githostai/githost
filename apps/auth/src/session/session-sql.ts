@@ -46,6 +46,7 @@ import activityStarted0002 from "../../migrations/session-activity-waits/0002-st
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import past0001 from "../../migrations/session-past/0001-past.sql";
+import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
 import * as Ending from "./ending.ts";
 import * as Session from "./session.ts";
 
@@ -163,6 +164,8 @@ const fromMigrations: readonly Migration[] = [
   // Sessions past those kept as rows of Session (githost#765): an aspect of its own,
   // after everything that makes Session's columns.
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },
+  // SessionState no longer says which sessions were let go: after everything that made its columns.
+  { aspect: "session-pruned", version: 1, name: "gone", sql: pruned0001 },
 ];
 
 /**
@@ -411,6 +414,22 @@ function clearLeft(sql: SqlStorage, accountId: number, runner: string): void {
       "WHERE accountId = ? AND leftAt IS NOT NULL AND runner = ?",
     accountId,
     runner,
+  );
+}
+
+/**
+ * Whether any session of the agent's ever began, past ones too, so that there may be work of its own on its machine.
+ * Wherever it ran: a yes too many keeps a folder, and a no too many deletes the only copy.
+ */
+function everRan(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM Session WHERE accountId = ?1 AND nativeId IS NOT NULL) " +
+          "OR EXISTS (SELECT 1 FROM SessionPast WHERE accountId = ?1 AND nativeId IS NOT NULL)",
+        accountId,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -2348,6 +2367,7 @@ function setMachineState(
 }
 
 export {
+  everRan,
   setAsking,
   machineAskIn,
   selectMachineAsk,

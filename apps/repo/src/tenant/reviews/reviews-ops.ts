@@ -13,6 +13,11 @@ import * as Reviews from "./reviews.ts";
 
 const MAX_SCAN = 1000;
 const STEP = 100;
+/**
+ * The most repositories one page takes entries from, for a reader who doesn't read every one here: the most
+ * recently pushed. Past them the answer says it's incomplete.
+ */
+const MAX_READABLE = 50;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -281,14 +286,21 @@ function list(
       DirectorySql.selectRepo(context.sql, q.repoId)?.visibility === "public")
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
-  const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
-  const granted = DirectoryOps.readerGrants(reader);
+  // A repository or an owner that's named is one a visitor may read too, as the directory has it.
+  const visits = q.repoId !== null || q.narrow?.ownerId !== undefined;
+  const rank = DirectoryOps.readerRank(reader, visits);
+  const readable = readableFor(context, reader, q, rank, kinds, closed);
+  // The repositories a page is held to are within a token's already, or public where a visitor's are read.
+  const granted = readable === null ? DirectoryOps.readerGrants(reader) : null;
+  const within = readable?.repos.map((r) => r.repoId) ?? null;
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
   // A title no live milestone has matches nothing: answered here, since the walk would read every entry.
+  // Nor does anything where the reader reads no repository.
   if (
-    narrow.milestone !== undefined &&
-    !ReviewsSql.hasMilestone(context.sql, q.repoId, narrow.milestone)
+    within?.length === 0 ||
+    (narrow.milestone !== undefined &&
+      !ReviewsSql.hasMilestone(context.sql, q.repoId, narrow.milestone, within))
   )
     return {
       reviews: [],
@@ -313,6 +325,7 @@ function list(
     match,
     narrow,
     closed,
+    within,
   };
   // One person's open pull requests, newest update first: their keys read once and sorted, then
   // the page's rows by key.
@@ -328,15 +341,25 @@ function list(
   // the page's order (#489).
   const start = after;
   const namedFrom = (people: boolean): ReviewsSql.ReviewUpdated[] | undefined =>
-    ReviewsSql.namedKeys(context.sql, {
-      ...filters,
-      order,
-      after: start,
-      rank,
-      granted,
-      people,
-    });
-  const named = person === null ? namedFrom(false) : undefined;
+    // How many entries an index names would take in the kinds a token doesn't open.
+    readable !== null && closed.length > 0
+      ? undefined
+      : ReviewsSql.namedKeys(context.sql, {
+          ...filters,
+          order,
+          after: start,
+          rank,
+          granted,
+          people,
+        });
+  // An author's or an involved person's are read so before a readable walk, which would cost more than
+  // they do and may come back short.
+  const named =
+    person === null
+      ? (namedFrom(false) ?? (readable === null ? undefined : namedFrom(true)))
+      : undefined;
+  // More repositories than a page takes entries from: what it lists and counts isn't all there is.
+  const partial = readable?.more === true;
   // Counted on a first page only (a later page's reader already has it), once the page knows where its
   // entries come from: from an index's few, their number.
   const countOf = (
@@ -345,14 +368,17 @@ function list(
     narrow.count === true && q.cursor === null
       ? totalOf(
           keyed !== undefined
-            ? { n: keyed.length, cut: false }
-            : ReviewsSql.reviewsCount(context.sql, {
-                ...filters,
-                order,
-                rank,
-                granted,
-                cap: Reviews.MAX_COUNT,
-              }),
+            ? { n: keyed.length, cut: partial }
+            : countedOf(
+                ReviewsSql.reviewsCount(context.sql, {
+                  ...filters,
+                  order,
+                  rank,
+                  granted,
+                  cap: Reviews.MAX_COUNT,
+                }),
+                partial,
+              ),
         )
       : undefined;
   // A page read from the entries an index named, in the page's order.
@@ -377,7 +403,7 @@ function list(
           number: r.number,
         };
         if (DirectoryOps.readerSees(r, granted))
-          listed.push(entryOf(reader, r));
+          listed.push(listedFor(reader, r));
         if (listed.length === q.limit) break;
       }
     }
@@ -385,6 +411,7 @@ function list(
       reviews: listed,
       cursor: i < keyed.length && last !== null ? cursorOf(last, order) : null,
       ...(counted === undefined ? {} : { total: counted }),
+      ...(partial ? { incomplete: true } : {}),
       ...withheld,
     };
   };
@@ -394,6 +421,16 @@ function list(
     return total === undefined ? {} : { total };
   };
   const out: Reviews.Listed[] = [];
+  // Theirs are counted as they were read: a count by the order would walk past others' entries.
+  const personTotal = (): { readonly total?: Reviews.Total } =>
+    person === null || narrow.count !== true || q.cursor !== null
+      ? {}
+      : {
+          total: totalOf({
+            n: person.keys.length,
+            cut: person.capped || partial,
+          }),
+        };
   if (person !== null) {
     let i = 0;
     while (out.length < q.limit && i < person.keys.length) {
@@ -405,7 +442,7 @@ function list(
       for (const r of rows) {
         i++;
         after = { key: r.updatedAt, repoId: r.repoId, number: r.number };
-        if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+        if (DirectoryOps.readerSees(r, granted)) out.push(listedFor(reader, r));
         if (out.length === q.limit) break;
       }
     }
@@ -416,8 +453,35 @@ function list(
         (i < person.keys.length || person.capped) && after !== null
           ? cursorOf(after, order)
           : null,
-      ...withTotal(),
-      ...(person.capped ? { incomplete: true } : {}),
+      ...(readable === null ? withTotal() : personTotal()),
+      ...(person.capped || partial ? { incomplete: true } : {}),
+      ...withheld,
+    };
+  }
+  if (readable !== null && order !== "waiting") {
+    const page = walkedReadable(context.sql, {
+      filters,
+      repos: readable.repos,
+      kinds,
+      closed,
+      order,
+      after,
+      limit: q.limit,
+      counting: narrow.count === true && q.cursor === null,
+    });
+    return {
+      reviews: ReviewsSql.reviewsByKeys(context.sql, {
+        self,
+        rank,
+        keys: page.keys,
+      }).map((r) => listedFor(reader, r)),
+      cursor: page.next === null ? null : cursorOf(page.next, order),
+      ...(page.matched === undefined
+        ? {}
+        : { total: totalOf({ n: page.matched, cut: page.cut || partial }) }),
+      ...(partial || (page.more && page.keys.length < q.limit)
+        ? { incomplete: true }
+        : {}),
       ...withheld,
     };
   }
@@ -452,7 +516,7 @@ function list(
         repoId: r.repoId,
         number: r.number,
       };
-      if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+      if (DirectoryOps.readerSees(r, granted)) out.push(listedFor(reader, r));
       if (out.length === q.limit) break;
     }
     if (end !== undefined && out.length < q.limit) after = end;
@@ -461,6 +525,7 @@ function list(
         reviews: out,
         cursor: null,
         ...withTotal(),
+        ...(partial ? { incomplete: true } : {}),
         ...withheld,
       };
   }
@@ -482,10 +547,154 @@ function list(
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
     ...total,
-    ...(short ? { incomplete: true as const } : {}),
+    ...(short || partial ? { incomplete: true as const } : {}),
     ...withheld,
   };
 }
+
+/** An entry as the reader's: a visitor's (no role) in a public repository their token leaves out. */
+function listedFor(
+  reader: Directory.Reader,
+  r: ReviewsSql.ReviewRow,
+): Reviews.Listed {
+  const granted = DirectoryOps.readerGrants(reader);
+  return entryOf(
+    granted === null || granted.includes(r.repoId)
+      ? reader
+      : { kind: "public" },
+    r,
+  );
+}
+
+/** The repositories a page takes entries from, for a reader who doesn't read every one here. */
+interface Readable {
+  readonly repos: readonly {
+    readonly repoId: number;
+    readonly isPublic: boolean;
+  }[];
+  /** They read more than MAX_READABLE. */
+  readonly more: boolean;
+}
+
+/**
+ * What a page is held to, for a reader who doesn't read everything here: the repositories they read that
+ * have a kind of entry their token opens (the one, where `repoId` names it). Null for one who does.
+ * Which of the two it is rests on the reader alone.
+ */
+function readableFor(
+  context: Tenant.Context,
+  reader: Directory.Reader,
+  q: Reviews.Query,
+  rank: ReachSql.RankSql,
+  kinds: readonly Reviews.Entry["kind"][],
+  closed: readonly Reviews.Entry["kind"][],
+): Readable | null {
+  if (closed.length === 0 && DirectoryOps.readsAll(context, reader))
+    return null;
+  const granted = DirectoryOps.readerGrants(reader);
+  const archived = q.narrow?.archived ?? (q.repoId === null ? false : "any");
+  const repos = DirectorySql.selectReadable(context.sql, {
+    rank,
+    granted:
+      q.repoId === null
+        ? granted
+        : granted === null || granted.includes(q.repoId)
+          ? [q.repoId]
+          : [],
+    orPublic: q.repoId === null && q.narrow?.ownerId !== undefined,
+    archived: archived === "any" ? null : archived,
+    publicOnly: kinds.every((k) => closed.includes(k)),
+    limit: MAX_READABLE + 1,
+  });
+  return {
+    repos: repos.slice(0, MAX_READABLE),
+    more: repos.length > MAX_READABLE,
+  };
+}
+
+/**
+ * A page of the readable repositories' entries, walked in its order (ReviewsSql.walkReadable): at most
+ * MAX_SCAN of them, all of those on a page that counts.
+ */
+function walkedReadable(
+  sql: Tenant.Context["sql"],
+  q: {
+    readonly filters: ReviewsSql.ReviewFilters;
+    readonly repos: Readable["repos"];
+    readonly kinds: readonly Reviews.Entry["kind"][];
+    readonly closed: readonly Reviews.Entry["kind"][];
+    readonly order: Exclude<ReviewsSql.ReviewOrder, "waiting">;
+    readonly after: ReviewsSql.ReviewKeyset | null;
+    readonly limit: number;
+    readonly counting: boolean;
+  },
+): {
+  readonly keys: readonly ReviewsSql.ReviewUpdated[];
+  /** Whether anything matches, or may, past the page. */
+  readonly more: boolean;
+  /** Where the next page starts; null at the end. */
+  readonly next: ReviewsSql.ReviewKeyset | null;
+  /** How many matched among those walked, on a page that counts. */
+  readonly matched: number | undefined;
+  /** Whether the walk stopped before the end. */
+  readonly cut: boolean;
+} {
+  const asked = q.filters.kind === null ? q.kinds : [q.filters.kind];
+  const walk = ReviewsSql.walkReadable(sql, {
+    streams: q.repos.flatMap(({ repoId, isPublic }) =>
+      asked
+        .filter((k) => isPublic || !q.closed.includes(k))
+        .map((kind) => ({ repoId, kind })),
+    ),
+    order: q.order,
+    after: q.after,
+    updated: q.filters.narrow.updated,
+  });
+  const matched: ReviewsSql.ReviewWalked[] = [];
+  let last: ReviewsSql.ReviewWalked | undefined;
+  let walked = 0;
+  let cut = true;
+  while (walked < MAX_SCAN && (q.counting || matched.length <= q.limit)) {
+    const keys: ReviewsSql.ReviewWalked[] = [];
+    // What the page still lacks and one more, at least; a whole step where it's all counted.
+    const step = q.counting
+      ? STEP
+      : Math.min(STEP, q.limit + 1 - matched.length);
+    while (keys.length < Math.min(step, MAX_SCAN - walked)) {
+      const { value } = walk.next();
+      if (value === undefined) {
+        cut = false;
+        break;
+      }
+      keys.push(value);
+    }
+    walked += keys.length;
+    last = keys.at(-1) ?? last;
+    if (keys.length > 0)
+      matched.push(...ReviewsSql.matching(sql, q.filters, keys));
+    if (!cut) break;
+  }
+  // The last step may have ended just where the entries do.
+  if (cut && walked >= MAX_SCAN) cut = walk.next().value !== undefined;
+  const keys = matched.slice(0, q.limit);
+  const stop = matched.length > q.limit ? keys.at(-1) : cut ? last : undefined;
+  return {
+    keys,
+    more: stop !== undefined,
+    next: stop === undefined ? null : ReviewsSql.keysetIn(q.order, stop),
+    matched: q.counting ? matched.length : undefined,
+    cut,
+  };
+}
+
+/** A count cut short where it leaves out repositories (Readable's `more`). */
+const countedOf = (
+  c: { readonly n: number; readonly cut: boolean },
+  partial: boolean,
+): { readonly n: number; readonly cut: boolean } => ({
+  n: c.n,
+  cut: c.cut || partial,
+});
 
 /** A count as the answer's total: past MAX_COUNT, or a walk cut short, capped. */
 const totalOf = ({ n, cut }: { n: number; cut: boolean }): Reviews.Total =>

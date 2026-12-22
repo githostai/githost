@@ -2,8 +2,8 @@
 /**
  * Where a key may go, as fields: the address, how the key goes in a request (folded: most services take
  * `Authorization: Bearer`), and which requests. Used to save a key and to change where one may go.
- * Nothing here takes or shows a key. The slot goes between the address and the requests: who gets the key, on
- * the form that saves one, since that's what whoever has a key can answer.
+ * Nothing here takes or shows a key. The requests come straight after the address, which "there" means. The slot
+ * comes last: who gets the key, on the form that saves one.
  *
  * For a service githost knows, naming its address fills in the requests its usual program makes and how it
  * sends the key, to read and change; without JavaScript they're typed.
@@ -62,7 +62,6 @@ const sentAs =
     </div>
   </fieldset>
 </details>
-<slot />
 <fieldset class="key-choice">
   <legend>What may it be used for there?</legend>
   <label class="key-opt"><input type="radio" name="use" value="named" checked={typed.any === false} required /><span><b>Only these requests</b><span>One on a line. githost stops any other request that uses this key, and says why.</span></span></label>
@@ -74,12 +73,20 @@ const sentAs =
   </div>
   <label class="key-opt"><input type="radio" name="use" value="any" checked={typed.any === true} required /><span><b>Any request</b><span>Whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself. First make a key at the service that can do only what's needed.</span></span></label>
 </fieldset>
+<slot />
 <script>
   // Naming a service githost knows fills in what its usual program asks for. Only while nobody has typed there.
   for (const box of document.querySelectorAll<HTMLTextAreaElement>("textarea[data-known]")) {
     const host = box.form?.querySelector<HTMLInputElement>("input[name=hosts]");
     const said = box.form?.querySelector<HTMLElement>("[data-known-said]");
     const known: Record<string, [service: string, allows: string, lines: string, how: string, sentAs: string]> = JSON.parse(box.dataset["known"] ?? "{}");
+    // Said here, before it's sent: a form that comes back has lost the key.
+    const ask = () => {
+      const named = box.form?.querySelector<HTMLInputElement>("input[name=use][value=named]")?.checked === true;
+      box.setCustomValidity(named && box.value.trim() === "" ? "Say at least one request, such as GET /v1/deliveries/**, or choose Any request." : "");
+    };
+    ask();
+    box.form?.addEventListener("input", ask);
     let filled = box.value === "" ? "" : undefined;
     host?.addEventListener("change", () => {
       if (box.value !== filled || said === null || said === undefined) return;
@@ -89,6 +96,7 @@ const sentAs =
       if (found === undefined && filled === "") return;
       filled = found?.[2] ?? "";
       box.value = filled;
+      ask();
       const how = box.form?.querySelector<HTMLInputElement>(`input[name=how][value=${found?.[3] ?? "bearer"}]`);
       if (how !== null && how !== undefined) how.checked = true;
       // The one that isn't a bearer token or a Basic sign-in goes bare in Authorization (crates.io).

@@ -435,16 +435,7 @@ interface LastRan {
   readonly onGithost: boolean | null;
 }
 
-/**
- * LastRan as one object sends it to another. The release before (49) reads `place` alone, with "codespace" for
- * githost's container, and works it out where that's null. It goes once none of that release can be running.
- */
-const sentRan = (
-  runner: string,
-  onGithost: boolean | null,
-): LastRan & { readonly place: null } => ({ runner, onGithost, place: null });
-
-/** LastRan as an object sent it, of this release or the one before; undefined for neither. */
+/** LastRan as another object sent it; undefined for anything else. */
 function ranFrom(value: unknown): LastRan | undefined {
   if (typeof value !== "object" || value === null || !("runner" in value))
     return undefined;
@@ -452,9 +443,6 @@ function ranFrom(value: unknown): LastRan | undefined {
   if (typeof runner !== "string") return undefined;
   if ("onGithost" in value && typeof value.onGithost === "boolean")
     return { runner, onGithost: value.onGithost };
-  const place = "place" in value ? value.place : null;
-  if (place === "codespace") return { runner, onGithost: true };
-  if (place === "computer") return { runner, onGithost: false };
   return { runner, onGithost: null };
 }
 
@@ -502,6 +490,13 @@ type RunnerPick =
       readonly waits?: InCodespaces.Waits | "stopped";
       /** It runs in its person's codespaces, and this one isn't up: the start wakes it. */
       readonly wakes?: boolean;
+      /** A codespace whose machine isn't up, whatever else a start there waits for. */
+      readonly asleep?: true;
+      /** A codespace's address, and whether Claude is signed in there as it last said; null: it hasn't said. */
+      readonly codespace?: {
+        readonly name: string;
+        readonly signedIn: boolean | null;
+      };
       /**
        * The codespace its conversation is in (`resumes`), by the name its person gave it, when they had stopped
        * it as this start came: one that names another place leaves it (githost/program#474).
@@ -696,7 +691,6 @@ export {
   fromRunnerRow as fromRow,
   pickedOf,
   ranFrom,
-  sentRan,
   isRunnerKind as isKind,
   isOnline,
   viewOfRunner as viewOf,

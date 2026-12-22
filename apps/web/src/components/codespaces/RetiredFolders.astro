@@ -57,7 +57,7 @@ const askAt = (f: AgentFolder) => `${here}?${new URLSearchParams({ folder: f.age
       )}
       <div class="set-sheet">
         <div class="set-row">
-          <div class="set-row-main"><p class="set-row-d">What each left on this disk stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that.` : `${c.displayName} is starting.`}</>}</p></div>
+          <div class="set-row-main"><p class="set-row-d">What each left here stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that.` : `${c.displayName} is starting.`}</>}</p></div>
           {!up && still && c.locked === null && <form method="post" action={here}><Button type="submit" name="action" value="start">Start {c.displayName}</Button></form>}
         </div>
         <ul class="set-rows" aria-labelledby="rf-h">

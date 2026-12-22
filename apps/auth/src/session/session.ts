@@ -177,7 +177,7 @@ interface SessionModCause {
   readonly picker?: { readonly accountId: number; readonly login: string };
 }
 
-/** What a mod's start was answered, kept by its key: the session started, or why not. */
+/** What a mod's start was answered, kept by its key: the session started, why not, or both, when it had that one already. */
 interface SessionModStart {
   readonly key: string;
   readonly session: string | null;
@@ -498,9 +498,13 @@ type SessionShort = "offline" | "full" | CannotStart;
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
  * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
- * codespace, to let this one go on.
+ * codespace, to let this one go on. Or for a limit for the month on their cloud machines, which keeps it asleep.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
+type SessionStartWaits =
+  | SessionShort
+  | InCodespaces.Waits
+  | "limit"
+  | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -533,6 +537,15 @@ interface SessionOn {
   readonly kind: "computer" | "codespace" | "githost";
   /** Null for githost's container, and for a codespace to anyone but its person. */
   readonly name: string | null;
+  /**
+   * The codespace, to its person alone: its address, whether it's asleep, and whether Claude is signed in there as it
+   * last said (null: it hasn't said). A sign-in can end while it's asleep, so only one that's up is sure.
+   */
+  readonly codespace?: {
+    readonly name: string;
+    readonly asleep: boolean;
+    readonly signedIn: boolean | null;
+  };
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
@@ -987,6 +1000,16 @@ interface UsageTurnTokens {
   readonly cacheCreation1h: number;
 }
 
+/** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
+interface UsageCallTokens extends UsageTurnTokens {
+  /** Answered in fast mode. */
+  readonly fast: boolean;
+  /** Run in the US alone. */
+  readonly us: boolean;
+  /** Web searches Claude made for it. */
+  readonly searches: number;
+}
+
 /** One turn as the plugin reports it. */
 interface UsageTurn {
   /** The plugin's id for the turn: a retry reuses it. */
@@ -1092,6 +1115,8 @@ type TranscriptCheck =
       readonly earlier?: boolean | undefined;
       /** The pictures its agent looks at there may go too (githost/githost#764). */
       readonly pictures?: boolean | undefined;
+      /** What its subagents do there may go too (githost/githost#612). */
+      readonly subagents?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }
@@ -1149,6 +1174,27 @@ type ChangesTaken =
 type PictureTaken =
   | { readonly kept: true }
   | { readonly refused: TranscriptRefusal | "not-a-picture" };
+
+/** How a subagent ended: with its answer, or because its session ended first. */
+type SubagentState = "finished" | "cut-off";
+
+/** PUT /transcripts/:session/subagents/:call's answer. `full`: its session has as many as githost keeps. */
+type SubagentTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "full" };
+
+/** The header that says, of what a subagent did, how it ended. */
+const SUBAGENT_STATE = "x-githost-subagent-state";
+/** Its 404's type where it may still come: the subagent hasn't finished. */
+const SUBAGENT_NOT_YET = "subagent-not-yet";
+/**
+ * Its 404's type where it stays on a person's computer, as their yes doesn't cover subagents: told apart for
+ * the person whose yes it is, who can change it.
+ */
+const SUBAGENT_NOT_CHOSEN = "subagent-not-chosen";
+const SUBAGENT_YOURS = "subagent-yours-to-choose";
+/** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
+const SUBAGENT_NOT_KEPT = "no-subagent";
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -1644,12 +1690,14 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
- * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on. Or it's
+ * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
+ * their cloud machines that keeps it asleep (githost#163). Or it's
  * full, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
+  | "limit"
   | "offline"
   | "stopped"
   | "full"
@@ -1658,6 +1706,7 @@ type MachineAskReason =
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
+  "limit",
   "offline",
   "stopped",
   "full",
@@ -1968,6 +2017,7 @@ export type {
   UsageTokens as Tokens,
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
+  UsageCallTokens as CallTokens,
   UsageTurnTokens as TurnTokens,
   UsageDay as Day,
   UsageDays as Days,
@@ -1982,6 +2032,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SubagentState,
+  SubagentTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,
@@ -2004,6 +2056,11 @@ export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
   NO_SESSION,
+  SUBAGENT_STATE,
+  SUBAGENT_NOT_KEPT,
+  SUBAGENT_NOT_YET,
+  SUBAGENT_NOT_CHOSEN,
+  SUBAGENT_YOURS,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

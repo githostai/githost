@@ -328,6 +328,19 @@ function whitespace(p: Params): { ignoreWhitespace?: true } {
   return optBool(p, "ignoreWhitespace") ? { ignoreWhitespace: true } : {};
 }
 
+/** The longest a read waits for highlighting (`hlWait`), in ms. */
+const HL_WAIT_MAX = 5_000;
+
+/** `hl` for a diff the engine builds, and with it `hlWait`, sent only when it's given. */
+function highlighting(p: Params): { hl: boolean; hlWait?: number } {
+  const hl = optBool(p, "hl");
+  const wait = p.hlWait;
+  if (!hl || wait === undefined || wait === null) return { hl };
+  if (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0)
+    return fail(400, "hlWait must be a number of milliseconds");
+  return { hl, hlWait: Math.min(wait, HL_WAIT_MAX) };
+}
+
 /** An integer parameter in 0..max; absent and 0 both mean `def`. */
 function intParam(p: Params, k: string, def: number, max: number): number {
   const v = p[k];
@@ -584,12 +597,19 @@ async function engine<T>(
   // found one unreachable, or before a pack holding it was listed, is never the one given after.
   params = checked(call, params);
   const began = Date.now();
-  const fresh = async (asked: Engine.Params): Promise<Engine.Answer<T>> =>
-    context.ports.engine.code<T>(
+  let engineMs = 0;
+  const fresh = async (asked: Engine.Params): Promise<Engine.Answer<T>> => {
+    const at = Date.now();
+    const said = await context.ports.engine.code<T>(
       await codeGrant(context, call.forId, "code", call.pull, oidsIn(asked)),
       action,
       asked,
     );
+    engineMs = Date.now() - at;
+    return said;
+  };
+  // How long to wait changes when an answer comes, not what a whole one says: it's no part of its key.
+  const { hlWait: _wait, ...keyed } = params;
   const answer =
     (await fromFront<T>(call, action, params, fresh)) ??
     // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
@@ -601,13 +621,13 @@ async function engine<T>(
         epoch: PacksSql.selectCacheEpoch(context.sql),
       },
       action,
-      params,
+      keyed,
       () => fresh(params),
     ));
   const took = Date.now() - began;
   if (took > SLOW_MS)
     console.info(
-      `code: r${String(context.entity.repoId)} ${action} took ${String(took)} ms, ${String(PacksSql.select(context.sql).length)} packs listed`,
+      `code: r${String(context.entity.repoId)} ${action} took ${String(took)} ms, ${String(engineMs)} of it the engine's, ${String(PacksSql.select(context.sql).length)} packs listed`,
     );
   if (answer.ok) return answer.value;
   throw new EngineFail(answer.status, {
@@ -1078,7 +1098,7 @@ async function commit(asked: CodeCall, p: Params): Answer<"commit"> {
   const c = await engine<
     Omit<CodeActions["commit"]["answer"], "pushedBy" | "provenance"> &
       CodeEngineCommit
-  >(call, "commit", { oid, hl: optBool(p, "hl"), ...whitespace(p) });
+  >(call, "commit", { oid, ...highlighting(p), ...whitespace(p) });
   const [joined] = joinCommits(call, [c]);
   return joined === undefined
     ? fail(404, "unknown commit")
@@ -1267,7 +1287,7 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
     page: intParam(p, "page", 1, 1_000_000),
     perPage: intParam(p, "perPage", 250, 250),
     // hl: files[] carry per-line highlighting tokens (docs/api/repositories.md, "Compare").
-    hl: optBool(p, "hl"),
+    ...highlighting(p),
     ...(files !== undefined && files !== null
       ? { files: optBool(p, "files") }
       : {}),
@@ -1309,7 +1329,7 @@ async function diff(call: CodeCall, p: Params): Answer<"diff"> {
       page: keep === 0 ? 1 : page,
       perPage: keep === 0 ? 0 : perPage,
       stats: optBool(p, "stats"),
-      hl: optBool(p, "hl"),
+      ...highlighting(p),
       ...whitespace(p),
     });
     return {
@@ -1332,7 +1352,7 @@ async function diff(call: CodeCall, p: Params): Answer<"diff"> {
     // 0 is meaningful here: no files, only the sums (`stats`), as a commit page asks.
     perPage: p.perPage === 0 ? 0 : intParam(p, "perPage", 100, 100),
     stats: optBool(p, "stats"),
-    hl: optBool(p, "hl"),
+    ...highlighting(p),
     ...whitespace(p),
   });
 }

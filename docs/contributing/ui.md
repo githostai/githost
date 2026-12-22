@@ -223,7 +223,12 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
 
-A form's post is never cut short, because what it asked for may have been done.
+A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
+often it's sent:** a comment, a review and a new issue carry an id of their own (`<SendId />` in the form, `sendIdOf(form)` to the
+write, `sendOnce` around it), and the Repo posts one id once. When nothing answers one of those, its sender reads that nobody can
+tell yet whether it was posted, and the page sends it again by itself (`pages/-/unsure.astro`, `lib/sent.ts`). They can also stop
+it: the Repo says what the id posted, or that it posted nothing and never will (`pages/-/sent.astro`). A new form that posts something
+people would mind seeing twice should carry one too. A comment held for a pending review doesn't yet: the Repo takes no id for it.
 
 ### Saves
 
@@ -264,9 +269,14 @@ have to reload to learn what became of it, or meet a page still saying what was 
   what was read. Don't tell anybody to reload for that.
 - **Where the page can't tell that anything is on its way,** such as a run that isn't listed until it's queued, the redirect
   carries `pressed()` and the page follows for two minutes at most, or until it's there (`lib/press.ts`).
-- **Each ask is one of its reader's pages for the hour,** so `on` is for what ends. A page that only might change isn't moving.
+- **`on` is for what ends, or for a page somebody decides from.** An open pull request follows for as long as it's open, since
+  agents push to it while a reviewer reads. A signed-in reader's open pages have 20,000 asks an hour of their own, and a quiet
+  one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
+- **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
+  after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
-  pushes, the page stops there and `data-live-gone` says why. The box then reads as past (`data-live-past`) with its buttons
+  pushes, the page stops there and `data-live-gone` says why. A form further down says it again beside its button, in a line
+  that's hidden until then (`data-live-gone-too`), with a link to what came since (`data-live-from`) and Reload. The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
 
 ### Fields most people leave alone

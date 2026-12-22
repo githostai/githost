@@ -401,6 +401,8 @@ interface Thread {
    * gave it, or it was withdrawn or closed. Absent on every other thread.
    */
   readonly waits?: true | undefined;
+  /** What it still asks of them, read or not (slots/asks.ts); absent where it asks nothing. */
+  readonly asks?: AskKind | undefined;
 }
 
 interface ThreadsQuery {
@@ -987,10 +989,12 @@ interface ReadyAsk {
   /** Whose act asked it: who asked for the review, invited them, asked for changes. Null where it isn't known. */
   readonly by: number | null;
   /**
-   * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
-   * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
+   * What was written there that @mentions someone, unheard by the owner or a question they haven't answered,
+   * newest first: who wrote it and the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
    */
   readonly mentions: readonly ReadyMention[];
+  /** Read already, and still waiting on them. */
+  readonly read: boolean;
 }
 
 interface ReadyMention {

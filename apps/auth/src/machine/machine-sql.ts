@@ -10,6 +10,7 @@ import migration0006 from "../../migrations/session-machines/0006-live.sql";
 import migration0007 from "../../migrations/session-machines/0007-mark.sql";
 import migration0008 from "../../migrations/session-machines/0008-old-plugin.sql";
 import migration0009 from "../../migrations/session-machines/0009-pictures.sql";
+import migration0010 from "../../migrations/session-machines/0010-subagents.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -56,24 +57,37 @@ const machineMigrations: readonly Migration[] = [
     name: "pictures",
     sql: migration0009,
   },
+  {
+    aspect: "session-machines",
+    version: 10,
+    name: "subagents",
+    sql: migration0010,
+  },
 ];
 
 const COLUMNS =
-  "machineId, name, answer, earlier, pictures, askedAt, answeredAt";
+  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt";
 
-/** A MachineAnswer row as SQL has it: `earlier` and `pictures` are 0 or 1. */
-type MachineRow = Omit<Machine.Val, "earlier" | "pictures"> & {
+/** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1. */
+type MachineRow = Omit<Machine.Val, "earlier" | "pictures" | "subagents"> & {
   earlier: number;
   pictures: number;
+  subagents: number;
 };
 
 /** A mark no yes has had: made by SQLite, in the statement that keeps the answer. */
 const NEW_MARK = "lower(hex(randomblob(12)))";
 
-const machineOf = ({ earlier, pictures, ...row }: MachineRow): Machine.Val => ({
+const machineOf = ({
+  earlier,
+  pictures,
+  subagents,
+  ...row
+}: MachineRow): Machine.Val => ({
   ...row,
   earlier: earlier === 1,
   pictures: pictures === 1,
+  subagents: subagents === 1,
 });
 
 function selectMachine(
@@ -173,6 +187,7 @@ function ensureMachine(
       answer: "unasked",
       earlier: false,
       pictures: false,
+      subagents: false,
       askedAt: now,
       answeredAt: null,
     },
@@ -199,10 +214,10 @@ function selectMark(
 }
 
 /**
- * The person's answer, and with `githost` whether earlier conversations and pictures go too (only
- * then). A yes after any other answer has a new mark, and so has one that takes pictures back: turned on
- * again, they'd otherwise seem agreed to all along. One that only changes `earlier`, or adds pictures, is
- * the same yes. False when no such machine is kept, or it already said that.
+ * The person's answer, and with `githost` whether earlier conversations, pictures and subagents' work go
+ * too (only then). A yes after any other answer has a new mark, and so has one that takes pictures or
+ * subagents back: turned on again, they'd otherwise seem agreed to all along. One that only changes
+ * `earlier`, or adds either, is the same yes. False when no such machine is kept, or it already said that.
  */
 function setAnswer(
   sql: SqlStorage,
@@ -211,29 +226,34 @@ function setAnswer(
   answer: "githost" | "machine",
   earlier: boolean,
   pictures: boolean,
+  subagents: boolean,
   now: number,
 ): boolean {
   const early = answer === "githost" && earlier ? 1 : 0;
   const seen = answer === "githost" && pictures ? 1 : 0;
+  const helped = answer === "githost" && subagents ? 1 : 0;
   return (
     sql
       .exec(
         // The right-hand sides read the row as it was: `answer` there is the answer before this one.
-        "UPDATE MachineAnswer SET mark = CASE WHEN ? = 'githost' AND (answer <> 'githost' OR pictures > ?) THEN " +
+        "UPDATE MachineAnswer SET mark = CASE WHEN ? = 'githost' AND (answer <> 'githost' OR pictures > ? OR subagents > ?) THEN " +
           NEW_MARK +
-          " ELSE mark END, answer = ?, earlier = ?, pictures = ?, answeredAt = ? " +
-          "WHERE accountId = ? AND machineId = ? AND (answer <> ? OR earlier <> ? OR pictures <> ?) RETURNING machineId",
+          " ELSE mark END, answer = ?, earlier = ?, pictures = ?, subagents = ?, answeredAt = ? " +
+          "WHERE accountId = ? AND machineId = ? AND (answer <> ? OR earlier <> ? OR pictures <> ? OR subagents <> ?) RETURNING machineId",
         answer,
         seen,
+        helped,
         answer,
         early,
         seen,
+        helped,
         now,
         accountId,
         machineId,
         answer,
         early,
         seen,
+        helped,
       )
       .toArray().length > 0
   );
@@ -259,18 +279,37 @@ function upsertSessionMachine(
   sql: SqlStorage,
   accountId: number,
   row: Machine.Session,
+  subagents: boolean,
 ): void {
   sql.exec(
-    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId) " +
-      "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
-      "transcripts = excluded.transcripts WHERE transcripts <> excluded.transcripts",
+    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId, subagents) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
+      "transcripts = excluded.transcripts, subagents = excluded.subagents " +
+      "WHERE transcripts <> excluded.transcripts OR subagents <> excluded.subagents",
     accountId,
     row.session,
     row.machineId,
     row.name,
     row.transcripts,
     row.askedId,
+    subagents ? 1 : 0,
   );
+}
+
+/** Whether their answer covered subagents when the session last asked; undefined where it ran on no such machine. */
+function selectSubagentsGo(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+): boolean | undefined {
+  const row = sql
+    .exec<{ subagents: number }>(
+      "SELECT subagents FROM SessionMachine WHERE accountId = ? AND session = ?",
+      accountId,
+      session,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : row.subagents === 1;
 }
 
 /** Whether the plugin on the session's computer was too old for githost when it last sent something. */
@@ -356,15 +395,19 @@ function setMachineAnswer(
   machineId: string,
   askedId: number,
   transcripts: Machine.Answer,
+  subagents: boolean,
 ): void {
+  const helped = subagents ? 1 : 0;
   sql.exec(
-    "UPDATE SessionMachine SET transcripts = ? " +
-      "WHERE accountId = ? AND machineId = ? AND askedId = ? AND transcripts <> ?",
+    "UPDATE SessionMachine SET transcripts = ?, subagents = ? " +
+      "WHERE accountId = ? AND machineId = ? AND askedId = ? AND (transcripts <> ? OR subagents <> ?)",
     transcripts,
+    helped,
     accountId,
     machineId,
     askedId,
     transcripts,
+    helped,
   );
 }
 
@@ -373,7 +416,8 @@ interface Chosen {
   readonly answer: "githost" | "machine" | null;
   readonly earlier: boolean;
   readonly pictures: boolean;
-  /** New with each change of the answer, taking it or its pictures back included. */
+  readonly subagents: boolean;
+  /** New with each change of the answer, taking back it, its pictures or its subagents included. */
   readonly mark: string;
 }
 
@@ -389,9 +433,10 @@ function selectChoice(
       answer: "githost" | "machine" | null;
       earlier: number;
       pictures: number;
+      subagents: number;
       mark: string;
     }>(
-      "SELECT answer, earlier, pictures, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      "SELECT answer, earlier, pictures, subagents, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
       accountId,
       machineId,
       askedId,
@@ -403,6 +448,7 @@ function selectChoice(
         answer: row.answer,
         earlier: row.earlier === 1,
         pictures: row.pictures === 1,
+        subagents: row.subagents === 1,
         mark: row.mark,
       };
 }
@@ -419,11 +465,12 @@ function setChoice(
   answer: "githost" | "machine" | null,
   earlier: boolean,
   pictures: boolean,
+  subagents: boolean,
   now: number,
 ): void {
   if (answer === null)
     sql.exec(
-      "UPDATE MachineChoice SET answer = NULL, earlier = 0, pictures = 0, mark = " +
+      "UPDATE MachineChoice SET answer = NULL, earlier = 0, pictures = 0, subagents = 0, mark = " +
         NEW_MARK +
         ", at = ? WHERE accountId = ? AND machineId = ? AND askedId = ? AND answer IS NOT NULL",
       now,
@@ -433,18 +480,19 @@ function setChoice(
     );
   else
     sql.exec(
-      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, pictures, mark, at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, " +
+      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, pictures, subagents, mark, at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, " +
         NEW_MARK +
         ", ?) ON CONFLICT (accountId, machineId, askedId) DO UPDATE SET " +
-        "mark = CASE WHEN answer IS excluded.answer AND pictures <= excluded.pictures THEN mark ELSE excluded.mark END, " +
-        "answer = excluded.answer, earlier = excluded.earlier, pictures = excluded.pictures, at = excluded.at",
+        "mark = CASE WHEN answer IS excluded.answer AND pictures <= excluded.pictures AND subagents <= excluded.subagents THEN mark ELSE excluded.mark END, " +
+        "answer = excluded.answer, earlier = excluded.earlier, pictures = excluded.pictures, subagents = excluded.subagents, at = excluded.at",
       accountId,
       machineId,
       askedId,
       answer,
       answer === "githost" && earlier ? 1 : 0,
       answer === "githost" && pictures ? 1 : 0,
+      answer === "githost" && subagents ? 1 : 0,
       now,
     );
 }
@@ -462,13 +510,14 @@ function selectChoices(
   // Bare columns beside max() are SQLite's, taken from the row with the max: the latest session's.
   return sql
     .exec<
-      Omit<Machine.Choice, "earlier" | "pictures"> & {
+      Omit<Machine.Choice, "earlier" | "pictures" | "subagents"> & {
         earlier: number | null;
         pictures: number | null;
+        subagents: number | null;
         latest: number;
       }
     >(
-      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, c.earlier, c.pictures, max(m.rowid) AS latest " +
+      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, c.earlier, c.pictures, c.subagents, max(m.rowid) AS latest " +
         "FROM SessionMachine m LEFT JOIN MachineChoice c ON c.accountId = m.accountId " +
         "AND c.machineId = m.machineId AND c.askedId = m.askedId " +
         "WHERE m.accountId = ? AND m.askedId = ? GROUP BY m.machineId ORDER BY m.name",
@@ -476,14 +525,25 @@ function selectChoices(
       askedId,
     )
     .toArray()
-    .map(({ machineId, name, transcripts, choice, earlier, pictures }) => ({
-      machineId,
-      name,
-      transcripts,
-      choice,
-      earlier: earlier === 1,
-      pictures: pictures === 1,
-    }));
+    .map(
+      ({
+        machineId,
+        name,
+        transcripts,
+        choice,
+        earlier,
+        pictures,
+        subagents,
+      }) => ({
+        machineId,
+        name,
+        transcripts,
+        choice,
+        earlier: earlier === 1,
+        pictures: pictures === 1,
+        subagents: subagents === 1,
+      }),
+    );
 }
 
 /** The machine rows of sessions moved to the past, which keep whose computer it was themselves. */
@@ -515,6 +575,7 @@ export {
   selectMachine,
   selectMark,
   selectSessionMachine,
+  selectSubagentsGo,
   setAnswer,
   setMachineAnswer,
   setPluginOld,

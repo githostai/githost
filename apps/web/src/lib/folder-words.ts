@@ -78,15 +78,16 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
       foundWork(left) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
     );
   }
-  for (const c of saved)
-    lines.push(
-      `What it hadn't pushed to ${c.repository ?? c.path} is saved there, on ${(c.saved ?? "").replace(/^refs\/heads\//, "")}.`,
-    );
   const loose =
     f.loose === null
       ? "githost couldn't look for files outside its repositories."
       : looseLine(f.loose);
   if (loose !== null) lines.push(loose);
+  // Last: the warning mark stands beside the first line, and this is work that's safe.
+  for (const c of saved)
+    lines.push(
+      `What it hadn't pushed to ${c.repository ?? c.path} is saved there, on ${(c.saved ?? "").replace(/^refs\/heads\//, "")}.`,
+    );
   return lines.length > 0 ? lines : [NOTHING_FOUND];
 }
 

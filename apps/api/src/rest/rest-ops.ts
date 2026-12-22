@@ -147,7 +147,7 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
     { kind: "anonymous" },
     anonymousRate(ok, now, NOW_LIMIT),
   );
-  callers.set(request, {
+  keepCaller(request, {
     seal: undefined,
     principal: undefined,
     rid: request.headers.get("cf-ray") ?? crypto.randomUUID(),
@@ -168,10 +168,28 @@ async function depsKnown(call: RestCall): Promise<Deps | undefined> {
   return caller === undefined ? undefined : await depsFor(call, caller);
 }
 
+/** The caller this request was already found to be, if any route asked. */
+const callerKnown = (request: Request): RestCaller | undefined =>
+  callers.get(request);
+
+/** Those waiting to hear who a request's caller is. */
+const awaited = new WeakMap<Request, (caller: RestCaller) => void>();
+
+/** The caller, once a route has found and charged them. Never, where none asks. Ask before the route runs. */
+const callerSoon = (request: Request): Promise<RestCaller> =>
+  new Promise((resolve) => {
+    awaited.set(request, resolve);
+  });
+
+function keepCaller(request: Request, caller: RestCaller): void {
+  callers.set(request, caller);
+  awaited.get(request)?.(caller);
+}
+
 /** The caller (resolveCaller), kept for depsKnown. */
 async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
   const caller = await resolveCaller(call, asked);
-  callers.set(call.request, caller);
+  keepCaller(call.request, caller);
   return caller;
 }
 
@@ -785,6 +803,8 @@ export {
   READ_METER,
   WRITE_METER,
   bodyOf,
+  callerKnown,
+  callerSoon,
   callerOf,
   strangerWatching,
   depsFor,

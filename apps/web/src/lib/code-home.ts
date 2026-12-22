@@ -25,6 +25,7 @@ import { onRepo, people, pullIds, pullOf, type People } from "./repo/collab";
 import { forkOf, type ForkOf } from "./repo/forks";
 import type { FoundRepo } from "./repo/page";
 import { readRefs, type RefsCapped } from "./repo/read";
+import { throughOther, type PersonSource } from "./people";
 import { logEntryOf, logIds, readLog } from "./repo/ref-log";
 import type { Services } from "./services/request";
 
@@ -39,6 +40,8 @@ export interface Added {
   grants: Grant[];
   /** There are more than these. */
   more: boolean;
+  /** What lets the viewer in, when it isn't being added directly or owning it: a team, or being a member. */
+  through: PersonSource | undefined;
 }
 
 /** The side column's reads, as repo answers them, before the directory names their people. */
@@ -153,7 +156,11 @@ function addedOf(a: Tenant.Reach.PeopleAnswer, who: People): Added {
       x.at === y.at ? x.grant.name.localeCompare(y.grant.name) : x.at - y.at,
     )
     .map((x) => x.grant);
-  return { grants, more: a.next !== null };
+  return {
+    grants,
+    more: a.next !== null,
+    through: throughOther(a.you ?? []),
+  };
 }
 
 /** The side column as the pages draw it (RepoSide, RecentPushes, RepoPulls). */

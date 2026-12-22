@@ -1619,8 +1619,26 @@ async function pickRunner(
   if (body.leaves === true && stoppedIn === undefined)
     return { picked: false, why: "live" };
   const pick = await pickPlace(access, body, now);
-  return pick.picked && stoppedIn !== undefined ? { ...pick, stoppedIn } : pick;
+  if (!pick.picked) return pick;
+  const codespace =
+    pick.kind === "codespace"
+      ? CodespaceSql.selectById(sql, pick.id)
+      : undefined;
+  return {
+    ...pick,
+    ...(stoppedIn === undefined ? {} : { stoppedIn }),
+    ...(codespace === undefined
+      ? {}
+      : {
+          ...(isAsleep(codespace.state) ? { asleep: true } : {}),
+          codespace: { name: codespace.name, signedIn: codespace.signedIn },
+        }),
+  };
 }
+
+/** Whether a codespace isn't up, as its queue judges it (repo's MachineOps.isDown). */
+const isAsleep = (state: Codespace.Val["state"]): boolean =>
+  state === "Shutdown" || state === "Failed" || state === "Queued";
 
 /** Whether a computer picked can take a start now: it's on, has room, and says nothing stops every agent there. */
 const canTake = (

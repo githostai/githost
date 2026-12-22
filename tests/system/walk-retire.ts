@@ -1,7 +1,8 @@
 // A walk, not a test: an agent retired on githost's own machine leaves what it hadn't pushed on its `ended/`
 // branch (githost#780), however it was when it was retired: at work, asleep, or stopped as it slept, which starts
 // no machine and so saves nothing by itself. One stopped as it slept and then started on its person's computer leaves
-// it there too, as it goes on, and is retired after.
+// it there too, as it goes on, and is retired after. One that may only read the repository can't push it, and left a
+// file in none: its person downloads both from its page and deletes them, and nobody signed out has either.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-retire.ts
@@ -77,6 +78,7 @@ const field = (v: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((o, k) => Reflect.get(Object(o), k), v);
 
 let token = "";
+let cookie = "";
 async function call(
   method: string,
   path: string,
@@ -132,11 +134,121 @@ const inside = (id: string, command: string): string | undefined => {
   return r.status === 0 ? r.stdout.trim() : undefined;
 };
 
+/** One of the site's pages or downloads, as the person's browser asks for it, or signed out. */
+const web = (path: string, signedIn = true): Promise<Response> =>
+  fetch(BASE + path, {
+    redirect: "manual",
+    headers: signedIn ? { Cookie: cookie } : {},
+  });
+
+/** What `file` in `zip` holds. */
+function unzipped(zip: Buffer, file: string): string {
+  const at = join(scratch, "one.zip");
+  writeFileSync(at, zip);
+  return execFileSync("unzip", ["-p", at, file], { encoding: "utf8" });
+}
+
+/** An agent that may only read its repository, retired: its page's two downloads, had and then deleted. */
+async function refused(): Promise<void> {
+  const agent = `${PERSON}/reader`;
+  const sessions = `/users/${encodeURIComponent(agent)}/sessions`;
+  await rest("POST", "/user/agents", {
+    name: "reader",
+    repositories: [REPO],
+    role: "read",
+  });
+  const before = container();
+  await rest("POST", sessions, {
+    runner: "githost",
+    repos: [REPO],
+    message: "Read the notes",
+  });
+  const id = await until("reader: container", 300, () => {
+    const now = container();
+    return now === before ? undefined : now;
+  });
+  await until("reader: its files", 300, () =>
+    inside(
+      id,
+      "d=$(find /home/agent -type d -name .git -path '*notes/.git' | head -1) && [ -n \"$d\" ] && " + // paths-ok: the container's own home
+        `git -C "$d/.." rev-parse HEAD && echo 'from reader' > "$d/../unsaved.txt" && ` +
+        `echo 'KEY=1' > "$d/../.env" && echo '.env' > "$d/../.gitignore" && echo 'a plan' > "$d/../../plan.md"`,
+    ),
+  );
+  await until("reader: asleep", 300, async () =>
+    field(await rest("GET", sessions), "sessions", 0, "state") === "asleep"
+      ? true
+      : undefined,
+  );
+  await rest("POST", `/users/${encodeURIComponent(agent)}/retire`);
+  const page = await until("reader: its page's downloads", 300, async () => {
+    const html = await (await web(`/agents/${agent}`)).text();
+    return html.includes("couldn't save") || html.includes("couldn&#39;t save")
+      ? html
+      : undefined;
+  });
+  const links = [...page.matchAll(/href="([^"]*\/left\?of=[^"]*)"/g)].map((m) =>
+    String(m[1]).replaceAll("&amp;", "&"),
+  );
+  if (links.length !== 2)
+    throw new Error(`reader: ${String(links.length)} downloads, not 2`);
+  const zips: Buffer[] = [];
+  for (const link of links) {
+    if ((await web(link, false)).status === 200)
+      throw new Error(`reader: ${link} opens signed out`);
+    const res = await web(link);
+    if (res.status !== 200)
+      throw new Error(`reader: ${link}: ${String(res.status)}`);
+    console.log(
+      `reader: ${link}: ${String(res.headers.get("content-disposition"))}`,
+    );
+    zips.push(Buffer.from(await res.arrayBuffer()));
+  }
+  const names = zips.map((z) => {
+    const at = join(scratch, "one.zip");
+    writeFileSync(at, z);
+    return execFileSync("unzip", ["-Z1", at], { encoding: "utf8" });
+  });
+  console.log(`reader: ${JSON.stringify(names)}`);
+  const [site, files] = zips;
+  if (site === undefined || files === undefined)
+    throw new Error("reader: zips");
+  if (unzipped(site, "files/unsaved.txt").trim() !== "from reader")
+    throw new Error("reader: unsaved.txt isn't as it was");
+  if (names[0]?.includes("files/.env") === true)
+    throw new Error("reader: an ignored file is in the download");
+  const note = unzipped(site, "About these files.txt");
+  console.log("reader: the note\n" + note);
+  if (!note.includes(".env"))
+    throw new Error("reader: the note doesn't name .env");
+  if (names[1]?.includes("plan.md") !== true)
+    throw new Error("reader: plan.md isn't in the other download");
+  for (const link of links) {
+    const of = new URL(link, BASE).searchParams.get("of") ?? "";
+    const res = await fetch(`${BASE}/agents/${agent}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Cookie: cookie, Origin: BASE },
+      body: new URLSearchParams({ action: "delete-left", of }),
+    });
+    const to = String(res.headers.get("location"));
+    if (!to.includes("done="))
+      throw new Error(`reader: Delete: ${String(res.status)} ${to}`);
+    if ((await web(link)).status !== 404)
+      throw new Error(`reader: ${link} is there after Delete`);
+  }
+  const after = await (await web(`/agents/${agent}`)).text();
+  if (after.includes("/left?of="))
+    throw new Error("reader: its page still lists a download");
+  console.log("reader: both had, and deleted");
+}
+
 let failed = false;
 try {
   if (!ready) throw new Error("serve exited before ready");
   const claimed = await claimFirstAdminSession(BASE, code, PERSON);
   ({ token } = claimed);
+  cookie = "githost_session=" + claimed.session;
   await keepModelSecret(rest);
   await rest("POST", "/user/repos", {
     name: "notes",
@@ -251,6 +363,7 @@ try {
       `${how}: saved on ${ref}; ${String(field(await session(), "ended_why"))}`,
     );
   }
+  await refused();
   console.log("WALK OK");
 } catch (e) {
   failed = true;

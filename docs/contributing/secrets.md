@@ -12,11 +12,11 @@ Read this before you change anything that stores, hands over or looks for a cred
 
 ## The kinds
 
-| Kind                | Who gets it                                                  | Does the machine hold the value?                     |
-| ------------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
-| An Actions secret   | The jobs of a repository's or an organization's workflows    | Yes, as on GitHub                                    |
-| A Codespaces secret | Every machine it applies to, an agent's included             | Yes, unless it's _held back_, which is githost's own |
-| A saved key         | Whoever it's given to: an agent, the workflows or the mirror | Never                                                |
+| Kind                | Who gets it                                                                                           | Does the machine hold the value?                     |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| An Actions secret   | The jobs of a repository's or an organization's workflows                                             | Yes, as on GitHub                                    |
+| A Codespaces secret | Every machine it applies to, an agent's included                                                      | Yes, unless it's _held back_, which is githost's own |
+| A saved key         | Whoever it's given to: an agent, an organization's repository, a repository's workflows or its mirror | Never                                                |
 
 Saved keys and held-back secrets look alike, and merging them has come up more than once. A secret belongs to a level, so it reaches every agent working there and can't be given to just one, have an end date or serve a workflow. If you want to merge them, start from who uses each and what they'd do instead.
 
@@ -62,15 +62,19 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 - **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
 - **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
 - **A start's secrets don't hang on its goal** (`apps/api/src/runner/secrets-reach.ts`, githost#755). A person's own goes to an agent chosen for it that may write in any of its repositories. A repository's goes with the goal's, or with the only one the agent may write in. The agent's home says where to ask, and each repository decides, so a list a moment behind never gives one away. At most 8 repositories are asked for a person's secrets and 5 for the rest, and what's left out is named to the agent (`GITHOST_SECRETS_LEFT`, or `left` in a codespace).
+- **A saved key belongs to a repository, a person or an organization** (githost#757), each in a keys object of its own. An agent has the nearest of each name, chosen once as it starts (`start-keys.ts`), since choosing at each use would let a key saved later change what a running program sends. The keys come in the same answer as the start's secrets, so a start has both or is asked again, and what an agent can't have is named to it.
+- **The engine keeps where an agent works, and says it at each use.** An organization's key given to a repository is for work there, and the machine would say whatever got it the key. So the repository is settled by api as the agent starts and kept beside the stand-in (`KeySwap.StandIn`).
+- **In a person's codespace a key's id also names the session** (`r12.7@<session>`), so a use ends with it. Each use asks again that it's that agent's live session, and that the key is of the codespace's person or its repository's owner (`useKeyThere`): anyone else's setup could run beside their key.
+- **An agent passes a key on only below itself, and for no longer than it has it.** Taking it from one agent takes it from everyone it reached from there, unless they were given it another way.
 - **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
 - **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
 - **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
 
 Who may use a key is written beside the key and not in the agent's permissions, since whoever may give a key often isn't who decides what the agent may do. Each use checks both sides: that the key is still given to this agent, hasn't run out and allows the call, and that the agent isn't stopped or retired and that it and everyone above it can still reach the repository (`reach-keys-ops.ts`).
 
-**A key that an agent saved is that agent's to give,** and only to agents below it, never to the workflows or the mirror. Once it has retired, those above it and the people who administer the repository may give it instead. No agent can give a key that a person saved.
+**A key that an agent saved is that agent's to give,** and only to agents below it, never to the workflows or the mirror. Once it has retired, those above it and the people who administer the repository may give it instead. An agent given a key that a person saved may pass it on below itself, unless that person said not to.
 
-Each repository's keys have an object of their own, so that a deploy doesn't wait behind pushes and reviews. Many agents using one key all ask that object (githost/githost#419).
+Each repository's keys have an object of their own, and so do each person's and organization's, so that a deploy doesn't wait behind pushes and reviews. Many agents using one key all ask that object (githost/githost#419).
 
 ## The mirror
 
@@ -90,6 +94,8 @@ githost looks for its own tokens in everything a write would store, whether it's
 - **If ending it can't be queued, a push that was let through is refused after all.** Otherwise a working token would sit in a readable commit with nothing left to remember it.
 - **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
 - **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A line cut across two appends, as only one over 4 MiB is, is stored as spaces, so no part of a token ever is; one split there isn't found, and so isn't ended.
+- **A leak follows further than a revoke does** (`apps/auth/src/lineage`). A revoke ends what a token made directly. Someone holding a full-access token can also open a browser, link an account of their own and sign in with it, so nothing they make next names the token. Each Account keeps the whole line each thing came from, browsers included, written when the thing is made, and a leak ends everything with the leaked id in its line. A person who retires an old token hasn't been robbed, so a revoke leaves what they made since in their own browsers.
+- **Linked accounts are asked about at sign-in, not swept.** They're in D1, where nothing can be ended in the same transaction as the token. One with a leak in its line is refused while its person has a way in that isn't in question; otherwise it works, because locking a person out of their own account is the worse mistake. They unlink it or keep it, and keeping is written to the security log as an unlink and a link.
 
 Test a change with a live token: it should work before the write, and answer 401 after.
 

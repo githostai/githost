@@ -44,6 +44,11 @@ const RUNNER_CALLS: Door.Place["calls"] = [
     "PUT",
     /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/pictures\/[0-9a-f]{64}$/,
   ],
+  // What one of its subagents did, by the call that started it (githost#612).
+  [
+    "PUT",
+    /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/subagents\/[A-Za-z0-9_-]{1,128}$/,
+  ],
 ];
 /**
  * A codespace's as well: what it's opened on and its devcontainer.json as it is now, for its setup, and what its
@@ -91,6 +96,13 @@ const CLAUDE_HEADERS = [
 /** A saved object's name: one segment, so nothing in it climbs out of the prefix. */
 const DISK_NAME = /^\/disk\/([A-Za-z0-9][A-Za-z0-9._-]{0,199})$/;
 
+/**
+ * A download of what a retired agent's machine couldn't save (crates/githostd/src/kept_zip.rs), on its way in pieces
+ * that become one object: the object, then nothing, an upload, or an upload's piece or its end.
+ */
+const DISK_UPLOAD =
+  /^\/disk\/(left-[a-z0-9]{1,20}\.zip)\/uploads(?:\/([^/]{1,1024})(?:\/([1-9][0-9]{0,3}|complete))?)?$/;
+
 interface AgentEgress {
   readonly of: AgentGithost.Of;
   /**
@@ -134,7 +146,9 @@ interface CodespaceEgress {
   }>;
   /** Put it to sleep, without waiting for its disk to be saved (ContainerDomain's kept). */
   readonly sleep: () => Promise<void>;
-  /** Stand-ins for the held-back secrets of a session there, by name (ContainerDomain's hold). */
+  /** Hosts no saved key goes to (AgentKeys.answeredElsewhere). */
+  readonly elsewhere: ReadonlySet<string>;
+  /** Stand-ins for the saved keys and held-back secrets of a session there, by name (ContainerDomain's hold). */
   readonly hold: (
     session: string,
     held: readonly AgentKeys.HeldKey[],
@@ -162,6 +176,7 @@ async function agentSecrets(
       egress.of,
       session,
       egress.githost.keys.open,
+      egress.elsewhere,
       (held) => egress.hold(session, held),
     ),
     { headers: { "cache-control": "no-store" } },
@@ -386,6 +401,10 @@ interface Message {
         readonly model: string;
         /** The most output tokens it may be answered with. */
         readonly maxTokens: number;
+        /** In fast mode, at its higher price. */
+        readonly fast: boolean;
+        /** In the US alone, at its higher price. */
+        readonly us: boolean;
       }
     | undefined;
 }
@@ -425,7 +444,12 @@ async function messageOf(request: Request): Promise<Message | "too large"> {
       typeof maxTokens === "number" &&
       Number.isSafeInteger(maxTokens) &&
       maxTokens > 0
-        ? { model, maxTokens }
+        ? {
+            model,
+            maxTokens,
+            fast: Reflect.get(Object(json), "speed") === "fast",
+            us: Reflect.get(Object(json), "inference_geo") === "us",
+          }
         : undefined,
   };
 }
@@ -464,7 +488,11 @@ function counted(
 ): Response {
   if (answer.body === null) return answer;
   const type = answer.headers.get("content-type") ?? "";
-  const { body, used, ended } = ClaudeUsage.reading(answer.body, type);
+  const { body, used, ended } = ClaudeUsage.reading(
+    answer.body,
+    type,
+    message.asks,
+  );
   egress.afterwards(
     Promise.all([used, ended]).then(async ([read, whole]) => {
       const usage = owed(
@@ -520,6 +548,9 @@ function owed(
     cacheCreation: 0,
     cacheRead: 0,
     cacheCreation1h: 0,
+    fast: asks.fast,
+    us: asks.us,
+    searches: 0,
   };
 }
 
@@ -655,6 +686,82 @@ async function disk(
   }
 }
 
+/**
+ * One step of an upload in pieces: begun, a piece, finished or given up. One R2 call; a finish asked again, two. One
+ * nobody finishes is R2's to drop, after 7 days.
+ */
+async function diskUpload(
+  request: Request,
+  [, name, upload, step]: RegExpExecArray,
+  egress: AgentEgress,
+): Promise<Response> {
+  const key = prefixOf(egress.of.runnerId) + String(name);
+  if (upload === undefined) {
+    if (request.method !== "POST") throw notServed();
+    const { uploadId } = await egress.folders.createMultipartUpload(key);
+    return Response.json({ uploadId }, { status: 201 });
+  }
+  const up = egress.folders.resumeMultipartUpload(
+    key,
+    decodeURIComponent(upload),
+  );
+  if (step === undefined) {
+    if (request.method !== "DELETE") throw notServed();
+    await up.abort();
+    return new Response(null, { status: 204 });
+  }
+  if (step === "complete") {
+    if (request.method !== "POST") throw notServed();
+    const { etags, bytes } = finishOf(await request.json());
+    try {
+      await up.complete(etags.map((etag, i) => ({ partNumber: i + 1, etag })));
+    } catch (error) {
+      // Finished before, its answer lost: the upload is gone and the object is there.
+      const there = await egress.folders.head(key);
+      if (there?.size !== bytes) throw error;
+    }
+    return new Response(null, { status: 204 });
+  }
+  if (request.method !== "PUT" || request.body === null) throw notServed();
+  // R2 takes a stream only with its length.
+  if (request.headers.get("content-length") === null) {
+    await request.body.cancel();
+    throw new HttpError({
+      status: 411,
+      type: "length-required",
+      message: "Say how long it is (Content-Length)",
+    });
+  }
+  const { etag } = await up.uploadPart(Number(step), request.body);
+  return Response.json({ etag });
+}
+
+/** What finishes an upload: its pieces' etags in order, and the size of the whole. */
+function finishOf(body: unknown): {
+  readonly etags: readonly string[];
+  readonly bytes: number;
+} {
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "etags" in body &&
+    "bytes" in body
+  ) {
+    const { etags, bytes } = body;
+    if (
+      typeof bytes === "number" &&
+      Array.isArray(etags) &&
+      etags.every((x) => typeof x === "string")
+    )
+      return { etags, bytes };
+  }
+  throw new HttpError({
+    status: 400,
+    type: "contract",
+    message: "Finishing takes {etags, bytes}",
+  });
+}
+
 /** An agent's container's call to gateway.internal, or to login.internal for the owner's sign-in. */
 async function agentEgress(
   request: Request,
@@ -675,6 +782,8 @@ async function agentEgress(
     if (url.hostname !== GATEWAY_HOST) throw notServed();
     if (url.pathname.startsWith("/claude/"))
       return await claude(request, url, egress);
+    const upload = DISK_UPLOAD.exec(url.pathname);
+    if (upload !== null) return await diskUpload(request, upload, egress);
     if (url.pathname.startsWith("/disk/"))
       return await disk(request, url, egress);
     return await runner(request, url, egress);

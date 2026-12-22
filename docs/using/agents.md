@@ -218,11 +218,16 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
 When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you
-what it built. githost keeps the last 200 pictures each agent looked at. Keys are written over in a transcript's text, and
+what it built. githost keeps the last 200 pictures each agent looked at. Where it started a subagent, open that
+step to see what the subagent did, once it has finished. Keys are written over in a transcript's text, and
 can't be in a picture: a key that shows on the screen is in its screenshot.
 
+Claude sometimes hands part of a job to helpers it starts, called subagents. <a id="what-its-subagents-did"></a>What each one did is
+kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
+says so. githost keeps up to 200 for each session.
+
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
-for everyone, and the pictures in it. What the agent was asked to do and the messages sent to it stay, with when the session began
+for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
 of its transcript is kept. The people who can read a transcript are the ones who can delete it:
 
@@ -240,8 +245,8 @@ While a computer waits for your answer, it asks in your Notifications, and Home 
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
-end of each conversation's page, marked as sent later. The pictures your agent looks at go too, from your next message on, and never
-the ones in earlier conversations. If you said yes before githost asked about pictures, only the words go, until you choose **Send pictures too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+end of each conversation's page, marked as sent later. The pictures your agent looks at go too, and what its [subagents](#what-its-subagents-did) do, from your next message on, and never
+from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its machine
@@ -281,15 +286,19 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
-  in the conversation. When the agent works on your own computer, it says which one
+  in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
+  `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
+  the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
+  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
@@ -336,7 +345,9 @@ page. Either way the choice is kept:
 - **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
-  waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
+  waits while nobody is signed in to Claude there, and the agent's page says so. Where the codespace is asleep and
+  your cloud machines have reached [their limit for the month](limits.md#machine-time-in-a-month), the page says that
+  first, with when it lifts. Agents there work under their
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
@@ -411,8 +422,9 @@ as far as your Claude Code settings let them.
    first, unless your Claude Code settings there say to ask. On githost they work under their own names, not yours. The page moves on by itself, or choose
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
-   pictures included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
-   lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   pictures and what their subagents do included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
+   lines changed. All of that is for [the people who read their transcripts](#give-it-work). It's told the names of files
+   they left outside any repository, too, and how large their folders are, which only you see. Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
@@ -657,7 +669,7 @@ owners' computers go on. Restoring their account brings none back: they add them
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
   it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
   stopped reads it when it's started again, and one whose budget is spent once it's funded. If it's held by a
-  computer that's offline, or by a codespace that its person stopped or hasn't signed in to Claude in, whoever writes
+  computer that's offline, or by a codespace that its person stopped, hasn't signed in to Claude in, or can't start at a limit, whoever writes
   to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
@@ -1001,6 +1013,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
+  Its roles stay too, to have again if it's restored: until then a repository's People page says it's revoked
+  and can do nothing.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
@@ -1016,8 +1030,9 @@ until the change is in force: it never keeps its old reach in the meantime.
 - **Retire** (**Retire…** under **More** on its page, or `POST /api/v3/users/<login>/retire`) ends an agent
   for good and hands what it held to whoever started it. The page says first where its open work, the agents
   it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
-  its work to a new `ended/<agent>/…` branch, and can do nothing else. In a codespace that's asleep, that work is saved
-  the next time the codespace starts, and retiring the agent doesn't start it. What's handed on: the agents it
+  its work to a new `ended/<agent>/…` branch, and can do nothing else. Until then, the People page of its owner's repositories says it's retired and keeps its role until that's done. In a codespace that's asleep, that work is saved
+  the next time the codespace starts, and retiring the agent doesn't start it. In githost's cloud, what couldn't be saved is
+  [on its page to download](#what-couldnt-be-saved). What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
   started finish, with the access they had, such as the release its last merge began, unless you
@@ -1035,6 +1050,29 @@ until the change is in force: it never keeps its old reach in the meantime.
   Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
   one, replace the agent's token.
+
+### What couldn't be saved
+
+When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused, or
+files it kept in no repository. Its page lists these under **What githost couldn't save**, each with why it wasn't
+pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
+
+- **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
+  note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
+- **Delete…** deletes it for good. githost has the only copy.
+
+Who can do either:
+
+- **A repository's work:** whoever retired the agent and the person it answers to, while they can read that
+  repository. If neither can, or the repository is gone, the agent's owner has it when the repository is in the same
+  account as the agent. For a repository anywhere else, it goes as files in no repository do. Nobody else is told
+  there's any.
+- **Files in no repository:** the person the agent answers to, or the organization's owners once that person has
+  left. They may hold that person's secrets.
+- **Agents:** none, not even the one that made the work.
+
+Work that couldn't be saved to a repository is also a line on Home. If githost couldn't make a download either, it
+keeps the agent's folder until you delete it.
 
 ## Related
 

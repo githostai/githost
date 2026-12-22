@@ -109,6 +109,9 @@ export const ORG = ACCOUNTS.org;
 export const AGENT = ACCOUNTS.agent;
 /** Another of Mona's agents, in the directory's agents index only: a link in a chain. */
 export const SCOUT = ACCOUNTS.agent + 1;
+/** Mona's agents that can't use their roles now: one revoked, one stopped. */
+export const REVOKED = ACCOUNTS.agent + 30;
+export const STOPPED = ACCOUNTS.agent + 31;
 export const HUBBER = repoFixture.ownerId;
 /** A second org Mona belongs to, and a member of ORG besides her. */
 export const ACME = 107;
@@ -216,10 +219,13 @@ function seedDirectory(d1: SqliteD1): void {
       `(${String(DELETED.orgWiki)}, ${String(ORG)}, 'wiki', 'wiki', 1, 'deleted', 2000);` +
       // Mona's agents in the display index (auth's copy), so a page names them, and a retired one
       // of hers (display names only).
-      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at) VALUES " +
-      `(${String(AGENT)}, ${String(MONA)}, 'helper', 'helper', NULL), ` +
-      `(${String(SCOUT)}, ${String(MONA)}, 'scout', 'scout', NULL), ` +
-      `(${String(AGENT + 2)}, ${String(MONA)}, 'old', 'old', ${String(RETIRED_AT)});` +
+      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at, revoked, stopped) VALUES " +
+      `(${String(AGENT)}, ${String(MONA)}, 'helper', 'helper', NULL, 0, 0), ` +
+      `(${String(SCOUT)}, ${String(MONA)}, 'scout', 'scout', NULL, 0, 0), ` +
+      `(${String(AGENT + 2)}, ${String(MONA)}, 'old', 'old', ${String(RETIRED_AT)}, 0, 0), ` +
+      // One revoked and one stopped: each keeps its rows (the kiosk's collaborators).
+      `(${String(REVOKED)}, ${String(MONA)}, 'cut-off', 'cut-off', NULL, 1, 0), ` +
+      `(${String(STOPPED)}, ${String(MONA)}, 'halted', 'halted', NULL, 0, 1);` +
       "INSERT INTO repo_redirects (owner_id, name_lc, repo_id, at) VALUES " +
       `(${String(HUBBER)}, 'website', ${String(WEB)}, 1);`,
   );
@@ -913,14 +919,17 @@ function tenantHandler(
         limitedBy: { accountId: MONA, role: "write" },
       },
       // Two helper made, each with a role of its own. The second has retired.
-      ...[AGENT + 1, AGENT + 2].map((accountId): Reach.Person => ({
-        accountId,
-        role: "write",
-        sources: [{ kind: "direct", role: "write" }],
-        refs: null,
-        paths: null,
-        limitedBy: null,
-      })),
+      // The last two are revoked and stopped.
+      ...[AGENT + 1, AGENT + 2, REVOKED, STOPPED].map(
+        (accountId): Reach.Person => ({
+          accountId,
+          role: "write",
+          sources: [{ kind: "direct", role: "write" }],
+          refs: null,
+          paths: null,
+          limitedBy: null,
+        }),
+      ),
     ];
     const after = url.searchParams.get("after");
     const from = after === null ? 0 : Number(after);
@@ -1331,6 +1340,7 @@ const readyAsk = (
   at: Date.UTC(2026, 0, at),
   by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
+  read: kind === "review",
 });
 
 /**

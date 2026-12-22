@@ -10,6 +10,7 @@ import {
   machineOf,
   type Spoke,
 } from "../account/spoke-words.ts";
+import { dollars } from "../spend/spent.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -70,6 +71,10 @@ export interface LedAgent extends AgentSaid {
     readonly since: number | null;
     /** When githost starts it again by itself, as when its Claude usage is back; null where nothing says. */
     readonly until: number | null;
+    /** What gets it going again, where that's the viewer's to do: its budget, or a start. Null where neither would, or it goes on by itself. */
+    readonly act: "fund" | "start" | null;
+    /** The budget it has spent, in micro-dollars, where that's what stopped it. */
+    readonly budget: number | null;
   } | null;
 }
 
@@ -77,6 +82,56 @@ export interface LedAgent extends AgentSaid {
 export const waitsSince = (
   a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
 ): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
+
+/** What an agent waits on the viewer for, by how it stands. */
+export interface Wait {
+  readonly kind: "question" | "done" | "stopped";
+  /** Since when; null where a stop doesn't say. */
+  readonly since: number | null;
+  /** What a line says of it, after its name. */
+  readonly says: string;
+  /** What the viewer does about it. */
+  readonly act: "answer" | "fund" | "start" | "open";
+}
+
+/**
+ * What an agent waits on the viewer for, or null where it doesn't. One somebody stopped was a choice, and one that
+ * goes on by itself needs nobody.
+ */
+export function waitOf(
+  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped" | "goal">,
+): Wait | null {
+  if (a.stopped !== null)
+    return a.stopped.chosen || a.stopped.until !== null
+      ? null
+      : {
+          kind: "stopped",
+          since: a.stopped.since,
+          says:
+            a.stopped.budget === null
+              ? `stopped: ${a.stopped.why}`
+              : `used up its budget of ${dollars(a.stopped.budget)}`,
+          act: a.stopped.act ?? "open",
+        };
+  const since = waitsSince(a);
+  if (since === null) return null;
+  if (a.asksYou !== null)
+    return {
+      kind: "question",
+      since,
+      says: "asked you something",
+      act: "answer",
+    };
+  return {
+    kind: "done",
+    since,
+    says:
+      a.goal === null
+        ? "says it's done"
+        : `says its goal is done: “${a.goal.sentence}”`,
+    act: "answer",
+  };
+}
 
 /** What its session is on isn't one: its words name that issue already. */
 function goalOf({ held: h }: Listing.Listed): LedGoal | null {
@@ -93,21 +148,30 @@ function stoppedOf(
   viewer: string | null,
 ): LedAgent["stopped"] {
   const c = conditionOf(a, viewer);
+  const until = a.stop === null ? (a.incident?.until ?? null) : null;
   return c.why === null || c.state === "unheard"
     ? null
     : {
         why: c.why,
         chosen: c.chosen,
         since: c.since,
-        until: a.stop === null ? (a.incident?.until ?? null) : null,
+        until,
+        act:
+          c.state === "exhausted"
+            ? "fund"
+            : a.creatorLeft || a.stop !== null || until !== null
+              ? null
+              : "start",
+        budget: c.state === "exhausted" ? (a.spend?.budget ?? null) : null,
       };
 }
 
-/** Each owner's, as one list: whoever spoke last first, at most LED_SHOWN, and whether there are more. */
+/** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
 export function ledOf(
   pages: readonly Listing.Led[],
   viewer: string | null,
   viewerId: number | null = null,
+  shown = LED_SHOWN,
 ): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
@@ -172,8 +236,8 @@ export function ledOf(
             : b.saidAt - a.saidAt,
     );
   return {
-    agents: all.slice(0, LED_SHOWN),
-    more: all.length > LED_SHOWN || pages.some((p) => p.more),
+    agents: all.slice(0, shown),
+    more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
   };
 }

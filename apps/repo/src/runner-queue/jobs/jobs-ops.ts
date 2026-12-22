@@ -247,7 +247,10 @@ function enqueue(
       if (job !== undefined && ends) settleOverdue(context, job, now);
       // A message can ask for the wake before its Account hears the turn was cut off. Without the
       // reason, the agent is told that a codespace's files went back when they didn't.
-      if (spec.cut !== undefined) JobsSql.sayCut(sql, waiting, spec.cut);
+      if (spec.cut !== undefined) {
+        JobsSql.sayCut(sql, waiting, spec.cut);
+        HeldOps.cutWaits(context);
+      }
       return { jobId: waiting };
     }
     const untaken = ends ? JobsSql.selectUntaken(sql, spec.session) : undefined;
@@ -285,7 +288,7 @@ function enqueue(
   JobsSql.insertJob(sql, { id, agentId: body.agentId, spec }, now);
   HeldOps.enqueued(
     context,
-    { id, agentId: body.agentId, kind: spec.kind },
+    { id, agentId: body.agentId, kind: spec.kind, cut: spec.cut },
     now,
   );
   // A container's session asleep, with nothing under way for it: nothing runs, and its home is as last
@@ -889,8 +892,9 @@ function finish(
       moved.push(after);
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
       // The container was the agent's alone, and goes with it. A codespace is its person's.
-      if (context.entity.kind === "container")
-        ForgetActor.queueForget(context, result.ok, now);
+      // What couldn't be saved is there alone, until the agent's account says it may go (DELETE /left).
+      if (context.entity.kind === "container" && result.ok)
+        ForgetActor.queueForget(context, now);
       break;
     }
   }

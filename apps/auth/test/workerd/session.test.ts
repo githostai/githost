@@ -42,6 +42,7 @@ import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import * as Money from "./money.ts";
+import { makePast } from "./past-sessions.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import * as CredentialOps from "../../src/credential/credential-ops.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -56,6 +57,7 @@ import * as SessionClient from "../../src/session/session-client.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
+import * as LeftSql from "../../src/left/left-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -2776,6 +2778,59 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await standingTold()).toMatchObject({ state: "ended" });
   });
 
+  describe("on githost's machine, retired with a newest session that never began, and an answer that names nothing", () => {
+    /** What became of its folder: what's noted of it, and whether it's to be deleted. */
+    const after = async (
+      before: "none" | "kept" | "past",
+    ): Promise<{ noted: readonly string[]; forgets: number }> => {
+      const { id } = await running();
+      await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+      await inAccount(AGENT, (c) => {
+        if (before === "none") c.sql.exec("UPDATE Session SET nativeId = NULL");
+        if (before === "past") makePast(c.sql, AGENT);
+      });
+      const last = await started();
+      await move(
+        moveOf(last, 1, "ended", { why: "failed: no", nativeId: null }),
+      );
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET place = 'githost'");
+        expect(
+          SessionSql.select(c.sql, { accountId: AGENT, id: last })?.nativeId,
+        ).toBe(null);
+        expect(
+          c.sql.exec("SELECT 1 FROM Session WHERE id = ?", id).toArray(),
+        ).toHaveLength(before === "past" ? 0 : 1);
+      });
+      await call(AGENT, await seal("person"), "POST", "/retire", {});
+      await moveOnly(
+        moveOf(last, 2, "ended", {
+          why: "retired; its folder was kept: it was cut off",
+          nativeId: null,
+          cause: "retired",
+          work: "later",
+        }),
+      );
+      return await inAccount(AGENT, (c) => ({
+        noted: LeftSql.selectAll(c.sql).map((l) => l.folder),
+        forgets: c.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'left/forget'")
+          .toArray().length,
+      }));
+    };
+
+    it.each(["kept", "past"] as const)(
+      "keeps its folder where an earlier one began: %s",
+      async (before) => {
+        expect(await after(before)).toEqual({ noted: ["."], forgets: 0 });
+      },
+    );
+
+    it("deletes its folder where none ever began", async () => {
+      expect(await after("none")).toEqual({ noted: [], forgets: 1 });
+    });
+  });
+
   it("stopped asleep on githost's machine and then retired, ends when nothing has answered in an hour", async () => {
     const { id } = await retiredStopped();
     const token = text(await runnersToken(id), "token");
@@ -2886,6 +2941,16 @@ describe("an agent revoked or retired while its session runs", () => {
         via,
       }),
     );
+  /** Whether each request of a push goes through: the first verifies, and the rest are charged on its seal. */
+  const pushes = async (token: string): Promise<boolean> => {
+    const first = (await front(token)).status === 200;
+    const hash = await Credential.hash(token);
+    const rest = await inAccount(ACCOUNTS.person, (c) =>
+      CredentialOps.standsByHash(c, hash, Date.now()),
+    );
+    expect(rest).toBe(first);
+    return first;
+  };
   const personSql = (query: string): Promise<void> =>
     runInDurableObject(stubOf("person"), (_i, state) => {
       state.storage.sql.exec(query);
@@ -2963,8 +3028,8 @@ describe("an agent revoked or retired while its session runs", () => {
       expect((await front(token, via)).status, via).toBe(401);
     // The newest is the one that works.
     let next = text(await runnersToken(id), "token");
-    expect((await front(token)).status).toBe(401);
-    expect((await front(next)).status).toBe(200);
+    expect(await pushes(token)).toBe(false);
+    expect(await pushes(next)).toBe(true);
     // Locked, or its repository lost: not while that stands.
     for (const [shut, open] of [
       ["accessEndedAt = 5", "accessEndedAt = NULL"],
@@ -2974,7 +3039,7 @@ describe("an agent revoked or retired while its session runs", () => {
       ],
     ] as const) {
       await personSql("UPDATE Codespace SET " + shut);
-      expect((await front(next)).status, shut).toBe(401);
+      expect(await pushes(next), shut).toBe(false);
       expect(await runnersToken(id), shut).toEqual({ refused: "ended" });
       await personSql("UPDATE Codespace SET " + open);
     }
@@ -3007,12 +3072,12 @@ describe("an agent revoked or retired while its session runs", () => {
       await personSql(
         "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL",
       );
-      expect((await front(next)).status).toBe(401);
+      expect(await pushes(next)).toBe(false);
       next = text(await runnersToken(id), "token");
-      expect((await front(next)).status).toBe(200);
+      expect(await pushes(next)).toBe(true);
     }
     await personSql("UPDATE CodespaceSave SET expiresAt = 1");
-    expect((await front(next)).status).toBe(401);
+    expect(await pushes(next)).toBe(false);
     expect(
       (await call(AGENT, await seal("person"), "POST", "/revoke", {})).status,
     ).toBeLessThan(300);
@@ -5299,6 +5364,7 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     deleted: boolean,
     at: number,
     id = SITE,
+    writes = true,
   ): Promise<void> => {
     await env.directory
       .prepare("UPDATE repos SET state = ? WHERE id = ? RETURNING id")
@@ -5312,6 +5378,7 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
       {
         kind: "repo/stands",
         agentId: AGENT,
+        ...(writes ? { writes } : {}),
         repo: { id, name: "mona/site" },
         deleted,
         at,
@@ -5438,6 +5505,38 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     expect(await newest()).toMatchObject({ id: other });
   });
 
+  it.each([
+    ["the only repository it may write in", true, {}, true],
+    ["its home still names it", true, { first: [SITE] }, true],
+    ["it may write in another", true, { first: [SITE, SITE + 1] }, false],
+    ["it has all of its owner's", true, { several: true }, false],
+    // As a reviewer of five repositories, or of all of an organization's.
+    ["it only reads there, and writes nowhere", false, {}, false],
+    ["it only reads there", false, { first: [SITE + 1] }, false],
+  ] as const)(
+    "with a goal in words, works in it when there's nowhere else it may write: %s",
+    async (_what, writesHere, writes, stops) => {
+      await world();
+      await repository(SITE, "site");
+      await runInDurableObject(
+        env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+        (_instance, { storage }) => storage.put("writes", writes),
+      );
+      const id = await started({ goal: { text: "Tidy the site." } });
+      await move(moveOf(id, 1, "running", { nativeId: "n1" }));
+      await word(true, 100, SITE, writesHere);
+      expect(await newest()).toMatchObject({
+        id,
+        state: stops ? "stopping" : "running",
+      });
+      if (!stops) return;
+      await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+      await word(false, 200);
+      await settle();
+      expect(await newest()).toMatchObject({ resumes: id, state: "starting" });
+    },
+  );
+
   /** Everyone under it stopped, or started again. */
   const tree = async (method: "PUT" | "DELETE"): Promise<void> => {
     const answer = await call(
@@ -5529,6 +5628,12 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     await word(false, 200);
     await settle();
     expect(await newest()).toMatchObject({ id, state: "ended" });
+  });
+
+  it("ends one that only reads there, on an issue of it", async () => {
+    const id = await atWork();
+    await word(true, 100, SITE, false);
+    expect(await newest()).toMatchObject({ id, state: "stopping" });
   });
 
   it("costs the same however many repositories it's heard about", async () => {

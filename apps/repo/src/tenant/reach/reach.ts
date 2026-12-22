@@ -86,16 +86,21 @@ interface RoleAnswer {
   readonly refs: readonly GrantScope[];
   /** Folders and files narrowing writes; empty when no grant narrows them. */
   readonly paths: readonly GrantScope[];
-  /**
-   * The principal has a collaborator row of its own here, so it was told of this repository by name.
-   * Absent in an answer from code that predates the field: no.
-   */
-  readonly named?: boolean | undefined;
+  /** The principal has a collaborator row of its own here, so it was told of this repository by name. */
+  readonly named: boolean;
   /**
    * The principal or a link of its chain is blocked by whoever this Tenant answers for (githost#363): it may read
-   * what it could anyway, and write nothing. Absent in an answer from code that predates the field: no.
+   * what it could anyway, and write nothing.
    */
-  readonly blocked?: boolean | undefined;
+  readonly blocked: boolean;
+  /**
+   * The principal or a link of its chain is an agent kept out of this repository (shut_out): a no that no
+   * pull request's author gets past (repo/can.ts throughPull). Absent in an answer from code that
+   * predates the field: no.
+   */
+  readonly shutOut?: boolean | undefined;
+  /** An organization owns or pays for it. Absent in an answer from code that predates the field: not known. */
+  readonly org?: boolean | undefined;
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
@@ -120,9 +125,9 @@ interface RoleAnswer {
   /**
    * For an agent, its stop at its home while one stands (null: none, and null for a person). A
    * sealed caller carries its own; whatever acts for the agent without a seal (repo/can.ts canStill)
-   * is held to this one. Absent in an answer from code that predates the field: no stop.
+   * is held to this one.
    */
-  readonly stopped?: AgentStop | null | undefined;
+  readonly stopped: AgentStop | null;
   /** The principal's teams in the org that owns the repository (protection's team bypass); empty otherwise. */
   readonly teams: readonly number[];
 }
@@ -191,6 +196,39 @@ type KeyStanding =
     }
   | { readonly may: false; readonly why: KeyRefusal };
 
+/** `GET /reach/account-key-standing`, at a person's or an organization's own Tenant: may an agent use its keys now. */
+interface AccountKeyQuery {
+  readonly accountId: number;
+  readonly homeId: number;
+  /** The repository the agent works in, for a key given to that; null: only what it was given by name. */
+  readonly repoId: number | null;
+}
+
+/** `POST /reach/account-keys-admit`, at the agents' home, as they're about to be given a key of `accountId`'s. */
+interface AccountKeysAdmit {
+  readonly accountId: number;
+  readonly agentIds: readonly number[];
+}
+
+interface AccountKeysAdmitted {
+  readonly agentId: number;
+  readonly grant: KeyGrant;
+}
+
+/** How one key an agent was given stands: its name, or null once it's gone. */
+interface AgentKeyName {
+  readonly agentId: number;
+  readonly number: number;
+  readonly name: string | null;
+  readonly until: number | null;
+}
+
+/** `PUT /reach/agent-key-names`, from the keys object `scope` (`r12`, `a5`). */
+interface AgentKeyNames {
+  readonly scope: string;
+  readonly keys: readonly AgentKeyName[];
+}
+
 /** `GET /reach/key-saver`, at an agent's home: whether `above` is above it now (reach-keys-ops.ts keySaver). */
 interface KeySaverQuery {
   readonly accountId: number;
@@ -216,6 +254,8 @@ type KeyGrant =
 interface AgentKeys {
   readonly repoIds: readonly number[];
   readonly more: boolean;
+  /** The accounts whose key it was given: a person's, or its organization's. Never too few. */
+  readonly accountIds: readonly number[];
   /** Whether an agent below it may have one: it can start those, and tell them what to do with it. */
   readonly below: boolean;
 }
@@ -646,6 +686,11 @@ interface Person {
    */
   readonly limitedBy: LimitedBy | null;
   /**
+   * For an agent of this owner's: it has retired, and its last session is still ending and saving what it
+   * hadn't pushed, for which it keeps the role until then (githost#780). Absent otherwise, and on a trimmed page.
+   */
+  readonly saving?: true;
+  /**
    * For an organization's agent: the team it's in with the highest role here, where that's above
    * the agent's own. A team's role doesn't reach an agent, so the page can say why it has less.
    */
@@ -700,6 +745,11 @@ interface PeopleAnswer {
    * aren't shown (only direct grants and the owner), as main's people page and GitHub's list do.
    */
   readonly trimmed: boolean;
+  /**
+   * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
+   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   */
+  readonly you?: readonly Source[];
 }
 
 /** The refusals reach's writes make, as HttpError `type`s. */
@@ -1019,6 +1069,11 @@ export type {
   KeysBy,
   KeysByRepo,
   KeyUseGiven,
+  AccountKeyQuery,
+  AccountKeysAdmit,
+  AccountKeysAdmitted,
+  AgentKeyName,
+  AgentKeyNames,
   KeyGrant,
   KeyQuery,
   AgentKeys,

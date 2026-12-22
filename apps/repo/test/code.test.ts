@@ -14,7 +14,7 @@ import type {
   Fetcher,
 } from "@cloudflare/workers-types";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   CodeAction,
   CodeActions,
@@ -494,12 +494,17 @@ describe("RepoService /code", () => {
         action: "tree",
         params: { path: "docs" },
       });
-    const first = await read(owner);
-    expect(await read(owner)).toEqual(first);
-    expect(calls).toHaveLength(1);
     const kept = async () =>
       (await env.reads.list({ prefix: "code/3120/" })).keys.map((k) => k.name);
-    expect(await kept()).toHaveLength(1);
+    // Kept after the answer has gone, which doesn't wait for it.
+    const isKept = (n: number) =>
+      vi.waitFor(async () => {
+        expect(await kept()).toHaveLength(n);
+      });
+    const first = await read(owner);
+    await isKept(1);
+    expect(await read(owner)).toEqual(first);
+    expect(calls).toHaveLength(1);
     // A swap dropped packs: what only they held may be gone, so the engine is asked again.
     await runInDurableObject(
       stub(3120),
@@ -509,7 +514,7 @@ describe("RepoService /code", () => {
     );
     expect(await read(owner)).toEqual(first);
     expect(calls).toHaveLength(2);
-    expect(await kept()).toHaveLength(2);
+    await isKept(2);
     // The gate comes first: a stranger is refused before the cache or the engine.
     expect(await read(stranger)).toMatchObject({ refused: "auth" });
     expect(calls).toHaveLength(2);
@@ -627,6 +632,66 @@ describe("RepoService /code", () => {
       ...hiddenFirst,
       ...hiddenFirst,
     ]);
+  });
+
+  it("tells a diff's reader its colors are late, and keeps the whole answer for a read with any wait", async () => {
+    let late = true;
+    const calls = await repository(
+      3114,
+      "hl",
+      "private",
+      REFS,
+      (action, p) => ({
+        ok: true,
+        value: {
+          ...(action === "commit"
+            ? { ...engineCommit(MAIN), tree: "9".repeat(40) }
+            : { mergeBase: MAIN, totalFiles: 1 }),
+          ...(action === "compare" ? { commits: [] } : {}),
+          files: [{ path: "a.ts", ...(late ? {} : { hl: [null] }) }],
+          ...(late && p.hl === true ? { hlLate: true } : {}),
+        },
+      }),
+    );
+    for (const action of ["commit", "diff", "compare"] as const) {
+      const read = async (more: Record<string, unknown>) => {
+        const r = await codeClient.read(access(owner, serviceEngine([])), {
+          repo: { owner: "acme", name: "hl" },
+          action,
+          params: {
+            ...(action === "commit"
+              ? { oid: MAIN }
+              : { base: "main", head: "main" }),
+            ...more,
+          },
+        });
+        if (!("ok" in r) || !r.ok) return r;
+        const { hlLate, files } = r.value as {
+          hlLate?: true;
+          files: { hl?: unknown }[];
+        };
+        return { late: hlLate, hl: files[0]?.hl };
+      };
+      calls.length = 0;
+      late = true;
+      expect(await read({ hl: true, hlWait: 0 })).toEqual({ late: true });
+      late = false;
+      const whole = { hl: [null] };
+      expect(await read({ hl: true, hlWait: 60_000 })).toEqual(whole);
+      await vi.waitFor(async () => {
+        const kept = await env.reads.list({
+          prefix: `code/3114/0/${action}/`,
+        });
+        expect(kept.keys).toHaveLength(1);
+      });
+      // Kept by what it says, not by how long its reader would have waited.
+      expect(await read({ hl: true, hlWait: 0 })).toEqual(whole);
+      expect(await read({ hl: true })).toEqual(whole);
+      expect(calls.map((c) => c.params.hlWait)).toEqual([0, 5_000]);
+      expect(await read({ hl: true, hlWait: -1 })).toMatchObject({
+        status: 400,
+      });
+    }
   });
 
   it("resolves a tag by its short name, peeled, and joins each commit's provenance: its push and its trailers", async () => {

@@ -7,7 +7,13 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Reads from "../src/reads/reads.ts";
+import type * as Directory from "../src/tenant/directory/directory.ts";
+import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
+import type * as Reviews from "../src/tenant/reviews/reviews.ts";
+import type * as Tenant from "../src/tenant/tenant.ts";
 import * as Merge from "../src/reads/reads-merge.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
@@ -1696,6 +1702,7 @@ describe("the merged reads", () => {
   });
 
   it("orders a search by how names meet the words, then pushed, across sources; narrows and counts", async () => {
+    await addAccount(env.directory, { id: A.org, login: LOGINS.org });
     await addRepo(A.member, 611, "ledger-notes", "public");
     await addRepo(A.org, 612, "old-ledger", "private");
     await addRepo(A.org, 613, "ledgerly", "private");
@@ -1782,6 +1789,126 @@ describe("the merged reads", () => {
           )
         ).status,
       ).toBe(400);
+  });
+
+  it("searches an owner's repositories for someone outside it, and shows and counts only what they read", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await addAccount(env.directory, { id: A.org, login: LOGINS.org });
+    await addRepo(A.person, 621, "atlas", "public");
+    await addRepo(A.person, 622, "secret-plans", "private");
+    await addRepo(A.person, 623, "inside-notes", "internal");
+    const search = async (
+      token: string,
+      query: string,
+    ): Promise<{
+      repos: [number, string | null][];
+      total: Reads.SearchAnswer["total"];
+      cursor: string | null;
+    }> => {
+      const res = await service("GET", "/reads/search?" + query, token);
+      expect(res.status).toBe(200);
+      const a = await res.json<Reads.SearchAnswer>();
+      return {
+        repos: a.repos
+          .map((r): [number, string | null] => [r.repoId, r.role])
+          .toSorted((x, y) => x[0] - y[0]),
+        total: a.total,
+        cursor: a.cursor,
+      };
+    };
+    const ofPerson = "q=&count=1&rank=bm25&owner=" + LOGINS.person;
+    const open = {
+      repos: [
+        [REPOS.personRepo, "read"],
+        [621, "read"],
+      ].toSorted((x, y) => Number(x[0]) - Number(y[0])),
+      total: { count: 2, capped: false },
+      cursor: null,
+    };
+    const outsider = await readsClaim("member");
+    expect(await search(outsider, ofPerson)).toEqual(open);
+    expect(await search(outsider, ofPerson.replace("mona", "MONA"))).toEqual(
+      open,
+    );
+    // The owner reads them all: the others are there to be hidden.
+    expect((await search(await readsClaim("person"), ofPerson)).total).toEqual({
+      count: 4,
+      capped: false,
+    });
+    // A page at a time, no place in the cursor for what isn't shown.
+    const seen: number[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 5; i++) {
+      const page = await search(
+        outsider,
+        "q=&limit=1&rank=bm25&owner=" +
+          LOGINS.person +
+          (cursor === null ? "" : "&cursor=" + cursor),
+      );
+      seen.push(...page.repos.map(([id]) => id));
+      cursor = page.cursor;
+      if (cursor === null) break;
+    }
+    expect(cursor).toBeNull();
+    expect(seen).toHaveLength(2);
+    expect(new Set(seen)).toEqual(new Set(open.repos.map(([id]) => id)));
+    // Named, a hidden one is as one that isn't there.
+    expect(
+      await search(outsider, "q=secret&count=1&owner=" + LOGINS.person),
+    ).toEqual({ repos: [], total: { count: 0, capped: false }, cursor: null });
+    // Without an owner, a search with nothing to rank stays the reader's own.
+    expect(
+      (await search(outsider, "q=&rank=bm25")).repos.map(([id]) => id),
+    ).toEqual([REPOS.orgRepo]);
+    // An owner nobody has: nothing, not the reader's own.
+    expect(await search(outsider, "q=&count=1&owner=nobody")).toEqual({
+      repos: [],
+      total: { count: 0, capped: false },
+      cursor: null,
+    });
+  });
+
+  it("searches an owner's public repositories for a token held to others, as a visitor", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await addRepo(A.person, 621, "atlas", "public");
+    await addRepo(A.person, 622, "secret-plans", "private");
+    const claim = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: {
+        kind: "service",
+        purpose: "reads",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...user("person"),
+            token: {
+              id: "t1",
+              scopes: { metadata: "read" },
+              repos: [621],
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        }),
+      },
+    });
+    const res = await service(
+      "GET",
+      "/reads/search?q=&count=1&owner=" + LOGINS.person,
+      claim,
+    );
+    const a = await res.json<Reads.SearchAnswer>();
+    expect(new Map(a.repos.map((r) => [r.repoId, r.role]))).toEqual(
+      new Map([
+        [621, "admin"],
+        [REPOS.personRepo, null],
+      ]),
+    );
+    expect(a.total).toEqual({ count: 2, capped: false });
   });
 
   it("reads for a connector as its person, and as far as the person reads", async () => {
@@ -1873,6 +2000,401 @@ describe("the merged reads", () => {
       },
     });
     await expectFixtureAnswer(f, await service("POST", f.path, claim, f.body));
+  });
+});
+
+describe("a reader who doesn't read every repository here", () => {
+  beforeEach(buildWorld);
+  const [OPEN, SHARED, OTHER] = [701, 702, 703];
+  const T = 1_000_000;
+  const account = (
+    id: number,
+    more: Partial<Extract<Directory.Reader, { kind: "account" }>> = {},
+  ): Directory.Reader => ({
+    kind: "account",
+    accounts: [id],
+    tokenRepos: null,
+    tokenScopes: null,
+    ...more,
+  });
+  const MEMBER = account(A.member);
+  const [SCOUT, KEEPER] = [2 ** 30 + 7, 2 ** 30 + 8];
+  const READERS: Readonly<Record<string, Directory.Reader>> = {
+    "signed out": { kind: "public" },
+    "somebody outside": account(999),
+    "a member with one private repository": MEMBER,
+    "a token held to one repository": account(A.person, {
+      tokenRepos: [SHARED],
+    }),
+    "an agent with a role on one": account(A.person, {
+      accounts: [SCOUT, A.person],
+    }),
+    "an agent kept out of one": account(A.person, {
+      accounts: [KEEPER, A.person],
+    }),
+  };
+  const ALL: Reviews.Query = {
+    filter: "all",
+    state: "all",
+    repoId: null,
+    kind: null,
+    q: null,
+    cursor: null,
+    limit: 100,
+  };
+  const inOpen = { repoId: OPEN };
+  const QUERIES: Readonly<Record<string, Partial<Reviews.Query>>> = {
+    all: {},
+    "a word": { q: "harbor" },
+    "a word none has": { q: "anchor" },
+    "in one": inOpen,
+    "a word in one": { ...inOpen, q: "harbor" },
+    "a word none has in one": { ...inOpen, q: "anchor" },
+    "the other by id": { repoId: OTHER },
+    issues: { kind: "issue", state: "open" },
+    "an author's": { narrow: { authorId: 7 } },
+    "an author's in one": { ...inOpen, narrow: { authorId: 7 } },
+    "an author's open pulls": {
+      kind: "pull",
+      state: "open",
+      narrow: { authorId: 7 },
+    },
+    "an author's open pulls in one": {
+      ...inOpen,
+      kind: "pull",
+      state: "open",
+      narrow: { authorId: 7 },
+    },
+    involves: { narrow: { involvesId: 7 } },
+    mentions: { narrow: { mentionedId: 7 } },
+    "a person's open pulls": {
+      kind: "pull",
+      state: "open",
+      narrow: { requestedId: 7 },
+    },
+    waiting: { sort: "waiting", state: "open" },
+    "a person's waiting": {
+      sort: "waiting",
+      state: "open",
+      narrow: { requestedId: 7 },
+    },
+    milestone: { narrow: { milestone: "Elsewhere" } },
+    type: { narrow: { type: "Harbor work" } },
+    blocked: { narrow: { blocked: true } },
+    "blocked in one": { ...inOpen, narrow: { blocked: true } },
+    oldest: { narrow: { order: "updated-asc" } },
+    "first made in one": { ...inOpen, narrow: { order: "created-asc" } },
+    "a time": { narrow: { updated: { min: T, max: T + 9_000 } } },
+    "an owner's": { narrow: { ownerId: A.org } },
+    "an owner's, a word": { q: "harbor", narrow: { ownerId: A.org } },
+    "an owner's waiting": {
+      sort: "waiting",
+      state: "open",
+      narrow: { ownerId: A.org },
+    },
+  };
+
+  /** The org's Tenant, on its own storage: the reads below ask its list as its routes do. */
+  const inOrg = <R>(
+    f: (context: Tenant.Context, storage: DurableObjectState["storage"]) => R,
+  ): Promise<R> =>
+    runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.org)),
+      (tenantDomain: TenantDomain, state: DurableObjectState) => {
+        const context = tenantDomain.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        return f(context, state.storage);
+      },
+    );
+
+  /** `n` entries of a repository: `word` in the first `said`, account 7's as `most` says. */
+  function put(
+    sql: Tenant.Context["sql"],
+    repoId: number,
+    n: number,
+    o: {
+      readonly word: string;
+      readonly said: number;
+      readonly most: boolean;
+      readonly shift: number;
+      readonly kind: "issue" | "both";
+    },
+  ): void {
+    sql.exec(
+      "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, waiting_since, type_id, blocked) " +
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?1) " +
+        "SELECT ?2, x, CASE WHEN x % 4 = 0 AND ?3 = 'both' THEN 'pull' ELSE 'issue' END, 'open', 'Entry', " +
+        "CASE WHEN ?4 = 1 OR x % 50 = 0 THEN 7 ELSE 1 END, '[]', ?5 + x * 10, ?5 + x * 10, ?6, ?4 FROM c",
+      n,
+      repoId,
+      o.kind,
+      o.most ? 1 : 0,
+      T + o.shift,
+      o.most ? 77 : null,
+    );
+    sql.exec(
+      "INSERT INTO reviews_words (rowid, title, body, comments) SELECT rowid, CASE WHEN number <= ? THEN ? ELSE 'entry' END, '', '' " +
+        "FROM reviews WHERE repo_id = ?",
+      o.said,
+      o.word,
+      repoId,
+    );
+    sql.exec(
+      "INSERT INTO review_people (repo_id, number, account_id, roles, waiting_since) " +
+        "SELECT repo_id, number, 7, 6, CASE kind WHEN 'pull' THEN waiting_since END FROM reviews " +
+        "WHERE repo_id = ? AND author_id = 7",
+      repoId,
+    );
+  }
+
+  /** Every page of every query, whole: what each reader is told. */
+  const told = (
+    context: Tenant.Context,
+    reader: Directory.Reader,
+  ): Record<string, Reviews.ReviewsAnswer[]> =>
+    Object.fromEntries(
+      Object.entries(QUERIES).map(([name, q]) => {
+        const pages: Reviews.ReviewsAnswer[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: Reviews.ReviewsAnswer = ReviewsOps.list(context, reader, {
+            ...ALL,
+            ...q,
+            cursor,
+            narrow: { ...q.narrow, count: true },
+          });
+          pages.push(page);
+          cursor = page.cursor;
+        } while (cursor !== null && pages.length < 60);
+        expect(cursor, name).toBeNull();
+        return [name, pages];
+      }),
+    );
+
+  async function setUp(): Promise<void> {
+    await addRepo(A.org, OPEN, "open", "public");
+    await addRepo(A.org, SHARED, "shared", "private");
+    await addRepo(A.org, OTHER, "other", "private");
+    await tenant(A.org, "PUT", "/reach/base", await principalSeal("person"), {
+      base: null,
+    });
+    await inOrg(({ sql }, storage) => {
+      AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+          SHARED,
+          A.member,
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+          SHARED,
+          SCOUT,
+        );
+        sql.exec(
+          "INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (?, 'read', NULL, 0)",
+          KEEPER,
+        );
+        sql.exec(
+          "INSERT INTO shut_out (repo_id, account_id) VALUES (?, ?)",
+          OTHER,
+          KEEPER,
+        );
+      });
+      sql.exec(
+        "INSERT INTO issue_types (type_id, name, is_enabled, created_at, updated_at) VALUES (77, 'Harbor work', 1, 0, 0)",
+      );
+      const few = { word: "harbor", most: false, kind: "both" } as const;
+      put(sql, OPEN, 1300, { ...few, said: 1000, shift: 0 });
+      put(sql, SHARED, 40, { ...few, said: 0, shift: 3 });
+    });
+  }
+
+  /** What the reader mustn't notice: newer, older and between, and account 7's nearly all. */
+  function fill(context: Tenant.Context, kind: "issue" | "both"): void {
+    const { sql } = context;
+    put(sql, OTHER, 4400, {
+      word: "harbor anchor",
+      said: 4400,
+      most: true,
+      shift: -15_005,
+      kind,
+    });
+    // A token that opens its pull requests may know its milestones.
+    if (kind === "both")
+      sql.exec(
+        "INSERT INTO repo_milestones (repo_id, number, title, title_lc, deleted) VALUES (?, 1, 'Elsewhere', 'elsewhere', 0)",
+        OTHER,
+      );
+  }
+
+  for (const [name, reader] of Object.entries(READERS))
+    it(
+      "is told the same whatever the others hold: " + name,
+      { timeout: 120_000 },
+      async () => {
+        await setUp();
+        const before = await inOrg((context) => told(context, reader));
+        const after = await inOrg((context) => {
+          fill(context, "both");
+          return told(context, reader);
+        });
+        for (const q of Object.keys(QUERIES))
+          expect.soft(after[q], q).toEqual(before[q]);
+        // And it finds what it reads: every entry, once.
+        const readable =
+          reader === MEMBER || name === "an agent kept out of one"
+            ? 1340
+            : name === "a token held to one repository" ||
+                name === "an agent with a role on one"
+              ? 40
+              : 1300;
+        const found = (after["all"] ?? []).flatMap((p) =>
+          p.reviews.map((r) => `${String(r.repoId)}#${String(r.number)}`),
+        );
+        expect(new Set(found).size).toBe(found.length);
+        expect(found.length).toBe(readable);
+        expect(
+          (after["a word in one"] ?? []).flatMap((p) => p.reviews),
+        ).toHaveLength(1000);
+      },
+    );
+
+  it(
+    "is told the same whatever the others hold: a token without issues",
+    { timeout: 120_000 },
+    async () => {
+      const reader = account(A.person, {
+        tokenScopes: { metadata: "read", pull_requests: "read" },
+      });
+      await setUp();
+      const before = await inOrg((context) => told(context, reader));
+      const after = await inOrg((context) => {
+        fill(context, "issue");
+        return told(context, reader);
+      });
+      for (const q of Object.keys(QUERIES))
+        expect.soft(after[q], q).toEqual(before[q]);
+      expect((after["all"] ?? []).flatMap((p) => p.reviews)).toHaveLength(1310);
+    },
+  );
+
+  it("finds an owner's public entries for anyone who names it, with their own role there or none", async () => {
+    await setUp();
+    const found = (reader: Directory.Reader, ownerId: number) =>
+      inOrg((context) => {
+        const a = ReviewsOps.list(context, reader, {
+          ...ALL,
+          narrow: { ownerId, count: true },
+        });
+        return {
+          total: a.total,
+          roles: new Map(a.reviews.map((x) => [x.repoId, x.role])),
+        };
+      });
+    // Past 1,000 walked, a count says "at least".
+    const total = { count: 1000, capped: true };
+    const [person, scout, held] = [
+      READERS["somebody outside"] ?? MEMBER,
+      READERS["an agent with a role on one"] ?? MEMBER,
+      READERS["a token held to one repository"] ?? MEMBER,
+    ];
+    expect(await found(person, A.org)).toEqual({
+      total,
+      roles: new Map([[OPEN, "read"]]),
+    });
+    // An agent's own lists are what it has a role on; an owner's are what it reads there.
+    expect((await found(scout, A.org)).total).toEqual(total);
+    // A token's own repositories, and the public ones as a visitor reads them. The newest are the open one's.
+    expect((await found(held, A.org)).roles).toEqual(new Map([[OPEN, null]]));
+    expect((await found(person, 12345)).roles.size).toBe(0);
+
+    // The whole way, from someone whose home has never heard of the owner.
+    const outsider = await readsClaim("member");
+    await addRepo(A.person, 621, "atlas", "public");
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.person)),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const few = { word: "harbor", said: 1, most: false, shift: 0 } as const;
+        put(state.storage.sql, 621, 3, { ...few, kind: "issue" });
+        put(state.storage.sql, REPOS.personRepo, 2, { ...few, kind: "issue" });
+      },
+    );
+    const whole = await service(
+      "GET",
+      "/reads/reviews?state=all&count=1&ownerId=" + String(A.person),
+      outsider,
+    );
+    expect(whole.status).toBe(200);
+    const answer = await whole.json<Reads.ReviewsAnswer>();
+    expect(answer.reviews).toHaveLength(5);
+    expect(answer.total).toEqual({ count: 5, capped: false });
+  });
+
+  it("reads a bounded number of rows however much there is and however many repositories", async () => {
+    await setUp();
+    const read = await inOrg((context) => {
+      const { sql } = context;
+      const exec = sql.exec.bind(sql);
+      const out: Record<string, number> = {};
+      for (const [repos, each] of [
+        [1, 3000],
+        [50, 60],
+        [50, 240],
+        [300, 40],
+      ] as const) {
+        sql.exec("DELETE FROM reviews");
+        sql.exec("DELETE FROM reviews_words");
+        sql.exec("DELETE FROM review_people");
+        for (let i = 0; i < repos; i++) {
+          sql.exec(
+            "INSERT OR IGNORE INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, ?, ?, 'public', 0, 0, ?)",
+            2000 + i,
+            "r" + String(i),
+            A.org,
+            i,
+          );
+          put(sql, 2000 + i, each, {
+            word: "harbor",
+            said: each,
+            most: false,
+            shift: i,
+            kind: "both",
+          });
+        }
+        for (const [name, q] of Object.entries(QUERIES))
+          for (const who of ["signed out", "an agent kept out of one"]) {
+            const asked = q.repoId === undefined ? null : 2000;
+            const counted: ReturnType<typeof sql.exec>[] = [];
+            Object.defineProperty(sql, "exec", {
+              configurable: true,
+              value: (text: string, ...b: unknown[]) => {
+                const c = exec(text, ...b);
+                counted.push(c);
+                return c;
+              },
+            });
+            try {
+              ReviewsOps.list(context, READERS[who] ?? MEMBER, {
+                ...ALL,
+                ...q,
+                repoId: asked,
+                // Nobody counts what's waiting.
+                narrow: { ...q.narrow, count: q.sort !== "waiting" },
+              });
+            } finally {
+              Reflect.deleteProperty(sql, "exec");
+            }
+            out[`${String(repos)}x${String(each)} ${who}: ${name}`] =
+              counted.reduce((n, c) => n + c.rowsRead, 0);
+          }
+      }
+      return out;
+    });
+    // Within what a page is declared to read (tenant-routes.ts); the longest waiting reads every pull
+    // request open here, by one index, so it alone grows with something.
+    const most = declared(TENANT_ROUTES, "GET", "/feed/pull").read;
+    for (const [name, rows] of Object.entries(read))
+      expect.soft(rows, name).toBeLessThanOrEqual(most);
   });
 });
 

@@ -65,6 +65,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  BESIDE_CALLS,
   REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
@@ -121,7 +122,7 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/s-1/pictures/")
+          : /^\/transcripts\/s-1\/(?:pictures|subagents)\//.test(s.path)
             ? { status: 200, body: { kept: true } }
             : s.path === "/transcripts/s-1/changes"
               ? { status: 200, body: { at: 1 } }
@@ -254,6 +255,13 @@ const RUNNER_CALLS: readonly (readonly [
   ],
   [
     "PUT",
+    "/api/runner/sessions/:id/transcript/subagents/:call",
+    "/api/runner/sessions/s-1/transcript/subagents/toolu_1?state=finished",
+    "x",
+    true,
+  ],
+  [
+    "PUT",
     "/api/runner/sessions/:id/changes",
     "/api/runner/sessions/s-1/changes",
     '{"clones":[]}',
@@ -344,6 +352,38 @@ const SEVERAL = {
             among: [801, 802, 803, 804, 805, 806, 807, 808],
             first: [701, 702, 703, 704, 705],
             several: true,
+          },
+        }
+      : undefined,
+  /** Its home, which also says it was given keys in more places than a start asks. */
+  home: (s: Sent): Answer | undefined =>
+    s.path.startsWith("/reach/agent-keys/")
+      ? {
+          status: 200,
+          body: {
+            repoIds: Array.from({ length: 20 }, (_, i) => 600 + i),
+            more: true,
+            accountIds: Array.from({ length: 20 }, (_, i) => 200 + i),
+            below: false,
+          },
+        }
+      : SEVERAL.tenant(s),
+  /** One key in each place, so whose each is has to be read. */
+  held: (s: Sent): Answer | undefined =>
+    s.path.startsWith("/held")
+      ? {
+          status: 200,
+          body: {
+            keys: [
+              {
+                key: s.name + ".1",
+                name: "K_" + s.name.toUpperCase(),
+                shape: { prefix: "", length: 40, alphabet: "base62" },
+                hosts: ["api.example.com"],
+              },
+            ],
+            more: false,
+            left: [],
           },
         }
       : undefined,
@@ -2881,6 +2921,66 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
+  // An account's keys for its agents, by name, each with the names its answer is given.
+  ...(
+    [
+      ["GET", "", ""],
+      ["POST", "", ""],
+      ["GET", "/:name", "/SITE"],
+      ["PUT", "/:name", "/SITE"],
+      ["DELETE", "/:name", "/SITE"],
+      ["GET", "/:name/uses", "/SITE/uses"],
+      ["PUT", "/:name/agents/:agent", "/SITE/agents/mona%2Fscout"],
+      ["DELETE", "/:name/agents/:agent", "/SITE/agents/mona%2Fscout"],
+      ["PUT", "/:name/repositories/:repo", "/SITE/repositories/pin"],
+      ["DELETE", "/:name/repositories/:repo", "/SITE/repositories/pin"],
+    ] as const
+  ).map(([method, below, path]): Case => ({
+    method,
+    route: "/api/accounts/:login/keys" + below,
+    name: "an account's key, by name: " + method + below,
+    exact: false,
+    async run() {
+      const key = {
+        users: [{ agentId: 2 ** 40 + 1025, givenBy: 101, fromId: null }],
+        repositories: [{ repoId: 501 }],
+        uses: [{ by: { kind: "agent", id: 2 ** 40 + 1025 }, in: [501] }],
+      };
+      const w = fakeWorld({
+        tenant: (s) =>
+          s.path.startsWith("/account-keys")
+            ? s.method === "DELETE"
+              ? { status: 204, body: null }
+              : { status: 200, body: { ...key, keys: [key] } }
+            : undefined,
+      });
+      const r = await call(w, method, "/api/accounts/acceptance/keys" + path, {
+        auth: "Bearer " + w.accounts.person.token,
+        ...(method === "POST"
+          ? { body: { agents: ["mona/scout"], repositories: ["pin"] } }
+          : method === "PUT"
+            ? { body: {} }
+            : {}),
+      });
+      expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+      return w;
+    },
+  })),
+  ...(["PUT", "DELETE"] as const).map((method): Case => ({
+    method,
+    route: "/api/keys/:name/agents/:agent",
+    name: "a key an agent passes on: " + method,
+    exact: false,
+    async run() {
+      const w = fakeWorld({ tenant: () => ({ status: 204, body: null }) });
+      const r = await call(w, method, "/api/keys/SITE/agents/mona%2Fscout", {
+        auth: "Bearer " + w.accounts.agent.token,
+        ...(method === "PUT" ? { body: {} } : {}),
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(204);
+      return w;
+    },
+  })),
   ...(
     [
       ["GET", "", undefined],
@@ -3905,7 +4005,7 @@ const CASES: readonly Case[] = [
       const w = fakeWorld({
         account: (s) =>
           s.path === "/stop/standing"
-            ? { status: 200, body: { may: true } }
+            ? { status: 200, body: { may: true, homeId: 9 } }
             : undefined,
         keys: () => ({
           status: 200,
@@ -4323,7 +4423,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "an agent's in a person's codespace, the most a start asks: whose session it is, its goal's repository, which refuses, then its person's secrets, its home, thirteen repositories, and the names in five and their owners'",
+    name: "an agent's in a person's codespace, the most a start asks: whose session it is, its goal's repository, which refuses, then its person's secrets, its home, thirteen repositories, the names in five and their owners', and its saved keys: its home, eight repositories, eight accounts, and whose the repositories are",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4358,9 +4458,10 @@ const CASES: readonly Case[] = [
         runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: SEVERAL.repo,
         repos: SEVERAL.repos,
-        tenant: SEVERAL.tenant,
+        tenant: SEVERAL.home,
         keys: (s) =>
           SEVERAL.chosen(s) ??
+          SEVERAL.held(s) ??
           (s.path === "/codespaces/start"
             ? {
                 status: 200,
@@ -4440,6 +4541,55 @@ const CASES: readonly Case[] = [
         },
         body: { secret: "a101:CLOUDFLARE_API_TOKEN", session: "s-1" },
       });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/runner/session-keys/use",
+    name: "a saved key's use by an agent's session in a person's codespace: verify, its queue, auth, whose the key's repository is, and its keys object",
+    exact: true,
+    async run() {
+      const claim = "Bearer v2.engine-claim.signature";
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+              }
+            : s.path === "/codespaces/agent-secrets"
+              ? {
+                  status: 200,
+                  body: {
+                    start: {
+                      agentId: 7,
+                      ownerId: 101,
+                      personId: 101,
+                      chain: [101],
+                      repo: "acceptance/pin",
+                      remoteControl: false,
+                      remoteControlBy: null,
+                      repoOwnerId: 1,
+                    },
+                  },
+                }
+              : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
+        keys: () => ({
+          status: 200,
+          body: { answers: [{ may: false, message: "no" }] },
+        }),
+      });
+      const r = await call(w, "POST", "/api/runner/session-keys/use", {
+        auth: claim,
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: { session: "s-1", repoId: 501, use: { key: "r501.1" } },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
       return w;
     },
   },
@@ -4783,6 +4933,13 @@ const CASES: readonly Case[] = [
         "GET",
         "/:session_id/transcript/pictures/:sha256",
         "/" + SESSION + "/transcript/pictures/" + "a".repeat(64),
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
+        "/:session_id/transcript/subagents/:call",
+        "/" + SESSION + "/transcript/subagents/toolu_1",
         undefined,
         "person",
       ],
@@ -5153,9 +5310,12 @@ const CASES: readonly Case[] = [
       expect(reads()).toBe(who === null ? 1 : 2);
       // Nor the owner's Tenant: whether it's still public is all that's asked.
       if (who === null)
-        expect(w.sent.slice(made).map((s) => s.path)).toEqual([
-          "/-/vis/acceptance/pin",
-        ]);
+        expect(
+          w.sent
+            .slice(made)
+            .filter((s) => s.to !== "directory" && s.to !== "facts")
+            .map((s) => s.path),
+        ).toEqual(["/-/vis/acceptance/pin"]);
       expect(w.subrequests() - first).toBeLessThanOrEqual(first);
       // Where the page isn't open to them, strangers share the refusal too.
       if (who === null) {
@@ -5528,10 +5688,14 @@ describe("each route's subrequest bound", () => {
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
       // A refusal under a repository's path is checked once more on its way out.
-      const refused =
-        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
-        lastStatus(w) >= 400;
-      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
+      const named = /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route);
+      const refused = named && lastStatus(w) >= 400;
+      // Who may know of it is asked beside the route.
+      const beside = named && !c.exact;
+      const bound =
+        boundOf(c.method, c.route) +
+        (refused ? REFUSAL_CALLS : 0) +
+        (beside ? BESIDE_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
@@ -5806,6 +5970,13 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/wikis": CALLER + Search.BOUNDS.searchWikis,
       // The path's last method, POST: the directory, then the Repo.
       "/api/v3/search/index/:owner/:repo": CALLER + 2,
+      // A path's last method, as the table has them: the list's is POST, and each other's DELETE.
+      "/api/accounts/:login/keys": CALLER + 5,
+      "/api/accounts/:login/keys/:name": CALLER + 2,
+      "/api/accounts/:login/keys/:name/uses": CALLER + 3,
+      "/api/accounts/:login/keys/:name/agents/:agent": CALLER + 3,
+      "/api/accounts/:login/keys/:name/repositories/:repo": CALLER + 3,
+      "/api/keys/:name/agents/:agent": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name/uses": CALLER + 2,
       "/api/repos/:owner/:repo/keys/asks": CALLER + 2,
@@ -6307,7 +6478,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 32, api's most; then a pull request with its body rendered", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 50, api's most; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -6317,6 +6488,18 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "POST /acceptance/agents": 1,
+      "GET /api/accounts/:login/keys": 6,
+      "POST /api/accounts/:login/keys": 8,
+      "GET /api/accounts/:login/keys/:name": 6,
+      "PUT /api/accounts/:login/keys/:name": 6,
+      "DELETE /api/accounts/:login/keys/:name": 5,
+      "GET /api/accounts/:login/keys/:name/uses": 6,
+      "PUT /api/accounts/:login/keys/:name/agents/:agent": 7,
+      "DELETE /api/accounts/:login/keys/:name/agents/:agent": 6,
+      "PUT /api/accounts/:login/keys/:name/repositories/:repo": 7,
+      "DELETE /api/accounts/:login/keys/:name/repositories/:repo": 6,
+      "PUT /api/keys/:name/agents/:agent": 5,
+      "DELETE /api/keys/:name/agents/:agent": 5,
       "POST /acceptance/repos": 4,
       "GET /tunnels/:tunnel_id": TunnelsRest.BOUNDS.tunnelCall,
       "GET /tunnels/:tunnel_id/ports": 1,
@@ -6409,8 +6592,9 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 32,
+      "POST /api/runner/secrets": 50,
       "POST /api/runner/secrets/use": 22,
+      "POST /api/runner/session-keys/use": 5,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,
       "DELETE /api/runner": 3,
@@ -6433,6 +6617,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
       "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
+      "PUT /api/runner/sessions/:id/transcript/subagents/:call": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [
@@ -6490,6 +6675,6 @@ describe("each route's subrequest bound", () => {
       GRAPHQL_SUBREQUESTS,
     );
     // An agent's start with no goal, which asks where it may write (githost#755).
-    expect(apiMaxSubrequests()).toBe(32);
+    expect(apiMaxSubrequests()).toBe(50);
   });
 });

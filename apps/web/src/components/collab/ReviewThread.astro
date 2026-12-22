@@ -24,6 +24,7 @@
  * @example <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
 import MarkdownBox from "../MarkdownBox.astro";
+import SendId from "../SendId.astro";
 import type { Can } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import { moment, plural } from "../../lib/format";
@@ -195,7 +196,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
             <button type="submit" class="btn btn-sm">Apply suggestion</button>
             <span class="hint">Commits the change to the pull request's branch, as you.</span>
           </form>
-        ) : Astro.locals.me !== null && <p class="hint">{t.outdated ? "The suggestion is on an earlier head; it can't be applied." : canApply.why}</p>)}
+        ) : Astro.locals.me !== null && <p class="hint">{t.outdated ? "The suggestion is on an earlier commit; it can't be applied." : canApply.why}</p>)}
         {!(mayChange(c) && change !== undefined && change.editing === String(c.id)) && <Reactions reactions={c.reactions} target={`review-comment:${c.id}`} can={canReply.ok} anchor={`discussion_r${c.id}`} />}
         </>}
       </li>
@@ -206,6 +207,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
     <details class="thread-reply">
       <summary><Icon name="reply" /> Reply…</summary>
       <form method="post" class="stack-sm">
+        <SendId />
         <input type="hidden" name="action" value="reply" />
         <input type="hidden" name="comment" value={String(t.id)} />
         <label for={replyId} class="sr-only">Reply to the thread on {t.path}{t.line ? ` line ${t.line}` : ""}</label>

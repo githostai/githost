@@ -327,25 +327,28 @@ async function routePulls(
           b.repoId === repoId ? [b.ref] : [],
         ),
       );
-      const head =
+      const lent =
         asked.repoId === repoId
-          ? asked
-          : forkHead(
-              asked,
-              (
-                await ForksOps.headKeys(
-                  access.context,
-                  asked.repoId,
-                  asked.ref,
-                  // The caller's claims go with the loan when they're the author's own.
-                  acting.act,
-                  sameCaller(callerOf(access), acting.actor),
-                )
-              ).tip ?? null,
+          ? null
+          : await ForksOps.headKeys(
+              access.context,
+              asked.repoId,
+              asked.ref,
+              // The caller's claims go with the loan when they're the author's own.
+              acting.act,
+              sameCaller(callerOf(access), acting.actor),
             );
+      const head = lent === null ? asked : forkHead(asked, lent.tip ?? null);
       const open = {
         ...parsed,
-        create: { ...parsed.create, head },
+        create: {
+          ...parsed.create,
+          head,
+          // gh asks for it with every pull it opens: it's on only where it gives what it says.
+          maintainerCanModify:
+            parsed.create.maintainerCanModify === true &&
+            lent?.takesMaintainers === true,
+        },
         teamMentions: await NotifyTeams.expand(
           access.context,
           parsed.teams,
@@ -427,6 +430,10 @@ async function routePulls(
         ),
         acting.actor.accountId,
       );
+      const maintainerCanModify =
+        patch.maintainerCanModify === true
+          ? await mayTakeMaintainers(access, acting, number())
+          : patch.maintainerCanModify;
       const edited = tx(() => {
         const before = PullsSql.selectRow(sql, number())?.baseRef;
         const e = PullsOps.editPull(
@@ -434,7 +441,7 @@ async function routePulls(
           acting,
           {
             number: number(),
-            patch,
+            patch: { ...patch, maintainerCanModify },
             mentions,
             teamMentions,
           },
@@ -498,7 +505,7 @@ async function routePulls(
     case "POST /pulls/:number(\\d+)/reviews": {
       const posting = await readBody(request);
       const asked = PullsParse.parseReview(posting);
-      const sending = await SendsOps.sending(posting, [
+      const sending = await SendsOps.sending(access, posting, [
         asked.event,
         asked.body ?? "",
         (asked.comments ?? []).map((c) => c.body),
@@ -773,7 +780,7 @@ async function routePulls(
     case "POST /pulls/:number(\\d+)/comments": {
       const posting = await readBody(request);
       const asked = PullsParse.parseLineComment(posting);
-      const sending = await SendsOps.sending(posting, asked.body);
+      const sending = await SendsOps.sending(access, posting, asked.body);
       const acting = await writerOrJob(access, "pulls:write");
       const teamMentions = await NotifyTeams.expand(
         access.context,
@@ -981,6 +988,36 @@ async function routePulls(
         message: route.method + " " + route.path + " has no handler",
       });
   }
+}
+
+/**
+ * What a patch's yes to maintainers' edits comes to for pull `number`: `true` where its head's fork says the
+ * branch can take them (forks/lend, 1, asked only of the author turning it on), and where whether the
+ * caller may is editPull's to refuse; undefined, nothing changed, where they'd give nobody anything.
+ */
+async function mayTakeMaintainers(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+): Promise<true | undefined> {
+  const { context } = access;
+  const pull = PullsSql.selectRow(context.sql, number);
+  if (pull === undefined || pull.maintainersAct !== null) return true;
+  if (
+    IssuesSql.selectRow(context.sql, number)?.authorId !==
+    acting.actor.accountId
+  )
+    return true;
+  if (pull.headRepoId === context.entity.repoId || pull.headGoneAt !== null)
+    return undefined;
+  const lent = await ForksOps.headKeys(
+    context,
+    pull.headRepoId,
+    pull.headRef,
+    acting.act,
+    sameCaller(callerOf(access), acting.actor),
+  );
+  return lent.takesMaintainers === true ? true : undefined;
 }
 
 /**

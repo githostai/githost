@@ -132,4 +132,18 @@ async function now(
   };
 }
 
-export { now, requireRoomToWake, requireRoom };
+/** Whether a limit for the month keeps `payerId`'s machines from starting now (1 call). No answer is no limit: its queue asks again. */
+async function isReached(
+  context: Account.Context,
+  payerId: number,
+  rid: string,
+): Promise<boolean> {
+  try {
+    return (await refusedNow(context, payerId, rid)) !== null;
+  } catch (error) {
+    console.error("machine limit of", payerId, error);
+    return false;
+  }
+}
+
+export { isReached, now, requireRoomToWake, requireRoom };

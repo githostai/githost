@@ -165,6 +165,7 @@ const goalText = s.goal !== null && "repo" in s.goal ? (s.goal.text ?? null) : n
 const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
 const pictures = `/-/read/picture?${new URLSearchParams({ agent: name, session: id })}&picture=`;
+const subagents = `/-/read/subagent?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}&call=`;
 /** A login as its reader is told it: themself as "you", as the header has it. */
 const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
@@ -321,7 +322,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} computer={byHandThere ? machinePage : null} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -457,6 +458,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-step-detail { display: flex; flex-direction: column; gap: var(--space-pair); margin: var(--space-pair) 0 var(--space-parts); }
   .tx-label { margin: 0; font-size: var(--text-xs); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .tx-pre { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); max-height: 24rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
+  /* What a subagent did, under the call that started it: its words and its steps, in the step's own size. */
+  .tx-sub { list-style: none; margin: 0; padding: 0 0 0 var(--space-parts); border-left: 2px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-parts); color: var(--fg-default); }
+  .tx-sub > li { min-width: 0; padding-left: 0; }
+  .tx-sub .tx-md { font-size: var(--text-sm); }
+  .tx-sub-end { margin: 0; color: var(--fg-muted); }
   .tx-pics { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); margin-top: var(--space-inline); }
   .tx-pic { display: block; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-control); overflow: hidden; }
   .tx-pic img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--bg-inset); }

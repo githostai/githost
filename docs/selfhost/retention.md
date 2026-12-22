@@ -38,19 +38,19 @@ repository's number from the notification: repository 7 is `r7`, or `k7` for its
 
 ## What expires
 
-| What                                                         | Kept                                                                                                                                                                 |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI job logs, and the ZIPs of them                            | 90 days. A repository can set fewer (`PUT …/actions/permissions/artifact-and-log-retention`), and that applies to logs it already has. The run and its results stay. |
-| Check run annotations                                        | As long as the repository keeps logs, from when the last of them were added. The check run still says how many there were.                                           |
-| CI artifacts                                                 | Until they expire: at most 90 days, or fewer if the repository or the workflow says so. The list still shows that there was one.                                     |
-| CI caches                                                    | At most 90 days from when each was made, used or not.                                                                                                                |
-| The browser and rough place of a sign-in                     | While that browser is signed in: until you sign it out, 30 days unused, or 90 days in all. One that ran out goes when you next sign in.                              |
-| A runner's finished jobs                                     | The newest 200 for each runner.                                                                                                                                      |
-| Activity: what happened across your repositories             | 90 days. What it describes stays in the repository.                                                                                                                  |
-| Closed and merged pull requests in lists across repositories | 90 days after their last change. The repository's own list always shows them.                                                                                        |
-| Webhook deliveries                                           | 30 days, and at most the last 500 that went well and the last 500 that failed, for each webhook. An organization's keep what they quoted from a repository that has been deleted.                                 |
-| Notifications                                                | 152 days after their last update, read or not.                                                                                                                       |
-| Revoked and expired tokens, in the list of your tokens       | 90 days after they ended. They stop working when they end.                                                                                                           |
+| What                                                         | Kept                                                                                                                                                                              |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI job logs, and the ZIPs of them                            | 90 days. A repository can set fewer (`PUT …/actions/permissions/artifact-and-log-retention`), and that applies to logs it already has. The run and its results stay.              |
+| Check run annotations                                        | As long as the repository keeps logs, from when the last of them were added. The check run still says how many there were.                                                        |
+| CI artifacts                                                 | Until they expire: at most 90 days, or fewer if the repository or the workflow says so. The list still shows that there was one.                                                  |
+| CI caches                                                    | At most 90 days from when each was made, used or not.                                                                                                                             |
+| The browser and rough place of a sign-in                     | While that browser is signed in: until you sign it out, 30 days unused, or 90 days in all. One that ran out goes when you next sign in.                                           |
+| A runner's finished jobs                                     | The newest 200 for each runner.                                                                                                                                                   |
+| Activity: what happened across your repositories             | 90 days. What it describes stays in the repository.                                                                                                                               |
+| Closed and merged pull requests in lists across repositories | 90 days after their last change. The repository's own list always shows them.                                                                                                     |
+| Webhook deliveries                                           | 30 days, and at most the last 500 that went well and the last 500 that failed, for each webhook. An organization's keep what they quoted from a repository that has been deleted. |
+| Notifications                                                | 152 days after their last update, read or not.                                                                                                                                    |
+| Revoked and expired tokens, in the list of your tokens       | 90 days after they ended. They stop working when they end.                                                                                                                        |
 
 ## How much a repository can hold
 

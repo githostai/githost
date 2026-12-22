@@ -31,6 +31,7 @@ import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import migration0037 from "../../../migrations/reach/0037-agent-standing.sql";
+import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -128,6 +129,12 @@ const reachMigrations: readonly Migration[] = [
     version: 4,
     name: "audit-quiet",
     sql: accessSet0004,
+  },
+  {
+    aspect: "reach",
+    version: 38,
+    name: "agent-key-accounts",
+    sql: migration0038,
   },
 ];
 
@@ -649,6 +656,24 @@ function isShutOutAnywhere(sql: SqlStorage, accountId: number): boolean {
     sql
       .exec(
         "SELECT 1 AS found FROM shut_out WHERE account_id = ? LIMIT 1",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
+ * Whether an agent's own rows reach every repository here: "all of" them, with none kept from it, none
+ * where a row of its own decides instead, and no withdrawal under way.
+ */
+function agentReachesAll(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM agent_all al WHERE al.account_id = ?1 " +
+          "AND NOT EXISTS (SELECT 1 FROM shut_out WHERE account_id = ?1) " +
+          "AND NOT EXISTS (SELECT 1 FROM access WHERE account_id = ?1) " +
+          "AND NOT EXISTS (SELECT 1 FROM withdrawals)",
         accountId,
       )
       .toArray().length > 0
@@ -2980,12 +3005,163 @@ function deleteMadeRepo(sql: SqlStorage, repoId: number): void {
 
 /** The agent is gone for good, so it's never given a key again: nobody is above it on its account. */
 function deleteAgentKeys(sql: SqlStorage, agentId: number): void {
+  for (const table of ["agent_keys", "agent_key_accounts", "agent_key_names"])
+    sql
+      .exec(
+        "DELETE FROM " + table + " WHERE agent_id = ? RETURNING agent_id",
+        agentId,
+      )
+      .toArray();
+}
+
+/** An account whose key the agent was given: a person's, or its organization's. Again, it changes nothing. */
+function insertAgentKeyAccount(
+  sql: SqlStorage,
+  agentId: number,
+  accountId: number,
+): void {
   sql
     .exec(
-      "DELETE FROM agent_keys WHERE agent_id = ? RETURNING repo_id",
+      "INSERT INTO agent_key_accounts (agent_id, account_id) VALUES (?, ?) " +
+        "ON CONFLICT DO NOTHING RETURNING account_id",
       agentId,
+      accountId,
     )
     .toArray();
+}
+
+/** The accounts whose key the agent was ever given, up to `limit`. */
+function selectAgentKeyAccounts(
+  sql: SqlStorage,
+  agentId: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM agent_key_accounts WHERE agent_id = ? ORDER BY account_id LIMIT ?",
+      agentId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
+/**
+ * How one key an agent was given stands, as its keys object says: under `name`, or gone (null). Gone, it goes by its
+ * number: a key saved since under the same name may have been said first, and stays.
+ */
+function putAgentKeyName(
+  sql: SqlStorage,
+  scope: string,
+  key: Reach.AgentKeyName,
+): void {
+  if (key.name === null)
+    sql
+      .exec(
+        "DELETE FROM agent_key_names WHERE agent_id = ? AND scope = ? AND number = ? RETURNING number",
+        key.agentId,
+        scope,
+        key.number,
+      )
+      .toArray();
+  // Numbers only go up, so an older key's word never takes a newer one's place.
+  else
+    sql
+      .exec(
+        "INSERT INTO agent_key_names (agent_id, name, scope, number, until) VALUES (?, ?, ?, ?, ?) " +
+          "ON CONFLICT (agent_id, name, scope) DO UPDATE SET number = excluded.number, until = excluded.until " +
+          "WHERE excluded.number >= number RETURNING number",
+        key.agentId,
+        key.name,
+        scope,
+        key.number,
+        key.until,
+      )
+      .toArray();
+}
+
+/** The keys called `name` the agent has, wherever they're kept: a repository's first, then an account's. */
+function selectKeysNamed(
+  sql: SqlStorage,
+  agentId: number,
+  name: string,
+  now: number,
+): readonly { readonly scope: string; readonly number: number }[] {
+  return sql
+    .exec<{ readonly scope: string; readonly number: number }>(
+      "SELECT scope, number FROM agent_key_names WHERE agent_id = ? AND name = ? AND (until IS NULL OR until > ?) " +
+        "ORDER BY scope DESC LIMIT 100",
+      agentId,
+      name,
+      now,
+    )
+    .toArray();
+}
+
+/** Most rows countWritingAgents reads of one table for one answer: past it, it says null. */
+const COUNTED_ROWS = 5_000;
+
+/**
+ * How many agents may write in each of `repoIds`, by their own rows here (agentRank's): a collaborator row decides
+ * alone, else "all of" this owner's repositories, but where it's kept out. Null for all where there are more rows
+ * than COUNTED_ROWS. For a page to say, never for leave: their person's own role and a stop aren't counted.
+ */
+function countWritingAgents(
+  sql: SqlStorage,
+  repoIds: readonly number[],
+): ReadonlyMap<number, number | null> {
+  if (repoIds.length === 0) return new Map();
+  const ids = JSON.stringify(repoIds);
+  const write = rankOf("write");
+  const own = sql
+    .exec<{
+      readonly repoId: number;
+      readonly id: number;
+      readonly rank: number;
+    }>(
+      "SELECT r.repo_id AS repoId, a.account_id AS id, " +
+        accessRank("a") +
+        " AS rank FROM json_each(?) j JOIN repos r ON r.repo_id = j.value JOIN access a ON a.repo_id = r.repo_id " +
+        "WHERE a.account_id >= " +
+        String(AGENT_IDS) +
+        " LIMIT ?",
+      ids,
+      COUNTED_ROWS + 1,
+    )
+    .toArray();
+  const everywhere = sql
+    .exec<{ readonly id: number }>(
+      "SELECT al.account_id AS id FROM agent_all al, (SELECT 0 AS repo_id) r WHERE " +
+        allRank("al") +
+        " >= ? LIMIT ?",
+      write,
+      COUNTED_ROWS + 1,
+    )
+    .toArray();
+  const out = sql
+    .exec<{ readonly repoId: number; readonly id: number }>(
+      "SELECT repo_id AS repoId, account_id AS id FROM shut_out WHERE repo_id IN (SELECT value FROM json_each(?)) LIMIT ?",
+      ids,
+      COUNTED_ROWS + 1,
+    )
+    .toArray();
+  if (
+    [own, everywhere, out].some(
+      (rows: readonly unknown[]) => rows.length > COUNTED_ROWS,
+    )
+  )
+    return new Map(repoIds.map((id) => [id, null]));
+  return new Map(
+    repoIds.map((repoId) => {
+      const may = new Set(everywhere.map((r) => r.id));
+      for (const o of out) if (o.repoId === repoId) may.delete(o.id);
+      for (const o of own)
+        if (o.repoId === repoId)
+          if (o.rank >= write) may.add(o.id);
+          else may.delete(o.id);
+      return [repoId, may.size];
+    }),
+  );
 }
 
 /**
@@ -3139,6 +3315,7 @@ export {
   chainRankOn,
   publicRankOn,
   isShutOut,
+  agentReachesAll,
   isShutOutAnywhere,
   listShutOut,
   shutOut,
@@ -3209,6 +3386,11 @@ export {
   putOvertaken,
   hasAgentKeysBelow,
   deleteAgentKeys,
+  countWritingAgents,
+  insertAgentKeyAccount,
+  putAgentKeyName,
+  selectAgentKeyAccounts,
+  selectKeysNamed,
   insertAgentKeys,
   selectAgentKeys,
   selectKeyReposBy,

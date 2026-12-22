@@ -165,6 +165,8 @@ const run = (g: Given = {}) =>
               refs: [],
               paths: [],
               countsAs: null,
+              named: false,
+              blocked: false,
               cappedBy: null,
               version: 1,
               ended: false,
@@ -395,7 +397,7 @@ describe("the client asks the fork as the same caller", () => {
     const { sent, done } = await asking(
       Response.json({ oid: MADE, method: "merge" }),
     );
-    expect(done).toEqual({ oid: MADE, method: "merge" });
+    expect(done).toEqual({ oid: MADE, method: "merge", inFork: true });
     expect(sent.map((s) => [s.object, s.path])).toEqual([
       ["r2002", "/pulls/7/update-branch"],
       ["r1001", "/forks/update-branch"],

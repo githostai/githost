@@ -80,7 +80,7 @@ void test("what stopped several agents is said of them all", () => {
   );
   assert.equal(
     causeOfMany("no-key"),
-    "there's no Claude secret for them to use",
+    "there's no Claude secret for them to use: give them one",
   );
   assert.equal(
     causeOfMany("unanswered"),
@@ -350,6 +350,13 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     heldAsk(held("computer", "signing-in"), 8)?.head,
     "Waiting for garden",
   );
+  // A limit keeps it asleep, so that's said and not what it would need of them once it's up (githost#163).
+  assert.deepEqual(heldAsk(held("codespace", "limit"), 7), {
+    head: "Waiting for garden",
+    line: "Waiting for garden, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.",
+    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
+  });
+  assert.equal(heldAsk(held("codespace", "limit"), 8)?.head, "Waiting");
   assert.equal(
     heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",

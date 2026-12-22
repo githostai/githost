@@ -26,6 +26,7 @@ import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
+import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
 
 const isDown = (c: Codespace.Val): boolean =>
@@ -172,9 +173,14 @@ function lock(
   context: Account.Context,
   tokenIds: readonly string[],
   now: number,
+  own: readonly string[] = [],
 ): void {
   const { sql, entity } = context;
-  locked(context, CodespaceSql.lock(sql, entity.accountId, tokenIds, now), now);
+  locked(
+    context,
+    CodespaceSql.lock(sql, entity.accountId, tokenIds, now, own),
+    now,
+  );
 }
 
 /** Its person signs out everywhere: every codespace of theirs is locked (`lock`). In the sign-out's own act. */
@@ -397,6 +403,7 @@ function told(context: Account.Context, said: Codespace.Told): void {
     )
       stopLocked(context, c, Date.now());
     CodespaceActor.queueExpiry(sql);
+    CodespaceActor.queueLook(sql);
   });
 }
 
@@ -562,10 +569,23 @@ function unpushed(c: Codespace.Val): string {
 /**
  * Deleting `c` once its person's access ended and its work couldn't be kept in all that time
  * (codespace-keep-ops.ts): its person and its repository's owners are told it wasn't, since nothing
- * else will.
+ * else will. One whose access came back too late for its disk is the same loss, and its person hears that.
  */
 function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
-  if (c.accessEndedAt === null) return;
+  if (c.accessEndedAt === null) {
+    if (CodespaceSql.cameBackLate(context.sql, c.id))
+      NoticeOps.record(
+        context,
+        "codespace-late:" + c.id,
+        "Your access to the repository of your codespace " +
+          c.displayName +
+          " came back, but its disk lasts only about 30 days after it was last up, so the codespace is deleted now. " +
+          "What you hadn't pushed couldn't be saved while your access had ended.",
+        "/codespaces",
+        now,
+      );
+    return;
+  }
   const keep = CodespaceSql.selectKeepOf(context.sql, c.id);
   if (keep !== undefined && keep.keptAt !== null) return;
   NoticeOps.record(
@@ -586,9 +606,19 @@ function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
  * The next whose person is to hear that it's deleted soon is told of, and the next asleep past the time
  * it's kept is deleted, if one is: its person's setting, and nobody's act.
  */
-function expire(context: Account.Context, now: number): void {
+async function expire(context: Account.Context, now: number): Promise<void> {
+  const [next] = CodespaceSql.listExpired(context.sql, now, 1);
+  if (
+    next !== undefined &&
+    next.accessEndedAt !== null &&
+    !(await CodespaceToldOps.goesStill(context, next))
+  ) {
+    CodespaceActor.queueExpiry(context.sql);
+    return;
+  }
+  // Read again: its person may have done something with it while that was asked.
   const [c] = CodespaceSql.listExpired(context.sql, now, 1);
-  if (c !== undefined)
+  if (c !== undefined && c.id === next?.id)
     AuditActs.act(
       context,
       {
@@ -602,7 +632,10 @@ function expire(context: Account.Context, now: number): void {
           context,
           c,
           now,
-          c.accessEndedAt === null ? "unused" : "access",
+          c.accessEndedAt === null &&
+            !CodespaceSql.cameBackLate(context.sql, c.id)
+            ? "unused"
+            : "access",
         );
       },
     );

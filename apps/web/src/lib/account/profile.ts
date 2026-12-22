@@ -1260,8 +1260,13 @@ async function profileOf(
             d.endedWhy?.startsWith("stopped") === true &&
             (d.endedAt ?? 0) >= halted.at,
         );
-  // A retired agent's newest session, once it has ended.
-  const lastEnded = sessions[0]?.state === "ended" ? sessions[0] : undefined;
+  // A retired agent's newest session, once it has ended, or while a codespace that's asleep has yet to end it (githost#780).
+  const newestOne = sessions[0];
+  const lastEnded =
+    newestOne?.state === "ended" ||
+    (newestOne?.state === "stopping" && newestOne.place === "codespace")
+      ? newestOne
+      : undefined;
   const keptRefs = (ended?.kept ?? []).flatMap((k) =>
     k.result === null && k.ref !== null ? [{ repo: k.repo, ref: k.ref }] : [],
   );

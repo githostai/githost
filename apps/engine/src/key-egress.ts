@@ -115,7 +115,11 @@ async function valueOf(
   const value = await openBox(
     opens,
     SecretUse.boxContextOf(sealedAs ?? question.key) ??
-      KeyPlace.boxContext(sealedAs ?? question.key, where),
+      KeyPlace.boxContext(
+        // Sealed for the key itself, whichever session's stand-in this is.
+        sealedAs ?? SecretUse.savedThere(question.key)?.key ?? question.key,
+        where,
+      ),
     box,
   );
   return value !== undefined && VALUE.test(value) ? value : undefined;

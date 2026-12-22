@@ -59,12 +59,6 @@ a push to the default branch, or a pull request merged into it, that changes `AG
 repository once: an open pull request, or a push in the last week, among the 100 most recently
 pushed open branches. Whoever pushed or merged it isn't told, and neither are people.
 
-A push that makes its branch newly share files with someone else's open work is recorded once in
-the [event feed](events.md) (`overlap.found`: `{ref, other_ref, paths, paths_total, pull, other_pull,
-more}`): what happened at that push, naming the newest branch it began to overlap and how many more.
-A push that only goes on overlapping what its branch already overlapped records nothing. The row
-doesn't say the overlap still holds: the branches' own overlaps do.
-
 ### `GET /api/v3/repos/{owner}/{repo}/overlaps?ref=<branch|ref>&path=<path>&per_page=50`
 
 Needs `contents: read`. Takes `ref` (a branch name as typed, `agents/intern-bot/tiles`, or a whole ref, `refs/heads/…` or `refs/pull/<n>/head`; either may be percent-encoded), which

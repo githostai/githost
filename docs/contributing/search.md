@@ -53,6 +53,11 @@ Unlike code, commits that a force push takes off the branch stay searchable.
 Each repository sends its owner's Tenant one entry per issue and pull request, as it changes. Search, Home's review lists and the pull requests list all read those entries.
 
 - **People are rows of their own,** one for each way someone is involved. There's no cap on a thread's commenters, since the answer past a cap would be wrong with nothing to show it.
+- **A search that names an owner asks that owner's Tenant alone,** whoever asks: all its repositories are there,
+  and it answers with what the reader may read, the public ones among them.
+- **A reader who can't read everything in a Tenant is held to what they can.** Their repositories are found first
+  (`readableFor`), and each one's own index is walked and merged. The page, its count, where it stops and whether it's
+  whole then rest on those alone.
 - **A label is sent once when it changes,** never once for each issue that has it.
 - **A pull request's place in a merge queue is worked out when it's read,** so one leaving the queue sends nothing about those behind it.
 - **Don't send an issue's whole state to everyone involved.** That filled an index for each person once, and one busy test sent 41,907 deliveries for 4,675 events.

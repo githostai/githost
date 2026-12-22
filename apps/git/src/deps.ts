@@ -4,6 +4,7 @@
 import type { PacksClient } from "@githost/repo/packs";
 import { endedAgentMessage } from "@githost/auth/credential";
 import * as ServiceClient from "@githost/auth/service-client";
+import { answeringAt } from "@githost/lib/answer-within";
 import { HttpError } from "@githost/lib/http-error";
 import {
   chargeGit,
@@ -91,7 +92,9 @@ export function gitDeps(env: GitEnv, packs: PacksClient): GitDeps {
   }
 
   return {
-    repo: env.RepoService,
+    // Every clone, fetch and push begins by reading the refs: a repository that doesn't answer is said there
+    // (githost#787). What follows may be a Container's work, and waits as long as it takes.
+    repo: answeringAt(env.RepoService, "/git/refs"),
     packs,
     slices: sliced,
     async verify(credential, rid): Promise<Verified> {

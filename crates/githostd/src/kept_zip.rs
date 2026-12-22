@@ -1,0 +1,544 @@
+//! What a retired agent's machine couldn't save to githost, as downloads for its person (githost#780): one ZIP for
+//! each repository whose push was refused, and one for the files that were in no repository. The machine is
+//! the agent's own on githost, which nobody can open, so without these the work would be out of reach.
+//!
+//! Made while the machine is still up for the retire, and sent to the agent's saved folder beside its memory
+//! (memory.rs), each a single object. So githost sends one with one read, however large the agent's home is.
+//!
+//! A ZIP for each repository, never one for all: githost gives one only to somebody who may read that repository.
+//! The files in none are a ZIP of their own, since they may hold a secret.
+//!
+//! Written forward only, straight into the upload: nothing is written to a disk that may be full.
+
+use crate::ended::{self, Beside, KEPT_DIR, Reach};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+type Res<T> = Result<T, String>;
+
+fn e(x: impl std::fmt::Display) -> String {
+    x.to_string()
+}
+
+/// The answer's `repo` for the files in no repository: a repository's is relative to the agent's folder.
+pub const NO_REPOSITORY: &str = "/files";
+/// The download of the files in no repository.
+const FILES: &str = "left-files.zip";
+/// The note in each, first in it.
+const NOTE: &str = "About these files.txt";
+/// Where a repository's changed files are in its download.
+const CHANGED: &str = "files";
+/// Repositories a retire makes a download for.
+const REPOSITORIES: usize = 100;
+
+/// One download that was sent: what githost records, and gives by `name`.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Left {
+    pub name: String,
+    pub bytes: u64,
+    /// The files in it, its note left out.
+    pub files: usize,
+    /// The clone's folder, as the answer's `kept` names it; none for the files in no repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+}
+
+/// Something that couldn't be sent, and why; `repo` as in [`Left`].
+#[derive(Debug, PartialEq)]
+pub struct Unsent {
+    pub repo: Option<String>,
+    pub why: String,
+}
+
+/// A repository's part of a retire whose work is only in the agent's folder.
+pub struct Refused<'a> {
+    /// The clone's folder, relative to the agent's.
+    pub repo: &'a str,
+    pub url: Option<&'a str>,
+    /// What githost answered.
+    pub why: &'a str,
+    /// Its bundle, relative to the agent's folder.
+    pub bundle: &'a str,
+    /// The ref the bundle holds.
+    pub ref_name: &'a str,
+}
+
+/// Where a download goes, by name: whole, or in pieces that become one object. Each call is asked again by whoever
+/// implements it, so an error here is one that stayed.
+pub trait Out {
+    fn whole(&self, name: &str, bytes: &[u8]) -> Res<()>;
+    /// → the upload's id.
+    fn start(&self, name: &str) -> Res<String>;
+    /// Piece `n`, from 1 → its tag, which `complete` takes.
+    fn piece(&self, name: &str, upload: &str, n: usize, bytes: &[u8]) -> Res<String>;
+    /// `bytes`: the size of the whole.
+    fn complete(&self, name: &str, upload: &str, tags: &[String], bytes: u64) -> Res<()>;
+    fn abort(&self, name: &str, upload: &str);
+}
+
+/// Each piece but the last: R2 takes them all of one size, at least 5 MiB.
+const PIECE: usize = 16 << 20;
+
+/// One object on its way: at most a piece of it in memory.
+struct Upload<'a> {
+    out: &'a dyn Out,
+    name: String,
+    piece: usize,
+    held: Vec<u8>,
+    /// Once there's more than a piece.
+    id: Option<String>,
+    tags: Vec<String>,
+    bytes: u64,
+}
+
+impl<'a> Upload<'a> {
+    fn new(out: &'a dyn Out, name: &str, piece: usize) -> Self {
+        Upload {
+            out,
+            name: name.into(),
+            piece,
+            held: Vec::new(),
+            id: None,
+            tags: Vec::new(),
+            bytes: 0,
+        }
+    }
+
+    fn send(&mut self) -> Res<()> {
+        let id = match &self.id {
+            Some(id) => id.clone(),
+            None => {
+                let id = self.out.start(&self.name)?;
+                self.id = Some(id.clone());
+                id
+            }
+        };
+        let n = self.tags.len() + 1;
+        self.tags
+            .push(self.out.piece(&self.name, &id, n, &self.held)?);
+        self.held.clear();
+        Ok(())
+    }
+
+    /// Stored: its size.
+    fn finish(mut self) -> Res<u64> {
+        if self.id.is_none() {
+            self.out.whole(&self.name, &self.held)?;
+            return Ok(self.bytes);
+        }
+        if !self.held.is_empty() {
+            self.send()?;
+        }
+        let id = self.id.take().ok_or("no upload")?;
+        if let Err(why) = self.out.complete(&self.name, &id, &self.tags, self.bytes) {
+            self.id = Some(id);
+            return Err(why);
+        }
+        Ok(self.bytes)
+    }
+}
+
+/// One that isn't finished leaves no pieces behind.
+impl Drop for Upload<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.out.abort(&self.name, &id);
+        }
+    }
+}
+
+impl Write for Upload<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.held.len() == self.piece {
+            self.send().map_err(std::io::Error::other)?;
+        }
+        let n = data.len().min(self.piece - self.held.len());
+        self.held.extend_from_slice(&data[..n]);
+        self.bytes += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Everything in `workdir` that isn't on githost, sent: each download, and why there isn't one of the rest. The next
+/// try writes over what this one sent.
+pub fn send(
+    login: &str,
+    workdir: &Path,
+    refused: &[Refused],
+    out: &dyn Out,
+) -> (Vec<Left>, Vec<Unsent>) {
+    let (mut sent, mut failed) = (Vec::new(), Vec::new());
+    for (i, r) in refused.iter().take(REPOSITORIES).enumerate() {
+        match repository(login, workdir, r, &format!("left-{}.zip", i + 1), out) {
+            Ok(left) => sent.push(left),
+            Err(why) => failed.push(Unsent {
+                repo: Some(r.repo.into()),
+                why,
+            }),
+        }
+    }
+    if refused.len() > REPOSITORIES {
+        failed.push(Unsent {
+            repo: None,
+            why: format!("{} more repositories", refused.len() - REPOSITORIES),
+        });
+    }
+    match loose(login, workdir, out) {
+        Ok(files) => sent.extend(files),
+        Err(why) => failed.push(Unsent { repo: None, why }),
+    }
+    (sent, failed)
+}
+
+fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Out) -> Res<Left> {
+    let bundle = workdir.join(r.bundle);
+    let beside: Beside = std::fs::read(ended::beside(&bundle))
+        .map_err(e)
+        .and_then(|b| serde_json::from_slice(&b).map_err(e))
+        .map_err(|why| format!("what {} left out couldn't be read: {why}", r.repo))?;
+    let clone = workdir.join(r.repo);
+    let mut zip = Zip::new(Upload::new(out, name, PIECE));
+    zip.text(NOTE, &note(login, r, &beside))?;
+    zip.file("commits.bundle", &bundle)?;
+    for path in &beside.changed {
+        zip.file(&format!("{CHANGED}/{path}"), &clone.join(path))?;
+    }
+    let files = zip.entries - 1;
+    Ok(Left {
+        name: name.into(),
+        bytes: zip.finish()?,
+        files,
+        repo: Some(r.repo.into()),
+    })
+}
+
+fn loose(login: &str, workdir: &Path, out: &dyn Out) -> Res<Option<Left>> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let whole = ended::each_loose(workdir, Instant::now() + Reach::FAR.time, |at| {
+        // The bundles are in the repositories' own downloads. A link holds nothing itself.
+        if !at.starts_with(KEPT_DIR)
+            && std::fs::symlink_metadata(workdir.join(at)).is_ok_and(|m| m.is_file())
+        {
+            found.push(at.to_path_buf());
+        }
+    });
+    if !whole {
+        return Err("not every folder could be looked in for files in no repository".into());
+    }
+    if found.is_empty() {
+        return Ok(None);
+    }
+    let mut zip = Zip::new(Upload::new(out, FILES, PIECE));
+    zip.text(
+        NOTE,
+        &format!(
+            "These are the files {login} kept in its folder outside any repository, as they were when it was \
+             retired. githost saves only what's in a repository, so they're nowhere else.\n\n\
+             They may hold a password or a key the agent was using.\n"
+        ),
+    )?;
+    for at in &found {
+        zip.file(&slashed(at), &workdir.join(at))?;
+    }
+    let files = zip.entries - 1;
+    Ok(Some(Left {
+        name: FILES.into(),
+        bytes: zip.finish()?,
+        files,
+        repo: None,
+    }))
+}
+
+fn note(login: &str, r: &Refused, beside: &Beside) -> String {
+    let from = r.url.unwrap_or(r.repo);
+    let mut s = format!(
+        "This is what {login} hadn't pushed to {from} when it was retired. githost couldn't save it there:\n\n  {}\n\n",
+        r.why
+    );
+    if !beside.changed.is_empty() {
+        s += &format!("{CHANGED}/\n  Each file that was new or changed, as {login} left it.\n\n");
+    }
+    s += &format!(
+        "commits.bundle\n  The same work as git commits, with what was deleted or renamed. In a clone of the repository:\n\n  \
+         git fetch /path/to/commits.bundle {}\n  git switch -c from-{} FETCH_HEAD\n",
+        r.ref_name,
+        login.rsplit('/').next().unwrap_or(login)
+    );
+    if !beside.ignored.is_empty() {
+        s += "\nNot here, because the repository's .gitignore leaves them out:\n\n";
+        for i in &beside.ignored {
+            s += &format!("  {i}\n");
+        }
+    }
+    s
+}
+
+/// A path as a ZIP names it.
+fn slashed(at: &Path) -> String {
+    at.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// A ZIP written forward only: each entry deflated as it's read, its sizes after its data.
+struct Zip<'a> {
+    ar: rawzip::ZipArchiveWriter<Upload<'a>>,
+    names: HashSet<String>,
+    entries: usize,
+}
+
+impl<'a> Zip<'a> {
+    fn new(out: Upload<'a>) -> Self {
+        Zip {
+            ar: rawzip::ZipArchiveWriter::new(out),
+            names: HashSet::new(),
+            entries: 0,
+        }
+    }
+
+    fn text(&mut self, name: &str, text: &str) -> Res<()> {
+        self.add(name, 0o644, 0, &mut text.as_bytes())
+    }
+
+    /// The file at `path`. Not through a link put there since it was listed.
+    fn file(&mut self, name: &str, path: &Path) -> Res<()> {
+        let said = |x: std::io::Error| format!("{}: {x}", path.display());
+        let mut o = File::options();
+        o.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut f = o.open(path).map_err(said)?;
+        let m = f.metadata().map_err(said)?;
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            if m.permissions().mode() & 0o111 != 0 {
+                0o755
+            } else {
+                0o644
+            }
+        };
+        #[cfg(windows)]
+        let mode = 0o644;
+        let at = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
+        self.add(name, mode, at, &mut f)
+            .map_err(|x| format!("{}: {x}", path.display()))
+    }
+
+    fn add(&mut self, name: &str, mode: u32, at: i64, data: &mut dyn Read) -> Res<()> {
+        // Two names that read the same once made text would be a ZIP most tools refuse.
+        let mut name = name.to_string();
+        while !self.names.insert(name.clone()) {
+            name.push('_');
+        }
+        let (mut entry, config) = self
+            .ar
+            .new_file(&name)
+            .compression_method(rawzip::CompressionMethod::DEFLATE)
+            .last_modified(rawzip::time::UtcDateTime::from_unix(at))
+            .unix_permissions(mode)
+            .start()
+            .map_err(e)?;
+        let encoder =
+            flate2::write::DeflateEncoder::new(&mut entry, flate2::Compression::default());
+        let mut writer = config.wrap(encoder);
+        std::io::copy(data, &mut writer).map_err(e)?;
+        let (encoder, descriptor) = writer.finish().map_err(e)?;
+        encoder.finish().map_err(e)?;
+        entry.finish(descriptor).map_err(e)?;
+        self.entries += 1;
+        Ok(())
+    }
+
+    /// Its directory written and the upload finished: its size.
+    fn finish(self) -> Res<u64> {
+        self.ar.finish().map_err(e)?.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    /// Keeps each object, and what an upload was told.
+    #[derive(Default)]
+    struct Kept {
+        objects: RefCell<BTreeMap<String, Vec<u8>>>,
+        pieces: RefCell<Vec<Vec<u8>>>,
+        aborted: RefCell<usize>,
+        refuse_piece: Option<usize>,
+    }
+
+    impl Out for Kept {
+        fn whole(&self, name: &str, bytes: &[u8]) -> Res<()> {
+            self.objects.borrow_mut().insert(name.into(), bytes.into());
+            Ok(())
+        }
+        fn start(&self, _name: &str) -> Res<String> {
+            Ok("up".into())
+        }
+        fn piece(&self, _name: &str, _upload: &str, n: usize, bytes: &[u8]) -> Res<String> {
+            if self.refuse_piece == Some(n) {
+                return Err("githost is away".into());
+            }
+            self.pieces.borrow_mut().push(bytes.into());
+            Ok(n.to_string())
+        }
+        fn complete(&self, name: &str, _upload: &str, tags: &[String], bytes: u64) -> Res<()> {
+            let pieces = self.pieces.borrow();
+            assert_eq!(tags.len(), pieces.len());
+            assert_eq!(bytes as usize, pieces.concat().len());
+            self.objects
+                .borrow_mut()
+                .insert(name.into(), pieces.concat());
+            Ok(())
+        }
+        fn abort(&self, _name: &str, _upload: &str) {
+            *self.aborted.borrow_mut() += 1;
+        }
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("githost-kept-zip-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put(at: &Path, text: &str) {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+
+    fn read(zip: &[u8]) -> BTreeMap<String, String> {
+        let archive = rawzip::ZipArchive::from_slice(zip).unwrap();
+        let mut entries = archive.entries();
+        let mut out = BTreeMap::new();
+        while let Some(x) = entries.next_entry().unwrap() {
+            let name = x.file_path().try_normalize().unwrap().as_ref().to_owned();
+            let local = archive.get_entry(x.wayfinder()).unwrap();
+            let mut text = String::new();
+            local
+                .verifying_reader(flate2::bufread::DeflateDecoder::new(local.data()))
+                .read_to_string(&mut text)
+                .unwrap();
+            out.insert(name, text);
+        }
+        out
+    }
+
+    #[test]
+    fn each_repository_and_the_files_in_none_are_downloads_of_their_own() {
+        let wd = folder("each");
+        put(&wd.join("harbor/.git/HEAD"), "ref: refs/heads/main");
+        put(&wd.join("harbor/src/dock.rs"), "dock");
+        put(&wd.join("harbor/same.rs"), "pushed long ago");
+        put(&wd.join(".githost-kept/t-harbor.bundle"), "the bundle");
+        put(
+            &wd.join(".githost-kept/t-harbor.json"),
+            r#"{"changed":["src/dock.rs"],"ignored":[".env"]}"#,
+        );
+        put(&wd.join("notes/plan.md"), "the plan");
+        put(&wd.join(".xdg/token"), "githost-runner's own");
+        let out = Kept::default();
+        let refused = [Refused {
+            repo: "harbor",
+            url: Some("https://githost.ai/acme/harbor.git"),
+            why: "repository not found",
+            bundle: ".githost-kept/t-harbor.bundle",
+            ref_name: "refs/heads/ended/ada/scout/t",
+        }];
+        let (left, failed) = send("ada/scout", &wd, &refused, &out);
+        let _ = std::fs::remove_dir_all(&wd);
+
+        let objects = out.objects.borrow();
+        assert!(failed.is_empty(), "{failed:?}");
+        assert_eq!(
+            left.iter()
+                .map(|l| (l.name.as_str(), l.repo.as_deref(), l.files))
+                .collect::<Vec<_>>(),
+            [
+                ("left-1.zip", Some("harbor"), 2),
+                ("left-files.zip", None, 1)
+            ]
+        );
+        for l in &left {
+            assert_eq!(l.bytes, objects[&l.name].len() as u64, "{}", l.name);
+        }
+        let harbor = read(&objects["left-1.zip"]);
+        assert_eq!(
+            harbor.keys().collect::<Vec<_>>(),
+            [NOTE, "commits.bundle", "files/src/dock.rs"]
+        );
+        assert_eq!(harbor["files/src/dock.rs"], "dock");
+        for said in [
+            "acme/harbor",
+            "repository not found",
+            ".env",
+            "git fetch /path/to/commits.bundle refs/heads/ended/ada/scout/t",
+            "git switch -c from-scout",
+        ] {
+            assert!(harbor[NOTE].contains(said), "{said}: {}", harbor[NOTE]);
+        }
+        let files = read(&objects["left-files.zip"]);
+        assert_eq!(
+            files.keys().collect::<Vec<_>>(),
+            [NOTE, "notes/plan.md"],
+            "neither the bundle nor githost-runner's own"
+        );
+    }
+
+    #[test]
+    fn nothing_left_is_no_download() {
+        let wd = folder("nothing");
+        put(&wd.join("harbor/.git/HEAD"), "ref: refs/heads/main");
+        let out = Kept::default();
+        assert_eq!(send("ada/scout", &wd, &[], &out), (vec![], vec![]));
+        assert!(out.objects.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+
+    #[test]
+    fn a_large_one_goes_in_pieces_of_one_size_and_a_failed_one_leaves_none() {
+        let sent = |out: &Kept| {
+            let mut up = Upload::new(out, "a", 4);
+            up.write_all(b"0123456789").map_err(e)?;
+            up.finish()
+        };
+        let out = Kept::default();
+        assert_eq!(sent(&out), Ok(10));
+        assert_eq!(out.objects.borrow()["a"], b"0123456789");
+        assert_eq!(
+            out.pieces.borrow().iter().map(Vec::len).collect::<Vec<_>>(),
+            [4, 4, 2]
+        );
+        assert_eq!(*out.aborted.borrow(), 0);
+
+        let out = Kept {
+            refuse_piece: Some(2),
+            ..Kept::default()
+        };
+        assert!(sent(&out).is_err());
+        assert!(out.objects.borrow().is_empty());
+        assert_eq!(*out.aborted.borrow(), 1);
+    }
+}

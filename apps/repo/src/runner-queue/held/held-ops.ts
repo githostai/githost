@@ -16,6 +16,7 @@ import { cannotStart, heldBy, isHeld } from "../codespace/standing-by.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
+import * as MachineOps from "../machine-ops.ts";
 import * as HeldSql from "./held-sql.ts";
 
 /** A computer that reported this recently is in touch, as untaken-actor.ts counts it. */
@@ -39,9 +40,27 @@ function waitsForRoom(context: Ctx.Context, look: boolean): boolean {
   return waits;
 }
 
+/** Whether it's a codespace whose machine isn't up, nor going down: a start there would start it. */
+const isAsleep = ({ entity }: Ctx.Context): boolean =>
+  entity.kind === "codespace" &&
+  (entity.machineState === null || MachineOps.isDown(entity.machineState));
+
+/** Whether a limit for the month keeps it asleep, as held_state has it: read once an object, then kept. */
+function limitedOf(context: Ctx.Context): boolean | null {
+  const { held, sql } = context;
+  if (held.limited === undefined) held.limited = HeldSql.selectLimited(sql);
+  return held.limited;
+}
+
+function setLimited(context: Ctx.Context, limited: boolean | null): void {
+  if (limitedOf(context) === limited) return;
+  HeldSql.setLimited(context.sql, limited);
+  context.held.limited = limited;
+}
+
 /**
  * What holds the runner's starts on its owner now (a few R): the most pressing of a codespace's reasons,
- * or a computer out of touch, or where no agent can start now (githost#639), or that it's full. An organization's computer holds them on the organization, so every list
+ * or a computer out of touch, or where no agent can start now (githost#639), or that it's full. A limit for the month that keeps the codespace asleep comes before what its person would do in it (githost#163). An organization's computer holds them on the organization, so every list
  * says what they wait for and nobody is told it's theirs to answer (githost#763). Nothing for an agent's
  * container, which githost boots.
  */
@@ -54,6 +73,9 @@ function reasonNow(
   if (revokedAt !== null) return null;
   if (kind === "codespace") {
     const waits = heldBy(context);
+    // What they'd do there needs it up, and a limit keeps it asleep (githost#163).
+    if (waits.length > 0 && isAsleep(context) && limitedOf(context) === true)
+      return "limit";
     if (waits.includes("not-standing-by")) return "runner";
     if (waits.includes("sign-in")) return "sign-in";
     // Stopped by its person, it isn't room that a start waits for.
@@ -91,18 +113,81 @@ function stateOf(context: Ctx.Context): HeldSql.RunnerReason | null {
 function note(context: Ctx.Context, now: number, read: boolean): void {
   const { sql, held } = context;
   const reason = reasonNow(context, now, !read);
-  if (reason !== stateOf(context)) {
+  const changed = reason !== stateOf(context);
+  if (changed) {
     HeldSql.setState(sql, reason);
     held.reason = reason;
     queueSweep(context);
   }
-  if (!held.untold) return;
+  if (!read) lookAtLimit(context, reason);
+  // Told once the sweep has them right, and it's known whether a limit comes first.
+  if (!held.untold || changed || held.limit === "asking") return;
   held.untold = false;
   QueueSql.ensure(
     sql,
     { type: "held/send" },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
+}
+
+/**
+ * In the caller's transaction: whether a limit for the month keeps the codespace asleep is asked of its owner's
+ * Tenant (`held/limit`) where a start is held there for its person, once each time it sleeps and for each start held
+ * since: nothing else would ask, since a start held so asks for no machine. Up, what was answered is over. Reads a
+ * row, and only where a start may have been held since the last look.
+ */
+function lookAtLimit(
+  context: Ctx.Context,
+  reason: HeldSql.RunnerReason | null,
+): void {
+  const { held, sql, entity } = context;
+  if (entity.kind !== "codespace") return;
+  if (!isAsleep(context)) {
+    setLimited(context, null);
+    held.limit = "look";
+    return;
+  }
+  if (
+    held.limit !== "look" ||
+    (reason !== "runner" && reason !== "sign-in") ||
+    limitedOf(context) !== null
+  )
+    return;
+  held.limit = "none";
+  if (!HeldSql.anyHeld(sql)) return;
+  held.limit = "asking";
+  QueueSql.ensure(
+    sql,
+    { type: "held/limit" },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
+}
+
+/**
+ * Its Tenant has refused the codespace its start, for a limit: what's held there is held for that from now, though
+ * the last answer let it start. In the caller's transaction.
+ */
+function limited(context: Ctx.Context): void {
+  if (isAsleep(context)) setLimited(context, true);
+}
+
+/** The limit was raised, or the month turned: what holds the starts is what did before. In the caller's transaction. */
+function lifted(context: Ctx.Context): void {
+  context.held.lifts++;
+  if (limitedOf(context) === true) setLimited(context, false);
+}
+
+/** Its Tenant answered `held/limit`, asked when `lifts` was as given: the starts are told. In the caller's transaction. */
+function answered(
+  context: Ctx.Context,
+  refused: boolean,
+  lifts: number,
+  now: number,
+): void {
+  context.held.limit = "none";
+  if (isAsleep(context))
+    setLimited(context, refused && lifts === context.held.lifts);
+  note(context, now, false);
 }
 
 /** In the caller's transaction: what holds the starts changed, so each is told of it (`sweep`). */
@@ -140,12 +225,22 @@ function sweep(context: Ctx.Context, now: number): void {
       );
   } else
     written = HeldSql.hold(sql, JobsSql.selectQueuedStarts(sql), reason, now);
-  if (written > 0)
+  if (written === 0) return;
+  lookAgain(context);
+  // Where the Tenant is being asked, what follows its answer queues the send (`note`).
+  context.held.untold = context.held.limit === "asking";
+  if (!context.held.untold)
     QueueSql.ensure(
       sql,
       { type: "held/send" },
       { priority: Queue.PRIORITY_BACKGROUND },
     );
+}
+
+/** A start was held: whether a limit keeps the codespace asleep is asked for it too, where it didn't when last asked. */
+function lookAgain(context: Ctx.Context): void {
+  if (context.entity.kind !== "codespace") return;
+  if (context.held.limit === "none") context.held.limit = "look";
 }
 
 /** Kinds of job that start a session, which a held runner holds as an ask of its person. */
@@ -163,14 +258,26 @@ function enqueued(
     readonly id: string;
     readonly agentId: number;
     readonly kind: RunnerQueue.JobKind;
+    /** A wake's, where a turn was cut off: how. */
+    readonly cut?: string | undefined;
   },
   now: number,
 ): void {
   if (!STARTS.includes(job.kind)) return;
   const reason = stateOf(context);
   if (reason === "full" && !JobsSql.NEEDS_ROOM.includes(job.kind)) return;
-  if (reason !== null && HeldSql.hold(context.sql, [job], reason, now) > 0)
-    context.held.untold = true;
+  if (reason === null || HeldSql.hold(context.sql, [job], reason, now) === 0)
+    return;
+  context.held.untold = true;
+  if (job.cut !== undefined) cutWaits(context);
+  // It may have been reached since: an answer that it wasn't is only for the starts there were.
+  if (limitedOf(context) === false) setLimited(context, null);
+  lookAgain(context);
+}
+
+/** A codespace's person's list says whom stopping agents there cut off (held-actor.ts), so it's told of one more. */
+function cutWaits(context: Ctx.Context): void {
+  if (context.entity.kind === "codespace") queueSweep(context);
 }
 
 /** In the caller's transaction: a job taken or ended leaves the queue, and a held one is released. */
@@ -181,4 +288,15 @@ function left(context: Ctx.Context, job: string): void {
   if (context.entity.kind === "codespace") queueSweep(context);
 }
 
-export { IN_TOUCH_MS, enqueued, left, note, queueSweep, sweep };
+export {
+  IN_TOUCH_MS,
+  answered,
+  cutWaits,
+  enqueued,
+  left,
+  lifted,
+  limited,
+  note,
+  queueSweep,
+  sweep,
+};

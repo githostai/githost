@@ -21,10 +21,12 @@ const said = (
   results: readonly ReturnType<typeof kept>[] | null,
   on: string | null = "harbor",
   place: string | null = null,
+  state = "ended",
 ) =>
   leftWorkWords(
     leftWorkOf({
       id: "s1",
+      state,
       runner: "r1",
       place,
       retiredWork: work,
@@ -86,6 +88,16 @@ void test("saved says where; a clone githost never had, or nothing left, says no
   assert.equal(said(null, [kept("skipped"), kept("nothing")]), null);
   assert.equal(said("saved", [kept("nothing")]), null);
   assert.equal(said(null, null), null);
+  // Its session ends only once the codespace answers: said before then too, asleep or not.
+  assert.equal(
+    said(null, null, "harbor", "codespace", "stopping")?.line,
+    "What it hadn't pushed isn't saved yet. If harbor is asleep, that's done when it next starts.",
+  );
+  // On githost's own machine nothing has to start for it.
+  assert.equal(
+    said("later", null, null, "githost")?.line,
+    "What it hadn't pushed is being saved.",
+  );
 });
 
 void test("what a live agent left in a codespace it no longer runs in: only what's still there, and not where it went back to", () => {
@@ -132,6 +144,11 @@ void test("what a live agent left in a codespace it no longer runs in: only what
       ran("s6", "pier", "none"),
       ran("s5", "dock", null),
     ),
+    [],
+  );
+  // Being saved right now on githost's own machine: nothing to do about it.
+  assert.deepEqual(
+    leftElsewhere([{ ...ran("s8", "container", "later"), place: "githost" }]),
     [],
   );
   const [one] = leftElsewhere([ran("s8", "harbor", "later")]);

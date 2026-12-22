@@ -94,7 +94,10 @@ describe("code cache", () => {
     const whole = engine({ ok: true, value: { oid: "c", hl: [1] } });
     const read = (ask: typeof late.ask | typeof whole.ask) =>
       cachedRead<unknown>(k.store, SCOPE, "commit", PARAMS, ask);
-    expect(await read(late.ask)).toEqual({ ok: true, value: { oid: "c" } });
+    expect(await read(late.ask)).toEqual({
+      ok: true,
+      value: { oid: "c", hlLate: true },
+    });
     expect(k.values.size).toBe(0);
     expect(await read(whole.ask)).toEqual({
       ok: true,
@@ -105,6 +108,23 @@ describe("code cache", () => {
       value: { oid: "c", hl: [1] },
     });
     expect([late.asked.n, whole.asked.n]).toEqual([1, 1]);
+  });
+
+  it("answers without waiting for the answer to be kept", async () => {
+    const e = engine({ ok: true, value: { total: 0 } });
+    let puts = 0;
+    const slow: CodeCacheKv = {
+      get: () => Promise.resolve(null),
+      put: () => {
+        puts++;
+        return new Promise(() => {});
+      },
+    };
+    expect(await cachedRead(slow, SCOPE, "commit", PARAMS, e.ask)).toEqual({
+      ok: true,
+      value: { total: 0 },
+    });
+    expect(puts).toBe(1);
   });
 
   it("asks the engine when KV fails, and answers it", async () => {
