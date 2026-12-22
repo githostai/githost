@@ -800,8 +800,10 @@ try {
 
   // Retired while its codespace sleeps, with a file it never pushed. That wakes nothing: the next start saves it.
   await rested(letGo);
+  // An agent clones for itself, which the made-up model didn't: a clone as it would have, beside its hello.txt.
   const work = inside(
-    `find / -xdev -type d -name .git -path '*/agents/*/${AGENT}/*' 2>/dev/null | head -1 | xargs -r dirname`,
+    `cd "$(find / -xdev -type d -path '*/agents/*/${AGENT}' 2>/dev/null | head -1)" && git clone -q '${clone}' ${REPO} && git -C ${REPO} remote set-url origin "$(git -C '${clone}' config remote.origin.url)" && cd ${REPO} && pwd`,
+    "agent",
   );
   note("the agent's own clone", work);
   inside(`echo 'from ${AGENT}' > '${work}/unsaved.txt'`, "agent");
