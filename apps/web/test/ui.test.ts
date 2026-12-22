@@ -630,12 +630,13 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
-  void test("a deleted issue's page says who deleted it and offers an admin its restore, and no page offers to delete one yet (githost#551)", async () => {
+  void test("an admin deletes an issue from its sidebar, and a deleted issue's page says who and offers its restore (githost#551)", async () => {
     const as = { cookie: `githost_session=${SESSION}` };
     const issue = await (
       await fetch(`${base}/acceptance/atlas/issues/5`, { headers: as })
     ).text();
-    assert.doesNotMatch(issue, /delete-issue/);
+    assert.match(issue, /value="delete-issue"/);
+    assert.match(issue, /Delete issue/);
     const gone = await fetch(`${base}/acceptance/atlas/issues/77`, {
       headers: as,
     });
@@ -5517,7 +5518,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(box("ada/y-sync"), /checked|disabled/);
     assert.match(
       row("ada/y-sync"),
-      /Made with a token you(&#39;|')ve since replaced or revoked\. Tick it only if you know it/,
+      /Made with a token or app you(&#39;|')ve since replaced or ended\. Tick it only if you know it/,
     );
     assert.doesNotMatch(box("acceptance/relay"), /checked|disabled/);
     assert.match(
@@ -9343,6 +9344,16 @@ void describe("server rendering", () => {
         ["s1", "acceptance/scout", "awake", false, undefined],
         ["s2", "ada/builder-1", "asleep", true, undefined],
       ],
+    );
+    // In one's place, what keeps that one from working is asked of its home, and of nobody else's.
+    const troubled = await read(
+      "/-/machine/agents?codespace=harbor-2222222222222222&place=ada/builder-1",
+    );
+    assert.deepEqual(
+      (JSON.parse(troubled.html) as { trouble: string | null }[]).map(
+        (a) => a.trouble,
+      ),
+      [null, null],
     );
     // What builder-1 was in the middle of goes on, or its session ends: only one that's there, and only from here.
     const press = (what: string, from = base) =>

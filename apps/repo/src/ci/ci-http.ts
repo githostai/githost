@@ -25,6 +25,7 @@ import * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import * as CiOps from "./ci-ops.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
+import * as CiLendOps from "./ci-lend-ops.ts";
 import * as CiRetentionOps from "./ci-retention-ops.ts";
 import * as CiTargetOps from "./ci-target-ops.ts";
 import { CI_ROUTES } from "./ci-routes.ts";
@@ -851,6 +852,19 @@ async function routeCi(
       await can(access, "members:admin");
       const set = CiTargetOps.parsePullTargetSet(await readBody(request));
       return json(CiTargetOps.setPullTarget(access.context, set));
+    }
+    case "GET /ci/lends": {
+      await can(access, "members:admin");
+      return json(CiLendOps.lends(access.context));
+    }
+    case "PUT /ci/lends": {
+      await can(access, "members:admin");
+      const set = CiLendOps.parseLends(await readBody(request));
+      return json(CiLendOps.setLends(access, set, now));
+    }
+    case "POST /ci/lend": {
+      const asked = CiLendOps.parseLend(await readBody(request));
+      return json(await CiLendOps.lend(access.context, asked));
     }
     case "POST /ci/checks": {
       const write = parseCheckWrite(await readBody(request));

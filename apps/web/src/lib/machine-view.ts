@@ -267,6 +267,11 @@ export interface AgentThere {
   readonly held: boolean;
   /** What its start waits for its person to do in the codespace: sign in to Claude, or run githost-runner. */
   readonly needs: "sign-in" | "runner" | null;
+  /**
+   * What keeps it from working or hearing, as githost knows it and its machine doesn't: "Not getting messages for 6
+   * minutes", "Out of budget". Null for nothing, and for one this wasn't asked of: only the agent whose place it is.
+   */
+  readonly trouble: string | null;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }

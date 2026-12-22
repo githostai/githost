@@ -109,7 +109,7 @@ async function askUse(
   c: Codespace.Val,
   rid: string,
 ): Promise<OrgCodespaces.Use> {
-  if (c.on === null) return { may: true };
+  if (c.on === null) return { may: true, yours: true };
   const { repoId } = c.on;
   const repo = await CodespaceOps.askRepo({ context, rid }, repoId);
   const ownerId = repo?.tenantId ?? c.on.ownerId;

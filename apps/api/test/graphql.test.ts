@@ -2783,6 +2783,28 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ]);
   });
 
+  it("deletes an issue by its node id, as GitHub's deleteIssue, and answers its repository", async () => {
+    const w = world();
+    const del = await gql(
+      w,
+      'mutation($id:ID!){ deleteIssue(input:{issueId:$id,clientMutationId:"x"}){ clientMutationId repository{ nameWithOwner } } }',
+      { id: ISSUE_ID },
+    );
+    expect(answerOf(del)).toEqual({
+      data: {
+        deleteIssue: {
+          clientMutationId: "x",
+          repository: { nameWithOwner: "acceptance/pin" },
+        },
+      },
+      errors: [],
+    });
+    bounded(del);
+    expect(repoCalls(w).filter((c) => c.startsWith("DELETE"))).toEqual([
+      "DELETE /issues/" + String(ISSUE.number),
+    ]);
+  });
+
   it("locks with a reason and unlocks as gh does, the record's locked and activeLockReason after; a reason GitHub lacks is refused unwritten", async () => {
     const w = world();
     const lock = await gql(

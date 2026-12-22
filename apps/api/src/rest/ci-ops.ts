@@ -6,12 +6,14 @@
 // Subrequests: the caller (CALLER_CALLS), then the rest function's own bound (its BOUNDS), each
 // route's sum in routes.ts.
 import { credentialed } from "@githost/rest/names";
-import { repoByName } from "@githost/directory/read";
+import { type DirectoryRepo, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   enableWorkflow,
+  getLends,
   getRetention,
   liveLog,
+  setLends,
   setRetention,
   workflowDispatch,
 } from "@githost/repo/ci-client";
@@ -340,7 +342,7 @@ async function repoNamed(
   deps: Deps,
   owner: string,
   name: string,
-): Promise<{ readonly id: number }> {
+): Promise<DirectoryRepo> {
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined)
     throw new HttpError({
@@ -390,6 +392,53 @@ async function putLogRetention(
     });
   const repo = await repoNamed(deps, owner, name);
   await setRetention(deps.collab, repo.id, { days });
+  return new Response(null, { status: 204 });
+}
+
+/**
+ * @route GET /api/v3/repos/:owner/:repo/actions/permissions/access
+ *
+ * GitHub's `{access_level}`: whether the owner's other repositories may call this one's workflows, as
+ * its Repo holds it (an admin's to read): `none`, or `user` or `organization` by whose it is. The
+ * directory's row (1), then the Repo (1).
+ */
+async function getAccess(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const repo = await repoNamed(deps, owner, name);
+  const { allowed } = await getLends(deps.collab, repo.id);
+  return json({ access_level: allowed ? sharedWith(repo) : "none" });
+}
+
+/** What GitHub calls sharing with all of the owner's repositories. */
+const sharedWith = (repo: DirectoryRepo): "organization" | "user" =>
+  repo.ownerType === "Organization" ? "organization" : "user";
+
+/**
+ * @route PUT /api/v3/repos/:owner/:repo/actions/permissions/access
+ *
+ * `{access_level}`, as the GET has it (422 otherwise): set on the Repo (an admin's), as of the next
+ * run that calls one. 204, as GitHub's. The directory's row (1), then the Repo (1).
+ */
+async function putAccess(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const { deps, body } = await writing(call);
+  const repo = await repoNamed(deps, owner, name);
+  const level = body["access_level"];
+  const shared = sharedWith(repo);
+  if (level !== "none" && level !== shared)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "access_level must be none or " + shared,
+    });
+  await setLends(deps.collab, repo.id, { allowed: level === shared });
   return new Response(null, { status: 204 });
 }
 
@@ -1062,6 +1111,8 @@ export {
   getArtifact,
   getArtifactZip,
   listArtifacts,
+  getAccess,
+  putAccess,
   getLogRetention,
   putLogRetention,
   getRunLogs,
