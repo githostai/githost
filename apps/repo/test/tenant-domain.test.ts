@@ -9047,6 +9047,55 @@ describe("a site administrator's step into somebody's own, told to them (githost
     expect(await lines("person")).toEqual([]);
   });
 
+  it("stays within the rows it declares: a restore written down, and an act of many entries told", async () => {
+    const home = env.TenantDomain.getByName(tenantName("person"));
+    const restore = async (): Promise<void> => {
+      const res = await home.fetch("https://tenant.local/audit/restores", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + String(await sealFor(outside)),
+          "Content-Type": "application/json",
+          ...reasonHeader("its rows were damaged"),
+        },
+        body: JSON.stringify({ kind: "account", id: A.person, to: 5 }),
+      });
+      expect(res.status, await res.text()).toBe(204);
+    };
+    const wrote = await ownRowsOf(home, restore);
+    const route = declared(TENANT_ROUTES, "POST", "/audit/restores");
+    expect(wrote.read).toBeLessThanOrEqual(route.read);
+    expect(wrote.written).toBeLessThanOrEqual(route.written);
+
+    const org = env.TenantDomain.getByName(tenantName("org"));
+    await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r9",
+      copies: Array.from({ length: 40 }, (_, i) => ({
+        seq: i + 1,
+        entry: JSON.stringify({
+          v: 1,
+          act: "act-many",
+          at: 5,
+          by: { kind: "user", id: A.stranger, owner: null, chain: [] },
+          admin: true,
+          through: null,
+          from: null,
+          what: "role",
+          who: { kind: "account", id: A.member },
+          on: { kind: "repository", id: REPOS.orgRepo },
+          before: null,
+          after: { role: "write" },
+        }),
+        names: [],
+        reason: "a test",
+      })),
+    });
+    const told = await ownRowsOf(org, () => tellAll("org"));
+    const { rows } = SteppedInOps.policies["told/stepped-in"];
+    // tellAll runs each message twice.
+    expect(told.read).toBeLessThanOrEqual(2 * (rows?.read ?? 0));
+    expect(told.written).toBeLessThanOrEqual(2 * (rows?.written ?? 0));
+  });
+
   it("says an agent was revoked, not that its token ended, whichever was written first", async () => {
     const said = {
       v: 1,
