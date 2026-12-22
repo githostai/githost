@@ -178,11 +178,11 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
-    path: "/issues/:number(\\d+)/assigned/:id(\\d+)",
+    path: "/issues/:number(\\d+)/handed/:id(\\d+)",
     accepts: read,
     subrequests: 4,
     summary:
-      "Whether agent `id` has read its newest assignment to the issue or pull request (issues:read), {assigned: Issues.MentionHeard | null}: null where none was kept (it took it itself). Who may be told is the front's to judge (rest reach.ts).",
+      "Whether agent `id` has read its newest assignment to the issue or pull request, or with ?review=1 the newest request for its review (issues:read), {heard: Issues.MentionHeard | null}: null where none was kept (it took it itself). Who may be told is the front's to judge (rest reach.ts).",
     // One row by its key, past what any read of an issue costs.
     rows: { read: 20, written: 0 },
   },
