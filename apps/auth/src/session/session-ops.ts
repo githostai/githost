@@ -1881,7 +1881,7 @@ async function startAs(
     ? SessionSql.selectLive(context.sql, self)
     : (resumable(context.sql, self, body) ??
       leftBehind(context.sql, self, body) ??
-      lostAsleep(SessionSql.selectLive(context.sql, self)));
+      goneAsleep(SessionSql.selectLive(context.sql, self)));
   const checked = body.role === undefined ? (held?.guide ?? null) : body.role;
   // On someone's behalf there's no seal of theirs to ask on: the read from the queue, made as them,
   // is what says whether they may have it.
@@ -1893,7 +1893,7 @@ async function startAs(
   let live = SessionSql.selectLive(sql, accountId);
   let renewed: Session.Val | undefined;
   let resumes: Session.Val | undefined;
-  // Asleep on a computer that went offline and hasn't come back: it starts elsewhere, if it may.
+  // Asleep on a computer that's offline and hasn't come back: it starts elsewhere, if it may.
   let movesFrom: Session.Val | undefined;
   if (body.fresh) {
     // Any live session, one still starting too: one whose runner never answered is renewed, not
@@ -1929,7 +1929,9 @@ async function startAs(
     }
     if (
       live !== undefined &&
-      lostAsleep(live) !== undefined &&
+      (lostAsleep(live) ??
+        // Stopped by its person, it waits there however long that is, unless a start says where else.
+        (body.runner === null ? undefined : goneAsleep(live))) !== undefined &&
       (await shortOf(access, live.runner)) === "offline"
     ) {
       // Named nowhere else, it waits for its computer first, as anything else that wakes it does. Something new
@@ -2070,7 +2072,7 @@ async function startAs(
       ? undefined
       : {
           session: movedOff.id,
-          computer: LOST_WHY.exec(movedOff.wakeRefused ?? "")?.[1],
+          computer: goneComputer(movedOff),
           ...(TranscriptOps.transcriptOf(context, movedOff.id).bytes > 0
             ? { transcript: true as const }
             : {}),
@@ -3394,6 +3396,26 @@ function lostAsleep(live: Session.Val | undefined): Session.Val | undefined {
 }
 
 /**
+ * `live`, when lostAsleep has it or when its person stopped githost-runner on its computer (link-actor.ts
+ * stoppedWhy). Nothing moves the second by itself, since its person meant it to stop there: only a start that
+ * says where else (githost#237).
+ */
+function goneAsleep(live: Session.Val | undefined): Session.Val | undefined {
+  return live !== undefined &&
+    live.state === "asleep" &&
+    !Machine.onMachine(live.runner) &&
+    goneComputer(live) !== undefined
+    ? live
+    : undefined;
+}
+
+/** The computer a session is asleep on for being offline, lost or stopped by its person, by name. */
+function goneComputer(session: Session.Val): string | undefined {
+  const why = session.wakeRefused ?? "";
+  return (LOST_WHY.exec(why) ?? STOPPED_WHY.exec(why))?.[1];
+}
+
+/**
  * How long an agent waits for its computer, from when githost found it offline, before anything that wakes it
  * starts it somewhere else: most of these gaps are a closed lid or a dropped network, and a move begins a new
  * conversation (githost#237, product-head). A person's start that names another place doesn't wait.
@@ -3479,7 +3501,7 @@ function requireElsewhere(
   runner: string,
 ): void {
   if (runner !== from.runner) return;
-  const computer = LOST_WHY.exec(from.wakeRefused ?? "")?.[1] ?? "its computer";
+  const computer = goneComputer(from) ?? "its computer";
   throw new HttpError({
     status: 409,
     type: "waits-for-computer",
@@ -6379,6 +6401,8 @@ function foldOf(
 
 /** How a lost computer's queue words why its sessions are asleep (repo's link-actor.ts lostWhy). */
 const LOST_WHY = /^machine-lost: (.+) went offline$/;
+/** Why a session is asleep on a computer its person stopped, by name (repo's link-actor.ts stoppedWhy). */
+const STOPPED_WHY = /^(.+) was stopped by its person$/;
 
 /**
  * A computer gone past its grace, with agents running on it: the one line its agents' makers hear is the
@@ -6489,8 +6513,7 @@ function leftLine(
 
 /** A session left on a computer that didn't come back within a day (leaveLost), as its person reads it. */
 function lostLeftLine(agent: Account.BotDef, session: Session.Val): string {
-  const computer =
-    LOST_WHY.exec(session.wakeRefused ?? "")?.[1] ?? "its old computer";
+  const computer = goneComputer(session) ?? "its old computer";
   return (
     agent.login +
     "'s session on " +
