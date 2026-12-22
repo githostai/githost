@@ -1,6 +1,6 @@
 //! githost's own tokens in what a write would store (docs/contributing/secrets.md).
 //!
-//! A token's text is `gh<kind>_` + 43 base64url characters + `.` + version + `.` + account id (auth's
+//! A token's text is `gh<kind>_`, or `github_pat_` for a fine-grained one, + 43 base64url characters + `.` + version + `.` + account id (auth's
 //! mintToken), so a match names the one account that can tell whether it's live and revoke it. The same
 //! shape as lib's `leaked.ts` LEAK, which scans transcripts: whatever comes before it (a token after an
 //! escape's last letter, `\x1b[32m` or an escaped `\n`, is still one), kinds as auth mints them (`o` is a
@@ -14,12 +14,14 @@
 
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 /// The most distinct tokens one refusal names, and has revoked: a pack of 10,000 fake tokens is one
 /// refusal and 32 revocations, not 10,000. Past it, `more` says so.
 pub const MAX_TOKENS: usize = 32;
 
-const PREFIX: usize = 4; // `gh<kind>_`
+/// How a fine-grained token starts.
+const FINE: &[u8] = b"github_pat_";
 const SECRET: usize = 43;
 /// The largest account id there can be: ids are JavaScript numbers, whole up to here (2^53 - 1).
 const MAX_ACCOUNT: u64 = (1 << 53) - 1;
@@ -36,16 +38,25 @@ fn digits(s: &[u8], i: usize, max: usize) -> Option<usize> {
     Some(j)
 }
 
-/// The token starting at `at` (where `gh` is), if one does: its account id and its text.
+/// How long the start of a token is, of one that starts `s`: `gh<kind>_`, or FINE.
+fn prefix(s: &[u8]) -> Option<usize> {
+    if s.starts_with(FINE) {
+        return Some(FINE.len());
+    }
+    (s.starts_with(b"gh") && b"pourcanwbm".contains(s.get(2)?) && *s.get(3)? == b'_').then_some(4)
+}
+
+/// The token starting at `at` (where a `g` is, before an `h` or an `i`), if one does: its account id and its text.
 fn token_at(hay: &[u8], at: usize) -> Option<(u64, &[u8])> {
     let s = &hay[at..];
-    if s.len() < PREFIX + SECRET + 4 || !b"pourcanwbm".contains(&s[2]) || s[3] != b'_' {
+    let prefix = prefix(s)?;
+    if s.len() < prefix + SECRET + 4 {
         return None;
     }
-    if !s[PREFIX..PREFIX + SECRET].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+    if !s[prefix..prefix + SECRET].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         return None;
     }
-    let mut i = PREFIX + SECRET;
+    let mut i = prefix + SECRET;
     if s.get(i) != Some(&b'.') {
         return None;
     }
@@ -67,9 +78,13 @@ fn token_at(hay: &[u8], at: usize) -> Option<(u64, &[u8])> {
     Some((account, &s[..end]))
 }
 
+/// How a token starts, looked for many bytes at a time. Neither runs into the other.
+static STARTS: LazyLock<aho_corasick::AhoCorasick> =
+    LazyLock::new(|| aho_corasick::AhoCorasick::new([b"gh".as_slice(), FINE]).expect("the starts"));
+
 /// Each token in `hay`, as its account id and its text, in order.
 pub fn tokens(hay: &[u8]) -> impl Iterator<Item = (u64, &[u8])> {
-    memchr::memmem::find_iter(hay, b"gh").filter_map(move |at| token_at(hay, at))
+    STARTS.find_iter(hay).filter_map(move |m| token_at(hay, m.start()))
 }
 
 /// A token's hash as auth keeps it: SHA-256 of its text, lowercase hex.
@@ -295,12 +310,17 @@ mod tests {
 
     #[test]
     fn finds_each_kind_and_its_account() {
-        for kind in ['p', 'o', 'u', 'r', 'c', 'a', 'n', 'w', 'b'] {
+        for kind in ['p', 'o', 'u', 'r', 'c', 'a', 'n', 'w', 'b', 'm'] {
             let t = token(kind, "1099511629844");
             let hay = format!("KEY={t}\n");
             let got: Vec<_> = tokens(hay.as_bytes()).collect();
             assert_eq!(got, vec![(1_099_511_629_844, t.as_bytes())], "{kind}");
         }
+        // A fine-grained one starts as GitHub's do, and GitHub's own, with no account, isn't ours.
+        let fine = format!("github_pat_{}.1.101", "A".repeat(SECRET));
+        let hay = format!("KEY={fine}\ngithub_pat_{}_{}\n", "A".repeat(22), "b".repeat(59));
+        assert_eq!(tokens(hay.as_bytes()).collect::<Vec<_>>(), vec![(101, fine.as_bytes())]);
+        assert_eq!(tokens(&fine.as_bytes()[..55]).count(), 0, "cut short");
     }
 
     #[test]

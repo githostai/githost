@@ -270,8 +270,8 @@ const MAX_ISSUER_NAME = Math.max(...ISSUER_NAMES.map((name) => name.length));
 const SEAL_VERSION = 2;
 /**
  * What starts every seal of this version. Every seal starts `v<digits>.`, and no raw githost token
- * can: tokens are `gh<k>_…` (ghp_, gho_, ghu_, ghr_, ghc_, gha_, ghm_, a job's ghs_, a runner's ghn_), all
- * `gh`. So an edge tells a seal from a raw token by its first bytes.
+ * can: tokens are `gh<k>_…` (ghp_, gho_, ghu_, ghr_, ghc_, gha_, ghm_, a job's ghs_, a runner's ghn_), or
+ * `github_pat_…`. So an edge tells a seal from a raw token by its first bytes.
  */
 const SEAL_PREFIX = "v2.";
 /** Any version's prefix: what makes a token a seal at all. */

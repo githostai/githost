@@ -79,8 +79,13 @@ const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   b: "b",
   m: "m",
 };
+/**
+ * `github_pat_` is a fine-grained personal token's start, as on GitHub, whose tools read what a token is from it and
+ * look for a classic token's scopes in one that starts `ghp_` (githost#789). Read before any is made with it, since
+ * a deploy leaves the release before running for some minutes.
+ */
 const TOKEN_FORMAT =
-  /^gh([pourcanwbm])_([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
+  /^(?:gh([pourcanwbm])_|github_pat_)([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
 
 /** What a token names, read from its text alone. */
 interface ParsedToken {
@@ -296,7 +301,8 @@ function mintToken(kind: TokenKind, accountId: number): string {
 function parseToken(token: string): ParsedToken | undefined {
   const match = TOKEN_FORMAT.exec(token);
   if (match === null) return undefined;
-  const kind = KIND_OF_LETTER[match[1] ?? ""];
+  // With no letter it's a fine-grained personal token's.
+  const kind = KIND_OF_LETTER[match[1] ?? "p"];
   const version = Number(match[3]);
   const accountId = Number(match[4]);
   if (kind === undefined || !Number.isSafeInteger(accountId)) return undefined;

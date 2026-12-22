@@ -323,8 +323,8 @@ it ([Revoke, restore, retire](agents.md#revoke-restore-retire)).
 
 ### When githost finds one of its own tokens
 
-githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_`, `ghn_`,
-`ghw_` or `ghb_`, and end with a version and an account number) where they shouldn't be. It refuses or hides
+githost looks for its own tokens (they start `ghp_`, `github_pat_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_`, `ghn_`,
+`ghw_`, `ghb_` or `ghm_`, and end with a version and an account number) where they shouldn't be. It refuses or hides
 every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
