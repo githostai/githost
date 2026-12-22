@@ -91,6 +91,13 @@ const KEPT = 50;
 /** The files Claude Code shows its model as pictures. */
 const PICTURE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 
+/**
+ * Going to a file it reads or changes. One outside its folder, such as a picture it took for its person, comes as its
+ * whole path, and the files here can't open it: a picture shows with what the agent says instead.
+ */
+const looked = (path: string): readonly Sight[] =>
+  /^(?:[/\\]|[A-Za-z]:)/.test(path) ? [] : [{ kind: "look", path }];
+
 export class Follower {
   /** Commands already gone to see. */
   readonly #seen = new Set<string>();
@@ -127,7 +134,7 @@ export class Follower {
     const id = text(writing, "id");
     const sights: Sight[] = [];
     // It names the file before it reads or changes it, and its face can set off then.
-    if (path !== undefined) sights.push({ kind: "look", path });
+    if (path !== undefined) sights.push(...looked(path));
     // A script is written in the terminal, so that's where to be while it is.
     else if (text(writing, "tool") === "Bash" && id !== undefined)
       this.#run(id, sights);
@@ -200,8 +207,7 @@ export class Follower {
     const sights: Sight[] = [];
     if (typed === undefined) {
       // Where it goes to read or change. What it already did before the page came isn't gone to again.
-      if (path !== undefined && !(past && whole))
-        sights.push({ kind: "look", path });
+      if (path !== undefined && !(past && whole)) sights.push(...looked(path));
       return { sights, changed: [] };
     }
     const failed = field(message, "failed") === true;

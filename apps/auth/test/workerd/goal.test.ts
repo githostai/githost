@@ -404,28 +404,36 @@ describe("an agent's goal", () => {
     const message = () =>
       inAgent((c) => SessionSql.selectLive(c.sql, AGENT)?.message);
     const login = await inAgent((c) => c.entity.login);
-    const read = "`gh api users/" + encodeURIComponent(login) + "/goal --jq ";
+    const brief = async () => {
+      const { body: who } = await call("agent", "GET", "/whoami");
+      return (who as { session: { message: string } }).session.message;
+    };
     const heard = () => sentTo(env.InboxDomain, "i" + String(AGENT));
     const body = "Every red is yours. ".repeat(600);
     await set({ ...WORDS, body });
     const told = await message();
     expect(told).toHaveLength(10_000);
     expect(told).toContain(
-      "10000 of 12000 characters in. Read it whole before you begin: " +
-        read +
-        ".goal.body`",
+      "10000 of 12000 characters in. Read it whole before you begin: githost's `whoami` tool has it",
     );
-    // The agent reads there what was cut.
-    expect(await call("agent", "GET", "/goal")).toMatchObject({
-      body: { goal: { body } },
+    // The agent reads there what was cut, after whatever it was told before it.
+    expect(await brief()).toBe(body);
+    await inAgent((c) => {
+      c.sql.exec("UPDATE Session SET message = 'Begin. ' || ?", told ?? "");
     });
+    expect(await brief()).toBe("Begin. " + body);
+    // Told something else since, it has that.
+    await judge("not_yet");
+    expect(await brief()).toBe("Not yet: Because.");
     const reason =
       "It holds." + "\nKeep the harbor's table as it is.".repeat(20);
     const from = (await heard()).length;
     expect((await judge("done", "person", { reason })).status).toBe(201);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(JSON.stringify((await heard()).slice(from))).toContain(
-      "called done: It holds. (cut here: " + read + ".last_call.reason`",
+      "called done: It holds. (cut here: `gh api users/" +
+        encodeURIComponent(login) +
+        "/goal --jq .last_call.reason`",
     );
     expect(await call("agent", "GET", "/goal")).toMatchObject({
       body: { lastCall: { reason } },
