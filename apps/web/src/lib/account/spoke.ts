@@ -205,18 +205,6 @@ export function spokeOf(a: Row): Spoke {
   };
 }
 
-/**
- * An agent that needs whoever answers for it: something stopped it or someone did, it isn't getting
- * what's sent, or it says its goal is met and the viewer may answer.
- */
-export function needsYou(a: Spoke): boolean {
-  return (
-    !a.retired &&
-    ((a.trouble !== null && a.trouble.kind !== "unavailable") ||
-      (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall))
-  );
-}
-
 /** No names looked up: spokeOfListed names a row's people from the page's own read instead. */
 const UNNAMED: Named = { accounts: new Map(), agents: new Map() };
 
