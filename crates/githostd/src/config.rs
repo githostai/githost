@@ -357,6 +357,12 @@ pub fn home(arg: Option<PathBuf>, container: bool) -> PathBuf {
         })
 }
 
+/// The home of a codespace's own githost-runner, for what a person types there: where a computer's is. Their
+/// shell's environment doesn't say it's a codespace's, so nothing here asks it.
+pub fn codespaces_home() -> PathBuf {
+    home(None, false)
+}
+
 /// Whether this is an agent's own container: a container githost started (`container`) that isn't a
 /// person's codespace (`GITHOST_MACHINE`).
 fn agents_container(container: bool, machine: Option<&str>) -> bool {
