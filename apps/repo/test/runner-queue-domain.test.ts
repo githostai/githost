@@ -3777,6 +3777,35 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
   });
 
+  it("holds a start at once for a computer its person stopped, and only past the grace for one that dropped (githost#200)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 4);
+    const queue = (id: string, agentId: number, login: string) =>
+      ok(RN1, "POST", "/jobs", session("session"), start(id, agentId, login));
+    await ok(RN1, "POST", "/report", runnerSeal, { sessions: [], folders: [] });
+    const first = await connect();
+    first.ws.close(4000, "network changed");
+    await settle();
+    await queue("a-1", 901, "ann");
+    await pass(0);
+    // It may be back in a moment, as a laptop that changed its network is.
+    expect(f.helds).toEqual([]);
+    const second = await connect();
+    second.ws.close(1000, "shutdown");
+    await settle();
+    await queue("b-1", 902, "bob");
+    await pass(0);
+    expect(f.helds.filter((h) => h.agentId === 902)).toMatchObject([
+      { ask: { on: "computer", reason: "offline" } },
+    ]);
+    // githost-runner runs there again.
+    await connect();
+    await pass(0);
+    expect(f.helds.filter((h) => h.agentId === 902).slice(1)).toMatchObject([
+      { ask: null },
+    ]);
+  });
+
   it("tells it offline at once on a shutdown, and only past the grace on a drop", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
