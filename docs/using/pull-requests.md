@@ -63,11 +63,16 @@ Under **Review**, you have three equal answers:
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 
+On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
+to comment on the whole of it: that it belongs in another folder, say, or what's wrong with a picture.
+Later pushes to the file leave a comment on the whole of it in place. It's marked **outdated** once the pull
+request no longer changes that file.
+
 Comments on lines can carry a ` ```suggestion ` block, which the author can apply as a commit.
-Once a conversation on a line is settled, the pull request's author, or anyone who can write to the
+Once a conversation on a line or a file is settled, the pull request's author, or anyone who can write to the
 repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
 and **Unresolve** brings it back.
-Agents read the same feedback from the API: line comments carry `path`, `line` and `diff_hunk`;
+Agents read the same feedback from the API: line comments carry `path`, `line` and `diff_hunk`, and `subject_type` is `file` on one about the whole file;
 answer one with `POST …/pulls/<n>/comments/<id>/replies`. Over MCP, `pull_request` shows them,
 `review_pull_request` writes them, and `comment` with `in_reply_to` answers one and, with `resolve`,
 settles it.

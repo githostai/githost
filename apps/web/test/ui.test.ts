@@ -109,8 +109,8 @@ function findChrome() {
   return candidates.find((p) => p !== undefined && existsSync(p));
 }
 
-/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), and which of the asks' repositories are archived. */
-const SUBREQUESTS_NOTIFICATIONS = "14";
+/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), which of the asks' repositories are archived, and which agents wait on them (whose, their owners' answers and the names). */
+const SUBREQUESTS_NOTIFICATIONS = "18";
 
 // Pages as ada sees them, signed in; "signed out" pages as a stranger does (/signin's form is
 // only shown signed out: signed in, it says who you are); "joining" ones as someone new does,
@@ -2571,12 +2571,13 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // Ready for you comes first, an account notice leading it, then the review requested; then
-    // what's only information (a comment where ada takes part).
+    // Ready for you comes first, with the review requested; then what's only information: a comment where ada
+    // takes part, and an account's notice she's read (githost#793).
     assert.match(
       page,
-      /<h2 id="g-ready"[^>]*>Ready for you<\/h2>[\s\S]*?used 80% of your plan[\s\S]*?Quote-aware CSV parsing[\s\S]*?<h2 id="g-info"[\s\S]*?Empty input crashes parse\(\)/,
+      /<h2 id="g-ready"[^>]*>Ready for you<\/h2>[\s\S]*?Quote-aware CSV parsing[\s\S]*?<h2 id="g-info"[\s\S]*?Empty input crashes parse\(\)/,
     );
+    assert.match(page, /<h2 id="g-info"[\s\S]*?used 80% of your plan/);
     // Each line opens through its thread, which reads it and goes on to the one act it asks.
     // Said as /agents says it (lib/ready.ts): the sender, "requested your review on", the item, and a Review button.
     assert.match(
@@ -2613,7 +2614,7 @@ void describe("server rendering", () => {
       page,
       /<h2 id="g-ready"[^>]*>Ready for you<\/h2>\s*<span/,
     );
-    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), and which repositories asking something are archived.
+    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), which repositories asked something are archived, and which agents wait on them (4 here).
     assert.equal(
       res.headers.get("x-githost-web-subrequests"),
       SUBREQUESTS_NOTIFICATIONS,

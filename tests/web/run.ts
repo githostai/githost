@@ -7798,6 +7798,13 @@ jobs:
       );
       const v = await audit(path, page.html);
       expect(v.length === 0, v.join("\n    "));
+      // Nothing was left behind, and asking for some makes every call a download does: the agent's name, then its
+      // object, which is what answers.
+      const none = await hb.get("/agents/hale/porter/left?of=1");
+      expect(
+        none.status === 404 && none.html.includes("404: Not Found"),
+        `a download that isn't there: ${none.status} ${none.html.slice(0, 80)}`,
+      );
     },
   );
 
@@ -8575,6 +8582,85 @@ jobs:
         rsaved.status === 303 && afterReview.html.includes("no nits after all"),
         `the review's body edited: ${rsaved.status} ${rsaved.location}`,
       );
+    },
+  );
+  await check(
+    "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
+    async () => {
+      const pr = `/acceptance/atlas/pull/${r2.number}`;
+      const files = `${pr}/files`;
+      expect(
+        (await b.get(files)).html.includes("line=0:FILE#f0"),
+        "no Comment in the file's head",
+      );
+      const open = await b.get(`${files}?line=0:FILE`);
+      expect(
+        open.html.includes('name="subject" value="file"') &&
+          !open.html.includes("```suggestion"),
+        "no form for the whole file at ?line=0:FILE",
+      );
+      const v = await audit(files, open.html);
+      expect(v.length === 0, v.join("\n    "));
+      const r = await b.post(files, {
+        action: "line-comment",
+        subject: "file",
+        path: "README.md",
+        body: "Would this read better in docs?",
+      });
+      expect(
+        said(r, "done") === "Commented on README.md.",
+        `file comment: ${r.location}`,
+      );
+      const made = (
+        await api<
+          {
+            id: number;
+            body: string;
+            subject_type: string;
+            line: number | null;
+          }[]
+        >("GET", `/api/v3/repos/acceptance/atlas/pulls/${r2.number}/comments`)
+      ).find((c) => c.body === "Would this read better in docs?");
+      expect(
+        made !== undefined &&
+          made.subject_type === "file" &&
+          made.line === null,
+        `comment ${JSON.stringify(made)}`,
+      );
+      const on = await b.get(files);
+      expect(
+        on.html.includes("On the whole file") &&
+          on.html.includes("Would this read better in docs?"),
+        "the comment isn't on its file",
+      );
+      const conv = await b.get(pr);
+      expect(
+        conv.html.includes("commented on a file") &&
+          conv.html.includes("whole file"),
+        "the conversation doesn't say it's on a file",
+      );
+      for (const [path, p] of [
+        [files, on],
+        [pr, conv],
+      ] as const) {
+        const a = await audit(path, p.html);
+        expect(a.length === 0, `${path}: ${a.join("\n    ")}`);
+      }
+      const bad = await b.post(files, {
+        action: "line-comment",
+        subject: "file",
+        path: "not-in-this-pull.md",
+        body: "Nobody reads this.",
+      });
+      expect(
+        said(bad, "failed") !== "",
+        `a file it doesn't change: ${bad.location}`,
+      );
+      const del = await b.post(files, {
+        action: "line-delete",
+        comment: String(made.id),
+      });
+      expect(del.status === 303, `deleted: ${del.status}`);
     },
   );
   await check(
@@ -17991,6 +18077,34 @@ jobs:
       await asked("/orgs/guild/settings/secrets/actions/new", 200, [guild]);
       await asked(`${atlas}/settings/secrets/actions`, 200);
       await asked(`${atlas}/settings/secrets/codespaces/new`, 200);
+      // A person's keys and an organization's: the list, a save, and the key with the form that gives it
+      // open and who can have that agent use it (the most the page reads).
+      for (const [list, needs] of [
+        ["/settings/keys", [adaBot]],
+        ["/orgs/guild/settings/keys", [adaBot, guild]],
+      ] as const)
+        await at(list, needs, async () => {
+          const got = (await b.get(list)).status;
+          expect(got === 200, `${list}: ${String(got)}, not 200`);
+          const saved = await b.post(`${list}/new`, {
+            name: "TIDE_KEY",
+            about: "",
+            key: `made-up-${randomBytes(12).toString("hex")}`,
+            hosts: "api.example.com",
+            how: "bearer",
+            header: "",
+            use: "any",
+            requests: "",
+          });
+          const key = (saved.location ?? "").split("?")[0] ?? "";
+          expect(
+            saved.status === 303 && key.startsWith(`${list}/`),
+            `${list}/new: ${String(saved.status)} ${saved.location ?? ""}`,
+          );
+          const reach = `${key}?give=1&to=ada%2Fada-bot&reach=1`;
+          const giving = (await b.get(reach)).status;
+          expect(giving === 200, `${reach}: ${String(giving)}, not 200`);
+        });
       // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
       const staging = `${atlas}/settings/environments/staging`;
       await asked(`${staging}/secrets/new`, 200);
@@ -18044,6 +18158,8 @@ jobs:
       await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
         adaRuns,
       ]);
+      // What a subagent of one did: the same.
+      await asked(`/-/read/subagent?${sid}&call=1`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
