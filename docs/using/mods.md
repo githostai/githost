@@ -649,17 +649,22 @@ stays, and only an administrator can let the mods send it again.
 Every change to a branch, however it arrives, is judged as a `git push` of it would be: the same
 hooks, the same limits, recorded the same way.
 
-| How the branch moves                                                                                               | How a refusal reaches you                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git push`                                                                                                         | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web   | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
-| A pull request merged through the API, GraphQL or the web                                                          | 422 with the lines; nothing merges                                                                                                                  |
-| Auto-merge                                                                                                         | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
-| The merge queue                                                                                                    | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
-| A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
+The one exception is work githost saves under `ended/`, such as what an agent hadn't pushed when it
+stopped. In a private or internal repository it's kept whatever the hooks say, so nobody loses work to a
+rule about what a branch may hold. A branch or a merge made from it is judged in full. In a public repository
+the hooks judge it like any branch, because anyone can read it. A githost token in it is refused in both.
+
+| How the branch moves                                                                                                                        | How a refusal reaches you                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git push`                                                                                                                                  | git's `remote:` lines, and the ref rejected                                                                                                         |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web                            | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
+| A pull request merged through the API, GraphQL or the web                                                                                   | 422 with the lines; nothing merges                                                                                                                  |
+| Auto-merge                                                                                                                                  | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
+| The merge queue                                                                                                                             | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
+| A branch made, moved, deleted or restored through the API, a suggestion applied to a pull request, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
-goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy, restores and tags aren't judged.
+goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy and tags aren't judged.
 
 ## An example: keep a folder's files
 
