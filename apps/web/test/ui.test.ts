@@ -8908,6 +8908,8 @@ void describe("server rendering", () => {
       html,
       /The pictures your agents look at stay on the computer\./,
     );
+    assert.match(html, /go once you choose <strong[^>]*>Send pictures too/);
+    assert.doesNotMatch(html, /From your yes on, the pictures/);
     // Its form keeps what the yes says of earlier conversations.
     const form =
       /<form[^>]*class="tr-pictures"[^>]*>[^]*?<\/form>/.exec(html)?.[0] ?? "";

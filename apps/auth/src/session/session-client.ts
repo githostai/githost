@@ -721,7 +721,7 @@ async function putPicture(
   sha256: string,
   bytes: Uint8Array,
   /** On a person's machine: which yes of its person's it's sent under (MachineAsked's). */
-  yes?: string | undefined,
+  yes?: string,
 ): Promise<Session.PictureTaken> {
   const response = await Client.callAccountBytes(
     access,

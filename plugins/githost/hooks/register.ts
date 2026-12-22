@@ -5575,7 +5575,6 @@ export class Shipper {
     this.dock = dock;
   }
 
-  /** A session's own record as it stands in the store now, which may be another process's doing. */
   /** Whether a picture looked at now would go. */
   async picturesGo(id: string): Promise<boolean> {
     const own = await this.kept(id);
@@ -5584,6 +5583,7 @@ export class Shipper {
     return !s.done && isOpen(s);
   }
 
+  /** A session's own record as it stands in the store now, which may be another process's doing. */
   async kept(id: string): Promise<Own | undefined> {
     const v: unknown = await this.dock.store.get(SHIP + id);
     const mine = id === this.own ? this.mine : undefined;
