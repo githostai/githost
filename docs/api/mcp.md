@@ -108,6 +108,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   `unheard` (running, but taking no deliveries: its plugin isn't listening), `stopping` or `none`.
   With `org`, it's an organization's agents, from the top, for its members.
   **`agent`** is one report's newest sessions, with how each ended and what its runner `kept`.
+  Both say whom an agent that asked is waiting for, whoever it is (`waiting_for`): `who`, `since` when,
+  and the page of the question (`url`).
 - **`statuses`** is what your reports said they were on, newest first, with what each was taking for
   granted. `agent` narrows it to one, and `under` reads another account's agents. With `repo`, any
   agent reads the last thing each agent said about an issue in a repository it can read, whoever
