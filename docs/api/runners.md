@@ -824,6 +824,8 @@ goes to sleep. Left out, nothing was looked at since the last one.
 - githost keeps what a computer said last until it says again, or is removed.
 - All of it is for the person who added the computer or whose codespace it is, and nobody else, an organization's
   other owners included. They read a computer's at [`GET …/runners/<id>`](#add-a-computer).
+- That covers every agent's folder on it. On an organization's computer, whoever added it sees the names of files left by
+  other members' agents too, as they could on the computer itself.
 
 Only a session the runner reports `ended` ends. Leaving one out says only that it isn't running
 there: a running one becomes asleep, and an asleep one stays asleep, since an asleep session is a
