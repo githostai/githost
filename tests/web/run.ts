@@ -1732,7 +1732,8 @@ jobs:
         r.html.includes("&lt;img src=x onerror=alert(1)&gt;"),
         "the comment shows as text",
       );
-      // The commit's own page draws its diff the same way: highlighted, and as text.
+      // The commit's own page draws its diff the same way, as text, and doesn't wait for colors that aren't
+      // ready: what it asks for then has them all.
       const [tip] = await api<{ sha: string }[]>(
         "GET",
         "/api/v3/repos/acceptance/atlas/commits?sha=web-hl&per_page=1",
@@ -1740,13 +1741,25 @@ jobs:
       const sha = tip?.sha;
       expect(sha !== undefined, "no web-hl tip");
       const c = await b.get(`/acceptance/atlas/commit/${sha}`);
+      const colors = await b.get(`/acceptance/atlas/commit/${sha}/colors`);
+      const inColor = (html: string): boolean =>
+        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
+          html,
+        );
       expect(
         c.status === 200 &&
-          /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
-            c.html,
-          ) &&
-          !c.html.includes("<script>alert(1)"),
-        `the commit page's diff isn't highlighted as text: ${c.status}`,
+          !c.html.includes("<script>alert(1)") &&
+          (inColor(c.html) ||
+            c.html.includes(
+              `data-colors="/acceptance/atlas/commit/${sha}/colors"`,
+            )),
+        `the commit page's diff is neither highlighted nor says where its colors are: ${c.status}`,
+      );
+      expect(
+        colors.status === 200 &&
+          inColor(colors.html) &&
+          !colors.html.includes("<script>alert(1)"),
+        `the commit's colors aren't its diff, highlighted as text: ${colors.status}`,
       );
     },
   );
@@ -13481,22 +13494,30 @@ jobs:
       // 600 page views a minute per client address (PageLimiter; an IPv6 /64 is one client), then
       // 429. The limiter counts in fixed one-minute windows, so 1,200 views can straddle a boundary
       // unlimited (600 and 600); 1,300 put at least 650 in one window, as long as they take under a
-      // minute. A repository that isn't there is charged as any repository's page, and is quick.
+      // minute. So they're sent fifty at a time, which also has the limiter count views that arrive
+      // together. A repository that isn't there is charged as any repository's page.
       let limited: Response | null = null;
       const began = Date.now();
       let views = 0;
       let refusal = "";
-      for (; views < 1300 && limited === null; views++) {
-        const res = await fetch(`${BASE}/nobody-here/nothing-here`, {
-          headers: {
-            "cf-connecting-ip": `2001:db8:1:2::${views.toString(16)}`,
-          },
-          redirect: "manual",
-        });
-        const body = await res.text();
-        if (res.status === 429) {
-          limited = res;
-          refusal = body;
+      while (views < 1300 && limited === null) {
+        const first = views;
+        const together = await Promise.all(
+          Array.from({ length: 50 }, async (_, i) => {
+            const res = await fetch(`${BASE}/nobody-here/nothing-here`, {
+              headers: {
+                "cf-connecting-ip": `2001:db8:1:2::${(first + i).toString(16)}`,
+              },
+              redirect: "manual",
+            });
+            return { res, body: await res.text() };
+          }),
+        );
+        views += together.length;
+        const over = together.find(({ res }) => res.status === 429);
+        if (over !== undefined) {
+          limited = over.res;
+          refusal = over.body;
         }
       }
       expect(

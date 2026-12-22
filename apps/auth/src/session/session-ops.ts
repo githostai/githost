@@ -95,6 +95,7 @@ import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as BudgetToldOps from "../budget/budget-told-ops.ts";
 import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -772,6 +773,7 @@ const HELD_WHY: Readonly<
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
   limit: "codespace-limit",
+  setup: "codespace-setup",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",
@@ -3192,6 +3194,119 @@ async function startByAssign(
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
 
+/** Why a message doesn't start this agent as one that has never been at work; undefined when it may. */
+function begunAlready(
+  { sql, entity }: Account.Context,
+  m: Pick<Inbound.MessageStartMessage, "at">,
+): string | undefined {
+  if (entity.type !== "Bot" || entity.retiredAt !== null) return "retired";
+  if (SessionSql.selectOpen(sql, entity.accountId) !== undefined)
+    return "a session is open";
+  if (SessionSql.everBegan(sql, entity.accountId)) return "it has run";
+  if (CredentialSql.everUsed(sql, entity.accountId))
+    return "its own credential has been used";
+  // A start that never came up isn't having run. Only what's written after it ended tries again, so one message
+  // makes one try, and nothing written before somebody called it off starts it.
+  const newest = SessionSql.selectNewest(sql, entity.accountId);
+  return newest !== undefined && m.at <= (newest.endedAt ?? Infinity)
+    ? "written before its last start ended"
+    : undefined;
+}
+
+/**
+ * POST /session/first: someone wrote to this agent, which has never called its Inbox (githost#813), and githost
+ * starts it as them, as a start by hand would be checked, where Start would put it. Its words stay in its Inbox,
+ * where the session reads who wrote them. One that has ever been at work is left as it is: it may be at work
+ * somewhere else, on its own token, and a start would put a second one beside it. One that a credential hasn't
+ * been used for yet isn't told apart from one nobody runs.
+ *
+ * A writer who could have started it is told why it wasn't, in Notifications (1); anyone else hears nothing, as
+ * they'd learn how it stands. What may pass on another try is thrown, so the message is tried again.
+ */
+async function startByMessage(
+  access: Account.ContextAccess,
+  m: Inbound.MessageStartMessage,
+  now: number,
+): Promise<Session.ModStart> {
+  const { context } = access;
+  const { sql, entity } = context;
+  const had = SessionSql.selectModStart(sql, entity.accountId, m.key);
+  if (had !== undefined) return had;
+  const left = (why: string): Session.ModStart => ({
+    key: m.key,
+    session: null,
+    why,
+  });
+  // Not kept: what makes it so doesn't change back, but for a session that's open, and then the message is older
+  // than its end.
+  const begun = begunAlready(context, m);
+  if (begun !== undefined) return left(begun);
+  const [by] = await StopOps.standingsOf(access, [m.by]);
+  if (by === null || by === undefined) return left("the writer can't start it");
+  let answer: Session.ModStart;
+  try {
+    const mark = StopOps.markOf(context);
+    // Lifting a stop is a deliberate start, as with an assignment.
+    if (mark !== undefined)
+      throw refusedByAssign(
+        "it was stopped by " + mark.by.login + "; start it again first",
+      );
+    const limit =
+      by.rank === "agent"
+        ? limitOf(await AgentsOps.requireStartsNow(access, by))
+        : undefined;
+    const budget = await BudgetSpendOps.standing(context, access.rid);
+    // After those calls: a window or a script of its own may have begun meanwhile.
+    const since = begunAlready(context, m);
+    if (since !== undefined) return left(since);
+    const started = await startAs(
+      access,
+      by,
+      // On the goal it was made with, if it has one (startAs).
+      {
+        runner: null,
+        goal: null,
+        message: null,
+        fresh: false,
+        resume: false,
+      },
+      // A person's message is their act; an agent's is not, as with an assignment.
+      { budget, limit, asked: m.by.kind !== "agent" },
+      null,
+      now,
+      undefined,
+      { owner: m.byOwner },
+    );
+    answer = { key: m.key, session: started.id, why: null };
+    SessionSql.markWoken(
+      sql,
+      { accountId: entity.accountId, id: started.id },
+      m.by.id,
+      now,
+      { by: m.by.id, what: "message", id: m.message },
+    );
+  } catch (error) {
+    if (!isFinalRefusal(error) || !(error instanceof HttpError)) throw error;
+    // Started meanwhile by someone else: that session reads the message.
+    if (error.type === "busy") return left("a session is open");
+    const why = assignWhy(error, entity.login);
+    answer = left(why);
+    if (entity.type === "Bot")
+      await tellAbout(
+        access,
+        entity,
+        m.by.id,
+        {
+          title: entity.login + " wasn't started by your message: " + why,
+          url: agentPage(entity.login),
+        },
+        "message-refused",
+        now,
+      );
+  }
+  return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
+}
+
 /**
  * POST /session/program: a program's lead started for `person`, who pressed Start (proposal-steps.ts), as a start
  * by hand would be judged: they could start it themselves, it isn't suspended, and it has budget left. What it
@@ -3292,7 +3407,7 @@ async function assignStart(
     );
   const limit =
     by.rank === "agent"
-      ? limitOf(await AgentsOps.requireStartsAgents(access, by))
+      ? limitOf(await AgentsOps.requireStartsNow(access, by))
       : undefined;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   const cause: Session.AssignmentCause = {
@@ -6248,6 +6363,10 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
+    begun:
+      open !== undefined ||
+      SessionSql.everBegan(context.sql, context.entity.accountId) ||
+      CredentialSql.everUsed(context.sql, context.entity.accountId),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     next,
@@ -6692,6 +6811,147 @@ async function claudeSaved(
   if (live?.id === asleep.id)
     await enqueueWake(access, live, body.by, { asked: false });
 }
+
+/**
+ * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
+ * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
+ * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ */
+async function keyGiven(
+  access: Account.ContextAccess,
+  body: Inbound.KeyGivenMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = refreshAgent(context);
+  if (agent.retiredAt !== null) return;
+  const { key: id, name, asked } = body;
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  let refused: string | undefined = "not-up";
+  if (live !== undefined)
+    try {
+      await RunnerQueueClient.enqueue(
+        await runnerQueueAccess(access, "session"),
+        { runnerId: live.runner },
+        {
+          spec: {
+            kind: "key",
+            agent: jobAgentOf(context, agent),
+            session: live.id,
+            key: { id, name, asked },
+          },
+          agentId: agent.accountId,
+          ownerId: agent.ownerId,
+        },
+      );
+      return;
+    } catch (error) {
+      if (!isFinalRefusal(error)) throw error;
+      refused = error instanceof HttpError ? error.type : undefined;
+    }
+  if (refused === "no-keys-here")
+    await tellKey(
+      access,
+      agent,
+      name +
+        " was given to you, but it can't be used on this computer: a saved key is set only in githost's own machines and in codespaces",
+      asked,
+      "given:" + id,
+      now,
+    );
+  else if (asked)
+    await tellKey(
+      access,
+      agent,
+      "You've been given " +
+        name +
+        ", which you asked for: $" +
+        name +
+        " is set in your machine from its next start",
+      asked,
+      "given:" + id,
+      now,
+    );
+}
+
+/** Up to three by name, and how many more. */
+const listed = (hosts: readonly string[]): string => {
+  const named = hosts.slice(0, 3);
+  const more = hosts.length - named.length;
+  return new Intl.ListFormat("en").format(
+    more === 0 ? named : [...named, String(more) + " more"],
+  );
+};
+
+/** Why a key given to an agent at work isn't in its machine, after "was given to you, but isn't set here". */
+const KEY_NOT_SET: Readonly<Record<Inbound.KeyNotSet, string>> = {
+  "next-start": " yet: your machine sets it when it next starts",
+  "name-taken":
+    ": another key or secret of that name is. Your machine's next start sets the nearer of the two",
+  "no-room":
+    ": your machine has no room for more hosts. Its next start may have, once a key you don't need is taken away",
+  "no-host":
+    ": it's only for githost's own hosts or Claude's, which no saved key is sent to",
+  "not-given":
+    ": it isn't for you where you're working now, or was taken back since",
+};
+
+/** POST /session/runner-key: what became of a key given while its machine ran (repo's answer-actor.ts): told (1). */
+async function runnerKey(
+  access: Account.ContextAccess,
+  body: Inbound.RunnerKeyMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { name, notSet, asked, hosts } = body;
+  await tellKey(
+    access,
+    agent,
+    notSet === null
+      ? "You have " +
+          name +
+          ": $" +
+          name +
+          " is set in each command you run from now on. It's a stand-in, not the key: use it as you would the key, and githost puts the real one in on the way to " +
+          (hosts.length === 0 ? "the hosts it's for" : listed(hosts)) +
+          ", and nowhere else. What you started before doesn't have it"
+      : name + " was given to you, but isn't set here" + KEY_NOT_SET[notSet],
+    asked,
+    body.job,
+    now,
+  );
+}
+
+/**
+ * One line to the agent about a key it was given (1). One that asked is woken by it. Said again for the same `event`,
+ * it's the same line. Must arrive: a failure throws, so the message is tried again.
+ */
+const tellKey = (
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  said: string,
+  asked: boolean,
+  event: string,
+  now: number,
+): Promise<void> =>
+  deliverAbout(
+    access,
+    agent,
+    agent.accountId,
+    said,
+    asked ? "key-asked" : "key",
+    now,
+    undefined,
+    event,
+  );
 
 /**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
@@ -7160,6 +7420,7 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "unheard",
   "machine-limit",
   "repo-deleted",
+  "key-asked",
 ]);
 
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
@@ -7172,7 +7433,7 @@ async function deliverAbout(
   now: number,
   fold?: Fold,
   /** What tells this event from another of its kind: when it's said again, the same one. */
-  key: number = now,
+  key: number | string = now,
   /** What its line said is over: the line is marked done, and none is made where there was none. */
   settled: boolean = false,
 ): Promise<void> {
@@ -9919,6 +10180,7 @@ export {
   stopCodespace,
   tellPrepare,
   startByAssign,
+  startByMessage,
   startByProgram,
   startByMod,
   compactOf,
@@ -9950,6 +10212,8 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   runnerBack,
   machineLimited,
   sessionMoved,

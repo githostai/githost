@@ -49,6 +49,21 @@ async function getStarts(
   return response.json<Agents.Starts>();
 }
 
+/** `GET /starts` on S(auth, starts): the same, and whether the agent is halted. */
+async function getStartsNow(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Agents.StartsNow> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/starts",
+    null,
+  );
+  return response.json<Agents.StartsNow>();
+}
+
 /** `PUT /starts`: the same, set; what's left out stays. */
 async function setStarts(
   access: Client.AccountAccess,
@@ -399,6 +414,7 @@ export {
   getTree,
   resolveAgent,
   getStarts,
+  getStartsNow,
   setStarts,
   giveRepositories,
   createAcceptanceAgent,

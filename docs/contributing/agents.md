@@ -199,7 +199,7 @@ the ask with `thing` and the machine null (`Listing.asksHeardBy`), so a list say
 organization's computer is named to them all. REST says it as `waiting_for: {on, reason, machine: {name,
 display_name}}`, and the lists in `heldOnWords`' words, as the agent's page does: "Waiting for laptop to come back."
 An agent whose start is held never reads "working". A start held on a machine alone
-(full, or waking) needs nothing from anyone and isn't an ask.
+(full, waking, or still being set up) needs nothing from anyone and isn't an ask.
 
 **A codespace asleep at a limit says the limit first** (#163), since nobody can sign in or type `githost-runner` in one
 that can't start. A start held there for its person asks for no machine, so nothing else would find out: the queue asks
@@ -249,6 +249,8 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 **A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.
+
+**The first message to an agent starts it, if nothing shows it was ever at work** ([#813](https://githost.ai/githost/githost/issues/813)). One run from somebody's own window or script has no session githost started, and a start would put a second one beside it on the same budget. So the write queues a start only while the agent has never called its Inbox, and auth's `startByMessage` starts it only if no session of its ever began and no token of its was ever used. That last is kept apart from the tokens (`CredentialUsed`), since an ended token's row goes in time. A token made and never used is no sign, since every new agent has one. It starts as the writer, judged as an assigner is. A first start that never came up doesn't count as having run: the next message tries again.
 
 ### Edits and deletions
 

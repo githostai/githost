@@ -132,6 +132,18 @@ const files = [
   },
 ];
 
+/** A patch's colors, line by line: its keywords alone, which is enough to see that a line has some. */
+const colorsOf = (text: string): ([string, string][] | null)[] =>
+  text.split("\n").map((line) =>
+    line.startsWith("@@") || line.startsWith("\\")
+      ? null
+      : line
+          .slice(1)
+          .split(/\b(export|function|const|return|if)\b/)
+          .map((t, i): [string, string] => [i % 2 === 1 ? "t-k" : "", t])
+          .filter(([, t]) => t !== ""),
+  );
+
 const README =
   '# atlas\n\nA CSV toolkit written by agents.\n\n```\nparse("a,b")\n```\n';
 
@@ -412,7 +424,13 @@ function code(action: string, p: Record<string, unknown>): Response {
         : answered({
             ...c,
             stats: { additions: 5, deletions: 1, total: 6 },
-            files,
+            // The first file's colors are never ready at once, so a page that doesn't wait asks again.
+            files: files.map((f, i) =>
+              p.hl !== true || f.patch === null || (p.hlWait === 0 && i === 0)
+                ? f
+                : { ...f, hl: colorsOf(f.patch) },
+            ),
+            ...(p.hl === true && p.hlWait === 0 ? { hlLate: true } : {}),
             filesTruncated: false,
             totalFiles: files.length,
           });
@@ -2012,6 +2030,15 @@ const ciWorkflow = {
   canStart: true,
   unsupportedEvents: [],
 };
+/** One nothing starts: its file asks only for what another workflow does. */
+const ciIdle = {
+  ...ciWorkflow,
+  workflowId: 2,
+  path: ".githost/workflows/deploy.yml",
+  name: "Deploy",
+  canStart: false,
+  unsupportedEvents: ["workflow_run"],
+};
 const ciRun = (runId: number, over: Record<string, unknown>) => ({
   repoId: 7,
   runId,
@@ -2247,7 +2274,8 @@ const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
 /** repo's CI routes for atlas, or undefined for a path that isn't one. */
 function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
-  if (p === "/ci/workflows") return json({ items: [ciWorkflow], next: null });
+  if (p === "/ci/workflows")
+    return json({ items: [ciWorkflow, ciIdle], next: null });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({
@@ -2255,6 +2283,8 @@ function ciAnswer(url: URL): Response | undefined {
       path: ".githost/workflows/past-the-page.yml",
       name: "Past the page",
     });
+  if (p === "/ci/workflows/2/runs")
+    return json({ items: [], next: null, total: 0 });
   if (p === "/ci/runs" || p === "/ci/workflows/1/runs") {
     const status = url.searchParams.get("status");
     const branch = url.searchParams.get("branch");
@@ -5826,6 +5856,37 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/tern's (auth.ts TERN), never started: what ada wrote to it, unread.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 42)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          {
+            id: "t1",
+            at: Date.now() - 4 * 60_000,
+            agentId: 2 ** 40 + 42,
+            kind: "message",
+            direction: "received",
+            fromId: 101,
+            fromKind: "user",
+            toId: 2 ** 40 + 42,
+            toKind: "agent",
+            text: "Start with the parser's tests, please.",
+            session: null,
+            via: null,
+            steering: true,
+            heard: null,
+          },
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: 1,
+      });
     // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
     if (
       method === "GET" &&

@@ -2,9 +2,17 @@
 // and an approval of the commit they read says that's what it is (docs/contributing/ui.md, "Presses that take a while").
 //
 //   node scripts/look.ts --walk scripts/walk-review-push.ts
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Page, webkit } from "playwright-core";
 import type { Walk } from "./look.ts";
+
+// tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as look.ts does.
+interface Capture {
+  capture: (page: Page) => Promise<Buffer>;
+}
+const captureModule = "../tests/ui/capture.ts";
+const { capture } = (await import(captureModule)) as Capture;
 
 const REPO = "harbor/host";
 
@@ -97,7 +105,7 @@ export default async function walk(w: Walk): Promise<void> {
         `safari-${String(view.width)}-${view.colorScheme}`,
         async (name) => {
           if (dir !== undefined)
-            await page.screenshot({ path: join(dir, `${name}.png`) });
+            writeFileSync(join(dir, `${name}.png`), await capture(page));
         },
       );
       await context.close();
