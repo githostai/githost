@@ -667,7 +667,9 @@ Code prints, about once a minute.
 
 A **running** session that nothing is taking deliveries for isn't woken: its plugin has died or
 never loaded. Its compact state reads `unheard` (and the session `unheard_since`) until
-something takes its deliveries again or the session next moves, sleeping, waking or stopping. If it's
+something takes its deliveries again or the session next moves, sleeping, waking or stopping. One woken
+for something that waits is looked at a minute after it's running, so what woke it is enough: nothing
+more has to be sent. If it's
 still unheard 10 minutes after it was marked, whoever answers for it hears so, once: the agent that made
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
