@@ -896,7 +896,7 @@ const haltRunner = live === undefined ? null : (() => {
           <Fragment slot="facts">
             <li><strong>Comes with {short}:</strong> its goal, its roles{limited && ", what's left of its budget"} and the files in its folder.</li>
             {comesWith > 0 && <li><strong>{comesWith === 1 ? "The agent" : `The ${comesWith} agents`} below {short}</strong> {comesWith === 1 ? "comes" : "come"} along too. You answer for {comesWith === 1 ? "that agent" : "them"} as well, and for what {comesWith === 1 ? "it spends" : "they spend"}.</li>}
-            <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal and in the same folder. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
+            <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
             <li><strong>Tokens:</strong> those {short} has go on working. If somebody else may hold one, replace it afterward.</li>
             <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
           </Fragment>
@@ -1049,7 +1049,7 @@ const haltRunner = live === undefined ? null : (() => {
           <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
           {a.needsYou.length > 0 && (
             <ol class="said-list">
-              {a.needsYou.map((b) => <AgentStatus agent={b} viewer={me.name} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
+              {a.needsYou.map((b) => <AgentStatus agent={b} viewer={me.name} selfId={s.viewerId} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
             </ol>
           )}
           {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}

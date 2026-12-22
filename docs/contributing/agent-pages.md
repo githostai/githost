@@ -203,8 +203,9 @@ all.
   - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
     spend from its budget is in the same slots, and their work is theirs.
 - **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
-  it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
-  goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
+  it that something stopped, spent its budget, stopped getting messages, waits for the reader's answer, or says its goal
+  is met where the reader may answer (`needsYou`). One somebody stopped was a choice, and one githost starts again by
+  itself needs nobody, as on Home. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
   the same mapping /agents uses), with its one act, so the two lists say the same.
   - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is
     the part of that read it made itself.
