@@ -26,6 +26,18 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await new Promise((ok) => setTimeout(ok, 0));
 };
 
+/**
+ * Until `held`: for what takes as long as it takes. A call to githost is signed off this thread, so on a busy
+ * machine a fixed number of turns can end before it's sent.
+ */
+const until = async (held: () => boolean): Promise<void> => {
+  const end = Date.now() + 10_000;
+  while (!held()) {
+    if (Date.now() > end) throw new Error("never came: " + held.toString());
+    await new Promise((ok) => setTimeout(ok, 1));
+  }
+};
+
 /** One container, one githost, one clock. */
 class World {
   running = false;
@@ -400,7 +412,7 @@ void describe("an agent's container", () => {
     await w.life.boot(OF);
     w.away.add("/api/runner/ended");
     w.exit(new Error("exited with code 137"));
-    await settle();
+    await until(() => w.alarm === w.now + Life.TELL_AGAIN_MS);
     w.away.clear();
     await w.tick();
     assert.deepEqual(w.reports.at(-1), {
@@ -414,8 +426,7 @@ void describe("an agent's container", () => {
     await w.life.boot(OF);
     w.away.add("/api/runner/ended");
     w.exit();
-    await settle();
-    assert.equal(w.alarm, w.now + Life.TELL_AGAIN_MS);
+    await until(() => w.alarm === w.now + Life.TELL_AGAIN_MS);
     assert.equal((await w.life.boot(OF)).kind, "retry");
     assert.equal(w.starts, 1);
     w.away.clear();
