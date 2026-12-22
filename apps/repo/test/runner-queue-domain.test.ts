@@ -3719,6 +3719,8 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.links.map((l) => l.online)).toEqual([true, false]);
     // Back and gone again at once: online is told as it connects, so its going is told too.
     ({ ws } = await connect());
+    // Sent before it goes, however busy this machine is.
+    await pass(0);
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);

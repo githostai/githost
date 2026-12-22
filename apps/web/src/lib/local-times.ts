@@ -80,3 +80,22 @@ export function rememberZone(): void {
   const secure = location.protocol === "https:" ? "; secure" : "";
   document.cookie = `${cookie}; path=/; max-age=31536000; samesite=lax${secure}`;
 }
+
+/**
+ * Says the browser's zone to the person's account when the one it keeps, which the page came with, is another. Not
+ * from a page opened out of sight, as a browser does with yesterday's tabs: nobody has said they're here.
+ */
+export function keepZone(): void {
+  const kept = document.querySelector<HTMLMetaElement>(
+    'meta[name="githost-zone"]',
+  )?.content;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (kept === undefined || kept === zone) return;
+  if (document.visibilityState !== "visible") return;
+  // One that's lost is said again by the next page they open.
+  void fetch("/-/zone", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ zone }),
+  }).catch(() => undefined);
+}

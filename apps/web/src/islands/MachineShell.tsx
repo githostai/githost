@@ -10,8 +10,10 @@ import {
   machineUrl,
   placeOf,
   RUNNER_TITLE,
+  whoseKey,
   type Whose,
 } from "../lib/machine-view";
+import { dropTerminal, keepTerminal } from "../lib/workspace/unsaved";
 import TerminalView, {
   type Reach,
   type TerminalHere,
@@ -24,6 +26,9 @@ interface Props {
   reach: Reach;
   /** They asked for a terminal. Until then, or a press here, none is opened: opening one is on the agent's record. */
   wants: boolean;
+  login: string;
+  /** The terminal that was in front before a reload, to join again while it's still there. */
+  wasOn?: string | undefined;
   /** On the page now, filling it or beside the files. */
   shown: boolean;
   full: boolean;
@@ -77,6 +82,8 @@ export default function MachineShell({
   short,
   reach,
   wants,
+  login,
+  wasOn,
   shown,
   full,
   run,
@@ -92,11 +99,14 @@ export default function MachineShell({
   const itsOwn = whose.as === undefined ? "agent" : `agent:${whose.as}`;
   // An agent's place in a codespace opens on its session: that's what somebody came to see. A folder it left has none.
   const itsSession = !isPersons(whose);
-  const [asked, setAsked] = useState<Asked>({
+  const first: Asked = {
     n: 0,
     join: whose.as === undefined || !itsSession ? "" : itsOwn,
     take: false,
-  });
+  };
+  const [asked, setAsked] = useState<Asked>(
+    wasOn === undefined ? first : { n: 1, join: wasOn, take: false },
+  );
   const [here, setHere] = useState<string | null>(null);
   const [list, setList] = useState<readonly TerminalHere[]>([]);
   /** Ending the one showing: asked about first, since what runs in it stops too. */
@@ -107,10 +117,15 @@ export default function MachineShell({
   /** Its newest command hasn't been looked at. */
   const [unseen, setUnseen] = useState(false);
   /** They chose a terminal: it stays in front until they press the command's tab. */
-  const chose = useRef(false);
+  const chose = useRef(wasOn !== undefined);
   /** The terminal in front takes what's typed: said of an answer only while it's so. */
   const [joined, setJoined] = useState(false);
   const box = useRef<HTMLElement>(null);
+  const kept = whoseKey(whose);
+  useEffect(() => {
+    if (here !== null)
+      keepTerminal(sessionStorage, kept, login, { id: here, full });
+  }, [here, full, kept, login]);
   const runId = run?.id;
   useEffect(() => {
     if (runId === undefined) {
@@ -345,6 +360,13 @@ export default function MachineShell({
           onList={setList}
           onJoined={setJoined}
           onEnded={() => {
+            dropTerminal(sessionStorage, kept);
+            // The one from before the reload has gone, such as with its machine's sleep: as on arriving, then.
+            if (here === null && asked.n === 1 && asked.join === wasOn) {
+              chose.current = false;
+              setAsked(first);
+              return;
+            }
             const rest = list.filter((t) => t.id !== here);
             setList(rest);
             setHere(null);

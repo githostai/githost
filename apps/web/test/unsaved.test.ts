@@ -4,10 +4,13 @@ import { opened } from "../src/lib/workspace/shared-file.ts";
 import {
   clear,
   drop,
+  dropTerminal,
   keep,
   keepOpen,
+  keepTerminal,
   kept,
   keptOpen,
+  keptTerminal,
   sweep,
   unsavedIn,
 } from "../src/lib/workspace/unsaved.ts";
@@ -58,6 +61,24 @@ void test("what one person left is theirs alone, and goes when another opens a p
   assert.equal(s.length, 1);
 });
 
+void test("the terminal in front is its person's, on that machine, until it ends or they sign out", () => {
+  const s = tab();
+  keepTerminal(s, "ada/tide", "ada", { id: "t2", full: true });
+  assert.deepEqual(keptTerminal(s, "ada/tide", "ada"), {
+    id: "t2",
+    full: true,
+  });
+  assert.equal(keptTerminal(s, "ada/tide", "bo"), undefined);
+  assert.equal(keptTerminal(s, "ada/tid", "ada"), undefined);
+  // It's no file of theirs.
+  assert.deepEqual(unsavedIn(s, "ada/tide", "ada"), []);
+  sweep(s, "bo");
+  assert.equal(s.length, 0);
+  keepTerminal(s, "ada/tide", "ada", { id: "t2", full: false });
+  dropTerminal(s, "ada/tide");
+  assert.equal(keptTerminal(s, "ada/tide", "ada"), undefined);
+});
+
 void test("with no room for it, an older copy doesn't stay to come back in its place", () => {
   const s = tab(200);
   assert.ok(keep(s, "o/n", "a", { login: "ada", file, text: "old" }));
@@ -77,5 +98,6 @@ void test("saved, it goes; signed out, nothing is kept again by a page still ope
   clear(s);
   keep(s, "o/n", "a", { login: "ada", file, text: "b" });
   keepOpen(s, "o/n", "ada", { paths: ["a"], on: "a", mine: [] });
+  keepTerminal(s, "o/n", "ada", { id: "t1", full: false });
   assert.equal(s.length, 0);
 });
