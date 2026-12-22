@@ -56,7 +56,7 @@ export interface AgentState {
   readonly question?: OpenQuestion;
   /**
    * Nothing shows it has ever been at work: no session on githost, and no word, act or message read from anywhere
-   * else. A message starts nobody, so what's sent waits until a person starts it (githost#755).
+   * else. A message starts nobody, so what's sent waits until a person starts it (githost#813).
    */
   readonly unbegun?: true;
 }
