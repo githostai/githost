@@ -1942,6 +1942,16 @@ describe("the tool table", () => {
     );
   });
 
+  it("says of each tool whether it only reads, so an app can ask less for those (githost#583)", () => {
+    // These take no write from the caller's rate, and still change what's kept.
+    const keeps = new Set(["ack_delivery", "recheck_deliveries"]);
+    for (const t of ALL_TOOLS)
+      expect([t.name, Reflect.get(t.annotations, "readOnlyHint")]).toEqual([
+        t.name,
+        !t.write && !keeps.has(t.name),
+      ]);
+  });
+
   it("makes at most a tool's bound in client calls, each with S(mcp, its purpose) on the caller's seal", async () => {
     // The views' tools need a connection that draws views, and a session: "the view tools" below.
     for (const t of ALL_TOOLS.filter((x) => !VIEW_TOOLS.includes(x))) {
@@ -5162,12 +5172,65 @@ describe("the supervisor tools", () => {
       ).toBe(true);
   });
 
+  it("agent answers how it's getting on in one call: what it last said, and its pull requests with whose move each is (githost#583)", async () => {
+    const w = fakeWorld({
+      account: accountAnswer,
+      tenant: tenantAnswer,
+      reads: answerFor,
+    });
+    const r = await callTool(w, w.accounts.person.token, "agent", {
+      agent: "scout",
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      said: { text: "Moving the carriers", at: "2026-12-03T00:00:00.000Z" },
+      pull_requests: [
+        {
+          repo: "mona/kiosk",
+          number: 7,
+          state: "open",
+          waits_on: { kind: "reviewers", who: ["mona"] },
+          ready_to_merge: false,
+        },
+        { number: 8, waits_on: { kind: "author", who: ["mona/scout"] } },
+      ],
+    });
+    const text = String(at(r.body, "result", "content", 0, "text"));
+    expect(text).toContain('"Moving the carriers"');
+    expect(text).toMatch(
+      /Its pull request "Fix" waits for your review: \S+\/mona\/kiosk\/pull\/7 \(and 1 more open/,
+    );
+    const asked = w
+      .repoCalls()
+      .find((c) => c.path.startsWith("/reads/reviews"));
+    expect(asked?.path).toContain(String(SCOUT));
+  });
+
+  it("agent still says how it stands when what it said and its pull requests can't be read", async () => {
+    const no = { status: 503, body: { type: "unavailable", message: "no" } };
+    const w = fakeWorld({
+      account: accountAnswer,
+      tenant: (s) => (s.path.startsWith("/statuses") ? no : tenantAnswer(s)),
+      reads: (s) => (s.path.startsWith("/reads/reviews") ? no : answerFor(s)),
+    });
+    const r = await callTool(w, w.accounts.person.token, "agent", {
+      agent: "scout",
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const answer = at(r.body, "result", "structuredContent");
+    expect(answer).toMatchObject({ agent: "mona/scout", said: null });
+    // Left out, not empty: none read isn't none.
+    expect(answer).not.toHaveProperty("pull_requests");
+  });
+
   it("agent says since when it has waited for the caller's answer, by its own word, and not at work", async () => {
     const since = async (
       ask: Partial<Session.RestOn>,
       activity: "idle" | "working",
     ): Promise<unknown> => {
       const w = fakeWorld({
+        tenant: tenantAnswer,
+        reads: answerFor,
         account: (s) => {
           if (s.path === "/goal")
             return {
@@ -5240,6 +5303,8 @@ describe("the supervisor tools", () => {
   it("agent says asleep wakes on a message only where it does", async () => {
     const said = async (sleep: Partial<Session.View>): Promise<string> => {
       const w = fakeWorld({
+        tenant: tenantAnswer,
+        reads: answerFor,
         account: (s) =>
           s.path.startsWith("/session/list")
             ? {
@@ -5289,6 +5354,8 @@ describe("the supervisor tools", () => {
       held: Session.ListHeld,
     ): Promise<{ text: string; held: unknown }> => {
       const w = fakeWorld({
+        tenant: tenantAnswer,
+        reads: answerFor,
         account: (s) =>
           s.path.startsWith("/session/list")
             ? {
@@ -5358,7 +5425,7 @@ describe("the supervisor tools", () => {
       since,
     });
     expect(stopped.text).toContain(
-      "You stopped codespace garden, so what it had under way waits. It goes on when you start the codespace again, or write to it.",
+      "You stopped codespace garden, so what it was to do there waits. Starting the codespace leaves it waiting: it goes on when you let it from the codespaces page, or write to it.",
     );
     // Someone else's codespace: whose, and not which.
     const theirs = await said({
@@ -5375,7 +5442,11 @@ describe("the supervisor tools", () => {
   });
 
   it("agent finds the report by name, reads its newest sessions and names who started them", async () => {
-    const w = fakeWorld({ account: accountAnswer });
+    const w = fakeWorld({
+      tenant: tenantAnswer,
+      reads: answerFor,
+      account: accountAnswer,
+    });
     const r = await callTool(w, w.accounts.person.token, "agent", {
       agent: "scout",
     });
@@ -5415,13 +5486,17 @@ describe("the supervisor tools", () => {
     // A grant comes back as set_grant takes it, its repositories by name; one gone, and one the
     // caller can't open (502, hubot/kiosk), are counted and never named.
     const granted = fakeWorld({
-      reads: () => ({
-        status: 200,
-        body: {
-          ...ALL_READ,
-          found: [{ asked: "mona/kiosk", repo: KIOSK }],
-        } satisfies Reads.ReadableAnswer,
-      }),
+      tenant: tenantAnswer,
+      reads: (s) =>
+        s.path !== "/reads/readable"
+          ? answerFor(s)
+          : {
+              status: 200,
+              body: {
+                ...ALL_READ,
+                found: [{ asked: "mona/kiosk", repo: KIOSK }],
+              } satisfies Reads.ReadableAnswer,
+            },
       account: (s) =>
         s.path === "/grant"
           ? {
@@ -5451,14 +5526,18 @@ describe("the supervisor tools", () => {
 
     // An owner that doesn't answer: given back, what's named would take the rest from the agent.
     const partly = fakeWorld({
-      reads: () => ({
-        status: 200,
-        body: {
-          ...ALL_READ,
-          unread: { names: [], ids: [502] },
-          found: [{ asked: "mona/kiosk", repo: KIOSK }],
-        } satisfies Reads.ReadableAnswer,
-      }),
+      tenant: tenantAnswer,
+      reads: (s) =>
+        s.path !== "/reads/readable"
+          ? answerFor(s)
+          : {
+              status: 200,
+              body: {
+                ...ALL_READ,
+                unread: { names: [], ids: [502] },
+                found: [{ asked: "mona/kiosk", repo: KIOSK }],
+              } satisfies Reads.ReadableAnswer,
+            },
       account: (s) =>
         s.path === "/grant" ? { status: 200, body: GRANTED } : accountAnswer(s),
     });
@@ -5477,6 +5556,8 @@ describe("the supervisor tools", () => {
 
     // One the caller may not read leaves the grant out, and answers the rest.
     const hidden = fakeWorld({
+      tenant: tenantAnswer,
+      reads: answerFor,
       account: (s) =>
         s.path === "/grant"
           ? { status: 403, body: { type: "forbidden", message: "no" } }
@@ -5494,7 +5575,11 @@ describe("the supervisor tools", () => {
     expect(shown).toMatchObject({ agent: "mona/scout", state: "running" });
     expect(shown).not.toHaveProperty("grant");
 
-    const none = fakeWorld({ account: accountAnswer });
+    const none = fakeWorld({
+      tenant: tenantAnswer,
+      reads: answerFor,
+      account: accountAnswer,
+    });
     const missing = await callTool(none, none.accounts.person.token, "agent", {
       agent: "mona/nobody",
     });
