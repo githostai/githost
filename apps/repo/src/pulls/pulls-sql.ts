@@ -20,6 +20,7 @@ import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
 import migration0021 from "../../migrations/pulls/0021-comment-acts.sql";
 import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql";
 import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
+import migration0024 from "../../migrations/pulls/0024-lines-follow.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
@@ -46,6 +47,7 @@ const pullsMigrations: readonly Migration[] = [
     sql: migration0022,
   },
   { aspect: "pulls", version: 23, name: "applied-as", sql: migration0023 },
+  { aspect: "pulls", version: 24, name: "lines-follow", sql: migration0024 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -1193,6 +1195,23 @@ function markCommitsKept(sql: SqlStorage, number: number): void {
 
 // ---- revisions ----
 
+/** The base pull `number` had when its head was `head`, the last time it was; null when it never was. */
+function selectBaseAt(
+  sql: SqlStorage,
+  number: number,
+  head: string,
+): Repo.Oid | null {
+  return (
+    sql
+      .exec<{ base: string }>(
+        "SELECT base_oid AS base FROM pull_revisions INDEXED BY pull_revisions_head WHERE head_oid = ? AND number = ? ORDER BY revision DESC LIMIT 1",
+        head,
+        number,
+      )
+      .toArray()[0]?.base ?? null
+  );
+}
+
 /** The revision at which `head` was pull `number`'s head, or null: one indexed read. */
 function selectRevisionOf(
   sql: SqlStorage,
@@ -1995,6 +2014,8 @@ type ReviewCommentInsert = {
   readonly startLine: number | null;
   readonly startSide: Pulls.DiffSide | null;
   readonly commitOid: Repo.Oid;
+  /** The pull's base at `commitOid`: kept for a line on the old side, which is on its text. */
+  readonly baseOid: Repo.Oid;
   readonly diffHunk: string;
   readonly inReplyTo: number | null;
   /** The comment a reply answers: it's where that one is, outdated or not, and was written on its lines. */
@@ -2017,7 +2038,7 @@ function insertReviewComment(sql: SqlStorage, c: ReviewCommentInsert): void {
     .exec(
       "INSERT INTO review_comments (comment_id, number, review_id, author_id, author_owner_id, author_via, author_via_app, " +
         "author_relation, act, body, path, line, side, start_line, start_side, commit_oid, original_commit_oid, original_line, " +
-        "original_start_line, diff_hunk, in_reply_to, root_id, created_at, reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+        "original_start_line, original_base_oid, diff_hunk, in_reply_to, root_id, created_at, reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
         // A reply joins its parent's thread (the parent's root, or the parent itself); a root is its own.
         "COALESCE((SELECT COALESCE(root_id, comment_id) FROM review_comments WHERE comment_id = ?), ?), ?, ?) " +
         "RETURNING comment_id",
@@ -2040,6 +2061,7 @@ function insertReviewComment(sql: SqlStorage, c: ReviewCommentInsert): void {
       place.originalCommitOid,
       place.originalLine,
       place.originalStartLine,
+      c.side === "LEFT" || c.startSide === "LEFT" ? c.baseOid : null,
       c.diffHunk,
       c.inReplyTo,
       c.inReplyTo,
@@ -2271,6 +2293,10 @@ type LineOrigin = LinePlace & {
   readonly appliedOid: Repo.Oid | null;
   /** Read only for one whose suggestion was applied. */
   readonly body: string | null;
+  /** Where it was last, and the commit that was right for; null when it's outdated. */
+  readonly lastLine: number | null;
+  readonly lastStartLine: number | null;
+  readonly lastCommitOid: Repo.Oid;
 };
 
 /** Whether pull `number` has a comment on a line, outdated or not. */
@@ -2301,9 +2327,9 @@ function selectLineOrigins(
     .exec<LineOrigin>(
       "SELECT c.comment_id AS commentId, o.path, o.side, o.start_side AS startSide, " +
         "o.original_commit_oid AS commitOid, o.original_line AS line, o.original_start_line AS startLine, " +
-        "CASE WHEN o.side = 'LEFT' OR o.start_side = 'LEFT' THEN (SELECT r.base_oid FROM pull_revisions r " +
-        "WHERE r.head_oid = o.original_commit_oid AND r.number = c.number ORDER BY r.revision DESC LIMIT 1) END AS baseOid, " +
-        "c.applied_oid AS appliedOid, CASE WHEN c.applied_oid IS NOT NULL THEN c.body END AS body " +
+        "o.original_base_oid AS baseOid, c.applied_oid AS appliedOid, " +
+        "CASE WHEN c.applied_oid IS NOT NULL THEN c.body END AS body, " +
+        "o.line AS lastLine, o.start_line AS lastStartLine, o.commit_oid AS lastCommitOid " +
         "FROM review_comments c JOIN review_comments o ON o.comment_id = " +
         // The first comment may have been purged: its replies then stand for themselves.
         "COALESCE((SELECT t.comment_id FROM review_comments t WHERE t.comment_id = c.root_id), c.comment_id) " +
@@ -3059,9 +3085,16 @@ function selectPullsAt(
  */
 const COMMENT_ROOTS: readonly string[] = [
   "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != ''",
-  "SELECT rowid AS k, commit_oid AS oid FROM review_comments WHERE diff_hunk != ''",
   "SELECT rowid AS k, commit_oid AS oid FROM pending_comments WHERE diff_hunk != ''",
 ];
+
+/**
+ * The comments whose hunk is of a commit in ?1: made there, or in a thread whose first comment was, as a
+ * reply carries its thread's hunk. Not by `commit_oid`, which follows the line and not the hunk.
+ */
+const HUNKS_AT =
+  "diff_hunk != '' AND (original_commit_oid IN (SELECT value FROM json_each(?1)) OR root_id IN " +
+  "(SELECT comment_id FROM review_comments WHERE original_commit_oid IN (SELECT value FROM json_each(?1))))";
 
 /** Whether any comment still carries a hunk: COMMENT_ROOTS has a root. */
 function hasCommentRoots(sql: SqlStorage): boolean {
@@ -3081,7 +3114,7 @@ function hasCommentRoots(sql: SqlStorage): boolean {
 function clearHunksAt(sql: SqlStorage, oids: string): number {
   return (
     sql.exec(
-      "UPDATE review_comments SET diff_hunk = '' WHERE diff_hunk != '' AND (original_commit_oid IN (SELECT value FROM json_each(?1)) OR commit_oid IN (SELECT value FROM json_each(?1)))",
+      "UPDATE review_comments SET diff_hunk = '' WHERE " + HUNKS_AT,
       oids,
     ).rowsWritten +
     sql.exec(
@@ -3095,7 +3128,9 @@ function clearHunksAt(sql: SqlStorage, oids: string): number {
 function countHunksAt(sql: SqlStorage, oids: string): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT (SELECT count(*) FROM review_comments WHERE diff_hunk != '' AND (original_commit_oid IN (SELECT value FROM json_each(?1)) OR commit_oid IN (SELECT value FROM json_each(?1)))) + (SELECT count(*) FROM pending_comments WHERE diff_hunk != '' AND commit_oid IN (SELECT value FROM json_each(?1))) AS n",
+      "SELECT (SELECT count(*) FROM review_comments WHERE " +
+        HUNKS_AT +
+        ") + (SELECT count(*) FROM pending_comments WHERE diff_hunk != '' AND commit_oid IN (SELECT value FROM json_each(?1))) AS n",
       oids,
     )
     .one().n;
@@ -3333,6 +3368,7 @@ export {
   selectReviewComments,
   updateReviewCommentBody,
   markReviewCommentDeleted,
+  selectBaseAt,
   hasLineComments,
   selectLineOrigins,
   placeLines,

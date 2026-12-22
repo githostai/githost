@@ -88,7 +88,7 @@ function engineOf(fake: Fake): Engine.Port {
         return Promise.resolve({ ok: true, value } as Engine.Answer<T>);
       }
       if (action === "lines") {
-        const asked = (params as unknown as CodeActions["lines"]["params"])
+        const asked = (params as CodeActions["lines"]["params"])
           .comments;
         const value: CodeActions["lines"]["answer"] = asked.map(
           (c) => fake.lines?.(c) ?? null,

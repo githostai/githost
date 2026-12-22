@@ -40,6 +40,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import linesFollow from "../migrations/pulls/0024-lines-follow.sql";
 import { recorded } from "../src/repo/acting.ts";
 
 const A = "a".repeat(40);
@@ -102,6 +103,7 @@ function comment(
     startSide: null,
     commitOid: commit,
     diffHunk: "@@ -1,3 +1,3 @@",
+    baseOid: A,
     inReplyTo: null,
     under: null,
     at,
@@ -172,7 +174,7 @@ function linesEngine(
     ): Promise<Engine.Answer<T>> {
       if (action !== "lines")
         return Promise.reject(new Error("unexpected engine call: " + action));
-      const ask = params as unknown as LinesAsk;
+      const ask = params as LinesAsk;
       asked.push(ask);
       try {
         const value = ask.comments.map((c) => at(c, ask.head));
@@ -307,7 +309,14 @@ describe("a push to a pull's head", () => {
     expect(out.revision).toBe(2);
     expect(out.events).toContain("pulls.synchronized");
     expect(out.queued).toEqual([
-      { type: "pulls/lines", number: out.n, before: null, tries: 0 },
+      {
+        type: "pulls/lines",
+        number: out.n,
+        head: H2,
+        base: A,
+        before: null,
+        tries: 0,
+      },
     ]);
     expect(out.asked).toEqual([[A, H2, 4]]);
     expect(out.at).toEqual([
@@ -371,24 +380,33 @@ describe("a push to a pull's head", () => {
       move(access, H1, ZERO_OID, false, T0 + 40);
       return { raced, gone, back, asked, deleted: lines(access).length };
     });
-    const at = { commit: H1, path: "a.txt", applied: null };
-    const every = [
-      {
-        ...at,
-        side: "RIGHT",
+    // Each as it was written, and where it was last while it's current: its first commit may be gone.
+    const every = (was: string | null) => {
+      const one = (side: string, line: number, base: string | null) => ({
+        commit: H1,
+        base,
+        path: "a.txt",
+        side,
         start: null,
-        line: 12,
-        applied: { oid: H2, text: "foo\nbar" },
-      },
-      { ...at, base: A, side: "RIGHT", start: null, line: 8 },
-      { ...at, base: A, side: "LEFT", start: null, line: 6 },
-      { ...at, base: A, side: "LEFT", start: null, line: 5 },
-      { ...at, side: "RIGHT", start: null, line: 3 },
-    ];
+        line,
+        last: was === null ? null : { commit: was, start: null, line },
+        applied: null,
+      });
+      return [
+        {
+          ...one("RIGHT", 12, null),
+          applied: { oid: H2, text: "foo\nbar" },
+        },
+        one("RIGHT", 8, A),
+        one("LEFT", 6, A),
+        one("LEFT", 5, A),
+        one("RIGHT", 3, null),
+      ];
+    };
     expect(out.asked).toEqual([
-      { base: A, head: H2, comments: every },
-      { base: A, head: H3, comments: every },
-      { base: A, head: H1, comments: every },
+      { base: A, head: H2, comments: every(H1) },
+      { base: A, head: H3, comments: every(H1) },
+      { base: A, head: H1, comments: every(null) },
     ]);
     expect(out.raced).toEqual([3, null, H1]);
     expect(out.gone).toEqual([
@@ -402,6 +420,127 @@ describe("a push to a pull's head", () => {
       [8, 6, H1],
     ]);
     expect(out.deleted).toBe(0);
+  });
+
+  it("is done for a pull request merged right after the push, and once for pushes in a row", async () => {
+    const out = await withCollab(async (access) => {
+      const n = world(access);
+      const id = comment(access, n, "a.txt", H1, T0 + 1);
+      move(access, H1, H2, false, T0 + 10);
+      move(access, H2, H3, false, T0 + 11);
+      const steps = lines(access);
+      access.context.sql.exec(
+        "UPDATE pulls SET merged_at = 1, merged_oid = ? WHERE number = ?",
+        H3,
+        n,
+      );
+      const asked: LinesAsk[] = [];
+      for (const m of steps)
+        await receive(
+          access,
+          m,
+          linesEngine(() => ({ start: null, line: 4 }), asked),
+        );
+      return {
+        steps: steps.map((m) => m.head).sort(),
+        asked: asked.map((a) => a.head),
+        at: placed(access, id),
+      };
+    });
+    expect(out.steps).toEqual([H2, H3]);
+    expect(out.asked).toEqual([H3]);
+    expect(out.at).toEqual([4, null, H3]);
+  });
+
+  it("takes over what pulls/outdate had queued, by itself or in a group, and gives an old line its base", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = world(access);
+      const old = comment(access, n, "a.txt", H1, T0 + 1, 3, { side: "LEFT" });
+      const next = comment(access, n, "a.txt", H1, T0 + 1, 3);
+      sql.exec("DELETE FROM actor_queue");
+      sql.exec("ALTER TABLE review_comments DROP COLUMN original_base_oid");
+      const outdate = {
+        type: "pulls/outdate",
+        numbers: [n],
+        before: H1,
+        after: H2,
+      };
+      const step = (message: object, messageId: number) => ({
+        message,
+        messageId,
+        priority: 1,
+      });
+      const kept = { type: "pulls/sweep" };
+      const queue = (type: string, payload: object) =>
+        sql.exec(
+          "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES (?, ?, 1, 1, 1)",
+          type,
+          JSON.stringify(payload),
+        );
+      queue("pulls/outdate", outdate);
+      queue("queue/group", { steps: [step(outdate, 1), step(kept, 2)] });
+      queue("queue/group", { steps: [step({ ...outdate, after: H3 }, 3)] });
+      sql.exec(linesFollow);
+      return {
+        n,
+        queued: sql
+          .exec<{ type: string; payload: string }>(
+            "SELECT type, payload FROM actor_queue ORDER BY type",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+        bases: [old, next].map(
+          (id) =>
+            sql
+              .exec<{ base: string | null }>(
+                "SELECT original_base_oid AS base FROM review_comments WHERE comment_id = ?",
+                id,
+              )
+              .one().base,
+        ),
+        kept: step(kept, 2),
+      };
+    });
+    expect(out.queued).toEqual([
+      {
+        type: "pulls/lines",
+        number: out.n,
+        head: H1,
+        base: A,
+        before: null,
+        tries: 0,
+      },
+      { steps: [out.kept] },
+    ]);
+    expect(out.bases).toEqual([A, null]);
+  });
+
+  it("clears a removed commit's hunks from its threads alone, wherever their lines have got to", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = world(access);
+      const first = comment(access, n, "a.txt", H1, T0 + 1);
+      // As replies were once stored: its thread's hunk, and the head of the moment as its own commit.
+      const reply = comment(access, n, "a.txt", H2, T0 + 2, 3, {
+        inReplyTo: first,
+      });
+      const followed = comment(access, n, "a.txt", H3, T0 + 3);
+      PullsSql.placeLines(
+        sql,
+        new Map([[followed, { line: 4, startLine: null }]]),
+        H1,
+      );
+      const counted = PullsSql.countHunksAt(sql, JSON.stringify([H1]));
+      PullsSql.clearHunksAt(sql, JSON.stringify([H1]));
+      return {
+        counted,
+        hunks: [first, reply, followed].map(
+          (id) => PullsSql.selectReviewCommentRow(sql, id)?.diffHunk !== "",
+        ),
+      };
+    });
+    expect(out).toEqual({ counted: 2, hunks: [false, false, true] });
   });
 
   it("looks at a page of comments a step, newest first, one question each", async () => {

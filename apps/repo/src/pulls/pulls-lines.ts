@@ -17,6 +17,7 @@ import { codeGrant } from "../code/code-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import { suggestionOf } from "./pulls-applied.ts";
 import * as PullsSql from "./pulls-sql.ts";
+import type * as Pulls from "./pulls.ts";
 
 /** The comments one step looks at. The engine answers 300 lines a call, and a comment asks at most two. */
 const LINES_PAGE = 150;
@@ -24,10 +25,13 @@ const LINES_PAGE = 150;
 const LINES_TRIES = 5;
 const LINES_RETRY_MS = 30_000;
 
-/** pulls/lines: where pull `number`'s line comments are now, those before comment `before` (null: the newest). */
+/** pulls/lines: where pull `number`'s line comments are at `head`, those before comment `before` (null: the newest). */
 interface PullsLinesMessage {
   readonly type: "pulls/lines";
   readonly number: number;
+  /** Its head and base when asked. Once either has moved, what moved it asked again. */
+  readonly head: Repo.Oid;
+  readonly base: Repo.Oid;
   readonly before: number | null;
   /** How many reads have failed so far. */
   readonly tries: number;
@@ -40,25 +44,45 @@ type Ask = CodeActions["lines"]["params"]["comments"][number];
 
 /** What the engine is asked for one comment: its range, or each end when they're on different sides. */
 function asksOf(c: PullsSql.LineOrigin): readonly Ask[] {
-  const at = {
+  const { side, line, startLine, lastLine } = c;
+  const suggested = suggestionOf(c.body ?? "") ?? [];
+  const range = startLine === null ? 1 : line - startLine + 1;
+  // Its range, or one end of it, as written and as last placed.
+  const ask = (
+    on: Pulls.DiffSide,
+    of: (
+      end: number,
+      start: number | null,
+    ) => {
+      readonly start: number | null;
+      readonly line: number;
+    },
+  ): Ask => ({
     commit: c.commitOid,
-    ...(c.baseOid === null ? {} : { base: c.baseOid }),
+    base: c.baseOid,
     path: c.path,
+    side: on,
+    ...of(line, startLine),
+    // Its first commit may be gone after a rewrite: nothing keeps it for a comment's sake.
+    last:
+      lastLine === null
+        ? null
+        : { commit: c.lastCommitOid, ...of(lastLine, c.lastStartLine) },
     applied:
       c.appliedOid === null
         ? null
         : {
             oid: c.appliedOid,
-            text: (suggestionOf(c.body ?? "") ?? []).join("\n"),
+            // The text says it's in only where it keeps the comment's lines and adds to them.
+            text: suggested.length > range ? suggested.join("\n") : "",
           },
-  };
-  const { side, line, startLine } = c;
+  });
   const startSide = c.startSide ?? side;
   if (startLine === null || startSide === side)
-    return [{ ...at, side, start: startLine, line }];
+    return [ask(side, (end, start) => ({ start, line: end }))];
   return [
-    { ...at, side, start: null, line },
-    { ...at, side: startSide, start: null, line: startLine },
+    ask(side, (end) => ({ start: null, line: end })),
+    ask(startSide, (end, start) => ({ start: null, line: start ?? end })),
   ];
 }
 
@@ -105,28 +129,24 @@ async function placesOf(
 
 /** Pull `number`'s head or base moved, in this transaction: its line comments are placed soon. */
 function wantLines(sql: Repo.Context["sql"], number: number): void {
-  if (PullsSql.hasLineComments(sql, number)) enqueue(sql, number, null, 0);
+  if (!PullsSql.hasLineComments(sql, number)) return;
+  const pull = PullsSql.selectRow(sql, number);
+  if (pull === undefined) return;
+  enqueue(sql, {
+    type: "pulls/lines",
+    number,
+    head: pull.headOid,
+    base: pull.baseOid,
+    before: null,
+    tries: 0,
+  });
 }
 
-function enqueue(
-  sql: Repo.Context["sql"],
-  number: number,
-  before: number | null,
-  tries: number,
-): void {
-  QueueSql.enqueue(
-    sql,
-    {
-      type: "pulls/lines",
-      number,
-      before,
-      tries,
-    } satisfies PullsLinesMessage,
-    {
-      priority: Queue.PRIORITY_BACKGROUND,
-      ...(tries === 0 ? {} : { scheduled: Date.now() + LINES_RETRY_MS }),
-    },
-  );
+function enqueue(sql: Repo.Context["sql"], message: PullsLinesMessage): void {
+  QueueSql.enqueue(sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    ...(message.tries === 0 ? {} : { scheduled: Date.now() + LINES_RETRY_MS }),
+  });
 }
 
 /**
@@ -139,25 +159,23 @@ async function linesStep(
   message: PullsLinesMessage,
 ): Promise<void> {
   const { sql } = context;
-  const { number, before, tries } = message;
-  const pull = PullsSql.selectRow(sql, number);
-  // A merged pull request is a record: where its comments were doesn't change.
-  if (pull === undefined || pull.mergedAt !== null) return;
+  const { number, head, base, before, tries } = message;
+  // It moved since, or while the engine was asked, and whatever moved it queued a step of its own. One merged
+  // since is looked at: its head stays, and nothing would look again.
+  const stands = (): boolean => {
+    const pull = PullsSql.selectRow(sql, number);
+    return pull?.headOid === head && pull.baseOid === base;
+  };
+  if (!stands()) return;
   const comments = PullsSql.selectLineOrigins(sql, number, before, LINES_PAGE);
   const last = comments.at(-1);
   if (last === undefined) return;
   let places: ReadonlyMap<number, Place> | null;
   try {
-    places = await placesOf(
-      context,
-      number,
-      pull.baseOid,
-      pull.headOid,
-      comments,
-    );
+    places = await placesOf(context, number, base, head, comments);
   } catch (error) {
     if (tries + 1 < LINES_TRIES) {
-      enqueue(sql, number, before, tries + 1);
+      enqueue(sql, { ...message, tries: tries + 1 });
       return;
     }
     console.error(
@@ -169,17 +187,16 @@ async function linesStep(
     places = null;
   }
   context.storage.transactionSync(() => {
-    const now = PullsSql.selectRow(sql, number);
-    // It moved while this was asked, and whatever moved it queued a step of its own.
-    if (now?.headOid !== pull.headOid || now.baseOid !== pull.baseOid) return;
+    if (!stands()) return;
     if (places === null)
       PullsSql.outdateUnplaced(
         sql,
         comments.map((c) => c.commentId),
-        pull.headOid,
+        head,
       );
-    else PullsSql.placeLines(sql, places, pull.headOid);
-    if (comments.length === LINES_PAGE) enqueue(sql, number, last.commentId, 0);
+    else PullsSql.placeLines(sql, places, head);
+    if (comments.length === LINES_PAGE)
+      enqueue(sql, { ...message, before: last.commentId, tries: 0 });
   });
 }
 

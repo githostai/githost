@@ -1587,7 +1587,11 @@ function writeComments(
   teamMentions?: Notify.TeamMentions,
 ): void {
   const { sql } = access.context;
-  const head = PullsSql.selectRow(sql, number)?.headOid;
+  const { headOid: head, baseOid } = mustPullRow(access, number);
+  const base =
+    commitOid === head
+      ? baseOid
+      : (PullsSql.selectBaseAt(sql, number, commitOid) ?? baseOid);
   for (const [i, c] of comments.entries()) {
     let under: PullsSql.ReviewCommentRow | null = null;
     let inReplyTo = c.inReplyTo ?? null;
@@ -1638,6 +1642,7 @@ function writeComments(
       startLine: at.startLine ?? null,
       startSide: at.startSide ?? null,
       commitOid,
+      baseOid: base,
       diffHunk: at.diffHunk ?? "",
       inReplyTo,
       under,

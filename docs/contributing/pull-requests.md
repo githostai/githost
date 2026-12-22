@@ -47,7 +47,8 @@ A push outdates only the comments on lines it changed. The transaction that move
 queues `pulls/lines` (`pulls-lines.ts`), which asks one question for a page of comments, however many files they're on.
 
 - **The engine starts from where each comment was first written,** not from where the last push left it. The steps of two
-  pushes can then run in either order, and a comment is current again once its lines are back.
+  pushes can then run in either order, and a comment is current again once its lines are back. Nothing keeps that first
+  commit after a rewrite, so the engine is also told where the comment was last, for when it's gone.
 - **`line`, `start_line` and `commit_oid` are written together.** Until the step has run, `commit_oid` isn't the head, and
   that's how applying a suggestion knows to ask the engine itself. Never move `commit_oid` alone.
 - **An applied suggestion is outdated while its commit is in the pull request,** even when its lines are unchanged, as when

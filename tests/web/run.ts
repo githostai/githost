@@ -9945,7 +9945,7 @@ jobs:
         auth,
         body: { title: "Add x.ts", head: "code", base: "main" },
       });
-      // A thread on line 2 at the first head, then a new head: the thread is outdated, shown with its hunk.
+      // A thread on line 2 at the first head, then a push that changes the line: the thread is outdated, shown with its hunk.
       await api("POST", `${H}/pulls/${pr.number}/comments`, {
         auth,
         body: {
@@ -9956,7 +9956,10 @@ jobs:
           body: "Is this comment needed?",
         },
       });
-      writeFileSync(join(hw, "x.ts"), "const a = 2;\n// <b>not markup</b>\n");
+      writeFileSync(
+        join(hw, "x.ts"),
+        "const a = 2;\n// <b>still not markup</b>\n",
+      );
       await git(hw, "commit", "-qam", "a is 2");
       await git(hw, "push", "-q", hremote, "code");
       const head = (
@@ -9966,6 +9969,16 @@ jobs:
           "new head",
         )
       ).head.sha;
+      // The push is looked at from the queue, a moment after it.
+      await until(
+        () =>
+          api<{ line: number | null }[]>(
+            "GET",
+            `${H}/pulls/${pr.number}/comments`,
+          ),
+        (all) => all[0]?.line === null,
+        "the thread's line is outdated",
+      );
       // A suggestion on line 1 at the new head: its removed line is the file's line 1.
       await api("POST", `${H}/pulls/${pr.number}/comments`, {
         auth,

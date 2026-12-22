@@ -1321,6 +1321,10 @@ export interface CodeActions {
         side?: "LEFT" | "RIGHT" | undefined;
         start?: number | null | undefined;
         line: number;
+        last?:
+          | { commit: string; start: number | null; line: number }
+          | null
+          | undefined;
         applied?: { oid: string; text: string } | null | undefined;
       }[];
     };

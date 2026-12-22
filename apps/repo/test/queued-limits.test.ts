@@ -361,6 +361,8 @@ it("pulls/lines: a full page of comments, all moved, all outdated or none found,
           {
             type: "pulls/lines",
             number,
+            head: "c".repeat(40),
+            base: "b".repeat(40),
             before: null,
             tries: PullsLines.TRIES - 1,
           },
