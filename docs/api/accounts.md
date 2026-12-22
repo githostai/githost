@@ -205,7 +205,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   (`revoked`: how many of its agents it has reached), `null` after. Restoring an agent brings back
   that agent only; the agents below it stay revoked until each is restored.
 - `POST /api/v3/user/agents/:login/restore` → `Agent`. It may authenticate again, with new
-  tokens; old ones stay ended.
+  tokens; old ones stay ended. The answer has a new `token`, shown once, unless a site administrator who isn't
+  its person or an owner of its organization restored it: then one of them makes it.
 - `POST /api/v3/orgs/:org/agents/placeholders` `{"name", "created_at"?}` → `201 Agent` with
   `placeholder: true`: an **imported identity**, a placeholder for someone who wrote before githost
   (an issue importer's authors, like GitHub's import "mannequins"), so the history it brings in keeps
