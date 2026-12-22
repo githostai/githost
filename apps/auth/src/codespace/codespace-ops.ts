@@ -149,6 +149,21 @@ async function verifyMachine(
   id: string,
   now: number,
 ): Promise<Runner.Verified> {
+  const { person, codespace } = requireMachineOf(access, id);
+  const seal = await CredentialOps.sealRunner(access.context, {
+    runner: codespace.id,
+    owner: person.accountId,
+    rid: access.rid,
+    now,
+  });
+  return { seal, runner: codespace.id, ownerId: person.accountId };
+}
+
+/** Whose codespace `id` is, on the engine's claim for its machine; the one 401 for anything else. */
+function requireMachineOf(
+  access: Account.ContextAccess,
+  id: string,
+): { readonly person: Account.Val; readonly codespace: Codespace.Val } {
   const { caller, context } = access;
   const refused = (): HttpError =>
     new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -166,13 +181,7 @@ async function verifyMachine(
     throw refused();
   const codespace = CodespaceSql.selectById(context.sql, id);
   if (codespace === undefined) throw refused();
-  const seal = await CredentialOps.sealRunner(context, {
-    runner: codespace.id,
-    owner: person.accountId,
-    rid: access.rid,
-    now,
-  });
-  return { seal, runner: codespace.id, ownerId: person.accountId };
+  return { person, codespace };
 }
 
 /** GET /codespaces: a page of this person's. */
@@ -230,6 +239,7 @@ export {
   personSeal,
   livePerson,
   requireLivePerson,
+  requireMachineOf,
   requireOwn,
   requirePerson,
   verifyMachine,

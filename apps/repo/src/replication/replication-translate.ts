@@ -217,7 +217,13 @@ function review(
   added: Reviews.PeopleAdded,
 ): Outgoing {
   const row = IssuesSql.selectRow(sql, number);
-  if (row === undefined) return { type: "review/removed", repoId, number };
+  if (row === undefined)
+    return {
+      type: "review/removed",
+      repoId,
+      number,
+      purged: (IssuesSql.selectHidden(sql, number)?.purgedAt ?? null) !== null,
+    };
   const assignees = IssuesSql.selectAssignees(sql, number);
   // An account asked to review; a team's request names no one account.
   const requested =
