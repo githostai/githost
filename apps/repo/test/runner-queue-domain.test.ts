@@ -6415,6 +6415,33 @@ describe("a person's own codespace", () => {
       expect(await takeOne()).toMatchObject({ kind: "keep" });
     });
 
+    it("hands its keep to the machine that's up with an agent at work, and then no wake, start or end brings one up until it's unlocked", async () => {
+      const f = await running();
+      await putOk({ locked: true });
+      await ok(CS, "PUT", "/codespace/keep", acting("codespace", A.person), {
+        id: "k-1",
+        ref: "refs/heads/ended/harbor-3",
+        token: "t",
+        author: { name: "a", email: "a@example.com" },
+      });
+      await ask(job("b-1", 902));
+      await later(0);
+      expect(await takeOne()).toMatchObject({ kind: "keep" });
+      expect(await takeOne()).toBeNull();
+      // Until it's taken, the keep asks for its machine, up or not.
+      const boots = f.boots.length;
+      await gone();
+      await ask(wake("a-1", 901));
+      await ask(end("retire", "b-1", 902));
+      await later(0);
+      await putOk({ locked: true, start: true });
+      await later(60 * 60_000);
+      expect(f.boots).toHaveLength(boots);
+      await putOk({ locked: false });
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+    });
+
     it("has a stop done once its machine is off, and not before", async () => {
       const f = await running();
       await putOk({ locked: true, press: false });
