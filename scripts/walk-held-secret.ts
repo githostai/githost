@@ -79,6 +79,11 @@ export default async function walk({
       !(await held.isVisible()) && /can read it/.test(await main()),
       await main(),
     );
+    check(
+      `${whose}: what's said of codespaces is said of the new name`,
+      !/It isn't set in/.test(await main()),
+      await main(),
+    );
     await views(`${whose}-other`);
     await page.getByRole("link", { name: "save a key" }).click();
     await page.waitForLoadState("load");
