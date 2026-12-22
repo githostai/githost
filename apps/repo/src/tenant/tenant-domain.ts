@@ -2654,19 +2654,7 @@ class TenantDomain extends DurableObject<Env> {
                 );
               const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
               // Every running machine asks here every few minutes, so 80% and the limit are seen here.
-              const due = MachineTimeOps.noticeDue(sql, rates, now);
-              if (due !== null)
-                QueueSql.enqueue(
-                  sql,
-                  {
-                    type: "usage/notice",
-                    metric: "machine",
-                    ...due,
-                    plan: "",
-                    at: now,
-                  },
-                  { priority: Queue.PRIORITY_BACKGROUND },
-                );
+              MachineTimeActor.queueNotice(sql, rates, now);
               return {
                 ...r.answer,
                 limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
@@ -2796,6 +2784,8 @@ class TenantDomain extends DurableObject<Env> {
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
             lapsed();
+            // Set at or below what's used, or near it, its people hear so now, whether or not a machine runs.
+            MachineTimeActor.queueNotice(sql, rates(), now);
             return whose === "site"
               ? MachineTimeOps.state(sql, rates(), now)
               : MachineTimeOps.most(sql, rates(), now);

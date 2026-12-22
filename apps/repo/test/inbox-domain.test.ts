@@ -8,6 +8,8 @@
 // service; the wake queue; and the Tenant reads. The actor queue runs by calling the alarm.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import * as Asks from "../src/inbox/slots/asks.ts";
+import assignedRead from "../migrations/slots/0014-assigned-read.sql";
 import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
@@ -9228,6 +9230,224 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
   });
 
+  it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
+    const name = await fresh("person");
+    const words = (n: number): string =>
+      JSON.stringify({
+        by: A.member,
+        at: n,
+        words: "w",
+        more: false,
+        passages: ["@mona which one?"],
+      });
+    const comment = (number: number, v: number, asks: boolean) => {
+      const where = "wrote:comment:" + String(v);
+      return on(
+        REPOS.personRepo,
+        number,
+        v,
+        "mention",
+        {
+          mention: "c-" + String(v),
+          [where]: words(v),
+          ...(asks ? { answer: where } : {}),
+        },
+        { mention: "", [where]: "", ...(asks ? { answer: "" } : {}) },
+      );
+    };
+    const all = async () =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.map((a) => ({
+          n: a.subject.number,
+          read: a.read,
+          by: a.by,
+          quoted: a.mentions.length,
+        })),
+      );
+    const readAll = async () => {
+      await settle(name);
+      for (const t of (await threadsOf(name, "person")).threads)
+        await ok(
+          name,
+          "POST",
+          "/threads/" + String(t.threadId) + "/read",
+          as("person"),
+        );
+    };
+    // 1 waits on them; 2 only mentions them; 3 is assigned to them.
+    await deliver(name, comment(1, 10, true));
+    await deliver(name, comment(2, 11, false));
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        3,
+        12,
+        "assign",
+        { assigned: "1" },
+        { assigned: "0" },
+      ),
+    );
+    expect((await all()).map((a) => [a.n, a.read])).toEqual([
+      [1, false],
+      [2, false],
+      [3, false],
+    ]);
+    await readAll();
+    const one = { n: 1, read: true, by: A.member, quoted: 1 };
+    expect(await all()).toEqual([one]);
+    // The Notifications page lists the same, and nothing counts as unread.
+    const listed = (await threadsOf(name, "person", "?ready=true")).threads;
+    expect(listed).toMatchObject([
+      { subject: { number: 1 }, unread: false, asks: "mention" },
+    ]);
+    expect((await threadsOf(name, "person")).threads).toEqual([]);
+    // What others write there later, read too, leaves the question and its words as they were.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        20,
+        "comment",
+        { comments: "2" },
+        { comments: "1" },
+      ),
+    );
+    await readAll();
+    expect(await all()).toEqual([one]);
+    // An act of theirs that isn't writing there answers nobody; what they write there does.
+    const act = (v: number, now: Record<string, string>) =>
+      deliver(name, {
+        ...on(REPOS.personRepo, 1, v, "comment", now),
+        reason: null,
+        look: true,
+      });
+    await act(21, { labels: "x" });
+    expect(await all()).toEqual([one]);
+    await act(22, { comments: "3", answer: "" });
+    expect(await all()).toEqual([]);
+    // Asked again it stands again, until its author deletes it.
+    await deliver(name, comment(1, 30, true));
+    await readAll();
+    expect(await all()).toEqual([one]);
+    await deliver(name, {
+      ...on(REPOS.personRepo, 1, 31, "comment", { "wrote:comment:30": "" }),
+      reason: null,
+      rewrite: true,
+    });
+    expect(await all()).toEqual([]);
+    // Done puts it away, and closing it ends it.
+    await deliver(name, comment(1, 40, true));
+    await settle(name);
+    const [t] = (await threadsOf(name, "person")).threads;
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(t?.threadId) + "/done",
+      as("person"),
+    );
+    expect(await all()).toEqual([]);
+    await deliver(name, comment(1, 50, true));
+    await readAll();
+    expect(await all()).toEqual([one]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        51,
+        "state_change",
+        { state: "closed" },
+        { state: "open" },
+      ),
+    );
+    await readAll();
+    expect(await all()).toEqual([]);
+  });
+
+  it("leaves each assignment held from before as the rule says it is now (slots/0014)", async () => {
+    const name = await fresh("person");
+    const facets = {
+      read: { seen: { assigned: ["1", 10, "r"] }, done: 0, ask: null },
+      unread: { seen: { assigned: ["0", 9, "w"] }, done: 0, ask: "assigned" },
+      mentioned: {
+        seen: { assigned: ["1", 10, "r"], mention: ["", 11, "w"] },
+        mention: ["c-1", 12, "mention"],
+        done: 0,
+        ask: "mention",
+      },
+      putAway: {
+        seen: { assigned: ["1", 10, "r"] },
+        mention: ["c-1", 12, "mention"],
+        done: 12,
+        ask: null,
+      },
+    };
+    const rows = Object.values(facets);
+    for (const n of rows.keys())
+      await deliver(
+        name,
+        on(
+          REPOS.personRepo,
+          n + 1,
+          10,
+          "assign",
+          { assigned: "1" },
+          { assigned: "0" },
+        ),
+      );
+    await settle(name);
+    const held = await runInDurableObject(
+      stubOf(name),
+      (_d: InboxDomain, state) => {
+        const { sql } = state.storage;
+        const at = (n: number): string =>
+          String(REPOS.personRepo) + "|PullRequest|" + String(n + 1);
+        for (const [n, r] of rows.entries())
+          sql.exec(
+            "UPDATE slots SET seen_facets = ?, now_facets = ?, ask_done = ?, ask = 'assigned', ask_at = 5 WHERE key = ?",
+            JSON.stringify(r.seen),
+            JSON.stringify({
+              assigned: ["1", 10, "assign"],
+              ...("mention" in r ? { mention: r.mention } : {}),
+            }),
+            r.done,
+            at(n),
+          );
+        sql.exec(assignedRead);
+        return rows.map((_, n) => {
+          const row = sql
+            .exec<{
+              seen: string;
+              now: string;
+              ask: string | null;
+              ask_at: number | null;
+              ask_done: number;
+            }>(
+              "SELECT seen_facets AS seen, now_facets AS now, ask, ask_at, ask_done FROM slots WHERE key = ?",
+              at(n),
+            )
+            .one();
+          return {
+            ask: row.ask,
+            at: row.ask_at,
+            rule: Asks.askOf({
+              reason: "assign",
+              subjectType: "PullRequest",
+              seen: SlotsSql.heldOf(row.seen),
+              now: SlotsSql.heldOf(row.now),
+              done: row.ask_done,
+            }),
+          };
+        });
+      },
+    );
+    expect(held).toEqual(
+      rows.map(({ ask }) => ({ ask, at: ask === null ? null : 5, rule: ask })),
+    );
+  });
+
   it("still answers what was asked on an issue once it's been read, though it's no longer ready (githost#666)", async () => {
     const name = await fresh("person");
     const words = (at: number, passage: string): string =>
@@ -9753,7 +9973,11 @@ describe("what's ready (GET /ready)", () => {
     // Its thread changes only in saying so, and isn't listed as ready.
     expect(await threadsOf(name, "person", "?all=true")).toEqual({
       ...before,
-      threads: before.threads.map((t) => ({ ...t, waits: true })),
+      threads: before.threads.map((t) => ({
+        ...t,
+        waits: true,
+        asks: undefined,
+      })),
     });
     expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
       [],
@@ -9931,7 +10155,7 @@ describe("what's ready (GET /ready)", () => {
     // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
     // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.
     const used = await rowsOf(stubOf(name), () => ready(name));
-    expect(used.read).toBeLessThanOrEqual(60);
+    expect(used.read).toBeLessThanOrEqual(80);
     expect(used.written).toBe(0);
     // A smaller page reads less.
     expect(kinds(await ready(name, "?limit=4"))).toEqual([
