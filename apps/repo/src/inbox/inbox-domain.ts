@@ -1061,10 +1061,15 @@ class InboxDomain extends DurableObject<Env> {
     how: ThreadsOps.Reachable,
     meantFor: number | null,
     id: string | null = null,
+    written?: number,
   ): Promise<Inbox.MessageAnswer> {
     return context.entity.retiredAt === null
-      ? ThreadsOps.message(context, sender, body, how, meantFor, id)
-      : HeirOps.forwardMessage(context, sender, body, { meantFor, id });
+      ? ThreadsOps.message(context, sender, body, how, meantFor, id, written)
+      : HeirOps.forwardMessage(context, sender, body, {
+          meantFor,
+          id,
+          written,
+        });
   }
 
   /** The heir aspect: what a retired agent's Inbox passes on to this one. */
@@ -1093,6 +1098,7 @@ class InboxDomain extends DurableObject<Env> {
             how,
             m.meantFor,
             m.id,
+            m.written,
           ),
           201,
         );

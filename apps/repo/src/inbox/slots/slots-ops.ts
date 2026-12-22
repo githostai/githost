@@ -552,6 +552,7 @@ function deliverSlot(
     by,
     watch: watch === null ? null : JSON.stringify(watch),
     retiredMentionId: d.retiredMentionId,
+    retiredMentionAt: d.retiredMentionAt ?? null,
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
@@ -917,6 +918,7 @@ function fireSlot(
     relation: who.relation,
     role: who.role,
     retiredMentionId: row.retiredMentionId,
+    retiredMentionAt: row.retiredMentionAt,
     watch: match,
   };
   const settled: Inbox.NetChange = {

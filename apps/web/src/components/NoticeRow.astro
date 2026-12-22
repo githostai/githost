@@ -184,7 +184,7 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
       {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
       {kind === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
-      {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired</span>}
+      {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired{t.retired_mention.at !== undefined && <>, written <Time at={Date.parse(t.retired_mention.at)} /></>}</span>}
       {place !== null && <span class="n-where">{place}</span>}
       {archived && <span>Repository archived</span>}
       {at > 0 && <span><Time at={at} /></span>}

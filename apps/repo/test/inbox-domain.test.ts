@@ -6469,6 +6469,12 @@ describe("a retired agent", () => {
       ["Done.\na2", A.stranger, A.agent],
       ["Done.\na4", other, A.agent],
     ]);
+    // It arrives as new, and says when it was written (githost#741).
+    const written = message("a1", other, A.person).at;
+    for (const t of got) {
+      expect(t.retiredMentionAt).toBe(written);
+      expect(t.updatedAt).toBeGreaterThan(written);
+    }
   });
 
   it("passes nothing on where its heir can't read", async () => {
