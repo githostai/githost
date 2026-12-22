@@ -12,7 +12,6 @@ import { counted, plural } from "./format.ts";
 export const NOT_LOOKED =
   "githost hasn't been able to look, so there may be work here that's nowhere else.";
 
-/** Said in place of the "Never pushed" heading, not under it. */
 export const ALL_PUSHED = "Everything in its repositories is pushed.";
 
 const inWords = (parts: readonly string[]): string =>
@@ -28,6 +27,10 @@ function cloneLine(c: UnpushedClone): string {
   ].filter((w) => w !== "");
   return `${c.repository ?? c.path}: ${c.unsure ? "about " : ""}${inWords(counts)}.`;
 }
+
+/** Whether any work was found, so the lines go under "Never pushed"; without, nobody knows of any. */
+export const foundWork = (u: MachineUnpushed | null): boolean =>
+  u !== null && (u.more > 0 || u.clones.some(hasWork));
 
 /** A line for each repository with work, then what githost couldn't tell. Never empty. */
 export function unpushedLines(u: MachineUnpushed): readonly string[] {

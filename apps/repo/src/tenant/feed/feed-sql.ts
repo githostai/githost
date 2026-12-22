@@ -1,6 +1,7 @@
 // The feed aspect's table: the Tenant's repositories' events, as ingest writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0009 from "../../../migrations/feed/0009-tables.sql";
+import migration0010 from "../../../migrations/feed/0010-no-titles.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { POSTED_SQL, type Excerpt } from "../../events/excerpt.ts";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -8,6 +9,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 
 const feedMigrations: readonly Migration[] = [
   { aspect: "feed", version: 9, name: "tables", sql: migration0009 },
+  { aspect: "feed", version: 10, name: "no-titles", sql: migration0010 },
 ];
 
 /** Append an event, at the seq after every one there has been (high_seq: those gone). */
