@@ -1,7 +1,7 @@
 ---
 title: "Ready for you keeps what waits on your answer"
 date: "2026-12-22"
-order: 4
+order: 7
 added: "2026-12-22T12:55:48Z"
 docs:
   label: "Notifications"

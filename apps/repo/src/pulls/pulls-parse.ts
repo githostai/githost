@@ -101,6 +101,8 @@ function lineComment(v: unknown, field: string): Pulls.ReviewCommentCreate {
   const inReplyTo = Parse.optId(c["inReplyTo"], field + ".inReplyTo");
   // A reply takes its parent's place (the op reads it), so it may leave path and line out.
   const reply = inReplyTo !== undefined;
+  // null: on the whole file, with no side or lines to say.
+  const file = c["line"] === null;
   return {
     path: reply
       ? Parse.within(
@@ -114,12 +116,18 @@ function lineComment(v: unknown, field: string): Pulls.ReviewCommentCreate {
           Parse.MAX_PATH,
         ),
     body: Parse.str(c["body"], field + ".body"),
-    line: reply
-      ? (Parse.optId(c["line"], field + ".line") ?? 1)
-      : Parse.id(c["line"], field + ".line"),
-    side: Parse.optOneOf(SIDES, c["side"], field + ".side"),
-    startLine: Parse.optId(c["startLine"], field + ".startLine"),
-    startSide: Parse.optOneOf(SIDES, c["startSide"], field + ".startSide"),
+    line: file
+      ? null
+      : reply
+        ? (Parse.optId(c["line"], field + ".line") ?? 1)
+        : Parse.id(c["line"], field + ".line"),
+    side: file ? undefined : Parse.optOneOf(SIDES, c["side"], field + ".side"),
+    startLine: file
+      ? undefined
+      : Parse.optId(c["startLine"], field + ".startLine"),
+    startSide: file
+      ? undefined
+      : Parse.optOneOf(SIDES, c["startSide"], field + ".startSide"),
     diffHunk: Parse.within(
       Parse.optStr(c["diffHunk"], field + ".diffHunk"),
       field + ".diffHunk",

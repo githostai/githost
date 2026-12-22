@@ -500,6 +500,56 @@ interface InboundClaudeSavedMessage {
 }
 
 /**
+ * An agent was given a saved key (repo's key-given-actor.ts, githost#757). Its Account has the key set in its machine
+ * where that's running, and tells an agent that asked for it.
+ */
+interface InboundKeyGivenMessage {
+  readonly kind: "key/given";
+  readonly agentId: number;
+  /** The key's id (`r12.7`, `a5.7`), and the variable it's set as. */
+  readonly key: string;
+  readonly name: string;
+  /** The agent asked for it, so it waits to hear. */
+  readonly asked: boolean;
+}
+
+/** Why a key given to an agent at work isn't set in its machine; "next-start": its next start sets it. */
+const KEY_NOT_SET = [
+  "next-start",
+  "name-taken",
+  "no-room",
+  "no-host",
+  "not-given",
+] as const;
+type InboundKeyNotSet = (typeof KEY_NOT_SET)[number];
+
+/** A key's hosts as its machine says them: most, and longest, as a saved key's are; anything else is left out. */
+const keyHostsOf = (v: unknown): readonly string[] =>
+  Array.isArray(v)
+    ? v
+        .filter((host) => typeof host === "string")
+        .filter((host) => /^[a-z0-9.-]{1,253}$/i.test(host))
+        .slice(0, 32)
+    : [];
+
+const keyNotSetOf = (v: unknown): InboundKeyNotSet | undefined =>
+  KEY_NOT_SET.find((why) => why === v);
+
+/** What became of a key given to an agent at work, from its machine (RunnerQueue's answer-actor.ts). */
+interface InboundRunnerKeyMessage {
+  readonly kind: "runner/key";
+  readonly agentId: number;
+  /** The job's id: a message told twice is one answer. */
+  readonly job: string;
+  readonly name: string;
+  readonly asked: boolean;
+  /** null: it's set there. */
+  readonly notSet: InboundKeyNotSet | null;
+  /** Set there, the hosts the real key goes to in its stand-in's place; empty when its machine didn't say. */
+  readonly hosts: readonly string[];
+}
+
+/**
  * A repository an agent has a role on was deleted, or restored (repo's repo-stands-actor.ts, githost#628). The
  * agent's Account decides whether that ends its session, or brings back the one it ended.
  */
@@ -535,12 +585,13 @@ interface InboundRunnerHeldAsk {
   readonly on: "codespace" | "computer";
   /**
    * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
-   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
    */
   readonly reason:
     | "runner"
     | "sign-in"
     | "limit"
+    | "setup"
     | "offline"
     | "stopped"
     | "full"
@@ -1134,6 +1185,33 @@ function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
   );
 }
 
+/** Is `v` a key given to an agent, which auth's `githost-session-moved` consumer accepts too? */
+function isKeyGivenMessage(v: unknown): v is InboundKeyGivenMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "key/given" &&
+    isId(v["agentId"]) &&
+    typeof v["key"] === "string" &&
+    typeof v["name"] === "string" &&
+    typeof v["asked"] === "boolean"
+  );
+}
+
+/** Is `v` what became of a key given to an agent at work, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerKeyMessage(v: unknown): v is InboundRunnerKeyMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/key" &&
+    isId(v["agentId"]) &&
+    typeof v["job"] === "string" &&
+    typeof v["name"] === "string" &&
+    typeof v["asked"] === "boolean" &&
+    (v["notSet"] === null || keyNotSetOf(v["notSet"]) !== undefined) &&
+    Array.isArray(v["hosts"]) &&
+    v["hosts"].every((host) => typeof host === "string")
+  );
+}
+
 /** Is `v` a repository's deletion or restore, told to an agent, which auth's `githost-session-moved` consumer accepts too? */
 function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
   return (
@@ -1176,6 +1254,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
         (reason === "runner" ||
           reason === "sign-in" ||
           reason === "limit" ||
+          reason === "setup" ||
           reason === "stopped" ||
           reason === "full")))
   );
@@ -1311,6 +1390,9 @@ export type {
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundClaudeSavedMessage as ClaudeSavedMessage,
   InboundRepoStandsMessage as RepoStandsMessage,
+  InboundKeyGivenMessage as KeyGivenMessage,
+  InboundKeyNotSet as KeyNotSet,
+  InboundRunnerKeyMessage as RunnerKeyMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1364,6 +1446,10 @@ export {
   isRunnerSaidMessage,
   isRunnerBackMessage,
   isClaudeSavedMessage,
+  isKeyGivenMessage,
+  isRunnerKeyMessage,
+  keyHostsOf,
+  keyNotSetOf,
   isRepoStandsMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,

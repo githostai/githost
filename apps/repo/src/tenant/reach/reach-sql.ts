@@ -499,6 +499,44 @@ function lowestRank(
   };
 }
 
+/** Repositories, as SQL that selects their ids: a list a rank is then asked about, never one that decides. */
+interface Among {
+  readonly sql: string;
+  readonly args: readonly (number | string)[];
+}
+
+/** These, by id. */
+const these = (repoIds: readonly number[]): Among => ({
+  sql: "SELECT value FROM json_each(?)",
+  args: [JSON.stringify(repoIds)],
+});
+
+/**
+ * Every repository `accountId` may hold a role on where it isn't given them all, by its own rows: those it's
+ * given itself or through a team, and those it or an agent of its owns. More may be here than it reads (a
+ * withdrawal, a team that's gone), and none it reads by a role is missing. What it reads grows with
+ * what the account is given.
+ */
+function givenTo(accountId: number): Among {
+  const parts = ["SELECT repo_id FROM access WHERE account_id = ?"];
+  if (!isAgentId(accountId))
+    parts.push(
+      "SELECT g.repo_id FROM team_members tm CROSS JOIN team_grants g ON g.team_id = tm.team_id WHERE tm.account_id = ?",
+      "SELECT o.repo_id FROM accounts bo CROSS JOIN repos o ON o.owner_id = bo.account_id WHERE bo.owner_id = ?",
+    );
+  parts.push("SELECT repo_id FROM repos WHERE owner_id = ?");
+  return { sql: parts.join(" UNION ALL "), args: parts.map(() => accountId) };
+}
+
+/** Whether an agent is given "all of" the repositories here, whatever is kept from it. */
+function givenAll(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec("SELECT 1 FROM agent_all WHERE account_id = ?", accountId)
+      .toArray().length > 0
+  );
+}
+
 /** A signed-out reader's rank: read on a public repository, nothing else. */
 const PUBLIC_RANK: RankSql = { sql: TERMS.public.sql, args: [] };
 
@@ -2114,6 +2152,7 @@ function candidates(
  * agent that owns it, the owning org's owners, and whoever holds admin here directly (not limited to
  * some branches or paths) or through a team. Never `except`. Each source reads `limit` rows at most.
  * An agent's id is past every person's (isAgentId), so `below` leaves agents out.
+ * Five sources is all one statement can join: SQLite here is built to take no more.
  */
 function administrators(
   sql: SqlStorage,
@@ -3080,6 +3119,28 @@ function putAgentKeyName(
       .toArray();
 }
 
+/** Whether its home has it that the agent may use this key now, under that name. */
+function hasAgentKey(
+  sql: SqlStorage,
+  scope: string,
+  key: Reach.AgentKeyName,
+  now: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM agent_key_names WHERE agent_id = ? AND name = ? AND scope = ? AND number = ? " +
+          "AND (until IS NULL OR until > ?)",
+        key.agentId,
+        key.name,
+        scope,
+        key.number,
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The keys called `name` the agent has, wherever they're kept: a repository's first, then an account's. */
 function selectKeysNamed(
   sql: SqlStorage,
@@ -3265,6 +3326,7 @@ export type {
   WritersBring,
   LoginKey,
   GroupKey,
+  Among,
   RankSql,
   RankedGrant,
   CountsRow,
@@ -3316,6 +3378,9 @@ export {
   publicRankOn,
   isShutOut,
   agentReachesAll,
+  givenAll,
+  givenTo,
+  these,
   isShutOutAnywhere,
   listShutOut,
   shutOut,
@@ -3388,6 +3453,7 @@ export {
   deleteAgentKeys,
   countWritingAgents,
   insertAgentKeyAccount,
+  hasAgentKey,
   putAgentKeyName,
   selectAgentKeyAccounts,
   selectKeysNamed,

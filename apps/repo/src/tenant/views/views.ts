@@ -7,6 +7,7 @@ import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
 import type { Excerpt } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
+import type * as Needs from "../needs/needs.ts";
 import type * as Reach from "../reach/reach.ts";
 import { MAX_RECEIVE_ITEMS } from "../tenant-routes.ts";
 
@@ -72,6 +73,15 @@ type ViewItem =
       readonly kind: "acted";
       readonly accountId: number;
       readonly event: Feed.Item;
+    }
+  | {
+      /**
+       * How the account's agents that the sending Tenant lists stand (githost#157): whole, so the last one
+       * received is the truth. The account is a person, told whether or not it holds reach there.
+       */
+      readonly kind: "needs";
+      readonly accountId: number;
+      readonly standing: Needs.Standing;
     }
   | Reworded
   | IssueStands;

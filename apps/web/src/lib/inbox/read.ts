@@ -26,7 +26,7 @@ import {
 } from "../format";
 import { localOf } from "./subject.ts";
 import { people } from "../repo/collab";
-import { readyFor, readyTier, isYours } from "../ready-list";
+import { readyFor, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
 import { onTenant } from "../account/on-tenant";
 
@@ -361,7 +361,6 @@ export async function message(
 /** A pull request your agent has waiting on you, which no notification says: Notifications' line for it. */
 export interface Waiting {
   readonly kind: "review" | "merge";
-  readonly tier: number;
   readonly since: number;
   readonly title: string;
   readonly repo: string;
@@ -376,7 +375,7 @@ export interface WaitingRead {
   readonly full: boolean;
 }
 
-/** The open pull requests read for those your agents have waiting on you, longest waiting first. */
+/** The open pull requests read for those your agents have waiting on you, newest change first. */
 const WAITING_READ = 30;
 
 /**
@@ -399,7 +398,7 @@ export async function waitingOnYou(
     q: null,
     cursor: null,
     limit: WAITING_READ,
-    sort: "waiting",
+    sort: "updated",
   }).catch(() => null);
   if (open === null) return null;
   const entries = open.reviews.filter((e) => e.queue === null);
@@ -422,10 +421,6 @@ export async function waitingOnYou(
     return [
       {
         kind,
-        tier: readyTier(
-          kind,
-          e.pull?.waitingOn.accounts.includes(viewer) === true,
-        ),
         since: e.waitingSince ?? e.updatedAt,
         title: e.title,
         repo: name,

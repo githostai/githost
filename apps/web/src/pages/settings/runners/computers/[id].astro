@@ -48,8 +48,9 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <h1 class="tr-h">{title}</h1>
       <p class="tr-d">
         A transcript is a conversation in Claude Code: what you and Claude write, the pictures it looks at, and what its subagents do.
-        {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
+        {m.answer === "unasked" ? " Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
         {lacks === "pictures" ? " The pictures your agents look at stay on the computer." : lacks === "subagents" ? " What your agents' subagents do stays on the computer." : lacks === "both" && " The pictures your agents look at, and what their subagents do, stay on the computer."}
+        {" "}An agent you've chosen for by itself, on its own page, follows that instead.
       </p>
     </header>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}

@@ -221,7 +221,7 @@ export async function run(t: Helpers): Promise<void> {
         assert.equal(await new Courier(port(s.host)).begin(), true);
         assert.equal(s.transcript.length, 1, "a restart doesn't say it again");
 
-        // Cleared: said once, by whom.
+        // Cleared, with words: said once, by whom. With none, its line says so (githost#819).
         if (got.goal_version === undefined)
           await new Promise((r) => setTimeout(r, 1100));
         await ok(
@@ -229,14 +229,16 @@ export async function run(t: Helpers): Promise<void> {
           `/api/v3/users/${encodeURIComponent(scribe)}/sessions/${started.id}`,
           {
             auth: bearer(maya),
-            body: { goal: null },
+            body: { goal: null, message: "Stop there." },
           },
         );
         assert.equal(await new Courier(port(s.host)).begin(), true);
         assert.equal(s.transcript.length, 2);
         assert.match(
           s.transcript[1] ?? "",
-          new RegExp(`your session's goal was cleared by ${maya.name}$`),
+          new RegExp(
+            `your session's goal was cleared by ${maya.name}\\nFrom ${maya.name}:\\n> Stop there\\.$`,
+          ),
         );
 
         // A new role: said once as the session wakes, its guide in the system prompt.

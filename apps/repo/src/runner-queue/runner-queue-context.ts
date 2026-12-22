@@ -116,7 +116,9 @@ interface RunnerQueuePorts {
   /** Held starts' asks, or their clears, to their agents' Accounts (held/): one sendBatch. */
   sendHelds(messages: readonly Inbound.RunnerHeldMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
-  sendRemoved(message: Inbound.RunnerRemovedMessage): Promise<void>;
+  sendAnswer(
+    message: Inbound.RunnerRemovedMessage | Inbound.RunnerKeyMessage,
+  ): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
   orgOwners(orgId: number, ids: readonly number[]): Promise<readonly number[]>;
   /**
