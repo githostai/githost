@@ -181,6 +181,32 @@ export async function setLink(
   ] as const);
 }
 
+/** A team the Project gives a role. */
+interface ProjectTeam {
+  readonly teamId: number;
+  readonly role: string;
+}
+
+/** The Project's teams replaced; none for a Project the index has let go. */
+const teamStatements = (
+  projectId: number,
+  ownerId: number,
+  teams: readonly ProjectTeam[],
+) =>
+  [
+    statement<{ team_id: number }[]>({
+      sql: "DELETE FROM project_teams WHERE project_id = ? RETURNING team_id",
+      params: [projectId],
+    }),
+    statement<{ team_id: number }[]>({
+      sql:
+        "INSERT INTO project_teams (owner_id, team_id, project_id, role)" +
+        " SELECT ?, t.value ->> '$.teamId', ?, t.value ->> '$.role' FROM json_each(?) t" +
+        " WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) RETURNING team_id",
+      params: [ownerId, projectId, JSON.stringify(teams), projectId],
+    }),
+  ] as const;
+
 /**
  * The teams of its organization the Project gives a role, as it has them now (≤ its 100): the rows
  * it had are replaced. One subrequest.
@@ -189,18 +215,50 @@ export async function setTeams(
   w: Writer,
   projectId: number,
   ownerId: number,
-  teams: readonly { readonly teamId: number; readonly role: string }[],
+  teams: readonly ProjectTeam[],
+): Promise<void> {
+  await write(w, teamStatements(projectId, ownerId, teams));
+}
+
+/** Everything the index keeps of a Project but its links, as its object has it at `updatedAt`. */
+export interface ProjectListing extends ProjectFacts, StatusFacts {
+  readonly items: number;
+  readonly fields: number;
+  readonly updatedAt: number;
+  readonly teams: readonly ProjectTeam[];
+}
+
+/**
+ * The Project's whole row and its teams, as its object has them now: what a telling that failed left
+ * behind, put right in one. A Project the index has let go stays gone. One subrequest.
+ */
+export async function setListing(
+  w: Writer,
+  id: number,
+  ownerId: number,
+  l: ProjectListing,
 ): Promise<void> {
   await write(w, [
-    statement<{ team_id: number }[]>({
-      sql: "DELETE FROM project_teams WHERE project_id = ? RETURNING team_id",
-      params: [projectId],
-    }),
-    statement<{ team_id: number }[]>({
+    statement<{ id: number }[]>({
       sql:
-        "INSERT INTO project_teams (owner_id, team_id, project_id, role)" +
-        " SELECT ?, t.value ->> '$.teamId', ?, t.value ->> '$.role' FROM json_each(?) t RETURNING team_id",
-      params: [ownerId, projectId, JSON.stringify(teams)],
+        "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?," +
+        " items = ?, fields = ?, status = ?, target_date = ?, updated_at = ? WHERE id = ? RETURNING id",
+      params: [
+        l.title,
+        l.title.toLowerCase(),
+        l.public ? 1 : 0,
+        l.closed ? 1 : 0,
+        l.shortDescription ?? null,
+        l.readme ?? null,
+        l.template ? 1 : 0,
+        l.items,
+        l.fields,
+        l.status ?? null,
+        l.targetDate ?? null,
+        l.updatedAt,
+        id,
+      ],
     }),
+    ...teamStatements(id, ownerId, l.teams),
   ] as const);
 }

@@ -8,7 +8,7 @@ docs:
   href: "/docs/using/pull-requests#read-it"
 shot:
   name: diff-split
-  alt: "The changes to a file, limits.ts, with the lines taken out in red and the lines put in in green."
+  alt: "The changes to a file, limits.ts, with the lines taken out in red, the lines put in in green, and the changed words boxed."
 ---
 
 A diff reads in one column or two: **Split** sets the old file beside the new.

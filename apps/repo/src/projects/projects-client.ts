@@ -97,10 +97,10 @@ async function patchProject(
   access: Projects.ProjectAccess,
   projectId: number,
   p: Projects.ProjectPatch,
-): Promise<Projects.ProjectVal> {
+): Promise<Projects.ProjectSaved> {
   return (
     await callProject(access, projectId, "PATCH", "/", p)
-  ).json<Projects.ProjectVal>();
+  ).json<Projects.ProjectSaved>();
 }
 
 async function deleteProject(

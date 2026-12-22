@@ -541,7 +541,13 @@ function graphqlProject(s: Sent): Answer | undefined {
   const path = s.path.replace(/\?.*$/, "");
   const item = /^\/items\/(\d+)/.exec(path)?.[1] === "2" ? DRAFT : ITEM;
   const ok = (body: unknown, status = 200): Answer => ({ status, body });
-  const changed = { ...FRAMED, item, before: { values: [], after: null } };
+  // What auto-close did with a Status set to its "failing" option.
+  const changed = {
+    ...FRAMED,
+    item,
+    before: { values: [], after: null },
+    autoClose: JSON.stringify(s.body).includes("failing") ? "failed" : null,
+  };
   if (path === "/")
     return s.method === "PATCH" ? ok(PROJECT) : ok(PROJECT_VIEW);
   if (path === "/fields")
@@ -1285,6 +1291,16 @@ describe("a Project's multi-select field (GitHub's ProjectV2MultiSelectField)", 
     ).toMatchObject({
       values: [{ fieldId: 23, value: { optionIds: ["w", "d"] } }],
     });
+    // An issue its Status should have closed, and may not have: the answer's header says so.
+    const set = async (value: string) =>
+      (
+        await gql(
+          w,
+          `mutation{updateProjectV2ItemFieldValue(input:{projectId:"${project}",itemId:"${itemId}",fieldId:"${projectNodeId("ProjectV2SingleSelectField", PROJECT.id, 3)}",value:{singleSelectOptionId:"${value}"}}){projectV2Item{id}}}`,
+        )
+      ).headers.get("x-githost-auto-close");
+    expect(await set("failing")).toBe("failed");
+    expect(await set("todo")).toBeNull();
   });
 });
 

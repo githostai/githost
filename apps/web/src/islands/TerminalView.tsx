@@ -52,12 +52,14 @@ export type Reach = "up" | "unheard" | "stopped" | "offline";
 const LOST: Record<Reach, (place: string) => string> = {
   // Whether what ran there goes on isn't known from here: its session may have been ended, or the machine's own
   // program started again. Joining it again tells, in a second or so.
-  up: () => "The connection dropped. This joins it again by itself.",
-  unheard: () => "The connection dropped. This joins it again by itself.",
+  up: () =>
+    "The connection dropped. This page joins the terminal again by itself.",
+  unheard: () =>
+    "The connection dropped. This page joins the terminal again by itself.",
   stopped: (place) =>
-    `It stopped with ${place}. A new one opens here once ${place} is running.`,
+    `This terminal stopped with ${place}. A new one opens here once ${place} is running.`,
   offline: () =>
-    "It can't be reached while the computer is offline. This joins it again by itself once it's back.",
+    "This terminal can't be reached while the computer is offline. This page joins the terminal again by itself once the computer is back.",
 };
 
 interface Props {
@@ -176,7 +178,7 @@ type Said =
 function endedWords(why: string | undefined): string {
   if (why === undefined) return "This terminal has ended.";
   if (why.includes("asleep"))
-    return "The agent isn't running, so there's no session to step into. Write to it and it goes on.";
+    return "The agent isn't running, so there's no session to step into. Write to the agent and it goes on.";
   return "The agent has no session running here to step into.";
 }
 
@@ -556,13 +558,13 @@ export default function TerminalView({
             {state === "open"
               ? typed === "unsent" || typed === "unsure"
                 ? // The note under it says what's left to do.
-                  "It can't be reached while the computer is offline."
-                : "It can't be reached while the computer is offline. It goes on by itself once the computer is back."
+                  "This terminal can't be reached while the computer is offline."
+                : "This terminal can't be reached while the computer is offline. The terminal goes on by itself once the computer is back."
               : state === "opening"
                 ? `Opening a terminal on ${place}…`
                 : state === "lost"
                   ? !been && reach === "up"
-                    ? "It didn't open. This tries again by itself."
+                    ? "The terminal didn't open. This page tries again by itself."
                     : LOST[reach](place)
                   : (shut ?? endedWords(why))}
             {typed === "waits" &&

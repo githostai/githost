@@ -473,6 +473,7 @@ export async function paneWrite(
   });
   const op = get("op");
   let saved = false;
+  let opening = false;
   // Said of a convert whose draft was saved first.
   const kept = () =>
     saved ? "Your draft is saved, but not converted." : "Nothing was changed.";
@@ -670,6 +671,7 @@ export async function paneWrite(
         422,
         `There's no repository ${name} you can read. ${kept()}`,
       );
+    opening = true;
     const done = await onProject(s, "project draft convert", (a) =>
       ProjectsClient.convertDraft(a, found.id, itemId, {
         repoId: target.id,
@@ -684,6 +686,12 @@ export async function paneWrite(
         : "";
     return { to: said(back, "done", `Converted to an issue${n}.`) };
   } catch (e) {
+    // Its issue is opened once however often it's asked for (projects-ops.ts openDraft).
+    if (opening && e instanceof HttpError && e.status >= 500)
+      return refused(
+        e.status,
+        `${saved ? "Your draft is saved. " : ""}We can't tell yet whether it became an issue. Convert it again without changing it: that won't open a second one.`,
+      );
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     const converting = op === "convert" && (saved || typed.repo !== "");
     if (e.status === 404 && !converting) return undefined;
