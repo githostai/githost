@@ -237,7 +237,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
-            : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {s.asleepWhy.until !== null
+            : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {Ending.isTrying(s.asleepWhy)
+              ? <>githost tries again {s.asleepWhy.until !== null && s.asleepWhy.until > Date.now() ? <Time at={s.asleepWhy.until} /> : "now"}.</>
+              : s.asleepWhy.until !== null
               ? <>It goes on by itself where it left off, <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
               : "A comment, a message or an assignment starts it again."}</span>)}
@@ -251,7 +253,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
     {state === "unheard" && (
       <Flash variant="danger" title="Not getting messages.">
-        It's running, but nothing has taken its messages{s.unheardSince !== null ? <> since <Time at={s.unheardSince} /></> : null}, so it doesn't hear its goal or anyone writing to it. Its githost plugin is usually missing or has stopped. Restarting it ends this session, its work kept, and starts a fresh one from its record.{canAct && <> <a href={`${sessionsPath(name, { confirm: "renew" })}#renew`}>Restart…</a></>}
+        It's running, but nothing has taken its messages{s.unheardSince !== null ? <> since <Time at={s.unheardSince} /></> : null}, so it doesn't hear its goal or anyone writing to it. Its githost plugin is usually missing or has stopped. Renewing ends this session, with its work kept, and starts a fresh one on the same goal.{canAct && <> <a href={`${sessionsPath(name, { confirm: "renew" })}#renew`}>Renew…</a></>}
       </Flash>
     )}
     {((s.kept !== null && s.kept.length > 0) || unpushedWhere !== null) && (

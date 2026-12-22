@@ -113,6 +113,8 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
                 <div class="st-act">
                   {starting ? null : r.act === "fund" ? (
                     <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
+                  ) : r.act === "take" ? (
+                    <Button size="sm" href={`${accountPath(r.login, "agent")}?confirm=take#take`} aria-label={`Take over ${short}`}>Take over…</Button>
                   ) : r.act !== null ? (
                     <form method="post" action={here}>
                       <input type="hidden" name="agent" value={r.login} />
@@ -128,7 +130,7 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
         </ul>
       )}
     </Pagination>
-    {page !== null && page.rows.some((r) => r.act !== null && r.act !== "fund") && (
+    {page !== null && page.rows.some((r) => r.act !== null && typeof r.act === "object") && (
       <p class="st-foot">Restart brings an agent back on the goal it had, going on from its last conversation where its runner still holds it. One somebody stopped isn't stopped anymore.</p>
     )}
   </div>

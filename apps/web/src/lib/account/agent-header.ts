@@ -48,6 +48,10 @@ export interface HeaderFacts extends Pick<
    * may start it does. False where that isn't the viewer's to know.
    */
   readonly unbegun: boolean;
+  /** Its next start begins a new conversation, since somebody took it over since its last (auth's `afresh`). */
+  readonly afresh: boolean;
+  /** The person it answered to is no longer in the organization it's in, so it stopped; null otherwise. */
+  readonly stopped: object | null;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
   readonly unavailable: boolean;
@@ -98,6 +102,10 @@ export interface AgentHead {
   readonly canFund: boolean;
   /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
   readonly fundsFromOwn: boolean;
+  /** Whoever it answered to is no longer in its organization: nothing starts it until an owner takes it over. */
+  readonly personLeft: boolean;
+  /** Its next start begins a new conversation, since somebody took it over since its last. */
+  readonly afresh: boolean;
   readonly halted: boolean;
   /** Stopped, for a viewer who isn't told more. */
   readonly unavailable: boolean;
@@ -184,6 +192,10 @@ function waking(
   };
 }
 
+/** When a page saying githost tries again is due another read: at the try, then once it's too late to be coming. */
+const triedBy = (until: number | null, now: number): number | null =>
+  until === null || until > now ? until : until + Ending.AGAIN_LATE_MS;
+
 /**
  * The header of the agent `a` for `viewer`. What the viewer may do is auth's to say (`may`, each act's
  * own check); whether there's anything to do it to is weighed here. `fundedAt`: the viewer just funded
@@ -211,12 +223,13 @@ export function headerOf(
   const retired = a.retired !== null;
   const gone = retired || a.revoked;
   const { sessions, may, halt } = a;
+  const personLeft = !gone && a.stopped !== null;
   const unavailable = !gone && a.unavailable;
   const live = sessions?.live;
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
   const state =
-    !gone && halt === null && a.lost === null
+    !gone && halt === null && !personLeft && a.lost === null
       ? waking(live, budget, at.now, at.sentAt ?? null)
       : null;
   const acts = sessions !== null && !isSelf && !retired;
@@ -240,7 +253,7 @@ export function headerOf(
     unstarted: a.goal !== null && a.neverRan,
   });
   const held =
-    gone || halt !== null
+    gone || halt !== null || personLeft
       ? null
       : (heldOf(live, newest, runners, viewer.login) ??
         askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator));
@@ -248,13 +261,13 @@ export function headerOf(
   // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
   const shown: AgentState =
     state ??
-    (!gone && halt !== null
+    (!gone && (halt !== null || personLeft)
       ? {
           state: "none",
           label: "Stopped",
-          at: halt.at,
+          at: halt?.at ?? null,
           live: false,
-          by: halt.by,
+          by: halt?.by ?? null,
           why: null,
           session: null,
           next: "none",
@@ -296,11 +309,14 @@ export function headerOf(
     startsByWriting: acts && may.start && !may.startAsAdmin,
     canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
-    halted: halt !== null,
+    halted: halt !== null || personLeft,
+    personLeft,
+    afresh: a.afresh,
     unavailable,
     revoked: a.revoked,
     retired,
-    stateKnown: sessions !== null || gone || halt !== null || unavailable,
+    stateKnown:
+      sessions !== null || gone || halt !== null || personLeft || unavailable,
     mayRevoke: !isSelf && !gone && may.revoke,
     mayRetire: !isSelf && !gone && may.retire,
     // Said to those who may revoke it: to the rest, it's revoked.
@@ -324,11 +340,13 @@ export function headerOf(
   const until =
     head.state.lost !== undefined
       ? head.state.lost.movesAt
-      : head.state.at === null
-        ? null
-        : (state ?? null) !== null
-          ? head.state.at + WAKING_MS
-          : null;
+      : head.state.trying === true
+        ? triedBy(head.state.until ?? null, at.now)
+        : head.state.at === null
+          ? null
+          : (state ?? null) !== null
+            ? head.state.at + WAKING_MS
+            : null;
   const wroteBack =
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
@@ -366,6 +384,7 @@ export function waitsFor(
   h: Pick<
     AgentHead,
     | "halted"
+    | "personLeft"
     | "unavailable"
     | "budget"
     | "startsByWriting"
@@ -376,6 +395,8 @@ export function waitsFor(
     | "wroteBack"
   >,
 ): string | null {
+  if (h.personLeft)
+    return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
   if (h.halted) return `${h.short} reads it when it's started again.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   // Said before they send: a start spends its budget (githost#813). Its first start may have failed, and this tries again.
@@ -404,6 +425,9 @@ export function waitsFor(
     return `${h.short} reads this once ${h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
+  // What's sent has githost try sooner than it was going to.
+  if (h.state.trying === true)
+    return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;
   if (!h.stateKnown || h.state.why !== null) return null;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack !== null)

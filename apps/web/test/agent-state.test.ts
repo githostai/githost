@@ -13,6 +13,7 @@ import {
   stateWords,
   UNHEARD,
   notHeard,
+  TRYING_READS,
   questionWords,
 } from "../src/lib/account/agent-state.ts";
 import type { AgentSession, AsleepWhy, Usage } from "../src/lib/sessions.ts";
@@ -149,6 +150,37 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     on({ ...stopped, detail: "machine-lost: laptop went offline" }, false)
       .label,
     "Failed",
+  );
+});
+
+void test("refused a wake githost tries again by itself, it waits, with nothing to press; given up on, it's stopped (githost#815)", () => {
+  const refused = {
+    cause: "secrets-unread",
+    why: "waiting for its secrets, which githost couldn't read",
+    detail: null,
+  } as const;
+  const trying = asleep({ ...refused, until: RESET, next: "wait" });
+  assert.equal(trying.label, "Waiting");
+  assert.equal(trying.trying, true);
+  assert.equal(trying.until, RESET);
+  assert.equal(
+    trying.why,
+    "Waiting for its secrets, which githost couldn't read",
+  );
+  assert.equal(notHeard(trying), TRYING_READS);
+  const over = asleep({ ...refused, until: null, next: "restart" });
+  assert.equal(over.trying, undefined);
+  assert.equal(over.label, "Failed");
+  // Its owner's usage limit is a wait too, and not a try githost makes.
+  assert.equal(
+    asleep({
+      cause: "limit",
+      why: "out of Claude usage",
+      until: RESET,
+      next: "wait",
+      detail: null,
+    }).trying,
+    undefined,
   );
 });
 
@@ -470,6 +502,15 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard(st),
     "Not read yet. It's waking, and reads this as it starts.",
   );
+  // Revoked or retired, nothing starts it by itself.
+  assert.equal(
+    notHeard({ ...st, state: "none", label: "Revoked" }),
+    "Not read. It's revoked, so it reads this only if it's restored and started.",
+  );
+  assert.equal(
+    notHeard({ ...st, state: "none", label: "Retired" }),
+    "Not read before it retired",
+  );
   // Held for its computer or codespace, nothing is waking: the header says what it waits for (githost#200).
   assert.equal(
     notHeard({ ...st, held: { didnt: false } }),
@@ -478,6 +519,11 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
   assert.equal(
     notHeard({ ...st, held: { didnt: true } }),
     "Not read yet. It reads this when it's started again.",
+  );
+  // Its session is the live one meanwhile, and it's on no step (githost#163).
+  assert.equal(
+    notHeard({ ...st, state: "running", held: { didnt: false } }),
+    "Not read yet. It reads this once it starts.",
   );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(

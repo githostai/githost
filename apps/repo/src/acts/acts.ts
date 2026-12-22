@@ -91,6 +91,10 @@ interface ActDef {
   /** Null: its own. */
   readonly roleFrom: ActRoleFrom | null;
   readonly credential: ActCredential;
+  /**
+   * The session it was done in; null: none known. Proven only where the credential's kind is `session`. With
+   * any other, it's the run an agent said it was in (repo/run.ts), which is no proof of anything.
+   */
   readonly session: string | null;
   /** The CI job that did it; null: no job did. */
   readonly job: { readonly runId: number; readonly jobId: number } | null;

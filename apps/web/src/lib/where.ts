@@ -35,7 +35,8 @@ export interface ClaudeHere {
   readonly containers: boolean;
   readonly credential:
     | { readonly state: "kept"; readonly secret?: string | undefined }
-    | { readonly state: "none" | "unsure" }
+    | { readonly state: "none"; readonly elsewhere?: string | undefined }
+    | { readonly state: "unsure" }
     | { readonly state: "not-chosen"; readonly secret: string }
     | null;
 }

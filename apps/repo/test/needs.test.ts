@@ -560,9 +560,12 @@ describe("how a person's agents stand", () => {
       await say(ORG, at(i), stoppedBy("budget", `account:${String(LEAD)}`));
     }
     expect(await group(ADA)).toEqual([["stuck", "budget", 30, LEAD, LEAD]]);
-    // One whose money is the person's own: they no longer share who can put it right.
+    // One whose money is the person's own is apart from those that wait for the lead, and still says so.
     await say(ORG, at(0), stoppedBy("budget", `account:${String(ADA)}`));
-    expect(await group(ADA)).toEqual([["stuck", "budget", 30, null, null]]);
+    expect(await group(ADA)).toEqual([
+      ["stuck", "budget", 29, LEAD, LEAD],
+      ["stuck", "budget", 1, ADA, null],
+    ]);
     // Started again, retired, and handed to somebody else, who hears of theirs.
     await say(ORG, at(0), run({ state: "running" }));
     await say(ORG, at(1), { type: "account/deleted" });
@@ -573,6 +576,27 @@ describe("how a person's agents stand", () => {
     for (let i = 3; i < 30; i++)
       await say(ORG, at(i), run({ state: "running" }));
     expect(await group(ADA)).toEqual([]);
+  });
+
+  it("groups those that wait by their lead, and never has more groups than a telling may", () => {
+    const of = (n: number, over: Partial<Needs.Group>): Needs.Group[] =>
+      Array.from({ length: n }, (_, i) => ({
+        need: "stuck",
+        cause: "budget",
+        count: 1,
+        since: 1,
+        firstUntil: null,
+        lastUntil: null,
+        about: null,
+        lead: i + 1,
+        ...over,
+      }));
+    expect(Needs.groupsOf(of(3, {}))).toHaveLength(3);
+    // What goes on by itself is one line, whoever made them.
+    expect(Needs.groupsOf(of(3, { need: "waits" }))).toHaveLength(1);
+    expect(Needs.groupsOf(of(Needs.MAX_COUNTED, {}))).toMatchObject([
+      { count: Needs.MAX_COUNTED, lead: null },
+    ]);
   });
 
   it("doesn't say who else funds an agent, only that its budget is spent", async () => {
@@ -606,5 +630,143 @@ describe("how a person's agents stand", () => {
       const row = causeRow(cause);
       expect(row.move === "none", cause).toBe(row.asked);
     }
+  });
+});
+
+describe("the agents at work on a goal an agent set", () => {
+  const DAY = 24 * 3600_000;
+  const goal = (over: Partial<Ingest.AccountGoalEvent> = {}): Said => ({
+    type: "account/goal",
+    state: "working",
+    sentence: "Ship it",
+    setBy: LEAD,
+    setAt: 5,
+    claim: null,
+    lastCall: null,
+    version: 1,
+    ...over,
+  });
+  const working = (since = 0) =>
+    within(ORG, ({ storage }) =>
+      ListingSql.selectWorkingFor(storage.sql, LEAD, since),
+    );
+
+  beforeEach(async () => {
+    seqs.clear();
+    await applyDirectory(env.directory);
+    await call(ORG, "DELETE", "/", await service("delete"));
+    await call(ORG, "POST", "/", await service("construct"), {
+      tenantId: ORG,
+      kind: "Organization",
+      firstOwner: BO,
+    });
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, goal(), run());
+  });
+
+  it("counts one asleep between turns, until its goal is done, idle or somebody else's", async () => {
+    expect((await working())?.accountId).toBe(WORKER);
+    for (const over of [
+      { state: "says_done" },
+      { state: "idle" },
+      { state: "done" },
+      { setBy: ADA },
+      { setBy: OTHER },
+    ] as const) {
+      await say(ORG, WORKER, goal(over));
+      expect(await working(), JSON.stringify(over)).toBeUndefined();
+      await say(ORG, WORKER, goal());
+      expect((await working())?.accountId).toBe(WORKER);
+    }
+  });
+
+  it("doesn't count one that needs the lead to act, or has no session", async () => {
+    const asks = (id: number): Said =>
+      run({ asks: id, asksAt: 6, asksOn: "message" });
+    // Each waiting for the other, neither would go on.
+    await say(ORG, WORKER, asks(LEAD));
+    expect(await working()).toBeUndefined();
+    // Somebody else answers that one.
+    await say(ORG, WORKER, asks(ADA));
+    expect((await working())?.accountId).toBe(WORKER);
+    await say(ORG, WORKER, stoppedBy("key-refused"));
+    expect(await working()).toBeUndefined();
+    // It goes on by itself when the limit lifts.
+    await say(ORG, WORKER, stoppedBy("limit", "account:1", 99));
+    expect((await working())?.accountId).toBe(WORKER);
+    await say(ORG, WORKER, run(), stands("ada"));
+    expect(await working()).toBeUndefined();
+    await say(ORG, WORKER, stands(null));
+    expect((await working())?.accountId).toBe(WORKER);
+    await say(ORG, WORKER, run({ state: "none", session: null }));
+    expect(await working()).toBeUndefined();
+  });
+
+  it("is what the lead waits on at its turn's end, for a day at most", async () => {
+    await say(ORG, LEAD, stands(null));
+    const token = await testSeal({
+      iss: "mcp",
+      key: TEST_KEYS.mcpPrivate,
+      sub: {
+        kind: "service",
+        purpose: "status",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            kind: "agent",
+            id: LEAD,
+            login: "o/a10",
+            owner: ORG,
+            chain: [ADA],
+            token: null,
+            credential: { kind: "signed-in" },
+            session: null,
+            grantVersion: version,
+          },
+        }),
+      },
+    });
+    const waiting = () => call(ORG, "GET", "/waiting", token);
+    // Its stream's times are long ago.
+    expect(await waiting()).toMatchObject({ waiting: [] });
+    const now = Date.now();
+    await within(ORG, ({ storage }) => {
+      storage.sql.exec(
+        "UPDATE agent_listing SET changed_at = ? WHERE account_id = ?",
+        now,
+        WORKER,
+      );
+    });
+    expect(await waiting()).toMatchObject({
+      waiting: [
+        {
+          on: "agent",
+          person: false,
+          until: now + DAY + 1,
+          what: { account: WORKER, repoId: null, thing: null },
+        },
+      ],
+    });
+  });
+
+  it("counts from when something last changed, and stops at the first it finds", async () => {
+    const at = (await working())?.at ?? 0;
+    expect(at).toBeGreaterThan(0);
+    expect((await working(at))?.at).toBe(at);
+    expect(await working(at + 1)).toBeUndefined();
+    expect(await working(at + DAY)).toBeUndefined();
+    for (let i = 0; i < 20; i++) {
+      await made(ORG, OTHER + i, LEAD, ADA);
+      await say(ORG, OTHER + i, goal(), run());
+    }
+    expect(
+      await within(ORG, ({ storage }) =>
+        rowsRead(storage.sql, (sql) => {
+          ListingSql.selectWorkingFor(sql, LEAD, 0);
+        }),
+      ),
+    ).toBeLessThanOrEqual(3);
   });
 });

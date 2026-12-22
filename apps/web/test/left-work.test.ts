@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  leftByRevoked,
   leftElsewhere,
   leftWorkOf,
   leftWorkWords,
@@ -157,4 +158,44 @@ void test("what a live agent left in a codespace it no longer runs in: only what
     leftWorkWords(one, "harbor", "an earlier session")?.line,
     "What an earlier session hadn't pushed isn't saved until the codespace harbor next starts.",
   );
+});
+
+void test("a retired agent's folder on githost's own machine isn't said to be there: it goes with its last download", () => {
+  const work = leftWorkOf({
+    id: "s1",
+    state: "ended",
+    runner: "r1",
+    place: "githost",
+    retiredWork: "left",
+    kept: [kept("failed")],
+  });
+  assert.deepEqual(leftWorkWords(work, null, "it", true), {
+    line: "What it hadn't pushed couldn't be saved to githost.",
+    more: "See what, and why",
+    warn: false,
+  });
+});
+
+void test("what a revoked agent left where it last ran: said whatever a save was to do, and not once it was saved", () => {
+  const ran = (
+    retiredWork: "saved" | "later" | "left" | "gone" | null,
+    was: Parameters<typeof said>[1],
+    nativeId: string | null = "n1",
+  ) => ({
+    id: "s1",
+    nativeId,
+    runner: "harbor",
+    state: "ended",
+    place: "codespace",
+    retiredWork,
+    kept: was,
+  });
+  assert.equal(leftByRevoked([ran(null, null)])?.runner, "harbor");
+  // A save that was still to come never does, since the revoke ended it.
+  assert.equal(leftByRevoked([ran("later", null)])?.runner, "harbor");
+  assert.equal(leftByRevoked([ran("saved", [kept(null)])]), null);
+  assert.equal(leftByRevoked([ran("gone", null)]), null);
+  // One that never came up left nothing.
+  assert.equal(leftByRevoked([ran(null, null, null)]), null);
+  assert.equal(leftByRevoked([]), null);
 });

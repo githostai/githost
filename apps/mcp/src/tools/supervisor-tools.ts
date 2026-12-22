@@ -210,7 +210,7 @@ const GOAL = {
 const MESSAGE = {
   type: "string",
   description:
-    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal.",
+    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal. Name a person by their login (`@login`), since it knows nobody by another name.",
 };
 const ROLE = {
   type: "string",
@@ -422,7 +422,7 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
     return "goal.repo is owner/name";
   if (typeof number === "number" && Number.isInteger(number) && number >= 1)
     return { repo, number, ...words };
-  return "goal names an issue's number";
+  return "goal.repo goes with an issue's number (goal.number); for a goal in words, give goal.text without goal.repo";
 }
 
 /** The message argument: undefined when absent, or the message why it isn't one. */
@@ -471,6 +471,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,
     exhausted: false,
     by: loginOf(named, s.endedBy),
@@ -1218,6 +1219,15 @@ function asleepWords(live: Session.List["sessions"][number]): string {
       return (
         "is asleep, and writing to it won't wake it until it's funded: " + why
       );
+    if (
+      isCause(live.stopCause) &&
+      Ending.triesAgainAt(
+        live.stopCause,
+        live.wakeAgainAt ?? null,
+        Date.now(),
+      ) !== null
+    )
+      return "is asleep, and githost tries again by itself to wake it: " + why;
     if (row?.messageWakes === true)
       return "is asleep, and wakes when someone writes to it: " + why;
     return (
@@ -1571,8 +1581,7 @@ const startAgent: Tool = {
         (started.state === "starting"
           ? startingWords(
               report.login,
-              started.runner,
-              started.pending,
+              placeWords(started),
               // A codespace comes up for its person's start, rather than being waited for.
               started.on?.kind === "codespace" &&
                 (started.waits ?? "offline") === "offline"
@@ -1581,7 +1590,13 @@ const startAgent: Tool = {
                   : undefined
                 : started.waits,
             )
-          : "Started " + report.login + " on runner " + started.runner + ".") +
+          : "Started " +
+            report.login +
+            // A chat is told where in a sentence of its own (connector-tools).
+            (isConnector(ctx.principal) && started.on !== undefined
+              ? ""
+              : " " + placeWords(started)) +
+            ".") +
         (started.filesIn === undefined
           ? ""
           : " " + leftFilesWords(started.filesIn.name)) +
@@ -1618,25 +1633,30 @@ async function keepInCodespaces(
   }
 }
 
+/** Where a start went, as a person calls it; a start asked again says only its runner. */
+function placeWords(started: Pick<Session.Started, "on" | "runner">): string {
+  const { on, runner } = started;
+  if (on?.kind === "githost") return "in githost's own container";
+  if (on?.kind === "codespace")
+    return on.name === null ? "in a codespace" : "in " + on.name;
+  return "on " + (on?.name ?? "runner " + runner);
+}
+
 /**
- * A start accepted and not yet running, said so it can't be read as running: what's still to do,
- * how to watch it, and that one that can't finish says so (agents read this answer literally).
+ * A start accepted and not yet running, said so it can't be read as running: what it waits for,
+ * how to watch it, and that one that can't finish says so (agents read this answer literally). What githost
+ * still does by itself is in the answer's `pending`.
  */
 function startingWords(
   login: string,
-  runner: string,
-  pending: readonly Session.Pending[],
+  place: string,
   waits: Session.StartWaits | undefined,
 ): string {
-  const left = pending.map((p) =>
-    p === "guide" ? "its role's guide to read" : "its job to queue",
-  );
   return (
     "Accepted, not yet running: " +
     login +
-    " is starting on runner " +
-    runner +
-    (left.length > 0 ? ", with " + left.join(" and ") + "," : "") +
+    " is starting " +
+    place +
     waitsHow(waits)
   );
 }
@@ -1647,9 +1667,9 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
     case undefined:
       return " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told.";
     case "offline":
-      return " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
+      return ", which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
     case "full":
-      return " which is full: the start waits for room. `agent` says how it stands.";
+      return ", which is full: the start waits for room. `agent` says how it stands.";
     case "sign-in":
       return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
     case "not-standing-by":
@@ -2168,12 +2188,7 @@ const renewAgent: Tool = {
       "Renewed " +
         report.login +
         ". " +
-        startingWords(
-          report.login,
-          renewed.runner,
-          renewed.pending,
-          renewed.waits,
-        ),
+        startingWords(report.login, placeWords(renewed), renewed.waits),
     );
   },
 };

@@ -101,6 +101,13 @@ interface SessionMoveMessage {
   readonly session: string;
 }
 
+/** The try githost was going to make at `at` to wake a session, refused before, may not have come: say so. */
+interface SessionStillRefusedMessage {
+  readonly type: "session/still-refused";
+  readonly session: string;
+  readonly at: number;
+}
+
 /**
  * Wake a session its machine stopped under, in the middle of its turn, to carry on, unless something
  * holds the agent; `how`: what its runner said; `attempt`: failures before it.
@@ -211,6 +218,7 @@ type SessionMessage =
   | SessionStopMessage
   | SessionWaitedMessage
   | SessionMoveMessage
+  | SessionStillRefusedMessage
   | SessionCutMessage
   | SessionRestedMessage
   | SessionRetireMessage;
@@ -330,6 +338,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // Its session read; the wake is sent on.
     rows: { read: 6, written: 0 },
   },
+  "session/still-refused": {
+    kind: "must-not-be-lost",
+    why: "Scheduled for just after githost's next try at waking an agent, while whoever answers for it is told nothing. Where no try comes (what waited was read, say), nothing else tells them, and its page goes on from an old time. The receiver never throws, and does nothing where a newer try has been said.",
+    cost: 0,
+    // Its session read; or what it's owed and what its home is told written.
+    rows: { read: 20, written: 10 },
+  },
   "session/cut": {
     kind: "must-not-be-lost",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
@@ -402,6 +417,9 @@ async function receiveSessionMessage(
       return await SessionOps.tellWaited(access.context, message);
     case "session/move":
       return await SessionOps.askMove(access.context, message);
+    case "session/still-refused":
+      SessionOps.stillRefused(access.context, message);
+      return;
     case "session/cut":
       return await SessionOps.tellCut(access.context, message);
     case "session/rested":

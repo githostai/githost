@@ -58,6 +58,9 @@ export default async function walk(w: Walk): Promise<void> {
         branch: p.head.ref,
       },
     );
+  const tip = async (p: Pull): Promise<string> =>
+    (await call<Pull>("GET", `/repos/${REPO}/pulls/${String(p.number)}`)).head
+      .sha;
   const session = seed.session;
   const views = [
     { engine: "chrome", width: 390, colorScheme: "light" },
@@ -135,7 +138,7 @@ export default async function walk(w: Walk): Promise<void> {
     await shot(`review-writing-${name}`);
     await push(p, 1);
     await push(p, 2);
-    const note = page.locator(".rf-moved");
+    const note = page.locator(".rf-moved[data-live-gone-too]");
     const came = await note.waitFor({ state: "visible", timeout: 90_000 }).then(
       () => true,
       () => false,
@@ -151,9 +154,21 @@ export default async function walk(w: Walk): Promise<void> {
     await shot(`review-pushed-${name}`);
     await send.scrollIntoViewIfNeeded();
     await shot(`review-button-${name}`);
-    const early = await note
-      .locator("a", { hasText: "See what's new" })
-      .getAttribute("href");
+    // The first push alone may have been noticed: the link goes on to the second.
+    const news = note.locator("a", { hasText: "See what's new" });
+    const leadsTo = async (sha: string): Promise<boolean> => {
+      for (let i = 0; i < 120; i++) {
+        if ((await news.getAttribute("href"))?.endsWith(sha) === true)
+          return true;
+        await page.waitForTimeout(500);
+      }
+      return false;
+    };
+    check(
+      `${name}: what's new leads to the second push, not the first`,
+      await leadsTo(await tip(p)),
+    );
+    const early = await news.getAttribute("href");
     check(
       `${name}: with what's new to see before pressing, and Reload`,
       early !== null &&
@@ -198,6 +213,45 @@ export default async function walk(w: Walk): Promise<void> {
       compared?.status() === 200 &&
         /pushed-/.test(await page.locator("main").innerText()),
       early,
+    );
+
+    // Pushed past, they look at what's new, somebody pushes again, and they come back: nothing was typed.
+    await page.goto(`${base}/${REPO}/pull/${String(p.number)}`);
+    const began = await tip(p);
+    await page
+      .locator('.review-form input[value="REQUEST_CHANGES"]')
+      .press("Space");
+    await push(p, 3);
+    await news.waitFor({ state: "visible", timeout: 90_000 });
+    await news.press("Enter");
+    await page.waitForURL(/compare/);
+    await push(p, 4);
+    const now = await tip(p);
+    await page.goBack({ waitUntil: "load" });
+    await page.waitForTimeout(800);
+    const moved = page.locator(".rf-moved[data-keep-moved]");
+    const since = await moved.locator("a").getAttribute("href");
+    check(
+      `${name}: back on the page, the review says it's of a newer commit than it was begun on`,
+      (await moved.isVisible()) &&
+        (await moved.innerText()).includes(now.slice(0, 8)) &&
+        since?.includes(`head=${now}`) === true &&
+        since.endsWith(`base=${began}`) &&
+        (await page
+          .locator('.review-form input[value="REQUEST_CHANGES"]')
+          .isChecked()),
+      { since, began, now, said: await moved.innerText() },
+    );
+    await moved.scrollIntoViewIfNeeded();
+    await shot(`review-back-${name}`);
+    await page.goto(new URL(since ?? "/", base).href);
+    const both = await page.locator("main").innerText();
+    check(
+      `${name}: and leads to both pushes`,
+      ["3", "4"].every((n) =>
+        both.includes(`pushed-${String(p.number)}-${n}.md`),
+      ),
+      both.slice(0, 700),
     );
   }
 }

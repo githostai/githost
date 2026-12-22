@@ -782,6 +782,32 @@ function parseCreator(body: unknown): Agents.CreatorBody {
   return { creatorId };
 }
 
+const notAdopter = (): HttpError =>
+  forbidden(
+    "Only its owner, or an owner of the org that owns it, adopts an agent",
+  );
+
+/** The caller, on a credential that may adopt an agent: a full one, not a session's. */
+function adopterOf(
+  access: Account.ContextAccess,
+): NonNullable<ReturnType<typeof AccountOps.principalOf>> {
+  AccountOps.requireNotSession(access);
+  AccountOps.requireFullCredential(access);
+  const principal = AccountOps.principalOf(access);
+  if (principal === undefined) throw notAdopter();
+  return principal;
+}
+
+/** Who may adopt an agent: a person, its person owner or an owner of its organization (its Tenant, 1). */
+async function requireAdopter(access: Account.ContextAccess): Promise<void> {
+  if (
+    adopterOf(access).kind === "agent" ||
+    (!AccountOps.isPersonOwner(access) &&
+      !(await AccountOps.isOrgOwner(access)))
+  )
+    throw notAdopter();
+}
+
 /**
  * PUT /creator: a person takes an agent back as its creator (main's adopt), typically an org's
  * agent whose creator left the org: its person owner, or an owner of its organization (its Tenant,
@@ -809,13 +835,7 @@ async function adopt(
       type: "not-found",
       message: "Not an agent",
     });
-  AccountOps.requireNotSession(access);
-  AccountOps.requireFullCredential(access);
-  const principal = AccountOps.principalOf(access);
-  if (principal === undefined)
-    throw forbidden(
-      "Only its owner, or an owner of the org that owns it, adopts an agent",
-    );
+  const principal = adopterOf(access);
   if (body.creatorId !== principal.id)
     throw new HttpError({
       status: 422,
@@ -832,13 +852,7 @@ async function adopt(
       throw forbidden(
         "An agent doesn't adopt agents: its owner, or an owner of the org that owns it, does",
       );
-  } else if (
-    !AccountOps.isPersonOwner(access) &&
-    !(await AccountOps.isOrgOwner(access))
-  )
-    throw forbidden(
-      "Only its owner, or an owner of the org that owns it, adopts an agent",
-    );
+  } else await requireAdopter(access);
   if (agent.retiredAt !== null)
     throw new HttpError({
       status: 409,
@@ -2281,6 +2295,7 @@ export {
   cancelMaking,
   dropChild,
   adopt,
+  requireAdopter,
   parseMaking,
   startMaking,
   parseCreator,

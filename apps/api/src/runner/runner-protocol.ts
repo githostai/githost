@@ -100,7 +100,7 @@ import {
   isDevcontainerPath,
 } from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
-import { notForAgent } from "@githost/lib/secret-names";
+import { notForAgent, notForClaude } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
@@ -281,12 +281,18 @@ async function claude(call: ProtocolCall): Promise<Response> {
         ...may,
         box: secret.runtime.box,
         name: secret.runtime.name,
+        place: secret.runtime.place,
       });
+    const { notChosen, elsewhere } = secret;
     return answer({
       may: false,
       why: "no-key",
       message:
-        secret.notChosen === undefined ? noKey : notForAgent(secret.notChosen),
+        notChosen !== undefined
+          ? notForAgent(notChosen)
+          : elsewhere !== undefined
+            ? notForClaude(elsewhere)
+            : noKey,
     });
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);

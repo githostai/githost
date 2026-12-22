@@ -87,6 +87,7 @@ import {
   requestLine,
   settleRate,
 } from "./rest/rate-http.ts";
+import { noteNoRoute } from "./rest/unserved.ts";
 import { answerStranger } from "./rest/strangers.ts";
 import * as KeyOps from "./runner/key-ops.ts";
 import * as RunnerOps from "./runner/runner-ops.ts";
@@ -976,6 +977,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await ReposOps.postUserRepo(call);
     return await get(() => RestOps.getViewerRepos(call));
   }
+  // Any account by its id, as GitHub has it.
+  if (
+    s.length === 2 &&
+    a === "user" &&
+    b !== undefined &&
+    /^[1-9]\d{0,14}$/.test(b)
+  )
+    return await get(() => RestOps.getUserById(call, Number(b)));
   if (s.length === 1 && a === "user")
     return routing.request.method === "PATCH"
       ? await ReposOps.patchUser(call)
@@ -2794,7 +2803,8 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
         error instanceof HttpError &&
         (error.status === 404 || error.status === 405) &&
         rateOf(routing.request) === undefined
-      )
+      ) {
+        noteNoRoute(routing.request);
         await RestOps.callerOf(
           {
             env: routing.env,
@@ -2804,6 +2814,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
           },
           RestOps.READ_METER,
         );
+      }
       throw error;
     }
   }

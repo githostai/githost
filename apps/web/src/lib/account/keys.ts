@@ -700,6 +700,7 @@ export async function claudeKept(s: Services, p: KeysPlace, admin: boolean) {
         kind: name === PLAN ? ("plan" as const) : ("api-key" as const),
         setAt: x.updatedAt,
         who: agents + where,
+        runs: x.mayRunAgents,
         href: pagePath(place, { edit: name }),
       },
     ];

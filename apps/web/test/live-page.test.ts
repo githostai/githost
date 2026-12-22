@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import {
+  leadToNewest,
   LIVE_MS,
   movedOn,
   notLive,
@@ -54,6 +55,28 @@ void test("what somebody is about to act on says when it has become about someth
   assert.equal(movedOn(d, doc(box("a1"))), undefined);
   assert.equal(movedOn(d, doc(box("b2"))), one(d, "form"));
   assert.equal(movedOn(d, doc("<p>Sign in</p>")), undefined);
+});
+
+void test("what's new leads to the newest push, and nowhere once it's back to what was read", () => {
+  const box = (head: string): string =>
+    `<div data-live-page data-live><form data-live-part="merge:${head}" data-live-now="${head}" data-live-gone="Pushed to."></form><a data-live-from="/compare?base=a1&head=" hidden>See what's new</a></div>`;
+  const d = doc(box("a1"));
+  const link = one(d, "a");
+  const lead = (head: string): boolean =>
+    leadToNewest(d, one(d, "form"), doc(box(head)));
+  const shows = (): [string | null, boolean] => [
+    link.getAttribute("href"),
+    link.hasAttribute("hidden"),
+  ];
+  assert.equal(lead("b2"), true);
+  assert.deepEqual(shows(), ["/compare?base=a1&head=b2", false]);
+  assert.equal(lead("b2"), false);
+  assert.equal(lead("c3"), true);
+  assert.deepEqual(shows(), ["/compare?base=a1&head=c3", false]);
+  assert.equal(leadToNewest(d, one(d, "form"), doc("<p>Sign in</p>")), false);
+  assert.deepEqual(shows(), ["/compare?base=a1&head=c3", false]);
+  lead("a1");
+  assert.equal(shows()[1], true);
 });
 
 void test("a conversation gains what became of the thing, once, and not what people wrote", () => {

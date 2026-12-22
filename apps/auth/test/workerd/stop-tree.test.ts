@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
@@ -759,6 +760,334 @@ describe("stopping an agent with everyone under it", () => {
     expect(
       await within(scout, (c) => SessionSql.selectOpen(c.sql, scout)),
     ).toMatchObject({ state: "starting", resumes: session, startedBy: lead });
+  });
+
+  it("taken over once its person left, starts nothing by itself, then begins afresh for the one it answers to now (#835)", async () => {
+    await world();
+    expect((await construct("org")).status).toBe(201);
+    await construct("stranger");
+    await setMembers("org", ["person", "stranger"], []);
+    const id = await make("tidy", "org");
+    await storeRunner("org", false);
+    // The organization's computer takes agents the other owner starts, too.
+    await within(ACCOUNTS.org, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    const started = await as("person", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "between us: the tide tables are wrong",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(id));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        id,
+        await serviceSeal("auth", "runner-queue/moved", { for: id }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: id,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    // Its person leaves, and the organization stops it.
+    await setMembers("org", ["stranger"], ["stranger"]);
+    const left = await send(
+      id,
+      await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+      "POST",
+      "/tokens/made-by",
+      { memberId: ACCOUNTS.person, at: Date.now() },
+    );
+    expect(left.status, JSON.stringify(left.body)).toBeLessThan(300);
+    await move(2, "ended", "stopped");
+    expect(await isStopped(id)).toBe(true);
+    const may = async (who: FixtureAccount) =>
+      field((await as(who, id, "GET", "/page")).body, "may", "adopt");
+    expect(await may("person")).toBe(false);
+    expect(await may("stranger")).toBe(true);
+    const wrote = Date.now();
+    await new Promise((r) => setTimeout(r, 5));
+    const taken = await as("stranger", id, "PUT", "/creator", {
+      creatorId: ACCOUNTS.stranger,
+    });
+    expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    expect(await isStopped(id)).toBe(false);
+    const asked = async (by: number, at: number) =>
+      (
+        await send(
+          id,
+          await serviceSeal("auth", "inbox/wake", { for: id }),
+          "POST",
+          "/session/wake-check",
+          { authors: [by], at: Date.now(), asked: { by, at } },
+        )
+      ).body;
+    const open = () => within(id, (c) => SessionSql.selectOpen(c.sql, id));
+    // What they wrote while it was stopped, and what its first person writes now, start nothing.
+    expect(await asked(ACCOUNTS.stranger, wrote)).toMatchObject({
+      wake: false,
+    });
+    expect(await asked(ACCOUNTS.person, Date.now() + 1000)).toMatchObject({
+      wake: false,
+    });
+    expect(await open()).toBeUndefined();
+    expect(
+      field((await as("stranger", id, "GET", "/session/list")).body, "afresh"),
+    ).toBe(true);
+    // Written to since, it starts as them, in a conversation of its own that says nothing of the last.
+    expect(await asked(ACCOUNTS.stranger, Date.now() + 1000)).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+      message: null,
+    });
+    expect(
+      field((await as("stranger", id, "GET", "/session/list")).body, "afresh"),
+    ).toBe(false);
+  });
+
+  /**
+   * An organization's agent its person started, at work on the organization's computer: another owner, who may start
+   * agents there too, takes it over with `take`. Its person stays a member throughout.
+   */
+  const heldByAnother = async () => {
+    await world();
+    expect((await construct("org")).status).toBe(201);
+    await construct("stranger");
+    await setMembers("org", ["person", "stranger"], ["person", "stranger"]);
+    const id = await make("tidy", "org");
+    await storeRunner("org", false);
+    await within(ACCOUNTS.org, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    const started = await as("person", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "between us: the tide tables are wrong",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(id));
+    const move = async (
+      seq: number,
+      state: string,
+      why: string | null = null,
+    ) => {
+      const moved = await send(
+        id,
+        await serviceSeal("auth", "runner-queue/moved", { for: id }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: id,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    const wake = async (by: number, asked = false) =>
+      (
+        await send(
+          id,
+          await serviceSeal("auth", "inbox/wake", { for: id }),
+          "POST",
+          "/session/wake-check",
+          {
+            authors: [by],
+            at: Date.now(),
+            ...(asked ? { asked: { by, at: Date.now() + 1000 } } : {}),
+          },
+        )
+      ).body;
+    const open = () => within(id, (c) => SessionSql.selectOpen(c.sql, id));
+    await move(1, "running");
+    const take = async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      const taken = await as("stranger", id, "PUT", "/creator", {
+        creatorId: ACCOUNTS.stranger,
+      });
+      expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    };
+    return { id, session, move, wake, open, take };
+  };
+
+  it("taken over while it sleeps, or in the middle of a turn, begins afresh at its next wake, told whom it answers to (#835)", async () => {
+    const { id, session, move, wake, open, take } = await heldByAnother();
+    await take();
+    // The turn it was in goes on.
+    expect(await wake(ACCOUNTS.org)).toEqual({ wake: false, why: "running" });
+    expect(await open()).toMatchObject({ id: session, state: "running" });
+    await move(2, "asleep");
+    // Whatever wakes it next, it's as whoever it answers to now.
+    expect(await wake(ACCOUNTS.org)).toEqual({ wake: false, why: "started" });
+    const next = await open();
+    expect(next).toMatchObject({
+      state: "starting",
+      renews: session,
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+      message: null,
+    });
+    const prepared = await within(id, (c) =>
+      next === undefined ? undefined : SessionSql.selectPrepare(c.sql, next),
+    );
+    const { spec } = JSON.parse(prepared?.job ?? "{}") as {
+      spec: Record<string, unknown>;
+    };
+    expect(spec).toMatchObject({
+      kind: "fresh",
+      ends: session,
+      taken_over: { by: "hubot" },
+    });
+    expect(spec).not.toHaveProperty("message");
+    expect(spec).not.toHaveProperty("stopped_on");
+  });
+
+  it("taken over while it sleeps, is started afresh by a press of Start, with what that says (#835)", async () => {
+    const { id, session, move, open, take } = await heldByAnother();
+    await move(2, "asleep");
+    await take();
+    const started = await as("stranger", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "start with the harbor's table",
+      fresh: false,
+      resume: true,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    expect(await open()).toMatchObject({
+      state: "starting",
+      renews: session,
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+      message: "start with the harbor's table",
+    });
+  });
+
+  it("taken over after a cancel, starts as whoever it answers to now, though whoever started it is still there (#835)", async () => {
+    const { id, move, wake, open, take } = await heldByAnother();
+    const canceled = await as("person", id, "DELETE", "/session");
+    expect(canceled.status, JSON.stringify(canceled.body)).toBeLessThan(300);
+    await move(2, "ended", "stopped");
+    await take();
+    expect(await wake(ACCOUNTS.stranger, true)).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+    });
+  });
+
+  it("taken over while its computer is gone, starts on another as whoever it answers to now (#835)", async () => {
+    const { id, session, move, wake, open, take } = await heldByAnother();
+    await move(2, "asleep", "machine-lost: laptop went offline");
+    await take();
+    await within(id, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET since = since - 15 * 60000 WHERE id = ? RETURNING id",
+          session,
+        )
+        .toArray();
+    });
+    await within(ACCOUNTS.org, (c) => {
+      RunnerSql.touch(
+        c.sql,
+        { accountId: ACCOUNTS.org, id: "r1" },
+        Date.now() - 24 * 3600_000,
+      );
+      RunnerSql.insert(c.sql, {
+        accountId: ACCOUNTS.org,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: ACCOUNTS.stranger,
+      });
+      RunnerSql.touch(c.sql, { accountId: ACCOUNTS.org, id: "r3" }, Date.now());
+    });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("rr1"),
+      async (_i, state) => {
+        await state.storage.put("placement", {
+          online: false,
+          room: 2,
+          cannotStart: null,
+        });
+      },
+    );
+    expect(await wake(ACCOUNTS.org)).toEqual({ wake: false, why: "started" });
+    const next = await open();
+    expect(next).toMatchObject({
+      runner: "r3",
+      startedBy: ACCOUNTS.stranger,
+      message: null,
+    });
+    // It's told where its unpushed work is, and nothing that was said there.
+    const prepared = await within(id, (c) =>
+      next === undefined ? undefined : SessionSql.selectPrepare(c.sql, next),
+    );
+    const { spec } = JSON.parse(prepared?.job ?? "{}") as {
+      spec: Record<string, unknown>;
+    };
+    expect(spec).toMatchObject({
+      kind: "start",
+      moved_from: { session, computer: "laptop" },
+      taken_over: { by: "hubot" },
+    });
+    expect(spec["moved_from"]).not.toHaveProperty("message");
+    expect(spec["moved_from"]).not.toHaveProperty("transcript");
   });
 
   it("hears its own session end when it's the top, so the stop is done", async () => {
