@@ -183,6 +183,14 @@ function principalRefusal(principal: Principal): string | undefined {
     return (
       "a seal's token name is over " + String(MAX_CLAIMS_NAME) + " characters"
     );
+  if (
+    principal.credential.kind === "connector" &&
+    principal.credential.connection !== undefined &&
+    !withinBound(principal.credential.connection, MAX_CLAIMS_NAME)
+  )
+    return (
+      "a seal's connection is over " + String(MAX_CLAIMS_NAME) + " characters"
+    );
   // The verifier refuses any other pairing, so a sender that forgot the version learns it here.
   if (principal.kind === "agent") {
     if (

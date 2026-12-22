@@ -5,17 +5,24 @@ import type * as Audit from "@githost/lib/audit";
 /** An audit act, but for its version. */
 type SignInAct = Omit<Audit.Act, "v">;
 
-/** An act by a person signed in themselves, on their own account. */
+/**
+ * An act by a person, on their own account: signed in themselves, or in a browser their full-access token
+ * `tokenId` opened.
+ */
 const byPerson = (
   accountId: number,
   now: number,
+  tokenId: string | null,
   why: Audit.Why | null = null,
 ): SignInAct => ({
   act: crypto.randomUUID(),
   at: now,
   by: { kind: "user", id: accountId, owner: null, chain: [] },
   admin: false,
-  through: { kind: "signed-in", id: null, session: null },
+  through:
+    tokenId === null
+      ? { kind: "signed-in", id: null, session: null }
+      : { kind: "token", id: tokenId, session: null },
   from: why === null ? null : { act: null, why },
 });
 

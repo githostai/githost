@@ -1812,15 +1812,18 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /reach/named": {
-        const { repos, role, agentId } = await readObject(request);
+        const { repos, role, agentId, making } = await readObject(request);
         if (!isIds(repos)) return contract("repos must be a list of ids");
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
+        if (typeof making !== "boolean")
+          return contract("making must be true or false");
         return json(
           await ReachOps.giveNamed(access, {
             repos: [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
+            making,
           }),
         );
       }
