@@ -1628,13 +1628,15 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
- * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on.
+ * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on. Or it's
+ * full, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
   | "offline"
   | "stopped"
+  | "full"
   | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
@@ -1642,6 +1644,7 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "sign-in",
   "offline",
   "stopped",
+  "full",
   ...CANNOT_START,
 ];
 
@@ -1691,10 +1694,11 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
   const name: unknown = Reflect.get(runner, "name");
   const displayName: unknown = Reflect.get(runner, "displayName");
   if (!isMachineName(name) || !isMachineName(displayName)) return null;
-  // Offline, and what stops agents from starting there, are a computer's; the rest are a codespace's.
+  // Offline, and what stops agents from starting there, are a computer's; the rest are a codespace's. Either is full.
   if (
+    reason !== "full" &&
     (on === "computer") !==
-    (reason === "offline" || cannotStartOf(reason) !== null)
+      (reason === "offline" || cannotStartOf(reason) !== null)
   )
     return null;
   return { account, on, reason, runner: { name, displayName }, at };

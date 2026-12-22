@@ -43,6 +43,8 @@ export interface StartPlan<Egress> {
    * have worked is recorded and its Container watched.
    */
   started?: () => void;
+  /** Told once a Container this start began answers: how long it took from `start()`, and on which ask. */
+  up?: (ms: number, ask: number) => void;
 }
 
 /** What taking up a running Container again uses of it. */
@@ -108,6 +110,7 @@ export async function startContainer<Egress>(
 ): Promise<void> {
   // Read afresh each time: the Container's state moves while this awaits.
   const running = (): boolean => c.running;
+  let began: number | undefined;
   if (!running()) {
     // One egress for every host, made only when the Container isn't running: whatever it holds for this start
     // (an agent's boot id) stays the start's, however often this object is rebuilt while it runs.
@@ -122,15 +125,19 @@ export async function startContainer<Egress>(
       } catch (e) {
         if (!ALREADY_RUNNING.test(String(e))) throw e;
       }
+      began = Date.now();
       plan.started?.();
     }
     await c.setInactivityTimeout(plan.idleMs);
   }
   const { healthy } = plan;
   if (healthy === null) return;
-  for (const wait of plan.waitsMs) {
+  for (const [i, wait] of plan.waitsMs.entries()) {
     try {
-      if (await healthy()) return;
+      if (await healthy()) {
+        if (began !== undefined) plan.up?.(Date.now() - began, i + 1);
+        return;
+      }
     } catch {
       // not listening yet
     }

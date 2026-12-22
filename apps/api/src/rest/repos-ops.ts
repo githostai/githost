@@ -19,6 +19,7 @@ import type { Deps } from "@githost/rest/deps";
 import * as Repos from "@githost/rest/repos";
 import * as Starters from "@githost/rest/starters";
 import * as Users from "@githost/rest/users";
+import { reasonOfBody } from "../admin/admin-ops.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 import {
@@ -399,7 +400,12 @@ async function putSiteAdmin(
   on: boolean,
 ): Promise<Response> {
   const deps = await writer(call);
-  await Users.putSiteAdmin(deps, username, on);
+  const reason = reasonOfBody(await bodyOf(call.request));
+  await Users.putSiteAdmin(
+    { ...deps, auth: { ...deps.auth, reason } },
+    username,
+    on,
+  );
   return new Response(null, { status: 204 });
 }
 

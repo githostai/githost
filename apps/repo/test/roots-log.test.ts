@@ -63,7 +63,11 @@ function wrongRoots(
             }
           : (Reflect.get(target, key, receiver) as unknown),
     });
-    const page = ReclaimOps.wrongPage(counted, repoId, after);
+    const page = ReclaimOps.wrongPage(
+      counted,
+      { repoId, visibility: "private" },
+      after,
+    );
     pageMost = Math.max(
       pageMost,
       cursors.reduce((n, r) => n + r.rowsRead, 0),
@@ -132,7 +136,10 @@ function missingTriggers(sql: SqlStorage, repoId: number): string[] {
       .toArray()
       .map((r) => r.name),
   );
-  return tablesOf([...ReclaimOps.ROOT_QUERIES, ...visibleQueries(repoId)])
+  return tablesOf([
+    ...ReclaimOps.ROOT_QUERIES,
+    ...visibleQueries({ repoId, visibility: "private" }),
+  ])
     .flatMap((t) => [`${t}_roots_in`, `${t}_roots_out`, `${t}_roots_moved`])
     .filter((name) => !have.has(name));
 }
@@ -148,7 +155,7 @@ function rootsNow(sql: SqlStorage, repoId: number): [string, boolean][] {
           .map((r) => r.oid),
       ),
     );
-  const shown = select(visibleQueries(repoId));
+  const shown = select(visibleQueries({ repoId, visibility: "private" }));
   return [...select(ReclaimOps.ROOT_QUERIES)]
     .sort()
     .map((o): [string, boolean] => [o, shown.has(o)]);
@@ -185,7 +192,10 @@ describe("reclaim's roots log", () => {
     await repository(9811);
     await inRepo(9811, (c) => {
       expect(
-        tablesOf([...ReclaimOps.ROOT_QUERIES, ...visibleQueries(9811)]),
+        tablesOf([
+          ...ReclaimOps.ROOT_QUERIES,
+          ...visibleQueries({ repoId: 9811, visibility: "private" }),
+        ]),
       ).toEqual(
         expect.arrayContaining([
           "refs",
@@ -365,9 +375,9 @@ describe("reclaim's roots log", () => {
     await inRepo(9814, async (c) => {
       // A push between such a job's start and the deploy was never logged.
       expect(PacksSql.selectRootsBase(c.sql)).toBe(undefined);
-      expect(ReclaimOps.rootsChanged(c.sql, 9814)).toBe(true);
+      expect(ReclaimOps.rootsChanged(c.sql, c.entity)).toBe(true);
       await ReclaimOps.copyRoots(c);
-      expect(ReclaimOps.rootsChanged(c.sql, 9814)).toBe(false);
+      expect(ReclaimOps.rootsChanged(c.sql, c.entity)).toBe(false);
     });
   });
 
@@ -379,7 +389,7 @@ describe("reclaim's roots log", () => {
           moveRef(c.sql, `refs/heads/b${String(i)}`, oid(i));
       });
       await ReclaimOps.copyRoots(c);
-      expect(ReclaimOps.rootsChanged(c.sql, 9815)).toBe(false);
+      expect(ReclaimOps.rootsChanged(c.sql, c.entity)).toBe(false);
       // As a deploy that added a query finds it: the list was seeded by others, so it lacks a root
       // no trigger logged, and has one that no query counts any more.
       c.storage.transactionSync(() => {
@@ -390,10 +400,10 @@ describe("reclaim's roots log", () => {
           oid(9_999),
         );
       });
-      expect(ReclaimOps.rootsChanged(c.sql, 9815)).toBe(true);
+      expect(ReclaimOps.rootsChanged(c.sql, c.entity)).toBe(true);
       await ReclaimOps.copyRoots(c);
       expect(folded(c.sql)).toEqual(rootsNow(c.sql, 9815));
-      expect(ReclaimOps.rootsChanged(c.sql, 9815)).toBe(false);
+      expect(ReclaimOps.rootsChanged(c.sql, c.entity)).toBe(false);
       expect(PacksSql.countRootsDelta(c.sql)).toBe(0);
     });
   });

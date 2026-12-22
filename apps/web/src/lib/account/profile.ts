@@ -90,20 +90,26 @@ import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import { mayDo, type MayDo, type RolesRead } from "./may-do";
 
-const accountAccess = async (s: Services, on: string | null) => ({
+const accountAccess = async (
+  s: Services,
+  on: string | null,
+  reason?: string,
+) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
+  reason,
 });
 
-/** An Account's read, on the viewer's seal. */
+/** An Account's read, on the viewer's seal. `reason`: why a site administrator makes a change there. */
 const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,
+  reason?: string,
 ): Promise<T> =>
   s.withSeal(async (on) => {
     s.budget.spend(why);
-    return f(await accountAccess(s, on));
+    return f(await accountAccess(s, on, reason));
   });
 
 /** `p`, or null where auth or a Tenant refuses the viewer (403) or hides it from them (404). */
@@ -1672,9 +1678,13 @@ interface FeedRead {
 export async function signOutEverywhere(
   s: Services,
   accountId: number,
+  reason?: string,
 ): Promise<void> {
-  await onAccount(s, "auth end credentials", (x) =>
-    CredentialClient.endCredentials(x, { accountId }),
+  await onAccount(
+    s,
+    "auth end credentials",
+    (x) => CredentialClient.endCredentials(x, { accountId }),
+    reason,
   );
 }
 
@@ -1683,7 +1693,11 @@ export async function signOutEverywhere(
  * tokens, web sessions and connected apps and stops their codespaces; their agents elsewhere keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
-export async function personCutOff(s: Services, login: string): Promise<void> {
+export async function personCutOff(
+  s: Services,
+  login: string,
+  reason: string | undefined,
+): Promise<void> {
   s.budget.spend("directory account by login");
   const a = await accountByLogin(await s.directory(), login);
   if (a === undefined || a.type !== "User")
@@ -1692,7 +1706,7 @@ export async function personCutOff(s: Services, login: string): Promise<void> {
       type: "not-found",
       message: "no such person",
     });
-  await signOutEverywhere(s, a.id);
+  await signOutEverywhere(s, a.id, reason);
 }
 
 /** What the agent's page asks of it, each one call at its Account. */
@@ -1749,7 +1763,7 @@ export type AgentAct =
   /** Say what it's for, in a line anyone can read; empty says nothing. */
   | { readonly kind: "bio"; readonly bio: string }
   | { readonly kind: "wake" }
-  | { readonly kind: "revoke" }
+  | { readonly kind: "revoke"; readonly reason: string | undefined }
   /** For good: its work goes back to its owner, the agents it made to its creator; why, when given. */
   | { readonly kind: "retire"; readonly reason: string | null };
 
@@ -2027,8 +2041,11 @@ export async function agentAct(
       );
       return none;
     case "revoke":
-      await onAccount(s, "auth revoke agent", (a) =>
-        AgentsClient.revokeAccount(a, ref),
+      await onAccount(
+        s,
+        "auth revoke agent",
+        (a) => AgentsClient.revokeAccount(a, ref),
+        act.reason,
       );
       return none;
     case "retire":
@@ -2049,10 +2066,14 @@ export async function agentAct(
 export async function agentRestore(
   s: Services,
   login: string,
+  reason: string | undefined,
 ): Promise<Agents.Restored> {
   const agent = await agentNamed(s, login);
-  return onAccount(s, "auth restore agent", (a) =>
-    AgentsClient.restoreAgent(a, { accountId: agent.id }),
+  return onAccount(
+    s,
+    "auth restore agent",
+    (a) => AgentsClient.restoreAgent(a, { accountId: agent.id }),
+    reason,
   );
 }
 
