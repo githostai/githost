@@ -2803,6 +2803,7 @@ export class RepoDomain {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       });
     }
@@ -2918,6 +2919,7 @@ export class RepoDomain {
         canMerge: !conflict && p.number !== 2,
         canAutoMerge: true,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       });
     }
