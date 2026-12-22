@@ -757,12 +757,19 @@ type WakeMessage =
     }
   | {
       /**
-       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
-       * often as it's tried, and nothing has listened since.
+       * Nothing has listened for a while; or it was woken as often as it's tried, and nothing has listened
+       * since. `took`: it listens again after a wake or a gone.
        */
-      readonly kind: "took" | "gone" | "gave-up";
+      readonly kind: "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
+    }
+  | {
+      readonly kind: "took";
+      readonly agentId: number;
+      readonly at: number;
+      /** It's the agent's live window, named by its generation: its session's own. */
+      readonly window?: true | undefined;
     }
   /** Lines only others asked for wait: let in if a budget covers the agent. */
   | { readonly kind: "cover"; readonly agentId: number; readonly at: number };
