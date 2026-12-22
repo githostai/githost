@@ -176,7 +176,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set" data-sp-key data-first={KEY_FIRST} hidden={keyAside}>
             {state.state !== "not-chosen" ? (
-              <p class="sp-plain"><strong>To run on githost, your lead needs a Claude API key.</strong> The key is kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what it uses.</p>
+              <p class="sp-plain"><strong>To run on githost, your lead needs a Claude API key.</strong> The key is kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what your agents use.</p>
             ) : (
               <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
             )}
