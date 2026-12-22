@@ -82,7 +82,7 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
     <a class="pj-pane-close" href={close} aria-label="Close the panel" data-pj-pane-close><Icon name="x" /></a>
   </header>
   <h2 class="pj-pane-h" id="pj-pane-h"><TitleText text={title} /></h2>
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} class="pj-pane-flash">{note.text}{clash !== undefined && <> <a class="pj-pane-goto" href={`#${fieldAnchor(clash.fieldId)}`}>Go to {clash.name}</a></>}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} class="pj-pane-flash">{note.text}{clash !== undefined && <> <a href={`#${fieldAnchor(clash.fieldId)}`}>Go to {clash.name}</a></>}</Flash>}
 
   {editing && draft !== undefined ? (
     <>
@@ -263,7 +263,6 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
     box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.2));
   }
   .pj-pane:focus { outline: none; }
-  .pj-pane-goto { text-decoration: underline; text-underline-offset: 0.2em; }
   .pj-pane-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); }
   .pj-pane-kind { display: inline-flex; align-items: center; gap: var(--space-pair); margin: 0; overflow-wrap: anywhere; }
   .pj-pane-close { display: inline-grid; place-items: center; inline-size: var(--control-md); block-size: var(--control-md); border-radius: var(--radius-control); color: var(--fg-muted); }

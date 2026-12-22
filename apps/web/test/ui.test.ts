@@ -4699,7 +4699,10 @@ void describe("server rendering", () => {
     });
     assert.equal(posted.status, 303);
     // The issue it opened is the answer, with no line above it saying so (design-chief).
-    assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
+    assert.equal(
+      posted.headers.get("location"),
+      "/acceptance/atlas/issues/6?done=",
+    );
     // Projects' Save, from the issue's sidebar: a post that changes nothing says so, and one past
     // five changes is refused whole, before any Project is asked.
     const sixChanges = await fetch(`${base}/acceptance/atlas/issues/5`, {
