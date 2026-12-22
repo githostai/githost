@@ -109,8 +109,8 @@ Deny, and gh is told no. A code lasts 15 minutes and is answered once.
   `Bad credentials` and you sign in again. In every repository you can reach (or only those you
   list on the page), it can read and push code, change issues and pull requests, change workflows, run
   Actions and set their secrets.
-- Only a session you signed in to yourself can approve. A session opened with a token can only
-  deny: the device would keep its access after that token was revoked.
+- You approve in a browser, signed in or opened with your full-access token. From a browser that a token
+  opened, what gh gets ends no later than that token's own end. A token can't approve through the API.
 - The program's name on the page is what it says it is, and nobody checks that. Approve only a code
   your own terminal showed you, just now. Someone who sends you a code is asking for your account.
 - `gh auth status` shows `Token scopes: none`. gh asks for classic scopes, but the token is

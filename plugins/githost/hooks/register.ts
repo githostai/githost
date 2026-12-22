@@ -1752,7 +1752,8 @@ export type AskWhy = "goal" | "work";
 
 /**
  * The question, in one line, with the status it's about word for word, and the ask to say what's
- * unchecked. It says why it's asked: a new goal has no work behind it yet.
+ * unchecked. It says why it's asked: a new goal has no work behind it yet. The work may be from another
+ * of the agent's windows, so it never says that this one did it.
  */
 export function renderAsk(s: Since, why: AskWhy = "work"): string {
   const say =
@@ -1760,7 +1761,7 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
   if (s.status === null)
     return why === "goal"
       ? `githost: your goal changed, and you haven't said what you're on. ${say}`
-      : `githost: you've done work and haven't said what you're on. ${say}`;
+      : `githost: there's work under your name on githost, and no status says what you're on. ${say}`;
   const quoted = `"${unbroken(s.status.text)}"`;
   return why === "goal"
     ? `githost: your goal changed. Still on this? ${quoted} If not, ${say.charAt(0).toLowerCase()}${say.slice(1)}`
@@ -6009,7 +6010,8 @@ function wholeLines(bytes: Uint8Array): number {
  */
 export class Shipper {
   private running: Promise<void> = Promise.resolve();
-  private told = new Set<string>();
+  /** What its window has been told, by kind: each once. */
+  private readonly told: Set<string>;
   /** The session running now, the only one whose data rules can be read, and its record. */
   private own: string | undefined;
   private native: string | undefined;
@@ -6024,8 +6026,9 @@ export class Shipper {
 
   private readonly dock: Dock;
 
-  constructor(dock: Dock) {
+  constructor(dock: Dock, told = new Set<string>()) {
     this.dock = dock;
+    this.told = told;
   }
 
   /** Whether a picture looked at now would go. */
@@ -7638,6 +7641,12 @@ export async function startHere($: Host): Promise<Start | undefined> {
 }
 
 /**
+ * What this window has been told of the open conversation's transcript, as one agent's: kept while the agent
+ * leaves the window and comes back, so nothing is said again each time (githost#818).
+ */
+let toldHere: { readonly of: string; readonly told: Set<string> } | undefined;
+
+/**
  * At a session's start with no runner: its run begun on githost, and its transcript tracked. The
  * shipper comes back with whose run it is, for what that agent's earlier sessions here left.
  * Undefined where nothing is to go from here: githostd's session (GITHOST_SESSION), or githost said
@@ -7651,7 +7660,6 @@ export async function beginHere(
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
-  const shipper = new Shipper(dock($));
   let begun: Begun | undefined;
   try {
     begun = parseBegun(
@@ -7666,6 +7674,9 @@ export async function beginHere(
     throw error;
   }
   if (begun === undefined) return undefined;
+  const of = `${nativeId} ${begun.who}`;
+  if (toldHere?.of !== of) toldHere = { of, told: new Set() };
+  const shipper = new Shipper(dock($), toldHere.told);
   const id = await shipper.begun(start, begun, begun.heard, again);
   return {
     shipper,

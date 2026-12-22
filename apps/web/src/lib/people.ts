@@ -82,7 +82,7 @@ const GROUPS: readonly {
   { key: "triage", title: "Triage", roles: ["triage"] },
   { key: "read", title: "Read", roles: ["read"] },
   // An agent granted here whom someone above caps to nothing: listed, so the cap is said.
-  { key: "none", title: "No access", roles: [null] },
+  { key: "none", title: "No role", roles: [null] },
 ];
 
 /** A group's heading, by its key. */
