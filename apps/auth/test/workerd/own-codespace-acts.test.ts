@@ -619,7 +619,18 @@ describe("locked, once the token that made it is revoked", () => {
       press: false,
       start: false,
     });
-    expect(await opens(c)).toBe(404);
+    expect(await opens(c)).toBe(409);
+    // Nor by what `gh codespace ssh` asks first, which says where to start it.
+    const asked = await send(
+      "GET",
+      "/codespaces/" + c.name + "?internal=1",
+      undefined,
+    );
+    expect(asked.status).toBe(409);
+    expect(asked.body).toMatchObject({ type: "locked" });
+    expect(String(Reflect.get(Object(asked.body), "message"))).toContain(
+      "/codespaces/" + c.name,
+    );
     expect(await opens(other)).toBe(204);
     // Its person still reads it, and why.
     expect(

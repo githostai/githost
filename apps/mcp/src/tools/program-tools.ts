@@ -163,6 +163,12 @@ function shown(
         `${before}Started. ${lead} leads it in ${full}, and may spend at most ${most}.${on} How it's going: ${page}`,
       );
     case "starting":
+      if (p.made.pull !== undefined && p.made.commit === undefined)
+        return toolResult(
+          false,
+          data,
+          `${before}Start was pressed, and it waits for pull request ${full}#${String(p.made.pull)}: ${full} takes changes only by pull request, so what its agents read first is in one. Once somebody merges it, ${lead} starts by itself, and may spend at most ${most}. What the merge needs: ${page}`,
+        );
       return toolResult(
         false,
         data,

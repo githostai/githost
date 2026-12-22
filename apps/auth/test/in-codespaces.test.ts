@@ -15,6 +15,7 @@ const codespace = (
   state: "Available",
   capacity: 2,
   live: 0,
+  placed: over.live ?? 0,
   ...over,
 });
 
@@ -88,6 +89,20 @@ void describe("a start in their codespaces", () => {
       ]),
       { state: "ready", wakes: false, at: at("b") },
     );
+  });
+
+  void it("isn't full of agents asleep there, and goes first where fewer are", () => {
+    const sleepers = codespace("a", { placed: 2 });
+    assert.deepEqual(InCodespaces.standing([sleepers]), {
+      state: "ready",
+      wakes: false,
+      at: at("a"),
+    });
+    assert.deepEqual(InCodespaces.standing([sleepers, codespace("b")]), {
+      state: "ready",
+      wakes: false,
+      at: at("b"),
+    });
   });
 
   void it("says what it waits for, and where", () => {

@@ -21,9 +21,13 @@ interface Props {
   why?: boolean | undefined;
   /** Whether to say what it stays stopped for; false where that's said once for several, which says whether it was running and when it was made instead. */
   lock?: boolean | undefined;
+  /** Its person just let the agents they stopped there go on: said where it said they wait. */
+  wentOn?: boolean | undefined;
 }
-const { c, why = true, lock = true } = Astro.props;
+const { c, why = true, lock = true, wentOn = false } = Astro.props;
 const DAY = 24 * 3_600_000;
+/** Where agents were stopped too, that's what holds them, and letting them work there again is the way on. */
+const waits = heldLine(c.held, c.standingBy ? undefined : "agents here");
 /** When it goes once access ended: its own expiry (later while saving its work fails), else the week's grace. */
 const ended = c.accessEnded === null ? null : (c.expiresAt ?? c.accessEnded + ACCESS_GRACE_MS);
 const where = c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name;
@@ -52,7 +56,8 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
     {c.unkept.length > 0 && <p class="cs-note">What's in {listed(c.unkept)} isn't saved, because githost can't push there for you.</p>}
   </div>
 )}
-{ended === null && c.locked === null && heldLine(c.held) !== undefined && <p class="cs-note">{heldLine(c.held)}.</p>}
+{ended === null && c.locked === null && waits !== undefined && <p class="cs-note">{waits}.</p>}
+{wentOn && <p class="cs-note">The agents you stopped here go on now.</p>}
 {lock && c.locked !== null && <p class="cs-note">It's stopped, because {c.locked.why === "signed-out" ? "you were signed out everywhere" : <>the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked</>} <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
 {why === true && c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}

@@ -91,6 +91,38 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "Repo GET /issues/reactors (who reacted to an issue, or to a page of comments, and which are the caller's), names",
   ),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
+  S("pendingReview", 2, "Repo GET /pulls/:n/reviews/pending, names"),
+  S("reviewThreads", 2, "Repo GET /pulls/:n/threads, names"),
+  S("reviewThread", 2, "Repo GET /pulls/:n/threads/:id, names"),
+  S("review", 2, "Repo GET /pulls/:n/reviews/:id, names"),
+  S("reviewComment", 2, "Repo GET /pulls/comments/:id, names"),
+  S(
+    "replyInThread",
+    3,
+    "the directory's accounts its text @mentions, Repo POST /pulls/:n/comments, names",
+  ),
+  // By the pull request, its pending review is looked for first, and begun where there's none.
+  S(
+    "addDraftThread",
+    5,
+    "Repo GET /pulls/:n/reviews/pending, POST /pulls/:n/reviews, GET /pulls/:n/reviews/pending, GET /pulls/comments/:id, names",
+  ),
+  S(
+    "submitDraft",
+    4,
+    "Repo GET /pulls/:n/reviews/pending, the directory's accounts its text @mentions, Repo POST /pulls/:n/reviews/pending/events, names",
+  ),
+  S(
+    "discardDraft",
+    3,
+    "Repo GET /pulls/:n/reviews/pending, DELETE /pulls/:n/reviews/pending, names",
+  ),
+  // Read before the write too, so an id that isn't that pull request's thread changes nothing.
+  S(
+    "resolveThread",
+    4,
+    "Repo GET /pulls/:n/threads/:id, PUT /pulls/comments/:id/resolution, GET /pulls/:n/threads/:id, names",
+  ),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "commitLog",
@@ -386,6 +418,7 @@ const LEVEL_SOURCE: ReadonlyMap<string, string> = new Map([
   ["projectItem", "projectNode"],
   // A pull request's head commit's message, dates and authors: its pull's list of commits.
   ["commitInfo", "pullCommits"],
+  ["reviewVal", "review"],
 ]);
 
 /**
@@ -485,6 +518,12 @@ const NEEDS: ReadonlyMap<string, string> = new Map([
   // A commit's message, dates and authors: a pull request's list of commits has them
   // (graphql-plan.ts COMMIT_LIST); its head commit, from its view, reads that list.
   ...fields("Commit", COMMIT_INFO, "commitInfo"),
+  // A review comment knows its review's id alone.
+  ...fields(
+    "PullRequestReview",
+    "author authorAssociation body state submittedAt createdAt commit url",
+    "reviewVal",
+  ),
 ]);
 
 /** A level needed only on objects carrying a marker: a Repository's view, only on a fork head. */
@@ -492,6 +531,7 @@ const LEVEL_WITHIN: ReadonlyMap<string, string> = new Map([
   ["repoView", "forkHead"],
   ["commitInfo", "prHead"],
   ["projectItem", "projectMembership"],
+  ["reviewVal", "reviewRef"],
 ]);
 
 /** Levels a field's object(s) carry. */
@@ -518,6 +558,9 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["PullRequest.closingIssuesReferences", ["issueHead"]],
   ["Issue.closedByPullRequestsReferences", ["linkedPull"]],
   ["PullRequest.commits", ["prHead"]],
+  // A thread's comments come together, with the one its replies answer.
+  ["PullRequestReviewThread.comments", ["inThread"]],
+  ["PullRequestReviewComment.pullRequestReview", ["reviewRef"]],
   ["CreateIssuePayload.issue", ["issue"]],
   ["CloseIssuePayload.issue", ["issue"]],
   ["ReopenIssuePayload.issue", ["issue"]],
@@ -614,6 +657,14 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["IssueComment.userContentEdits", "contentEdits"],
   ["Commit.statusCheckRollup", "checks"],
   ["PullRequest.files", "pullFiles"],
+  ["PullRequest.reviewThreads", "reviewThreads"],
+  ["PullRequestReviewComment.replyTo", "reviewComment"],
+  ["Mutation.addPullRequestReviewThreadReply", "replyInThread"],
+  ["Mutation.addPullRequestReviewThread", "addDraftThread"],
+  ["Mutation.submitPullRequestReview", "submitDraft"],
+  ["Mutation.deletePullRequestReview", "discardDraft"],
+  ["Mutation.resolveReviewThread", "resolveThread"],
+  ["Mutation.unresolveReviewThread", "resolveThread"],
   ["Mutation.createRepository", "createRepository"],
   ["Mutation.createIssue", "createIssue"],
   ["Mutation.addComment", "addComment"],
@@ -764,6 +815,7 @@ const FREE_WITH: ReadonlyMap<string, string> = new Map([
   ["PullRequest.comments", "prView"],
   ["Commit.statusCheckRollup", "prHead"],
   ["Ref.target", "refPoint"],
+  ["PullRequestReviewComment.replyTo", "inThread"],
 ]);
 
 /** Fields that make a call of their own only when given a cursor (past what their level carries). */
@@ -797,6 +849,7 @@ const LEVEL_IMPLIES: ReadonlyMap<string, readonly string[]> = new Map([
   ["projectView", PROJECT_WHOLE],
   ["projectVal", PROJECT_WHOLE],
   ["projectFields", ["projectFields"]],
+  ["reviewVal", ["reviewVal"]],
 ]);
 
 /** A source by name: the table defines every one CALLS and the levels name, so a missing one is a bug. */
