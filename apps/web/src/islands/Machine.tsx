@@ -34,6 +34,7 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
+import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { CrashLine } from "./workspace/CrashLine.tsx";
@@ -60,6 +61,8 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
+  /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
+  locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
   /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
@@ -100,7 +103,9 @@ export default function Machine(props: Props): ReactNode {
   >(
     props.ended === true
       ? { kind: "refused", refusal: { kind: "access-ended" } }
-      : { kind: "arriving" },
+      : props.locked !== undefined
+        ? { kind: "refused", refusal: { kind: "locked" } }
+        : { kind: "arriving" },
   );
   const [tick, setTick] = useState(0);
 
@@ -132,33 +137,36 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
-  const wake = useCallback(async () => {
-    // Said at once: the request is on its way, and a press that shows nothing reads as broken.
-    setTick(0);
-    setState({ kind: "waking", since: Date.now() });
-    const res = await fetch(machineUrl(whose, "wake"), {
-      method: "POST",
-      credentials: "same-origin",
-    }).catch(() => null);
-    if (res === null)
-      setState({
-        kind: "refused",
-        refusal: { kind: "unreachable", status: 0 },
-      });
-    else if (!res.ok) {
-      const { type, message, body } = await refusalBody(res);
-      setState({
-        kind: "refused",
-        refusal: refusalOf(res.status, type, message, body),
-      });
-    }
-  }, [whose]);
+  const wake = useCallback(
+    async (evenIfLocked: boolean) => {
+      // Said at once: the request is on its way, and a press that shows nothing reads as broken.
+      setTick(0);
+      setState({ kind: "waking", since: Date.now() });
+      const res = await fetch(
+        machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
+        { method: "POST", credentials: "same-origin" },
+      ).catch(() => null);
+      if (res === null)
+        setState({
+          kind: "refused",
+          refusal: { kind: "unreachable", status: 0 },
+        });
+      else if (!res.ok) {
+        const { type, message, body } = await refusalBody(res);
+        setState({
+          kind: "refused",
+          refusal: refusalOf(res.status, type, message, body),
+        });
+      }
+    },
+    [whose],
+  );
 
   // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
   // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
   // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
-  const onEnded = useCallback(() => {
-    setState({ kind: "refused", refusal: { kind: "access-ended" } });
+  const onShut = useCallback((kind: "access-ended" | "locked") => {
+    setState({ kind: "refused", refusal: { kind } });
   }, []);
 
   const down = (r: MachineRefusal): boolean =>
@@ -167,7 +175,7 @@ export default function Machine(props: Props): ReactNode {
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
   useEffect(() => {
-    if (props.ended === true) return;
+    if (props.ended === true || props.locked !== undefined) return;
     void (async () => {
       const r = await arrive();
       if (
@@ -176,7 +184,7 @@ export default function Machine(props: Props): ReactNode {
           (r.kind === "asleep" &&
             new URLSearchParams(window.location.search).has("wake")))
       ) {
-        await wake();
+        await wake(false);
         return;
       }
       setState(
@@ -244,7 +252,7 @@ export default function Machine(props: Props): ReactNode {
   }, [waits, arrive]);
 
   if (state.kind === "open")
-    return <Open {...props} {...state.opened} onEnded={onEnded} />;
+    return <Open {...props} {...state.opened} onShut={onShut} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
   // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
@@ -302,7 +310,7 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
-            onStart={() => void wake()}
+            onStart={() => void wake(false)}
           />
         </div>
       </div>
@@ -366,6 +374,7 @@ export default function Machine(props: Props): ReactNode {
     );
   }
   const r = state.refusal;
+  const locked = props.locked;
   const computerName =
     r.kind === "offline" && r.computer !== undefined
       ? r.computer.name
@@ -418,7 +427,7 @@ export default function Machine(props: Props): ReactNode {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => void wake()}
+              onClick={() => void wake(false)}
             >
               {own ? `Start ${short}` : "Wake its machine"}
             </button>
@@ -562,7 +571,7 @@ export default function Machine(props: Props): ReactNode {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => void wake()}
+                  onClick={() => void wake(false)}
                 >
                   Start {short}
                 </button>
@@ -607,6 +616,40 @@ export default function Machine(props: Props): ReactNode {
             again. Your codespaces says what becomes of its work.
           </p>
           <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "locked" && (
+        <>
+          <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
+          <p>
+            The token that made it
+            {locked !== undefined && locked.token !== "" && (
+              <>
+                , <strong>{locked.token}</strong>,
+              </>
+            )}{" "}
+            was revoked
+            {locked !== undefined && (
+              <>
+                {" "}
+                <Ago at={locked.at} />
+              </>
+            )}
+            , so it was stopped with everything running in it. Its files are as
+            they were, and nothing runs there until you start it.
+          </p>
+          <div className="mc-acts">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void wake(true)}
+            >
+              Start {props.codespaceName ?? short}
+            </button>
             <a className="btn" href={back}>
               Back to {backTo}
             </a>
@@ -759,7 +802,7 @@ const START_MS = 180_000;
 function useStanding(
   whose: Whose,
   first: number | null,
-  onEnded: () => void,
+  onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
   /** How many times it has come back since the page opened. */
@@ -795,7 +838,7 @@ function useStanding(
           setUp({ kind: "up" });
         }
       } else if (r !== undefined) {
-        if (r.kind === "access-ended") onEnded();
+        if (r.kind === "access-ended") onShut(r.kind);
         else if (isDown(whose, r))
           setUp((had) =>
             had.kind === "down" ||
@@ -823,7 +866,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, up.kind, onEnded]);
+  }, [whose, at, looked, up.kind, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
@@ -832,10 +875,15 @@ function useStanding(
         credentials: "same-origin",
       }).catch(() => null);
       if (res?.ok === true) return;
-      const said = res === null ? undefined : (await refusalBody(res)).message;
-      setUp({ kind: "down", failed: said ?? "githost didn't answer" });
+      const said = res === null ? undefined : await refusalBody(res);
+      if (said?.type === "locked") onShut("locked");
+      else
+        setUp({
+          kind: "down",
+          failed: said?.message ?? "githost didn't answer",
+        });
     })();
-  }, [whose]);
+  }, [whose, onShut]);
   return {
     up,
     starts,
@@ -921,12 +969,13 @@ function Open({
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
-  onEnded,
-}: Props & Opened & { onEnded: () => void }): ReactNode {
+  onShut,
+}: Props &
+  Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
   const { up, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,
-    onEnded,
+    onShut,
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);

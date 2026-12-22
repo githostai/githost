@@ -36,28 +36,49 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
 }
 
 /**
- * What's written there that @mentions someone, newest first: those the owner hasn't read (`unread`), and
- * those they have (`read`). Words already read stay in the row until its next delivery (slots-ops.ts
- * forgetWords), so a page can still say what was asked after it was read.
+ * What's written there that @mentions someone, newest first: all of it, or only what the owner hasn't read.
+ * Words already read stay in the row until its next delivery (slots-ops.ts forgetWords).
  */
-function mentionsIn(row: { readonly seen: string; readonly now: string }): {
-  readonly unread: Inbox.ReadyMention[];
-  readonly read: Inbox.ReadyMention[];
-} {
+function mentionsIn(
+  row: { readonly seen: string; readonly now: string },
+  which: "unread" | "all",
+): Inbox.ReadyMention[] {
   const seen = SlotsSql.heldOf(row.seen);
-  const all = Object.entries(SlotsSql.heldOf(row.now))
+  return Object.entries(SlotsSql.heldOf(row.now))
     .flatMap(([key, [value]]) => {
-      const w = key.startsWith("wrote:") ? wroteOf(key, value) : undefined;
-      return w === undefined || w.passages.length === 0
-        ? []
-        : [{ w, read: seen[key]?.[0] === value }];
+      const w =
+        key.startsWith("wrote:") &&
+        (which === "all" || seen[key]?.[0] !== value)
+          ? wroteOf(key, value)
+          : undefined;
+      return w === undefined || w.passages.length === 0 ? [] : [w];
     })
-    .sort((a, b) => b.w.at - a.w.at);
-  const of = (read: boolean): Inbox.ReadyMention[] =>
-    all
-      .filter((m) => m.read === read)
-      .map(({ w }) => ({ by: w.by, passages: w.passages }));
-  return { unread: of(false), read: of(true) };
+    .sort((a, b) => b.at - a.at)
+    .map((w) => ({ by: w.by, passages: w.passages }));
+}
+
+/**
+ * What was asked of the owner on these issues and pull requests, read or not: a list of agents waiting for an
+ * answer quotes the question until it's answered, and reading a mention ends it as something ready
+ * (githost#666). A row by its key for each, at most MAX_ASKED.
+ */
+function asked(
+  sql: Ctx.Context["sql"],
+  on: readonly Inbox.AskedOn[],
+  scope: Inbox.Scope | null,
+): Inbox.AskedAnswer {
+  return {
+    asked: on.flatMap((o) => {
+      const row = SlotsSql.selectAsked(
+        sql,
+        `${String(o.repoId)}|${o.type}|${String(o.number)}`,
+        o.repoId,
+        scope,
+      );
+      const mentions = row === undefined ? [] : mentionsIn(row, "all");
+      return mentions.length === 0 ? [] : [{ ...o, mentions }];
+    }),
+  };
 }
 
 /**
@@ -110,7 +131,6 @@ function ready(
         subject: r.subject,
         reason: r.reason,
         mentions: [],
-        heard: [],
         ...(q.times ? { at: r.at } : {}),
       })),
       more: notices.length > shown.length,
@@ -149,15 +169,13 @@ function ready(
       for (const r of shown) {
         const subject = subjectOf(parseText(r.subject));
         if (subject === undefined) continue;
-        const { unread, read } = mentionsIn(r);
         asks.push({
           kind,
           key: r.key,
           repo: repoOf(r.repo),
           subject,
           reason: r.reason,
-          mentions: unread,
-          heard: read,
+          mentions: mentionsIn(r, "unread"),
           ...(q.times ? { at: r.at } : {}),
         });
       }
@@ -190,4 +208,4 @@ function ready(
   };
 }
 
-export { MAX_READY, ready };
+export { MAX_READY, asked, ready };
