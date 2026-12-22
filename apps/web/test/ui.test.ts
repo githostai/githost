@@ -9176,10 +9176,10 @@ void describe("server rendering", () => {
       list,
       /name="letGo" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
     );
-    // Where she stopped agents too, it's letting them work there that sets them going, and Start is a plain one.
+    // Where she stopped agents too, one press lets them work there and starts it, and says it starts.
     assert.match(
       list,
-      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
+      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Start, and let 2 agents go on\s*</,
     );
     assert.match(list, /2 agents wait, since you stopped agents here\./);
     // Its settings say who waits too, so they have the same press.
