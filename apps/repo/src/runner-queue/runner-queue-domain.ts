@@ -711,6 +711,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
           ];
           return { first, moved };
         });
+        // Only the first time: an end told again must not close the next container's wait.
+        if (first) LinkOps.hangUp(context);
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           let again = false;

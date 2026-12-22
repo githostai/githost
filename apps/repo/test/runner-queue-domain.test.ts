@@ -4569,6 +4569,42 @@ describe("a person's own codespace", () => {
     ws.close();
   });
 
+  it("a container's end closes the wait its githostd left, so the next job goes to the next container", async () => {
+    await fresh(CS);
+    await ready();
+    const wait = async (): Promise<{ heard: string[]; codes: number[] }> => {
+      const res = await call(CS, "GET", "/channel", seal, undefined, {
+        Upgrade: "websocket",
+      });
+      const ws = res.webSocket;
+      if (ws === null) throw new Error("no socket");
+      const heard: string[] = [];
+      const codes: number[] = [];
+      ws.addEventListener("message", (m) => heard.push(String(m.data)));
+      ws.addEventListener("close", (e) => codes.push(e.code));
+      ws.accept();
+      return { heard, codes };
+    };
+    const start = Date.now() - 120_000;
+    const ended = {
+      cut: "exit 137",
+      failed: true,
+      ran: { start, from: start, to: start + 90_000 },
+    };
+    const dead = await wait();
+    await ok(CS, "POST", "/ended", seal, ended);
+    await scheduler.wait(50);
+    expect(dead.codes).toEqual([4004]);
+    // The next container's, which an end told again leaves open.
+    const next = await wait();
+    await ok(CS, "POST", "/ended", seal, ended);
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    await scheduler.wait(50);
+    expect(dead.heard).toEqual([]);
+    expect(next.codes).toEqual([]);
+    expect(next.heard.length).toBeGreaterThan(0);
+  });
+
   it("hands a start asked for after a machine came up to end something, once the limits let it", async () => {
     const f = await fresh(CS);
     await ready();
