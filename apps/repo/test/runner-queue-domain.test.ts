@@ -9053,7 +9053,7 @@ describe("what agents' folders hold on a person's computer", () => {
     folders: [
       {
         agent: "mona/scout",
-        path: "/home/mona/scout",
+        path: "/work/mona/scout",
         bytes: 4096,
         last_used_at: 5,
         looked_at: 7,
@@ -9074,7 +9074,8 @@ describe("what agents' folders hold on a person's computer", () => {
     readonly folders: unknown;
     readonly text: string;
   }> {
-    const view = Object(await ok(RN1, "GET", "/", caller));
+    const view = await ok(RN1, "GET", "/", caller);
+    if (typeof view !== "object" || view === null) throw new Error("no view");
     return {
       has: "agentFolders" in view,
       folders: Reflect.get(view, "agentFolders"),
