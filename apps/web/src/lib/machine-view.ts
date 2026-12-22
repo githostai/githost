@@ -212,9 +212,20 @@ export interface MachinePort {
   readonly address: string | null;
 }
 
+/** An app that stopped as its agent last did: the page says so, and offers to ask for it again. */
+export interface StoppedApp {
+  readonly port: number;
+  readonly program: string;
+  /** Its agent's Claude Code died, where otherwise the agent went to sleep. */
+  readonly crashed: boolean;
+  /** Whose it was, `owner/name`. */
+  readonly agent: string;
+}
+
 /** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
+  readonly stopped: readonly StoppedApp[];
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;
@@ -318,6 +329,18 @@ export function machineUrl(
           ...(whose.as === undefined ? {} : { as: whose.as }),
         };
   return `/-/machine/${op}?${new URLSearchParams({ ...at, ...query }).toString()}`;
+}
+
+/** The computer an answer came from (`x-computer-id`, `x-computer-name`); undefined from a machine of githost's. */
+export function answeredBy(headers: Headers): Computer | undefined {
+  const id = headers.get("x-computer-id") ?? "";
+  if (id === "") return undefined;
+  try {
+    const name = decodeURIComponent(headers.get("x-computer-name") ?? "");
+    return { id, name: name === "" ? "your computer" : name };
+  } catch {
+    return { id, name: "your computer" };
+  }
 }
 
 /**
