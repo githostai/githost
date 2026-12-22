@@ -244,6 +244,9 @@ export const whoseKey = (whose: Whose): string =>
   whose.agent ??
   `codespace:${whose.codespace}${whose.as === undefined ? "" : `:${whose.as}`}`;
 
+/** The title a terminal has while githost-runner runs in it (githostd's standing_by.rs). */
+export const RUNNER_TITLE = "githost-runner";
+
 /** An agent at work in a person's own codespace, as its page shows it. */
 export interface AgentThere {
   readonly session: string;
@@ -251,6 +254,10 @@ export interface AgentThere {
   readonly name: string;
   /** Its session's, not whether it's in the middle of something, which its place says. */
   readonly state: "starting" | "awake" | "asleep" | "stopping";
+  /** What it was in the middle of waits, since its codespace's person stopped it. */
+  readonly held: boolean;
+  /** What its start waits for its person to do in the codespace: sign in to Claude, or run githost-runner. */
+  readonly needs: "sign-in" | "runner" | null;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }
@@ -267,6 +274,9 @@ export function machineUrl(
   whose: Whose,
   op:
     | "agents"
+    | "go-on"
+    | "end"
+    | "tell"
     | "ls"
     | "file"
     | "draft"
@@ -320,6 +330,20 @@ export function joinPath(dir: string, name: string): string {
   return dir === "" ? name : `${dir}/${name}`;
 }
 
+/**
+ * Whether a changed file is somebody's work, rather than what a program keeps for itself: one in a folder such as
+ * `.cache`, outside every clone. In a clone, `.github` and its like are work.
+ */
+export const isWork = (
+  path: string,
+  clones: readonly { readonly path: string }[],
+): boolean =>
+  clones.some((c) => c.path === "" || path.startsWith(`${c.path}/`)) ||
+  !path
+    .split("/")
+    .slice(0, -1)
+    .some((dir) => dir.startsWith("."));
+
 /** The folder a path is in (`""` for the agent's folder), and its last part. */
 export function splitPath(path: string): {
   readonly dir: string;
@@ -349,9 +373,12 @@ export function lookOf(path: string): FileLook {
   return "text";
 }
 
+/** How long after its last write a log still reads as being written. */
+export const LIVE_FOR_MS = 30_000;
+
 /** Whether a log changed so recently that it's still being written: within the last 30 seconds. */
 export function live(mtime: number, now: number): boolean {
-  return now - mtime < 30_000;
+  return now - mtime < LIVE_FOR_MS;
 }
 
 /** A tail's first read: the last 64 KiB of a log, so a 2 GB log opens as fast as a short one. */

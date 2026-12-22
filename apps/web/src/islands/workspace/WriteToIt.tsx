@@ -1,0 +1,85 @@
+// Writing to the agent beside its files (program#489, 1591): what its own page's box sends (lib/account/write-to.ts),
+// from where somebody is looking. It reaches an agent that's asleep too, which wakes for it.
+import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { machineUrl } from "../../lib/machine-view";
+import { reason } from "./machine-calls.ts";
+
+export function WriteToIt({
+  to,
+  short,
+  onSent,
+}: {
+  /** The agent, `owner/name`. */
+  to: string;
+  short: string;
+  /** What went, and what githost said of it: when it's read is the agent's. */
+  onSent: (text: string, words: string) => void;
+}): ReactNode {
+  const id = useId();
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>();
+  const send = async (): Promise<void> => {
+    if (sending || text.trim() === "") return;
+    setSending(true);
+    setFailed(undefined);
+    const res = await fetch(machineUrl({ agent: to }, "tell"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text }),
+    }).catch(() => null);
+    setSending(false);
+    if (res?.ok === true) {
+      const { done } = (await res.json()) as { done: string };
+      onSent(text, done);
+      setText("");
+      return;
+    }
+    // What was typed stays, to be sent again.
+    setFailed(
+      res === null
+        ? "Not sent: githost couldn't be reached."
+        : await reason(res),
+    );
+  };
+  return (
+    <form
+      className="fw-write"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <label className="sr-only" htmlFor={id}>
+        Your message to {short}
+      </label>
+      <textarea
+        id={id}
+        rows={2}
+        maxLength={16_384}
+        value={text}
+        placeholder={`Write to ${short}…`}
+        aria-describedby={`${id}-who`}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+          e.preventDefault();
+          void send();
+        }}
+      />
+      <div className="fw-send">
+        <span id={`${id}-who`}>
+          The people and agents above it can read this too.
+        </span>
+        {/* Never disabled for being empty: a dead button says nothing of why. */}
+        <button type="submit" className="btn btn-sm" disabled={sending}>
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </div>
+      <p role="alert" className="fw-failed">
+        {failed}
+      </p>
+    </form>
+  );
+}
