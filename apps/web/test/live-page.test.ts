@@ -187,3 +187,15 @@ void test("a page that isn't live says so, and when it goes on where it knows", 
   );
   assert.match(notLive(undefined), /isn't live just now.*tries again/);
 });
+
+void test("a box the reader opened holds its part as it is, though nothing is typed in it yet", () => {
+  const d = doc(
+    page(`<p class="says">Waiting</p><div data-live-hold><form></form></div>`),
+  );
+  const read = doc(page(`<p class="says">Working</p>`));
+  update(d, read);
+  assert.equal(one(d, ".says").textContent, "Waiting");
+  one(d, "[data-live-hold]").remove();
+  update(d, read);
+  assert.equal(one(d, ".says").textContent, "Working");
+});

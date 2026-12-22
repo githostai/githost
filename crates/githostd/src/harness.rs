@@ -104,17 +104,18 @@ impl Row {
     }
 
     /// Whether the session, its transcript quiet for `quiet` seconds, may be put to sleep after
-    /// `after` of them. Never in a turn: even on a long tool call the harness says `busy` or
-    /// `working`.
+    /// `after` of them. Never in a turn (`in_turn`): even on a long tool call the harness says `busy`
+    /// or `working`. It also says `busy` after a turn, for as long as a command runs in the background.
     ///
     /// `status` is the harness's own fact. `state` is a model's reading of the last thing the
     /// session said, and `working` there can mean it's waiting on something it started (a build, a
     /// timer), which sleep would end, or that the reading failed. So that holds sleep off for
     /// `WAITING_SECS` and no longer: a session nobody can wake from outside would keep its
     /// container, and its cost, for good. An open question holds it off for `asked`.
-    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64) -> bool {
+    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64, in_turn: bool) -> bool {
         match (self.status.as_deref(), self.state.as_deref()) {
-            (Some("busy"), _) => false,
+            _ if in_turn => false,
+            (Some("busy"), _) => quiet >= after.max(WAITING_SECS),
             (Some("waiting"), _) => quiet >= after.max(asked),
             (Some("idle"), Some("working")) => quiet >= after.max(WAITING_SECS),
             (_, Some("working")) => false,
@@ -125,6 +126,11 @@ impl Row {
 
 /// How long a session that isn't in a turn, but is read as still waiting on something, is left up.
 pub const WAITING_SECS: i64 = 30 * 60;
+
+/// How long a command left running in the background holds sleep off where nothing it runs is listening: a build or
+/// a test run, whose end wakes the agent that waits for it. Sleep would end the command, and nobody would wake the
+/// agent. Not for good: one that never ends would keep its machine up, and its cost.
+pub const COMMAND_SECS: i64 = 2 * 60 * 60;
 
 /// How long an open question is left for its person on their own computer. Nobody pays for the time there, and
 /// an answer from a phone that evening still counts.
@@ -1207,20 +1213,23 @@ mod tests {
 
     #[test]
     fn sleeps_when_quiet_and_never_in_a_turn() {
-        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0));
-        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0));
-        assert!(row(None, Some("done")).may_sleep(120, 120, 0));
-        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0));
-        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0));
-        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0));
+        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0, false));
+        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0, false));
+        assert!(row(None, Some("done")).may_sleep(120, 120, 0, false));
+        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0, true));
+        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0, true));
+        // Out of one, with a command left running.
+        assert!(!row(Some("busy"), Some("done")).may_sleep(WAITING_SECS - 1, 120, 0, false));
+        assert!(row(Some("busy"), Some("done")).may_sleep(WAITING_SECS, 120, 0, false));
+        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0, false));
         // Out of a turn, but read as still working: left for a while, not for good.
-        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120, 0));
-        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0));
+        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120, 0, false));
+        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0, false));
         // With a question open: as long as it's left for its person, or the idle time where that's longer.
         let asks = row(Some("waiting"), Some("blocked"));
-        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS));
-        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS));
-        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS));
+        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS, false));
+        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS, false));
+        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS, false));
     }
 
     #[test]

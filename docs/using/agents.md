@@ -208,6 +208,8 @@ keys work again too; to take one away first, start that agent alone. One that so
 itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
 from its own page.
 
+### Read its conversation
+
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
@@ -675,6 +677,9 @@ owners' computers go on. Restoring their account brings none back: they add them
   place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
   those waiting for you come first, under **Waiting for you**.
+- **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
+  stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
+  its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are

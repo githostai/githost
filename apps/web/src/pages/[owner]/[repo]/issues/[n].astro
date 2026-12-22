@@ -2,6 +2,7 @@
 // One issue: its description and conversation (comments and events in time order), reactions,
 // and the sidebar (assignees, labels, milestone). Every control shows only to someone who may use
 // it; where one is withheld, a line says why. A pull request's number redirects to its page.
+import Opened from "../../../../components/collab/Opened.astro";
 import { blockFrom } from "../../../../lib/account/block-links";
 import { deletableIn } from "../../../../lib/repo/deletable-images";
 import { deletedSaid } from "../../../../lib/comment-images";
@@ -65,6 +66,8 @@ const { me } = Astro.locals;
 const here = issuePath(name, n);
 const num = /^\d{1,9}$/.test(n) ? Number(n) : 0;
 if (num === 0) return Astro.rewrite("/404");
+/** Before the page's first read, so what comes after it stays unread (Opened). */
+const readAt = Date.now();
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
@@ -249,6 +252,7 @@ const open = issue.state === "open";
 const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees, events, said: [...data.said.map((x) => ({ login: data.who(x.agentId).login, at: x.at })), ...comments.flatMap((c) => (c.created_at === null ? [] : [{ login: c.user.login, at: ms(c.created_at) }]))] }) : [];
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+  <Opened repoId={found.repoId} type="Issue" number={num} at={readAt} />
   <div class="stack-lg">
     <ItemHead class="issue-header" noun="issue" number={issue.number} title={issue.title} editing={editing ? { body: issue.body ?? "", here } : undefined} note={note}>
       <Fragment slot="meta">

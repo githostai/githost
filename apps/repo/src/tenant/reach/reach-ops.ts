@@ -3436,7 +3436,12 @@ async function ownersOf(
 }
 
 /** Whom an agent acts for here: the person whose role holds it, none for an organization's own that no person started. */
-type ActedFor = { readonly ownerId: number; readonly person?: number };
+type ActedFor = {
+  readonly ownerId: number;
+  readonly person?: number;
+  /** Neither this Tenant nor the directory says what its owner is: `person` is that owner, who may be an organization. */
+  readonly guessed?: true;
+};
 
 /**
  * Whom agents act for whose chain this Tenant doesn't keep, since they came by an invitation or an administrator's
@@ -3471,7 +3476,9 @@ async function actedForHere(
       if (ownerId !== null)
         held.set(
           id,
-          kind === undefined ? { ownerId, person: ownerId } : { ownerId },
+          kind === undefined
+            ? { ownerId, person: ownerId, guessed: true }
+            : { ownerId },
         );
       asked.push(id);
     }
@@ -3487,6 +3494,28 @@ async function actedForHere(
         : { ownerId: f.ownerId, ...(person === undefined ? {} : { person }) };
     if (acted !== undefined) out.set(id, acted);
   }
+  return out;
+}
+
+/**
+ * The person each of `agents` acts for here, whose role holds it. Left out: one no person started, and one whose
+ * person is only guessed, since holding it to an organization would say it has no role. At most one call.
+ */
+async function personsOf(
+  context: Tenant.Context,
+  agents: readonly number[],
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  for (const id of agents) {
+    const person = topOf(context.sql, id);
+    if (person !== undefined) out.set(id, person);
+  }
+  const others = await actedForHere(
+    context,
+    agents.filter((id) => !out.has(id)),
+  );
+  for (const [id, { person, guessed }] of others)
+    if (person !== undefined && guessed === undefined) out.set(id, person);
   return out;
 }
 
@@ -4324,6 +4353,7 @@ export {
   nameOwner,
   people,
   peopleByRole,
+  personsOf,
   users,
   putAccess,
   putBase,

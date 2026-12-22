@@ -686,6 +686,15 @@ interface SessionListHeld {
   readonly since: number;
 }
 
+/** What holds a start, as its machine's `starting` answer says it to whoever opened the page. */
+interface SessionMachineHeld extends Pick<
+  SessionListHeld,
+  "on" | "reason" | "machine"
+> {
+  /** It waits on them: their codespace, or their computer. */
+  readonly mine: boolean;
+}
+
 /** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
 interface SessionLost {
   /** The computer, by name. */
@@ -858,6 +867,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** What took is the agent's live window: its session's own, so a session asleep there runs again. */
+  readonly window?: true | undefined;
   /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
   readonly gaveUp?: true | undefined;
 }
@@ -1971,6 +1982,7 @@ export type {
   SessionRest as Rest,
   SessionRestOn as RestOn,
   SessionListHeld as ListHeld,
+  SessionMachineHeld as MachineHeld,
   SessionMachineAsk as MachineAsk,
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,
