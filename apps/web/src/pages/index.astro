@@ -399,8 +399,9 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }
   .hm-rest { color: var(--fg-subtle); }
-  .hm-waits { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .16em; text-decoration-color: var(--border-control); }
-  .hm-waits:hover { text-decoration-color: currentColor; }
+  /* A link in a heading has no underline (base.css); this one is the one thing here only the reader can do, so it shows. */
+  .hm-head .hm-answer .hm-waits { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .16em; text-decoration-color: var(--border-control); }
+  .hm-head .hm-answer .hm-waits:hover { text-decoration-color: currentColor; }
   /* Always there, so what became ready since can be put in it; it takes no room of its own. */
   .hm-live { display: contents; }
   .hm-cols, .hm-col { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }

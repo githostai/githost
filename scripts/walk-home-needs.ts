@@ -153,7 +153,12 @@ export default async function walk(w: Walk): Promise<void> {
   const count = Number(
     /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
   );
-  await page.getByRole("link", { name: /are waiting for you/ }).click();
+  const link = page.getByRole("link", { name: /are waiting for you/ });
+  const line = await link.evaluate(
+    "(a) => getComputedStyle(a).textDecorationLine",
+  );
+  check("it looks like something to press", line === "underline", line);
+  await link.click();
   await page.waitForTimeout(800);
   const rows = await page
     .locator('section[aria-labelledby="day-asking"] .said-row')
