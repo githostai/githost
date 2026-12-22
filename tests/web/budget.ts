@@ -494,25 +494,21 @@ export function pageRoutes(pagesDir: string) {
     );
     return {
       file,
-      // A rest parameter with segments after it (`projects/[...path]/board`): Astro tries its empty
-      // form in the route's own turn (`/projects/board` is that page, not `projects/[...path]`'s).
-      mid:
-        segs.findIndex((x) => x.startsWith("[...")) !== -1 &&
-        !(segs.at(-1) ?? "").startsWith("[..."),
-      re: new RegExp(`^${parts("/.+")}/?$`),
-      // A rest parameter matches nothing too, as Astro's does (`tree/[...path]` serves
-      // `/tree`), but only where no other route matches the path.
-      empty: new RegExp(`^${parts("")}/?$`),
+      // A rest parameter matches nothing too (`tree/[...path]` serves `/tree`), in the route's own turn.
+      re: new RegExp(`^${parts("(?:/.+)?")}/?$`),
       rank,
     };
   });
-  // Astro's priority: more segments first, then static before dynamic segment by segment.
+  // Astro's priority: static before dynamic segment by segment, then more segments first, unless what's more is a
+  // rest parameter (`settings/keys` before `settings/keys/[...path]`).
   routes.sort((a, b) => {
     for (const [i, ra] of a.rank.entries()) {
       const rb = b.rank[i];
       if (rb === undefined) break;
       if (ra !== rb) return ra - rb;
     }
+    if (a.rank[b.rank.length] === 2) return 1;
+    if (b.rank[a.rank.length] === 2) return -1;
     return b.rank.length - a.rank.length;
   });
   const match = (path: string): string | null => {
@@ -522,11 +518,7 @@ export function pageRoutes(pagesDir: string) {
     // /docs is the docs home, a static asset prerendered from docs/[...slug] with an empty rest,
     // answered before any route ([org] would otherwise match it here).
     if (p === "/docs") return "docs/[...slug].astro";
-    return (
-      routes.find((r) => r.re.test(p) || (r.mid && r.empty.test(p)))?.file ??
-      routes.find((r) => r.empty.test(p))?.file ??
-      null
-    );
+    return routes.find((r) => r.re.test(p))?.file ?? null;
   };
   return { files, match };
 }
