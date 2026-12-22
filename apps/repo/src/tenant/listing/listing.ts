@@ -249,7 +249,7 @@ interface ListingAsks {
   readonly repoId: number | null;
   /**
    * `issue/12` or `pull/7` in that repository; null for a message. For a start held on its person (on
-   * "codespace" or "computer"), its reason: sandbox, runner, sign-in or offline.
+   * "codespace" or "computer"), its reason: sandbox, runner, sign-in, offline or stopped.
    */
   readonly thing: string | null;
   /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */

@@ -781,6 +781,43 @@ describe("starting and stopping", () => {
     expect(await lastPut(c.id)).toMatchObject({ start: true });
   });
 
+  it("only comes up when started, unless that lets what its Stop held go on, and says whom that holds (program#474)", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const names = [c.name];
+    await send("POST", "/codespaces/start", { names });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({ start: true });
+    expect(await lastPut(c.id)).not.toHaveProperty("letGo");
+    for (const [first, then] of [
+      [true, false],
+      [false, true],
+    ]) {
+      await send("POST", "/codespaces/start", { names, letGo: first });
+      await send("POST", "/codespaces/start", { names, letGo: then });
+      await settle();
+      expect(await lastPut(c.id)).toMatchObject({ start: true, letGo: true });
+    }
+    const says = (count: number, names: string[], at: number): Promise<void> =>
+      moveOne(env, {
+        kind: "runner/codespace-held",
+        ownerId: ACCOUNTS.person,
+        runner: c.id,
+        held: { count, names },
+        at,
+      });
+    await says(1, ["ann/scout"], 20);
+    // An older word that comes later changes nothing.
+    await says(0, [], 10);
+    expect((await read(c.id))?.held).toEqual({
+      count: 1,
+      names: ["ann/scout"],
+    });
+    await says(0, [], 30);
+    expect((await read(c.id))?.held).toBeNull();
+  });
+
   it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {
     await world();
     const c = await makeOne();

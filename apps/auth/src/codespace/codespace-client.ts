@@ -1,5 +1,8 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
-import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
+import type {
+  RunnerCodespaceHeldMessage,
+  RunnerCodespaceMessage,
+} from "@githost/lib/inbound";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
@@ -244,19 +247,39 @@ async function actOnCodespaces(
   return response.json<readonly Codespace.Acted[]>();
 }
 
-/** `POST /codespaces/standing`: whether the person's agents may work in each. */
+/**
+ * `POST /codespaces/start`, letting what its person's Stop held in each go on. `act`'s "start" only brings them
+ * up, so a page that opens one starts no agent.
+ */
+async function letCodespacesGo(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start",
+    { json: { names, letGo: true } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
+/** `POST /codespaces/standing`: whether the person's agents may work in each. `letGo`: what their Stop held goes on too. */
 async function standCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   names: readonly string[],
   on: boolean,
+  letGo = false,
 ): Promise<readonly Codespace.Acted[]> {
   const response = await Client.callAccount(
     access,
     person,
     "POST",
     "/codespaces/standing",
-    { json: { names, on } },
+    { json: { names, on, letGo } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }
@@ -265,7 +288,7 @@ async function standCodespaces(
 async function toldOfCodespace(
   access: Client.AccountAccess,
   person: Account.Ref,
-  message: RunnerCodespaceMessage,
+  message: RunnerCodespaceMessage | RunnerCodespaceHeldMessage,
 ): Promise<void> {
   await Client.callAccount(access, person, "POST", "/codespaces/told", {
     json: message,
@@ -435,6 +458,7 @@ export {
   startSecretsOf as startSecrets,
   giveOrgSecrets,
   relay,
+  letCodespacesGo as letGo,
   standCodespaces as stand,
   toldOfCodespace as told,
   tunnel,
