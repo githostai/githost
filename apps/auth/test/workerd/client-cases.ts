@@ -960,6 +960,14 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     call: (sent) =>
       CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
   },
+  keyGiven: {
+    f: SessionF.keyGiven,
+    call: (sent) => CALLS["POST /session/key-given"](SessionF.keyGiven, sent),
+  },
+  runnerKey: {
+    f: SessionF.runnerKey,
+    call: (sent) => CALLS["POST /session/runner-key"](SessionF.runnerKey, sent),
+  },
   repoStands: {
     f: SessionF.repoStands,
     call: (sent) =>
@@ -988,6 +996,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   assign: {
     f: SessionF.assign,
     call: (sent) => CALLS["POST /session/assign"](SessionF.assign, sent),
+  },
+  first: {
+    f: SessionF.first,
+    call: (sent) => CALLS["POST /session/first"](SessionF.first, sent),
   },
   listed: {
     f: SessionF.listed,

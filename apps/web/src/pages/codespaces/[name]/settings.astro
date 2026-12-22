@@ -80,8 +80,6 @@ if (Astro.request.method === "POST") {
             return back({ folder: agent, was: String(looked) });
           case "no-folder":
             return back({ done: `${whose} was already gone.`, gone: agent, looked: String(looked) });
-          case "not-retired":
-            return back({ failed: `${c.displayName} hasn't heard yet that ${shortAgent(agent)} is retired, so its folder is still there. Try again in a moment.` });
           case "busy":
             return back({ failed: `${shortAgent(agent)} is still being stopped there, so its folder is still there. Try again in a moment.` });
           case "failed":
@@ -110,7 +108,7 @@ const gone = q.get("gone");
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
     <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
-    <LetGo slot="actions" c={c} />
+    {(limit === undefined || (limit.kind === "minutes" && c.state === "Available")) && <LetGo slot="actions" c={c} />}
     {c.accessEnded === null && <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>}
   </PageHeader>
   <div class="stack cst">
@@ -160,7 +158,7 @@ const gone = q.get("gone");
       </form>
     </section>
     )}
-    {c.accessEnded === null && !asking && due === null && <RetiredFolders c={c} here={here} asking={looking ? "" : folder} gone={gone === null ? null : { agent: gone, looked: Number(q.get("looked") ?? "0") }} again={was > 0} />}
+    {c.accessEnded === null && !asking && due === null && <RetiredFolders c={c} here={here} asking={looking ? "" : folder} gone={gone === null ? null : { agent: gone, looked: Number(q.get("looked") ?? "0") }} again={was > 0} limited={limit !== undefined} />}
     {!asking && (
       <section class="set-sec" aria-labelledby="cst-del-h">
         <h2 id="cst-del-h">Delete this codespace</h2>

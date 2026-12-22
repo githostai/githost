@@ -1359,6 +1359,7 @@ const readyAsk = (
   by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
   read: kind === "review",
+  asks: kind === "review",
 });
 
 /**
@@ -2117,6 +2118,8 @@ function collabHandler(
         commitOid: "e".repeat(40),
         originalCommitOid: "e".repeat(40),
         originalLine: 1,
+        subject: "line",
+        outdated: false,
         originalStartLine: null,
         diffHunk: "",
         inReplyTo: null,

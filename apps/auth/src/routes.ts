@@ -2192,6 +2192,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/first",
+    accepts: [service(["auth"], "message-start")],
+    // Whether the organization's people may (1), the writer's limits (1), the budget above it (≤ 7), the owner's
+    // runner pick (1) and the runner's queue (1); or, refused, the writer told (1).
+    subrequests: 12,
+    rows: { read: 180, written: 50 },
+    summary:
+      "Someone wrote to this agent, which has never called its Inbox (githost-mod-start's message-start, githost#813): started as the writer, if nothing shows it has ever been at work here or anywhere else, they could start it by hand and it isn't suspended or out of budget; else left as it is, and a writer who could have started it is told why it wasn't. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/moved",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 3,
@@ -2220,6 +2232,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 30, written: 4 },
     summary:
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/key-given",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Its machine's queue (1), or the agent told (1), or both.
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent was given a saved key (githost-session-moved's key/given, githost#757): where its session's machine is running, a job sets it there (1), and how that went comes back (POST /session/runner-key). Where it isn't, its next start sets it, and an agent that asked is told, which wakes it (1); one on a computer, where no saved key is set, is told so. 204 either way.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/runner-key",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What became of a key given to the agent while its machine ran (githost-session-moved's runner/key): the agent is told it's set, or why not (1). One that asked for it is woken by it.",
   },
   {
     aspect: "repo-stands",

@@ -386,6 +386,28 @@ async function claudeSaved(
   });
 }
 
+/** `POST /session/key-given`: the agent was given a saved key (auth `runner-queue/moved`). */
+async function keyGiven(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.KeyGivenMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/key-given", {
+    json: body,
+  });
+}
+
+/** `POST /session/runner-key`: what became of one in its running machine (auth `runner-queue/moved`). */
+async function runnerKey(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerKeyMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/runner-key", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -427,6 +449,22 @@ async function startByAssign(
     ref,
     "POST",
     "/session/assign",
+    { json: body },
+  );
+  return response.json<Session.ModStart>();
+}
+
+/** `POST /session/first`: a message's start of an agent that has never been at work (auth `message-start`). */
+async function startByMessage(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.MessageStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/first",
     { json: body },
   );
   return response.json<Session.ModStart>();
@@ -1003,9 +1041,12 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   runnerBack,
   sessionMoved,
   startByAssign,
+  startByMessage,
   startByMod,
   wakeCheck,
   covered,

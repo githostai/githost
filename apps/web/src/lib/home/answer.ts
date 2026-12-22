@@ -309,7 +309,14 @@ export function answerOf(i: {
   readonly anyAgents: boolean;
   /** Those that wait for the viewer's word, by name, and whether the viewer has others (githost#388). */
   readonly waiting?:
-    | { readonly names: readonly string[]; readonly others: boolean }
+    | {
+        readonly names: readonly string[];
+        /** They're all the viewer's own; else some are other people's, who asked the viewer. */
+        readonly yours: boolean;
+        readonly others: boolean;
+        /** Everything asked of the viewer was read: without it, one that waits may be missing. */
+        readonly whole: boolean;
+      }
     | undefined;
 }): Answer {
   const { stops, spend, troubles, anyAgents } = i;
@@ -319,7 +326,7 @@ export function answerOf(i: {
       ? ""
       : names.length === 1
         ? `${names[0] ?? ""} is waiting for you.`
-        : `${String(names.length)} of your agents are waiting for you.`;
+        : `${String(names.length)} ${i.waiting?.yours === true ? "of your agents" : "agents"} are waiting for you.`;
   const failing = i.failing ?? [];
   const usual = spend === null ? null : usualOf(spend);
   const costly = usual?.high === true ? timesWords(usual.times) : null;
@@ -364,15 +371,25 @@ export function answerOf(i: {
       bad: true,
     };
   }
+  // Owners past the last Home reads are named under this line, so it speaks only for the agents it read.
+  // So it does where not everything asked of the viewer was read.
+  const past =
+    stops.left_out.some((l) => l.reason === "past-the-last") ||
+    i.waiting?.whole === false;
+  const others = past
+    ? "None of the others counted here is stuck."
+    : "None of the others is stuck.";
   // One that waits for the viewer can't go on, so it's never said that none is stuck.
   const fine =
     waits !== ""
       ? waits
       : gap !== ""
-        ? "None of the others is stuck."
-        : anyAgents
-          ? "None of your agents is stuck."
-          : "No agents at work yet.";
+        ? others
+        : past
+          ? "None of the agents counted here is stuck."
+          : anyAgents
+            ? "None of your agents is stuck."
+            : "No agents at work yet.";
   if (costly !== null)
     return {
       lead: `Spend is ${costly}.`,
@@ -383,9 +400,7 @@ export function answerOf(i: {
   return {
     lead: fine,
     rest: [
-      waits !== "" && i.waiting?.others === true
-        ? "None of the others is stuck."
-        : "",
+      waits !== "" && i.waiting?.others === true ? others : "",
       anyAgents && usual !== null ? "Spend is within the usual." : "",
     ]
       .filter((x) => x !== "")

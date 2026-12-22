@@ -41,10 +41,7 @@ const { about, said, older } = read;
 // An agent has no messages with itself.
 if (about.agent.id === viewer) return Astro.redirect(agentPath(name), 303);
 // Its owner's computers aren't read here: an agent asleep on one that's off reads as its page says it once opened there.
-const base = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() }, []);
-// Never started, and it has read and answered nothing here: what's sent waits for a start, as its own page says.
-const unbegun = about.neverRan && before === null && older === null && !base.revoked && !base.retired && said.every((m) => m.mine && m.heard === null);
-const head = unbegun ? { ...base, state: { ...base.state, unbegun: true as const } } : base;
+const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() }, []);
 const { login, short } = head;
 const note = flash(Astro.url);
 ---
@@ -69,7 +66,7 @@ const note = flash(Astro.url);
               {m.mine && (
                 <p class:list={["ex-heard", { "is-not": m.heard === null }]}>
                   {m.heard === null
-                    ? <><span class="ex-dot" aria-hidden="true"></span>{unbegun ? notHeard(head.state) : "Not read yet"}</>
+                    ? <><span class="ex-dot" aria-hidden="true"></span>{head.state.unbegun === true ? notHeard(head.state) : "Not read yet"}</>
                     : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionAtPath(login, m.heard.session, m.heard.at, "message")}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}

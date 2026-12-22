@@ -1,7 +1,7 @@
 ---
 title: "See how your program stands"
 date: "2026-12-22"
-order: 2
+order: 5
 added: "2026-12-22T12:55:50Z"
 docs:
   label: "Come back to it"
