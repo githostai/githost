@@ -37,6 +37,24 @@ export function tides(userId: string, port: Port): Tide[] {
 }
 `;
 
+const PROSE_OLD = `# Tides
+
+The harbor reads its tide tables once a day, early in the morning, and tells every boat that asked when it's safe to leave.
+A boat that didn't ask hears nothing, so ask before you sail and check the board by the gate.
+
+- Boats are moored in order: ferries, tugs, sailboats and then whoever comes last to the quay
+- The gate closes at nine
+`;
+const PROSE_NEW = `# Tides
+
+The harbor reads its tide tables twice a day, at dawn and at noon, and tells every boat in port when it's safe to leave.
+A boat that's away hears nothing, so ask before you
+sail and check the board by the gate.
+
+- Boats are moored in order: ferries, tugs, sailboats, and then whoever comes last to the quay
+- The gate closes at ten
+`;
+
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(45_000);
@@ -55,12 +73,13 @@ export default async function walk(w: Walk): Promise<void> {
     return JSON.parse(text) as T;
   };
   const write = (
+    path: string,
     branch: string,
     text: string,
     message: string,
     sha?: string,
   ): Promise<{ content: { sha: string }; commit: { sha: string } }> =>
-    call("PUT", `/repos/${REPO}/contents/src/tides.ts`, {
+    call("PUT", `/repos/${REPO}/contents/${path}`, {
       message,
       branch,
       content: Buffer.from(text).toString("base64"),
@@ -75,11 +94,30 @@ export default async function walk(w: Walk): Promise<void> {
       ref: `refs/heads/${b}`,
       sha: main.object.sha,
     });
-  const before = await write("tides-before", OLD, "Add the tides");
+  const before = await write(
+    "src/tides.ts",
+    "tides-before",
+    OLD,
+    "Add the tides",
+  );
+  const prose = await write(
+    "docs/tides.md",
+    "tides-before",
+    PROSE_OLD,
+    "Say how the tides are read",
+  );
   await call("PATCH", `/repos/${REPO}/git/refs/heads/tides-after`, {
-    sha: before.commit.sha,
+    sha: prose.commit.sha,
   });
+  await write(
+    "docs/tides.md",
+    "tides-after",
+    PROSE_NEW,
+    "Read them twice a day",
+    prose.content.sha,
+  );
   const after = await write(
+    "src/tides.ts",
     "tides-after",
     NEW,
     "Read the harbor's tables",
@@ -127,7 +165,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${files}?diff=unified&w=0`);
   const said = await marks();
   check("an edited name is marked whole", said.includes("userName"), said);
-  await four("marks-unified", ".file");
+  check("a comma put in is marked alone", said.includes(","), said);
+  await four("marks-prose", '.file[id="f0"]');
+  await four("marks-unified", '.file[id="f1"]');
   const text = await page.evaluate<string>(
     `[...document.querySelectorAll("table.code tr.add > td:last-child")].map((c) => c.textContent).join("\\n")`,
   );
@@ -138,7 +178,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("marks-forced-colors");
   await page.emulateMedia({ forcedColors: "none" });
   await page.goto(`${files}?diff=split&w=0`);
-  await four("marks-split", ".file");
+  await four("marks-split", '.file[id="f1"]');
   await page.evaluate(
     `document.querySelector("tr.note").scrollIntoView({ block: "center", behavior: "instant" })`,
   );
@@ -153,7 +193,11 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(
     `${base}/${REPO}/compare?base=tides-before&head=tides-after&w=0&diff=unified`,
   );
-  check("a comparison marks the same", (await marks()).join() === said.join());
+  const compared = await marks();
+  check("a comparison marks the same", compared.join() === said.join(), {
+    compared,
+    said,
+  });
   await page.goto(`${base}/${REPO}/pull/${String(pull.number)}`);
   await page.locator(".thread-hunk").first().waitFor();
   check(
@@ -173,7 +217,11 @@ export default async function walk(w: Walk): Promise<void> {
   const first = await marks();
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(1_000);
-  check("a commit marks the same", first.join() === said.join(), first);
+  check(
+    "a commit marks its own file the same",
+    first.length > 0 && said.join().endsWith(first.join()),
+    first,
+  );
   check(
     "and still does once its colors are in",
     (await marks()).join() === first.join(),
