@@ -893,10 +893,11 @@ pub(crate) struct DiffHl {
 const HL_BUDGET: usize = 512 * 1024;
 
 impl DiffHl {
-    pub(crate) fn new(cfg: &Cfg) -> Self {
+    /// `o`'s `hlWait` (ms, at most HL_WAIT_MAX) is how long its response waits, HL_WAIT where it doesn't say.
+    pub(crate) fn new(cfg: &Cfg, o: &Value) -> Self {
         static LINE: std::sync::OnceLock<std::sync::Arc<HlLine>> = std::sync::OnceLock::new();
         let line = LINE.get_or_init(|| HlLine::new(std::thread::available_parallelism().map_or(1, |p| p.get()))).clone();
-        DiffHl::at(cfg.data.join("cache").join("hl-tokens"), HL_BUDGET, HL_WAIT, line)
+        DiffHl::at(cfg.data.join("cache").join("hl-tokens"), HL_BUDGET, hl_wait(o), line)
     }
 
     fn at(cache: PathBuf, budget: usize, wait: std::time::Duration, line: std::sync::Arc<HlLine>) -> Self {
@@ -1103,8 +1104,15 @@ impl HlLine {
 /// a busy engine's pages stayed plain.
 #[cfg(target_os = "linux")]
 const HL_NICE: i32 = 5;
-/// How long a response waits for its highlighting (`DiffHl::color`).
+/// How long a response waits for its highlighting (`DiffHl::color`) when its read doesn't say.
 const HL_WAIT: std::time::Duration = std::time::Duration::from_millis(1_000);
+/// The longest a read may ask it to wait.
+const HL_WAIT_MAX: std::time::Duration = std::time::Duration::from_millis(5_000);
+
+/// How long a read's response waits for its highlighting: its `hlWait`, in ms.
+fn hl_wait(o: &Value) -> std::time::Duration {
+    o.get("hlWait").and_then(Value::as_u64).map_or(HL_WAIT, |ms| std::time::Duration::from_millis(ms).min(HL_WAIT_MAX))
+}
 
 fn hl_ext(path: &str) -> String {
     path.rsplit('/').next().unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect()
@@ -1263,7 +1271,7 @@ pub(crate) fn commit(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
         None => None,
     };
     let mut v = api::commit_json(&c)?;
-    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| DiffHl::new(cfg));
+    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| DiffHl::new(cfg, o));
     let f = changed_files(g, parent, c.tree_id()?.detach(), None, Whitespace::of(o), hl.as_mut())?;
     // Over the files built (the budget's), `partial` when that isn't all of them.
     let (add, del) = (f["additions"].as_u64().unwrap_or(0), f["deletions"].as_u64().unwrap_or(0));
@@ -1431,7 +1439,7 @@ fn compare_capped(cfg: &Cfg, g: &gix::Repository, o: &Value, time: std::time::Du
         };
         // `hl` (default false): per-line highlighting tokens for the UI's diffs; `ignoreWhitespace`
         // (default false): lines that differ only in whitespace aren't changes (linediff.rs).
-        let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| DiffHl::new(cfg));
+        let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| DiffHl::new(cfg, o));
         let path = o.get("path").and_then(Value::as_str);
         let f = changed_files(g, from, hc.tree_id()?.detach(), path, Whitespace::of(o), hl.as_mut())?;
         v["files"] = f["files"].clone();
@@ -2699,6 +2707,12 @@ mod tests {
         assert_eq!(waiting(), [1, 4, 3]);
         line.join(vec![job(5, HL_WAITING - 30)]);
         assert_eq!(waiting(), [5, 1]);
+    }
+
+    #[test]
+    fn a_read_says_how_long_it_waits_for_its_highlighting() {
+        let ms = |o: Value| hl_wait(&o).as_millis();
+        assert_eq!([ms(json!({})), ms(json!({"hlWait": 0})), ms(json!({"hlWait": 3_000})), ms(json!({"hlWait": 60_000}))], [1_000, 0, 3_000, 5_000]);
     }
 
     /// What a view's budget leaves out is the next view's: the answer isn't kept without it.

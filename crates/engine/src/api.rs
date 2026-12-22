@@ -666,7 +666,7 @@ pub(crate) fn diff_with(cfg: &Cfg, g: &gix::Repository, o: &Value, merge_base: &
         Some(c) => Some(g.find_commit(c)?.tree_id()?.detach()),
         None => None,
     };
-    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| super::code::DiffHl::new(cfg));
+    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| super::code::DiffHl::new(cfg, o));
     // `perPage` (≤ 100; 0: no files) and `page` (from 1): only that page's files are built.
     // Absent, perPage is MAX_DIFF_PAGE: no call builds more than that many patches.
     let per_page = o.get("perPage").and_then(Value::as_u64).unwrap_or(MAX_DIFF_PAGE).min(MAX_DIFF_PAGE) as usize;
