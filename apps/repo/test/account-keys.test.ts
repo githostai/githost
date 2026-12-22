@@ -198,6 +198,35 @@ describe("a person's key", () => {
     expect((await held(OWNER, other)).keys).toEqual([]);
   });
 
+  it("is found by its name too, in any case, and changed by it as it stands now", async () => {
+    const agent = await makeAgent(await makeRepo());
+    const name = "BY_NAME_" + String(saved++);
+    const { body: key } = await save(OWNER, { name });
+    const path = "/" + name.toLowerCase();
+    const seen = await ok(at<AccountKeys.View>(OWNER, "GET", path));
+    expect(seen.number).toBe(key.number);
+    for (const about of ["Once", "Twice"])
+      expect(
+        await ok(at<AccountKeys.View>(OWNER, "PUT", path, { about })),
+      ).toMatchObject({ about });
+    // By its number it's the one that was seen, so the caller says which.
+    const number = "/" + String(key.number);
+    expect((await at(OWNER, "PUT", number, { about: "No" })).status).toBe(422);
+    const stale = { about: "No", version: 1 };
+    expect((await at(OWNER, "PUT", path, stale)).status).toBe(409);
+    await ok(
+      at(OWNER, "PUT", path + "/agents/" + String(agent.id), {
+        ownerId: OWNER,
+      }),
+    );
+    expect(await use(OWNER, key, agent)).toMatchObject(yes);
+    await ok(at(OWNER, "DELETE", path + "/agents/" + String(agent.id)));
+    expect(await use(OWNER, key, agent)).toMatchObject(no);
+    await ok(at(OWNER, "GET", path + "/uses"));
+    await ok(at(OWNER, "DELETE", path));
+    expect((await at(OWNER, "GET", path)).status).toBe(404);
+  });
+
   it("saved for nobody says so", async () => {
     const { body: key } = await save(OWNER);
     expect(key).toMatchObject({ users: [], repositories: [] });
@@ -434,8 +463,23 @@ describe("an organization's key", () => {
       tell(ORG, ORG, { type: "account/deletion", deletion });
     await mark({ at: 1_000, by: OWNER, until: 2_000 });
     expect(await all()).toEqual([false, false, false]);
+    // auth stops its own agents with it, and says they're live again once it's restored: not ended (githost#362).
+    await stands(own, "live", { at: 1_000, by: "p" + String(OWNER) });
     await mark(null);
+    expect(await all()).toEqual([false, false, true]);
+    await stands(own, "live");
     expect(await all()).toEqual([true, true, true]);
+    const { body: after } = await at<AccountKeys.View>(
+      ORG,
+      "GET",
+      "/" + String(key.number),
+    );
+    expect(after.users).toMatchObject([{ agentId: own.id, stopped: false }]);
+    expect(after.repositories).toMatchObject([{ repoId, ours: true }]);
+    // One revoked by itself lost what it was given, whatever becomes of it after.
+    await stands(own, "ended");
+    await stands(own, "live");
+    expect(await all()).toEqual([false, true, true]);
   });
 });
 
@@ -787,15 +831,13 @@ describe("rows at two sizes", () => {
     const n = "/" + String(key.number);
     const A = "/account-keys";
     await count("GET " + A, () => at(org, "GET", ""));
-    await count("GET " + A + "/:number", () => at(org, "GET", n));
+    await count("GET " + A + "/:key", () => at(org, "GET", n));
     for (const id of repoIds.slice(0, 2)) await use(org, key, lead, id);
-    await count("GET " + A + "/:number/uses", () =>
-      at(org, "GET", n + "/uses"),
-    );
-    await count("PUT " + A + "/:number", () =>
+    await count("GET " + A + "/:key/uses", () => at(org, "GET", n + "/uses"));
+    await count("PUT " + A + "/:key", () =>
       at(org, "PUT", n, { version: key.version, about: "Changed" }),
     );
-    await count("PUT " + A + "/:number/agents/:agentId", () =>
+    await count("PUT " + A + "/:key/agents/:agentId", () =>
       at(org, "PUT", usersPath(key, other), { ownerId: org }),
     );
     await count("PUT " + A + "/passed/:name/agents/:agentId", () =>
@@ -816,13 +858,13 @@ describe("rows at two sizes", () => {
         asAgent(lead),
       ),
     );
-    await count("DELETE " + A + "/:number/agents/:agentId", () =>
+    await count("DELETE " + A + "/:key/agents/:agentId", () =>
       at(org, "DELETE", usersPath(key, other)),
     );
-    await count("PUT " + A + "/:number/repositories/:repoId", () =>
+    await count("PUT " + A + "/:key/repositories/:repoId", () =>
       at(org, "PUT", reposPath(key, repoIds[1] ?? 0), {}),
     );
-    await count("DELETE " + A + "/:number/repositories/:repoId", () =>
+    await count("DELETE " + A + "/:key/repositories/:repoId", () =>
       at(org, "DELETE", reposPath(key, repoIds[1] ?? 0)),
     );
     const engine = await engineFor(lead);
@@ -847,7 +889,7 @@ describe("rows at two sizes", () => {
         "/held?homeId=" + String(org) + "&repoId=" + String(repoId),
       ),
     );
-    await count("DELETE " + A + "/:number", () => at(org, "DELETE", n));
+    await count("DELETE " + A + "/:key", () => at(org, "DELETE", n));
     await count("POST " + A, () =>
       save(org, { name: "NEW", agents: [lead, other], repoIds }),
     );
@@ -877,6 +919,7 @@ describe("rows at two sizes", () => {
                 "/account-keys/passed/:name/agents",
                 "/keys/:number/passed",
               )
+              .replace("/account-keys/:key", "/account-keys/:number")
               .replace("/account-keys", "/keys")
               .replace("/agents/", "/users/")
               .replace(/:(number|agentId|repoId)/g, ":$1(\\d+)");

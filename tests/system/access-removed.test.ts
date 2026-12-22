@@ -447,7 +447,10 @@ void describe("access taken away holds on the next request", () => {
         field(await did(bob, "GET", pull), "mergeable_state"),
         field(row, "reviewDecision"),
         field(row, "mergeStateStatus"),
-        /id="merge-h"[^>]*>([^<]*)</.exec(text)?.[1],
+        // Its words, past the label shown only once the page is out of date.
+        /id="merge-h"[^>]*>(?:<span class="mb-past"[^>]*>[^<]*<\/span>)?([^<]*)</.exec(
+          text,
+        )?.[1],
       ];
     };
     const READY = ["clean", "APPROVED", "CLEAN", "Ready to merge"];

@@ -397,8 +397,8 @@ async function tenantKeyNames(
   ).json<readonly AccountKeys.NamesAnswer[]>();
 }
 
-const accountKeyPath = (number: number): string =>
-  "/account-keys/" + seg(number);
+const accountKeyPath = (key: number | string): string =>
+  "/account-keys/" + encodeURIComponent(String(key));
 
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
@@ -412,15 +412,17 @@ const accountKeys = {
   view: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
   ): Promise<AccountKeys.View> =>
     (
-      await callTenant(access, ref, "GET", accountKeyPath(number))
+      await callTenant(access, ref, "GET", accountKeyPath(key))
     ).json<AccountKeys.View>(),
   used: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
     after: string | null,
   ): Promise<Keys.UsedAnswer> =>
     (
@@ -428,7 +430,7 @@ const accountKeys = {
         access,
         ref,
         "GET",
-        accountKeyPath(number) + "/uses" + query({ after }),
+        accountKeyPath(key) + "/uses" + query({ after }),
       )
     ).json<Keys.UsedAnswer>(),
   /** The body as KeysParse.readAccountSave reads it. */
@@ -443,23 +445,26 @@ const accountKeys = {
   change: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
     body: unknown,
   ): Promise<AccountKeys.View> =>
     (
-      await callTenant(access, ref, "PUT", accountKeyPath(number), body)
+      await callTenant(access, ref, "PUT", accountKeyPath(key), body)
     ).json<AccountKeys.View>(),
   remove: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
   ): Promise<void> => {
-    await callTenant(access, ref, "DELETE", accountKeyPath(number));
+    await callTenant(access, ref, "DELETE", accountKeyPath(key));
   },
   give: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
     agentId: number,
     body: {
       readonly ownerId: number;
@@ -472,27 +477,29 @@ const accountKeys = {
         access,
         ref,
         "PUT",
-        accountKeyPath(number) + "/agents/" + seg(agentId),
+        accountKeyPath(key) + "/agents/" + seg(agentId),
         body,
       )
     ).json<AccountKeys.View>(),
   takeAway: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
     agentId: number,
   ): Promise<void> => {
     await callTenant(
       access,
       ref,
       "DELETE",
-      accountKeyPath(number) + "/agents/" + seg(agentId),
+      accountKeyPath(key) + "/agents/" + seg(agentId),
     );
   },
   giveRepo: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
     repoId: number,
     body: { readonly until: number | null },
   ): Promise<AccountKeys.View> =>
@@ -501,21 +508,22 @@ const accountKeys = {
         access,
         ref,
         "PUT",
-        accountKeyPath(number) + "/repositories/" + seg(repoId),
+        accountKeyPath(key) + "/repositories/" + seg(repoId),
         body,
       )
     ).json<AccountKeys.View>(),
   takeRepo: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-    number: number,
+    /** Its number, or its name. */
+    key: number | string,
     repoId: number,
   ): Promise<void> => {
     await callTenant(
       access,
       ref,
       "DELETE",
-      accountKeyPath(number) + "/repositories/" + seg(repoId),
+      accountKeyPath(key) + "/repositories/" + seg(repoId),
     );
   },
   /** At an agent's home, as that agent: let one below it use a key it has by this name. */
@@ -622,9 +630,11 @@ async function tenantAgentKeys(
   ref: Tenant.Ref,
   accountId: number,
 ): Promise<Reach.AgentKeys> {
-  return (
+  const answer = await (
     await callTenant(access, ref, "GET", "/reach/agent-keys/" + seg(accountId))
   ).json<Reach.AgentKeys>();
+  // A home on the version before a deploy says nothing of accounts, and was given no key of one's.
+  return Object.assign({ accountIds: [], below: false }, answer);
 }
 
 /** `POST /reach/agents/:accountId/within` (auth `reach`): whether a token may hold what the agent does, at its home. */

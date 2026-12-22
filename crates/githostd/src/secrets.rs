@@ -174,6 +174,16 @@ pub fn left_words(left: &[Left]) -> Option<String> {
             "Chosen for more repositories than githost looks at as you start, so you get them when you start with a goal in one of those: {names}."
         )
     });
+    let too_many = of(&["too-many"]).map(|names| {
+        format!(
+            "You have more keys, or keys for more hosts, than a machine takes at once, so not these: {names}. Taking away some you don't need makes room, which the person you answer to can do."
+        )
+    });
+    let no_host = of(&["no-host"]).map(|names| {
+        format!(
+            "Keys only for githost's own hosts or Claude's, which no saved key is sent to: {names}."
+        )
+    });
     let goals: Vec<String> = left
         .iter()
         .filter(|l| l.why == "goal")
@@ -191,6 +201,8 @@ pub fn left_words(left: &[Left]) -> Option<String> {
         nowhere,
         no_repository,
         unasked,
+        too_many,
+        no_host,
         goals,
         unread,
     ]
@@ -241,6 +253,21 @@ mod tests {
              again may help, which the person you answer to can do. Of a \
              repository or an organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
              These couldn't be read to set them, so setting them again may help: `OLD`."
+        );
+    }
+
+    #[test]
+    fn an_agent_is_told_of_a_saved_key_with_no_room_or_nowhere_to_go() {
+        let left: Vec<Left> = serde_json::from_str(
+            r#"[{"name":"EXTRA","why":"too-many"},{"name":"CLAUDE","why":"no-host"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            left_words(&left).unwrap(),
+            "Some secrets aren't set for you here. You have more keys, or keys for more hosts, than a \
+             machine takes at once, so not these: `EXTRA`. Taking away some you don't need makes room, which \
+             the person you answer to can do. Keys only for githost's own hosts or Claude's, which no saved \
+             key is sent to: `CLAUDE`."
         );
     }
 

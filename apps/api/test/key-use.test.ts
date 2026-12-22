@@ -23,7 +23,7 @@ const ASKED = { uses: [USE, { ...USE, key: "r501.8" }] };
 
 /** The agent's own account, asked first: it may use its keys unless `stands` says otherwise. */
 const standing =
-  (stands: unknown = { may: true }, status = 200) =>
+  (stands: unknown = { may: true, homeId: 9 }, status = 200) =>
   (s: { readonly path: string }) =>
     s.path === "/stop/standing" ? { status, body: stands } : undefined;
 
@@ -60,6 +60,26 @@ describe("the engine's question about a key", () => {
     ]);
   });
 
+  it("goes to an account's object with whose the agent is, as its own account says and never the question", async () => {
+    const answer = { answers: [{ may: false, message: "no" }] };
+    const uses = [{ ...USE, key: "a5.1" }];
+    const body = { uses, repoId: 501, homeId: 7 };
+    const auth = "Bearer " + (await keyUseSeal(77));
+    const w = fakeWorld({
+      account: standing(),
+      keys: () => ({ status: 200, body: answer }),
+    });
+    const r = await call(w, "POST", PATH, { auth, body });
+    expect(r.body).toEqual(answer);
+    expect(
+      w.sent.filter((s) => s.to === "keys").map((s) => [s.name, s.body]),
+    ).toEqual([["a5", { uses, repoId: 501, homeId: 9 }]]);
+    // An account that doesn't say, on the version before a deploy: asked again, never judged without it.
+    const old = fakeWorld({ account: standing({ may: true }) });
+    expect((await call(old, "POST", PATH, { auth, body })).status).toBe(503);
+    expect(old.sent.map((s) => s.to)).toEqual(["account"]);
+  });
+
   it("is refused in words, each use of it, when the agent's own account says it's stopped or gone, with no keys object asked", async () => {
     const auth = "Bearer " + (await keyUseSeal(77));
     for (const [why, message] of [
@@ -88,7 +108,7 @@ describe("the engine's question about a key", () => {
     expect(w.sent.map((s) => s.to)).toEqual(["account"]);
   });
 
-  it("is refused before any call for anyone but the engine, and for a key that isn't a repository's", async () => {
+  it("is refused before any call for anyone but the engine, and for what isn't a key's id", async () => {
     const w = fakeWorld({
       keys: () => ({ status: 200, body: { answers: [] } }),
     });
@@ -114,7 +134,7 @@ describe("the engine's question about a key", () => {
     ).toBe(403);
     // For an agent, but naming none: its account can't be asked, so it may use nothing.
     expect(await status("Bearer " + (await keyUseSeal(undefined)))).toBe(403);
-    for (const key of ["a5.1", "r501", "r501.7/../x", 7, undefined])
+    for (const key of ["o5.1", "a5:NAME", "r501", "r501.7/../x", 7, undefined])
       expect(await status(engine, { uses: [{ ...USE, key }] })).toBe(400);
     for (const body of [
       USE,
@@ -187,6 +207,7 @@ describe("the keys an agent may use, as its container starts", () => {
         },
       ],
       more: false,
+      left: [],
     };
     const w = fakeWorld({ keys: () => ({ status: 200, body: answer }) });
     const auth = "Bearer " + (await keyUseSeal(77));
@@ -281,7 +302,7 @@ describe("the keys an agent may use, as its session starts", () => {
     const w = fakeWorld({});
     const auth = "Bearer " + (await keyUseSeal(77));
     const r = await call(w, "GET", "/api/runner/keys", { auth });
-    expect(r.body).toEqual({ keys: [], more: false });
+    expect(r.body).toEqual({ keys: [], more: false, left: [] });
     expect(w.sent).toEqual([]);
   });
 });

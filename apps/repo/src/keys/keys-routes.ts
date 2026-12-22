@@ -273,7 +273,8 @@ const KEYS_ROUTES: readonly Route[] = [
     aspect: "keys",
     method: "GET",
     path: "/held",
-    accepts: [service(["engine"], "key")],
+    // api asks for a start's list, on its own claim for the agent auth named (its start-keys.ts).
+    accepts: [service(["engine", "api"], "key")],
     subrequests: 1,
     // Rows: The agent's keys, at most MAX_KEYS: 100 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An organization's, with those given to the repository besides: 305 read with 100 keys. (account-keys.test.ts "rows at two sizes", githost#757)
     rows: { read: 385, written: 0 },
@@ -285,8 +286,9 @@ const KEYS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/use",
     // The engine names the agent from how it started the container, never from what the container says.
+    // api's is for an agent's session in its person's own codespace, once auth has said whose it is.
     accepts: [
-      service(["engine"], "key"),
+      service(["engine", "api"], "key"),
       service(["engine"], "job-key"),
       service(["engine"], "mirror-key"),
     ],

@@ -5,13 +5,13 @@
 //
 // An agent passes on a key it was given at its own home (pass): the home knows which key it has by that name.
 //
-// Subrequests: the keys object (1); to show who has a key, the homes of agents homed elsewhere (at most MAX_HOMES).
+// Subrequests: the keys object (1, and 1 more for a key said by its name); to show who has a key, the homes of agents homed elsewhere (at most MAX_HOMES).
 import * as Audit from "@githost/lib/audit";
 import { isOwnAgentToken } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
-import type * as KeysParse from "../../keys/keys-parse.ts";
+import * as KeysParse from "../../keys/keys-parse.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
@@ -118,6 +118,18 @@ const isNearer = (context: Tenant.Context, other: string): boolean =>
   (context.entity.kind === "User" &&
     other !== "a" + String(context.entity.tenantId));
 
+/** The key `key` says: its number, or its name (1 more call), which never starts with a digit. */
+async function refOf(
+  { keys, home }: Front,
+  key: string,
+): Promise<Keys.Ref & { readonly version: number | null }> {
+  if (/^[1-9]\d{0,15}$/.test(key))
+    return { number: Number(key), version: null };
+  const named = await KeysClient.named(keys, home, key.toUpperCase());
+  if (named === undefined) throw notFound();
+  return named;
+}
+
 type Shown = Pick<Keys.Row, "name" | "users" | "repositories">;
 
 /** Each key with what this Tenant, and its agents' homes, know of who has it. */
@@ -198,18 +210,22 @@ async function list(access: Tenant.ContextAccess): Promise<AccountKeys.Answer> {
 
 async function view(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
 ): Promise<AccountKeys.View> {
-  const { keys, home } = await front(access);
+  const at = await front(access);
+  const { keys, home } = at;
+  const ref = await refOf(at, key);
   return await one(access.context, await KeysClient.view(keys, home, ref));
 }
 
 async function used(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
   after: string | null,
 ): Promise<Keys.UsedAnswer> {
-  const { keys, home } = await front(access);
+  const at = await front(access);
+  const { keys, home } = at;
+  const ref = await refOf(at, key);
   return await KeysClient.used(keys, home, ref, after);
 }
 
@@ -248,31 +264,45 @@ async function save(
 
 async function change(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
-  body: KeysParse.Changed,
+  key: string,
+  body: Readonly<Record<string, unknown>>,
 ): Promise<AccountKeys.View> {
-  const { keys, home, by } = await front(access);
+  const at = await front(access);
+  const { keys, home, by } = at;
+  const ref = await refOf(at, key);
+  // By its name, as it stands now unless the caller says which version it saw.
+  const changed = KeysParse.readChange(
+    ref.version === null ? body : { version: ref.version, ...body },
+  );
   return await one(
     access.context,
-    await KeysClient.change(keys, home, ref, { ...body, ...by, admin: true }),
+    await KeysClient.change(keys, home, ref, {
+      ...changed,
+      ...by,
+      admin: true,
+    }),
   );
 }
 
 async function remove(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
 ): Promise<void> {
-  const { keys, home, by } = await front(access);
+  const at = await front(access);
+  const { keys, home, by } = at;
+  const ref = await refOf(at, key);
   await KeysClient.remove(keys, home, ref, by);
 }
 
 async function give(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
   agentId: number,
   body: KeysParse.Given,
 ): Promise<AccountKeys.View> {
-  const { keys, home, by } = await front(access);
+  const at = await front(access);
+  const { keys, home, by } = at;
+  const ref = await refOf(at, key);
   return await one(
     access.context,
     await KeysClient.give(keys, home, ref, agentId, {
@@ -285,21 +315,25 @@ async function give(
 
 async function takeAway(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
   agentId: number,
 ): Promise<void> {
-  const { keys, home, by } = await front(access);
+  const at = await front(access);
+  const { keys, home, by } = at;
+  const ref = await refOf(at, key);
   await KeysClient.takeAway(keys, home, ref, agentId, by);
 }
 
 async function giveRepo(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
   repoId: number,
   body: Pick<Keys.GiveRepoBody, "until">,
 ): Promise<AccountKeys.View> {
-  const { keys, home, by } = await front(access);
+  const at = await front(access);
+  const { keys, home, by } = at;
   requireOurs(access.context, [repoId]);
+  const ref = await refOf(at, key);
   return await one(
     access.context,
     await KeysClient.giveRepo(keys, home, ref, repoId, { ...body, ...by }),
@@ -308,10 +342,12 @@ async function giveRepo(
 
 async function takeRepo(
   access: Tenant.ContextAccess,
-  ref: Keys.Ref,
+  key: string,
   repoId: number,
 ): Promise<void> {
-  const { keys, home, by } = await front(access);
+  const at = await front(access);
+  const { keys, home, by } = at;
+  const ref = await refOf(at, key);
   await KeysClient.takeRepo(keys, home, ref, repoId, by);
 }
 

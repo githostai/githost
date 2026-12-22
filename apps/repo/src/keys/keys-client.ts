@@ -327,9 +327,11 @@ async function held(
     if (query.among.length > 0) params.set("among", query.among.join(","));
   }
   const asked = params.toString();
-  return (
+  const answer = await (
     await call(access, home, "GET", "/held" + (asked === "" ? "" : "?" + asked))
   ).json<Keys.HeldAnswer>();
+  // A repository's on the version before a deploy leaves none, and says nothing of it.
+  return Object.assign({ left: [] }, answer);
 }
 
 /** Let any agent that may write in `repoId`, an organization's own, use its key there. */
@@ -400,10 +402,13 @@ async function takeBack(
   );
 }
 
+/** Each use as its asker wrote it: the object checks the whole (KeysParse.parseUse). */
 const use = async (
   access: KeysAccess,
   home: Keys.Home,
-  body: Keys.UseBody,
+  body: Omit<Keys.UseBody, "uses"> & {
+    readonly uses: readonly { readonly key: string }[];
+  },
 ): Promise<Keys.UseAnswer> =>
   (await call(access, home, "POST", "/use", body)).json<Keys.UseAnswer>();
 
