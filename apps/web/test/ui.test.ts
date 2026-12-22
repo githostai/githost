@@ -1565,6 +1565,40 @@ void describe("server rendering", () => {
       (await get("/agents/made-by?by=grace", AGENT_SESSION)).status,
       404,
     );
+    // The browsers they're signed in on: this one first, then the last used, then those their tokens opened,
+    // each with its own Sign out, which ends that one and says so.
+    const where = await (await get("/settings/sign-in")).text();
+    assert.match(
+      where,
+      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?A program \(curl\)[\s\S]*?deploy &lt;script&gt;/,
+    );
+    const signOut = async (browser: string) => {
+      const r = await fetch(`${base}/settings/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "sign-out-browser",
+          browser,
+          named: "Chrome on Windows",
+        }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      assert.equal(
+        r.headers.get("set-cookie")?.includes("githost_session"),
+        false,
+      );
+      return new URL(r.headers.get("location")!, base).searchParams.get("done");
+    };
+    assert.equal(
+      await signOut("laptop"),
+      "Signed out of Chrome on Windows. It stops within a minute.",
+    );
+    assert.equal(await signOut("gone"), "That browser was signed out already.");
     // A person signs themselves out everywhere from their sign-in methods: asked first, then every
     // session ends, this one too, so they land where they sign in again and go on to their agents.
     const asks = await (
@@ -8925,10 +8959,10 @@ void describe("server rendering", () => {
           headers: { cookie: `githost_session=${SESSION}` },
         })
       ).text();
-    // harbor has two agents at work, docs has none.
+    // harbor has two agents there, docs has none.
     assert.match(
       await ask("ask=stop&name=harbor-2222222222222222"),
-      /Each goes on from where it was when you let it, or ask it for something\. Until then they wait, even if you open their codespace\./,
+      /It goes on from where it was when you let it, or ask it for something\. Until then it waits, even if you open its codespace\./,
     );
     const docs = await ask("ask=stop&name=docs-7777777777777777");
     assert.match(docs, /Put docs to sleep\?/);
@@ -8944,6 +8978,16 @@ void describe("server rendering", () => {
     assert.match(
       list,
       /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
+    );
+    assert.match(list, /2 agents wait, since you stopped agents here\./);
+    // Its settings say who waits too, so they have the same press.
+    const settings = await fetch(
+      `${base}/codespaces/week-numbers-3333333333333333/settings`,
+      { headers: { cookie: `githost_session=${SESSION}` } },
+    );
+    assert.match(
+      await settings.text(),
+      /action="\/codespaces"[^>]*>(?:\s*<input[^>]*>)*\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
     );
     // Opened again, it's up, and only scout waits: the press names scout, and answers for scout.
     assert.match(
@@ -9194,12 +9238,12 @@ void describe("server rendering", () => {
     const fresh = await send(`/-/machine/unpushed?codespace=${HARBOR}&auto=1`);
     assert.equal(fresh.status, 200);
     assert.match(await fresh.text(), /"commits":2/);
-    // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
+    // Agents are in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
     assert.match(
       await text(send(`${C}?ask=stop&name=${HARBOR}`)),
-      /The 2 agents working there stop now, and their conversations are kept/,
+      /An agent at work there stops now, and its conversation is kept/,
     );
     const press = (...form: (readonly [string, string])[]) => to(send(C, form));
     assert.match(
@@ -9234,7 +9278,7 @@ void describe("server rendering", () => {
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
     assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
-    assert.match(both, /2 agents at work will stop/);
+    assert.match(both, /2 agents\. Any at work will stop/);
     assert.match(
       both,
       /Their repositories, and everything pushed there, stay as they are\./,
