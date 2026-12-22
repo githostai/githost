@@ -690,7 +690,7 @@ export async function paneWrite(
     if (opening && e instanceof HttpError && e.status >= 500)
       return refused(
         e.status,
-        `${saved ? "Your draft is saved. " : ""}We can't tell yet whether it was converted. Convert it again: that won't open a second issue.`,
+        `${saved ? "Your draft is saved. " : ""}We can't tell yet whether it became an issue. Convert it again without changing it: that won't open a second one.`,
       );
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     const converting = op === "convert" && (saved || typed.repo !== "");

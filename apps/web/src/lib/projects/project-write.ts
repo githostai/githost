@@ -743,7 +743,7 @@ async function withValues(
       item: itemId,
       said:
         e.status >= 500
-          ? `Added ${title}, but we can't tell yet whether its values were set. Look at it before you set them.`
+          ? `Added ${title}, but we can't tell yet whether its fields were set. Open it to check.`
           : `Added ${title}, but its values weren't set: ${e.message}.`,
       undo: undefined,
     };
@@ -818,7 +818,7 @@ async function newFields(
       if (first === undefined || !(e instanceof HttpError)) throw e;
       return refused(
         e.status >= 500
-          ? `Added the date field “${first}”, but we can't tell yet whether “${name}” was. If it isn't here, add it by itself.`
+          ? `Added the date field “${first}”, but we can't tell yet whether “${name}” was added. If “${name}” isn't here, add only that one.`
           : `Added the date field “${first}”, but not “${name}”: ${e.message.replace(/\.$/, "")}.`,
       );
     }
