@@ -806,15 +806,24 @@ function linkDownLine(
 }
 
 /**
- * What `to` wrote or assigned was to start the agent, and couldn't: `line` says why, until it's started
- * (OwedOps.owe). Nothing awaited since.
+ * What `to` wrote or assigned was to start the agent, and couldn't: `line` says why. It's theirs until the
+ * agent is started (OwedOps.owe). Said once (1), and settled by nothing, where they've nothing to put right
+ * (`once`: it isn't theirs to start, or is gone for good), or where their line says something that a start
+ * wouldn't settle (OwedOps.stands). Nothing awaited since, but by the caller for what's said once.
  */
-function oweNotStarted(
-  context: Account.Context,
+async function tellNotStarted(
+  access: SessionOps.RunnerAccess,
+  agent: Account.BotDef,
   to: number,
   line: Line,
+  once: boolean,
   now: number,
-): void {
+): Promise<void> {
+  const { context } = access;
+  if (once || OwedOps.stands(context, to, "unconfirmed")) {
+    await tellAbout(access, agent, to, line, "not-started", now);
+    return;
+  }
   OwedOps.owe(
     context,
     { to, as: "above", kind: "not-started", session: "", ...line },
@@ -978,7 +987,7 @@ export {
   AGENTS_PAGE,
   makerHasLine,
   oweMaker,
-  oweNotStarted,
+  tellNotStarted,
   tellMaker,
   tellPerson,
   leftLine,

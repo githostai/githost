@@ -395,6 +395,25 @@ describe("an assignment's start", () => {
     expect(await newest()).toMatchObject({ startedBy: LEAD });
   });
 
+  it("tells the assigner once that the agent is retired or revoked, though nothing is left to settle (githost#821)", async () => {
+    await world();
+    await budget(false);
+    await Money.inAccount(AGENT, ({ sql }) => {
+      sql.exec("UPDATE Account SET revokedAt = 1 WHERE accountId = ?", AGENT);
+    });
+    await ModStartQueue.assignStartOne(env, message());
+    const said = await told(ACCOUNTS.person);
+    expect(said).toMatchObject([
+      {
+        subject: {
+          title:
+            "mona/scout wasn't started on mona/site#7: mona/scout is retired or revoked",
+        },
+      },
+    ]);
+    expect(said[0]).not.toHaveProperty("subject.id");
+  });
+
   it("tells the assigner when the agent has nothing left of its budget", async () => {
     await world();
     await budget(true);

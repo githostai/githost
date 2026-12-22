@@ -3437,17 +3437,14 @@ async function startByAssign(
           (m.pull ? "/pull/" : "/issues/") +
           String(m.issue),
       };
-      // Someone who can't start it has nothing to put right, and doesn't hear what becomes of it.
-      if (error.type === NOT_THEIRS)
-        await TellingOps.tellAbout(
-          access,
-          entity,
-          m.by.id,
-          line,
-          "assign-refused",
-          now,
-        );
-      else TellingOps.oweNotStarted(context, m.by.id, line, now);
+      await TellingOps.tellNotStarted(
+        access,
+        entity,
+        m.by.id,
+        line,
+        error.type === NOT_THEIRS || error.type === "revoked",
+        now,
+      );
     }
   }
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
@@ -3551,13 +3548,15 @@ async function startByMessage(
     const why = assignWhy(error, entity.login);
     answer = left(why);
     if (entity.type === "Bot")
-      TellingOps.oweNotStarted(
-        context,
+      await TellingOps.tellNotStarted(
+        access,
+        entity,
         m.by.id,
         {
           title: entity.login + " wasn't started by your message: " + why,
           url: agentPage(entity.login),
         },
+        error.type === "revoked",
         now,
       );
   }

@@ -9,6 +9,8 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
+import * as Session from "../../src/session/session.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
@@ -582,6 +584,37 @@ describe("a first message's start", () => {
       { subject: { title: "mona/scout was started", id }, settled: true },
     ]);
     expect(await told(ACCOUNTS.person)).toHaveLength(3);
+  });
+
+  it("leaves the word that a stop was never confirmed, and tells whoever wrote once beside it (githost#821)", async () => {
+    await world();
+    await budget(true);
+    const at = Date.now();
+    await Money.inAccount(AGENT, (context) => {
+      OwedOps.owe(
+        context,
+        {
+          to: ACCOUNTS.person,
+          as: "above",
+          kind: "unconfirmed",
+          session: "s0",
+          title: "mona/scout may still be running",
+          url: "/agents/mona/scout",
+        },
+        at,
+      );
+    });
+    expect(await told(ACCOUNTS.person)).toHaveLength(1);
+    await ModStartQueue.messageStartOne(env, wrote());
+    const said = await told(ACCOUNTS.person);
+    expect(said).toHaveLength(2);
+    // A line of its own, which nothing settles.
+    expect(said[1]).not.toHaveProperty("subject.id");
+    expect(
+      await Money.inAccount(AGENT, ({ sql }) =>
+        Session.owedOf(SessionSql.selectState(sql, AGENT)?.owed ?? null),
+      ),
+    ).toMatchObject([{ kind: "unconfirmed", sent: true }]);
   });
 
   it("says why to whoever wrote when it has nothing left of its budget", async () => {

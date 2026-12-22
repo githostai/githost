@@ -181,6 +181,19 @@ function makerMoved(context: Account.Context): void {
   }
 }
 
+/** Whether `to` is owed word of `kind`, and it isn't over. */
+const stands = (
+  context: Account.Context,
+  to: number,
+  kind: Session.Owed["kind"],
+): boolean =>
+  owedOf(context).some(
+    (o) =>
+      o.to === to &&
+      o.kind === kind &&
+      over(context, o, open(context)) === undefined,
+  );
+
 /** Whether `to` has, or is about to have, a line of the agent's own, that its being back at work settles. */
 const hasLine = (context: Account.Context, to: number): boolean =>
   !isAgentId(to) &&
@@ -270,4 +283,4 @@ async function tell(
 }
 
 export type { News };
-export { hasLine, look, lookNow, makerMoved, owe, tell };
+export { hasLine, look, lookNow, makerMoved, owe, stands, tell };
