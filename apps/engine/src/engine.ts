@@ -891,7 +891,7 @@ export interface CodeActions {
       oid: string;
       hl?: boolean;
       /**
-       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * How long to wait for highlighting not done yet, in ms: at most 5,000. 0 starts none. Absent,
        * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
        */
       hlWait?: number | undefined;
@@ -937,7 +937,7 @@ export interface CodeActions {
       stats?: boolean;
       hl?: boolean;
       /**
-       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * How long to wait for highlighting not done yet, in ms: at most 5,000. 0 starts none. Absent,
        * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
        */
       hlWait?: number | undefined;
@@ -976,7 +976,7 @@ export interface CodeActions {
       files?: boolean;
       hl?: boolean;
       /**
-       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * How long to wait for highlighting not done yet, in ms: at most 5,000. 0 starts none. Absent,
        * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
        */
       hlWait?: number | undefined;
