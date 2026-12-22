@@ -304,7 +304,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
 - **Terminal** runs commands as the agent, with its keys and secrets. None opens until you press **Open a terminal**,
   and the agent's page then says that you opened its shell. Open as many as you like, beside the files or
   filling the page. They go on when you close the page, and are there when you come back, until the machine
-  sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
+  sleeps. Reload the page, and it's back in the terminal you had in front. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
 - **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
