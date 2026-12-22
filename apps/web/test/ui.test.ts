@@ -65,6 +65,7 @@ interface AxeResult {
 }
 declare const document: {
   activeElement: { id: string } | null;
+  elementFromPoint(x: number, y: number): Node | null;
   querySelectorAll(selector: string): {
     forEach(cb: (el: PageElement) => void): void;
   };
@@ -3286,6 +3287,76 @@ void describe("server rendering", () => {
       page,
       /<meta property="og:image" content="https?:\/\/[^"]+\/social-card\.png"/,
     );
+  });
+
+  void test("a web page runs only in githost's own frame (githost#773)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const frame = "/acceptance/atlas/frame?path=tally.html";
+    const file = await fetch(`${base}/acceptance/atlas/blob?path=tally.html`, {
+      headers: { cookie },
+    });
+    assert.ok((await file.text()).includes(`data-running="${frame}"`));
+    // It may frame that one address, and no other of githost's.
+    const framed = (file.headers.get("content-security-policy") ?? "")
+      .split(";")
+      .find((part) => part.trim().startsWith("frame-src "));
+    assert.ok(
+      framed?.split(" ").includes(`${base}/acceptance/atlas/frame`) === true,
+      framed,
+    );
+    const asked = (headers: Record<string, string>, path = frame) =>
+      fetch(base + path, {
+        headers: { cookie, ...headers },
+        redirect: "manual",
+      });
+    const ours = {
+      "sec-fetch-dest": "iframe",
+      "sec-fetch-site": "same-origin",
+    };
+    const ran = await asked(ours);
+    assert.equal(ran.status, 200);
+    assert.equal(ran.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.match(
+      ran.headers.get("content-security-policy") ?? "",
+      /^sandbox allow-scripts allow-forms; default-src 'none';.*frame-ancestors 'self'$/,
+    );
+    assert.equal(ran.headers.get("x-frame-options"), null);
+    const text = await ran.text();
+    assert.ok(text.startsWith("<!doctype html><script>"));
+    assert.ok(text.includes("<h1>Tally</h1>") && !text.includes("\uFEFF"));
+    // A pull request's version, which may be a fork's, isn't said to be the repository's.
+    const theirs = await fetch(
+      `${base}/acceptance/atlas/open?ref=${encodeURIComponent("refs/pull/9/head")}&path=tally.html`,
+      { headers: { cookie } },
+    );
+    const line = /class="rp-who"[^]*?<\/p>/
+      .exec(await theirs.text())?.[0]
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ");
+    assert.ok(line !== undefined, String(theirs.status));
+    assert.match(
+      line,
+      /From pull request #9, not part of atlas\. Not a githost page\./,
+    );
+    // Opened by itself, or framed by another site, it's the file's page.
+    for (const other of [
+      {},
+      { "sec-fetch-dest": "document", "sec-fetch-site": "same-origin" },
+      { "sec-fetch-dest": "iframe", "sec-fetch-site": "cross-site" },
+    ]) {
+      const res = await asked(other);
+      assert.equal(res.status, 303);
+      assert.equal(
+        res.headers.get("location"),
+        "/acceptance/atlas/blob?path=tally.html",
+      );
+    }
+    // Nothing but a web page runs, whatever it's asked as.
+    const script = await asked(
+      ours,
+      "/acceptance/atlas/frame?path=src/parse.ts",
+    );
+    assert.equal(script.status, 303);
   });
 
   void test("the Overview and /tree are served", async () => {
@@ -8398,6 +8469,17 @@ void describe("server rendering", () => {
   void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
     const cookie = `githost_session=${SESSION}`;
     const at = "/settings/codespaces/secrets";
+    // One for no repository says nobody gets it: on its row, and as it's saved.
+    const saved = await (
+      await fetch(`${base}/settings/codespaces?did=added&secret=NPM_TOKEN`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      saved,
+      /No repository is chosen, so nobody gets it yet\. <a href="\/settings\/codespaces\/secrets\/NPM_TOKEN\/edit"[^>]*>Choose repositories<\/a>/,
+    );
+    assert.equal(saved.split("No repository is chosen").length - 1, 2);
     const form = await (
       await fetch(`${base}${at}/DEPLOY_TOKEN/edit`, { headers: { cookie } })
     ).text();
@@ -8840,6 +8922,15 @@ void describe("server rendering", () => {
     const facts = html.slice(0, html.indexOf('value="githost"'));
     assert.match(facts, /What.s said from your yes on/);
     assert.match(facts, /its page says the rest stayed on the computer/);
+    // Pictures go with it, and nothing is hidden in one: said above the buttons, and named by the form
+    // (githost/githost#764).
+    assert.match(facts, /From your yes on, the pictures it looks at too/);
+    assert.match(
+      facts,
+      /Nothing is hidden in a picture: it goes as the agent saw it\./,
+    );
+    assert.match(facts, /<input type="hidden" name="pictures" value="1"/);
+    assert.doesNotMatch(html, /Send pictures too/);
     assert.match(
       facts,
       /Nothing more is sent\. What was sent already stays until it.s deleted/,
@@ -8918,6 +9009,48 @@ void describe("server rendering", () => {
     assert.equal(nobody.status, 404);
   });
 
+  void test("a yes from before the question named pictures sends none, and its page offers to (githost#764)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const html = await (
+      await fetch(`${base}/settings/runners/computers/desktop-0001`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      html,
+      /The pictures your agents look at stay on the computer\./,
+    );
+    assert.match(html, /go once you choose <strong[^>]*>Send pictures too/);
+    assert.doesNotMatch(html, /From your yes on, the pictures/);
+    // Its form keeps what the yes says of earlier conversations.
+    const form =
+      /<form[^>]*class="tr-pictures"[^>]*>[^]*?<\/form>/.exec(html)?.[0] ?? "";
+    assert.match(form, /name="earlier" value="1"/);
+    assert.match(form, /name="pictures" value="1"/);
+    assert.match(form, /value="githost"[^>]*>\s*Send pictures too/);
+    const sent = await fetch(`${base}/settings/runners/computers/laptop-0001`, {
+      method: "POST",
+      body: new URLSearchParams({
+        answer: "githost",
+        pictures: "1",
+        only: "pictures",
+      }),
+      headers: {
+        cookie,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(sent.headers.get("location") ?? "").replaceAll(
+        "+",
+        " ",
+      ),
+      /done=The pictures your agents look at on Ada.s laptop from your next message on go to githost too\./,
+    );
+  });
+
   void test("an agent's own page chooses where its transcripts from your computer go, for it alone", async () => {
     const page = `${base}/agents/ada/builder-1`;
     const cookie = `githost_session=${SESSION}`;
@@ -8989,7 +9122,19 @@ void describe("server rendering", () => {
     );
     assert.match(
       await (await fetch(page, { headers: { cookie } })).text(),
-      /kept on githost, earlier ones included, for builder-1 alone\./,
+      /kept on githost, earlier ones included, for builder-1 alone, without the pictures it looks at\./,
+    );
+    // The page's own form says pictures go too.
+    assert.match(open, /<input type="hidden" name="pictures" value="1"/);
+    await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "githost",
+      pictures: "1",
+    });
+    assert.match(
+      await (await fetch(page, { headers: { cookie } })).text(),
+      /kept on githost from when you said yes, for builder-1 alone\./,
     );
     // And back to the computer's answer.
     const back = await post({
@@ -9154,7 +9299,7 @@ void describe("server rendering", () => {
       'data-live-part="about:harbor-2222222222222222"',
     );
     const answered = landed.slice(from, landed.indexOf("</li>", from));
-    assert.match(answered, /Agents working/);
+    assert.match(answered, /Agents awake/);
     assert.match(answered, /The agents you stopped here go on now\./);
     assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
@@ -9509,14 +9654,22 @@ void describe("server rendering", () => {
     assert.match(place.html, /<title>scout in harbor\b/);
     assert.match(place.html, /"as":\[0,"s1"\]/);
     // A link kept after the agent left says so, with who's there and the ways on.
-    const left = await read(`${C}?agent=acceptance/tide`);
+    const left = await read(`${C}?agent=acceptance/lookout`);
     assert.equal(left.status, 200);
-    assert.match(left.html, /tide isn't at work in harbor/);
-    assert.match(left.html, /href="\/agents\/acceptance\/tide"/);
+    assert.match(left.html, /lookout isn't at work in harbor/);
+    assert.match(left.html, /href="\/agents\/acceptance\/lookout"/);
     assert.match(
       left.html,
       /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
     );
+    assert.match(left.html, /Started in harbor again, it goes on from there/);
+    // Retired, it can't be started again, and the page says only what's true of it.
+    const retired = await read(`${C}?agent=ada/old-scribe`);
+    assert.match(retired.html, /It's retired\. If it worked there before/);
+    assert.doesNotMatch(retired.html, /it goes on from there/);
+    const nobody = await read(`${C}?agent=acceptance/tide`);
+    assert.match(nobody.html, /No agent is called acceptance\/tide now/);
+    assert.doesNotMatch(nobody.html, /its folder is still there/);
     // What isn't a name opens one's own files.
     const odd = await read(`${C}?agent=${encodeURIComponent("<b>x</b>")}`);
     assert.match(odd.html, /<title>Codespace harbor\b/);
@@ -10084,6 +10237,106 @@ void describe("in a browser", () => {
     ]);
     return ctx;
   }
+
+  for (const width of [390, 1280])
+    void test(`a web page in a repository runs, remembers, and can't leave (githost#773, ${width})`, async (t) => {
+      if (browser === undefined) return t.skip(browserError);
+      const ctx = await signedIn("light", width);
+      const page = await ctx.newPage();
+      const at = `${base}/acceptance/atlas/blob?path=tally.html`;
+      const shown = page.frameLocator("[data-page] iframe");
+      const count = async (): Promise<string> => {
+        const n = shown.locator("#n");
+        await n.waitFor();
+        return (await n.textContent()) ?? "";
+      };
+      await page.goto(at);
+      assert.equal(await count(), "0");
+      const says = page.locator("[data-says]");
+      await says.filter({ hasText: "cdn.example.com" }).waitFor();
+      assert.equal(
+        await says.textContent(),
+        "This page asks for a script from cdn.example.com, which isn't loaded here.",
+      );
+      await shown.getByRole("button", { name: "Add one" }).click();
+      await shown.getByRole("button", { name: "Add one" }).click();
+      assert.equal(await count(), "2");
+      // Whose it is stays in sight, and on a phone nothing else of the file's page does.
+      assert.match(
+        (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
+        /^Made by .+ in atlas\. Not a githost page\.$/,
+      );
+      assert.equal(
+        await page.locator("[data-file-bar]").isVisible(),
+        width > 767,
+      );
+      await page.reload();
+      assert.equal(await count(), "2");
+
+      // The page can scroll what's around it, and the line that says whose it is stays in sight all the same.
+      const scrolledTo = async (): Promise<number> => {
+        await shown.locator("body").evaluate((body) => {
+          body.insertAdjacentHTML(
+            "beforeend",
+            '<p style="margin-top: 3000px"></p>',
+          );
+          body.lastElementChild?.scrollIntoView({ block: "end" });
+        });
+        await new Promise((r) => setTimeout(r, 500));
+        // On top of whatever else is there, not only inside the window.
+        return page.locator(".rp-who").evaluate((who) => {
+          const r = who.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + 20, r.top + 5);
+          return top !== null && who.contains(top) ? r.top : -1;
+        });
+      };
+      const line = await scrolledTo();
+      assert.ok(line >= 0 && line < 720, String(line));
+      if (width > 767)
+        assert.ok((await page.evaluate(() => scrollY)) > 0, "it did scroll");
+
+      // Filling the window, it's the same page with the same count.
+      await page.goto(`${base}/acceptance/atlas/open?path=tally.html`);
+      assert.equal(await count(), "2");
+      assert.ok((await scrolledTo()) < 100);
+      assert.ok((await scrolledTo()) >= 0);
+      // A link goes nowhere by itself: the page around it offers it.
+      await shown.getByRole("link", { name: "Soup" }).click();
+      const leave = says.getByRole("link", {
+        name: "Open recipes.example.com",
+      });
+      await leave.waitFor();
+      assert.equal(
+        await leave.getAttribute("href"),
+        "https://recipes.example.com/soup",
+      );
+      // One that reloads itself comes back as it was.
+      await new Promise((r) => setTimeout(r, 5_000));
+      await shown.getByRole("button", { name: "Start over" }).click();
+      await new Promise((r) => setTimeout(r, 3_000));
+      assert.equal(await count(), "2");
+      await page.getByRole("button", { name: "More about this page" }).click();
+      await page.getByRole("button", { name: "Start afresh…" }).click();
+      await page.getByRole("button", { name: "Forget it all" }).click();
+      await shown.locator("#n", { hasText: "0" }).waitFor();
+
+      // Signed out in another tab, this one keeps nothing more of theirs.
+      const other = await ctx.newPage();
+      await other.goto(`${base}/acceptance/atlas/blob?path=README.md`);
+      await other.evaluate(() => {
+        localStorage.setItem("pages-left", "1");
+      });
+      await page.bringToFront();
+      await shown.getByRole("button", { name: "Add one" }).click();
+      await says.filter({ hasText: "Somebody signed out" }).waitFor();
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Object.keys(localStorage).filter((k) => k.startsWith("page:")),
+        ),
+        [],
+      );
+      await ctx.close();
+    });
 
   // A desktop and a phone: target size and reflow faults often show at one width only.
   for (const scheme of ["light", "dark"] as const)

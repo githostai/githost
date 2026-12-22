@@ -12,9 +12,8 @@ import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as BootSql from "../boot/boot-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
-import { isHeld } from "../codespace/standing-by.ts";
+import { isHeld, isLocked } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
-import * as MachineOps from "../machine-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
 import { idleTimeoutOf } from "./idle-timeout.ts";
@@ -53,8 +52,7 @@ const ENDS_PAGE = 20;
 
 /**
  * A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). A retire in a
- * codespace that's locked or resting waits, since only its machine can keep the agent's work, and has that long from
- * an unlock.
+ * locked codespace waits, since only its machine can keep the agent's work, and has that long from the unlock.
  */
 function settleOverdue(
   context: Ctx.Context,
@@ -66,11 +64,7 @@ function settleOverdue(
     context.entity.kind === "codespace"
       ? CodespaceSql.select(context.sql)
       : undefined;
-  if (
-    job.kind === "retire" &&
-    (row?.locked === true || MachineOps.isResting(context))
-  )
-    return [];
+  if (row?.locked === true && job.kind === "retire") return [];
   const since = Math.max(job.createdAt, row?.unlockedAt ?? 0);
   if (now - since < STOP_BOUND_MS) return [];
   return finish(
@@ -868,7 +862,7 @@ function ack(
 /**
  * The jobs waiting to be taken fail with `why`, as the runner's own answer would: nothing will come
  * for them (boot-actor.ts). At most TAKEABLE a call. `nothingRuns`: the container isn't up, so a stop is done
- * already. A retire isn't: nobody kept its work. In a codespace it waits for the next start, as the disk has it still.
+ * already. A retire isn't: nobody kept its work.
  */
 function failWaiting(
   context: Ctx.Context,
@@ -879,11 +873,11 @@ function failWaiting(
   cause?: Cause,
 ): void {
   const held = endsOnly(context);
-  const waits = context.entity.kind === "codespace";
+  const locked = isLocked(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
     // Held, it waits for its person or its account's limit, and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
-    if (waits && job.kind === "retire") continue;
+    if (locked && job.kind === "retire") continue;
     finish(
       context,
       job,
@@ -954,8 +948,6 @@ function settleWaited(context: Ctx.Context, now: number): boolean {
   const at = row?.unlockedAt ?? null;
   if (row === undefined || row.locked || at === null) return false;
   if (now - at < STOP_BOUND_MS) return false;
-  // Asleep again, they wait for its next start, and githostd answers for them there.
-  if (MachineOps.isResting(context)) return false;
   const waited = JobsSql.selectEndsBefore(context.sql, at, ENDS_PAGE);
   for (const job of waited) settleOverdue(context, job, now);
   return waited.length === ENDS_PAGE;

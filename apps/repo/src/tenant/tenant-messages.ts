@@ -77,6 +77,7 @@ async function receiveTenantMessage(
     case "reach/team-ranks":
     case "reach/owners":
     case "told/invited":
+    case "told/invite-over":
     case "told/role":
     case "told/agent-role":
     case "told/below":
