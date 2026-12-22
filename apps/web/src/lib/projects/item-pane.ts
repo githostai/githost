@@ -596,7 +596,7 @@ export async function paneWrite(
       if ("unknown" in who)
         return refused(
           422,
-          `${who.unknown} can't be assigned any more. Nothing was changed.`,
+          `${who.unknown} can't be assigned anymore. Nothing was changed.`,
         );
       await onProject(s, "project draft", (a) =>
         ProjectsClient.patchItem(a, found.id, itemId, {

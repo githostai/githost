@@ -356,7 +356,7 @@ const reported = (checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 
 const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || checkingMerge(pull) || running);
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
 // "It joins the queue" isn't so any more once it has merged.
-const boxNote = pull.merged && note?.kind === "ok" && !note.text.startsWith("Merged") ? null : note;
+const boxNote = pull.merged && note?.kind === "ok" && !/^(?:Merged|Deleted) /.test(note.text) ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
@@ -427,7 +427,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
-        <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into. Reload to see it as it is now.">
+        <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
             <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>

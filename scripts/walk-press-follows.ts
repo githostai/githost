@@ -190,6 +190,18 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator(".live-off").scrollIntoViewIfNeeded();
   await everywhere("pushed-to");
 
+  const box2 = page.locator(".composer textarea").first();
+  await box2.fill("Kept through it");
+  await page.locator(".live-off button", { hasText: "Reload" }).click();
+  await page.waitForFunction("window.stayed !== true");
+  await page.waitForTimeout(1500);
+  check(
+    "Reload shows the newer commit, and keeps what was being written",
+    (await page.locator(heads).first().inputValue()) !== drawnFor &&
+      (await box2.inputValue()) === "Kept through it",
+    await box2.inputValue(),
+  );
+
   // Merged by somebody else while it's open.
   const newest = await call<Made>("GET", `pulls/${String(pull.number)}`);
   await status(newest.head.sha, "pending");

@@ -257,7 +257,7 @@ function sentence(
       where +
       ", so " +
       they +
-      " can't change anything there any more."
+      " can't change anything there anymore."
     );
   const raised = m.from === null || rank(m.to) > rank(m.from);
   return (

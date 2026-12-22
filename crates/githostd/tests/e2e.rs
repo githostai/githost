@@ -691,13 +691,66 @@ fn leaving_names_the_files_only_this_computer_has() {
         "{said}{err}"
     );
     assert!(
-        said.contains("fay: 4 files in no repository: .fake-claude.json, a.txt, b.txt and 1 more"),
+        said.contains(": 4 files in no repository: .fake-claude.json, a.txt, b.txt and 1 more"),
         "{said}{err}"
     );
     // Before it says they can go.
     let (named, go) = (said.find("a.txt"), said.find("Delete them once"));
     assert!(named.is_some() && named < go, "{said}");
     assert!(folder.join("notes/c.txt").exists());
+}
+
+/// `leave` stops when githost won't take an agent's work. Run again, it goes ahead, since that session is over:
+/// it still says where the work is.
+#[test]
+fn leaving_again_after_a_refused_save_still_names_the_work() {
+    let fake = Fake::start();
+    fake.agent("gus", "unused-until-minted");
+    let url = fake.repo("work");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/gus");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "waitFor": ["work"], "write": { "work/new.txt": "1\n" }, "idleMs": 500 })
+            .to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "gus", "name": "Gus", "email": "9+gus@noreply.githost.test" }, "session": "s-gus-1", "message": "Go.", "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-gus-1/state" && c.2["state"] == "asleep"
+    });
+    fake.refuse_pushes("work");
+    killed(&mut r, &fake);
+
+    let leave = || {
+        let out = Command::new(program())
+            .args(["leave", "--home"])
+            .arg(&r.home)
+            .env("CLAUDE_CONFIG_DIR", r.home.join("claude"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), said)
+    };
+    let (left, said) = leave();
+    assert!(!left && said.contains("isn't saved to githost"), "{said}");
+    let (left, said) = leave();
+    assert!(left, "{said}");
+    let work = said
+        .lines()
+        .find(|l| l.contains("work in its repositories that wasn't all saved"))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        work.contains("gus, in ") && work.contains("-work.bundle ("),
+        "{said}"
+    );
+    assert!(folder.join("work/new.txt").exists());
 }
 
 #[test]
@@ -2427,7 +2480,7 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     let note = |name: &str, since: i64| {
         std::fs::write(
             r.home.join(format!("sessions/s-{name}-1/cut-off.json")),
-            json!({ "since": since }).to_string(),
+            json!({ "since": since, "goal_unasked": name == "finn" }).to_string(),
         )
         .unwrap();
     };
@@ -2443,11 +2496,29 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     assert_eq!(asleep("s-finn-1"), 0);
     note("finn", ms());
     note("ivy", ms());
-    fake.wait_call(60, |c| {
+    let (_, _, said) = fake.wait_call(60, |c| {
         c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
     });
-    assert!(!r.home.join("sessions/s-finn-1/cut-off.json").exists());
+    // Its last turn's goal was never asked about: githost hears so, and wakes it for its plugin to ask (#777).
+    assert_eq!(said["goal_unasked"], true, "{said}");
     assert_eq!(asleep("s-ivy-1"), 0);
+    // Woken for that, it's told nothing: its plugin says what's due.
+    let agent = json!({ "login": "finn", "name": "finn", "email": "9+x@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "again", "kind": "wake", "agent": agent, "session": "s-finn-1",
+        "cut": "githost couldn't be asked about its goal as its last turn ended" }),
+    );
+    assert_eq!(ack_of(&fake, "again", 60)["ok"], true);
+    let rows = roster_of(&r);
+    let finn = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["cwd"].to_string().contains("finn"));
+    assert!(
+        finn.is_some_and(|x| x["next"].is_null() || x["next"] == ""),
+        "{rows}"
+    );
 }
 
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
@@ -2982,6 +3053,8 @@ fn nobody_signed_in_is_said_until_someone_signs_in() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/report"
             && c.2["claude_signed_in"] == false
+            // Claude Code can be wrong about that, so it isn't said to stop anybody.
+            && c.2["cannot_start"].is_null()
             && c.2["conditions"].as_array().is_some_and(|a| {
                 a.iter().any(|w| {
                     w.as_str().is_some_and(|w| {
@@ -3022,6 +3095,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
             })
     };
     let said = fake.wait_call(30, untrusted).2;
+    assert_eq!(said["cannot_start"], "not-trusted", "{said}");
     let home = std::env::var("HOME").unwrap_or_default();
     if home.len() > 1 {
         assert!(
@@ -3037,7 +3111,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
         let reports = fake.calls("/api/runner/report");
         if reports[before..]
             .iter()
-            .any(|c| c.2["conditions"].is_array() && !untrusted(c))
+            .any(|c| c.2["conditions"].is_array() && !untrusted(c) && c.2["cannot_start"].is_null())
         {
             break;
         }
