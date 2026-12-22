@@ -1054,13 +1054,18 @@
 .mc-term-h:has(> .ws-running) {
   position: relative;
 }
+/* The tabs and the apps each have the width they need, and give way together once the bar is full. */
+.mc-term-h:has(> .ws-running) > .mc-term-tabs {
+  flex: 1 1 auto;
+}
 .ws-running {
   display: flex;
   flex: 0 1 auto;
-  max-width: 60%;
   gap: var(--space-inline);
   min-width: 0;
   overflow-x: auto;
+  /* One that takes room covers half of what's in a line this low, and takes its presses. */
+  scrollbar-width: none;
 }
 .ws-running:empty {
   display: none;
@@ -1073,7 +1078,6 @@
   .ws-running {
     order: 1;
     flex-basis: 100%;
-    max-width: none;
   }
 }
 .ws-app {
@@ -1102,6 +1106,17 @@
 }
 .ws-app-what {
   color: var(--fg-muted);
+}
+.ws-app-cmd {
+  max-width: 16rem;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-cut {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
 }
 .ws-app-port {
   font-family: var(--font-mono);

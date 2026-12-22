@@ -108,14 +108,15 @@ async function enableAutoMerge(
 
 /**
  * `PUT /pulls/:n/update-branch`: the base's tip into the head branch. One in a fork is the fork's to
- * move, so the base answers what to ask it for, and it's asked as the same caller (a second call).
+ * move, so the base answers what to ask it for, and it's asked as the same caller (a second call):
+ * then `inFork`, and the pull follows a moment later.
  */
 async function updateBranch(
   access: CollabAccess,
   repoId: number,
   number: number,
   req: Merge.UpdateBranch,
-): Promise<Merge.UpdatedBranch> {
+): Promise<Merge.UpdatedBranch & { readonly inFork: boolean }> {
   const done = await (
     await callRepo(
       access,
@@ -125,9 +126,12 @@ async function updateBranch(
       req,
     )
   ).json<Merge.UpdatedBranch | Merge.Elsewhere>();
-  if (!("elsewhere" in done)) return done;
+  if (!("elsewhere" in done)) return { ...done, inFork: false };
   const { repoId: fork, update } = done.elsewhere;
-  return ForksClient.inHead(ForksClient.updateFromBase(access, fork, update));
+  const made = await ForksClient.inHead(
+    ForksClient.updateFromBase(access, fork, update),
+  );
+  return { ...made, inFork: true };
 }
 
 /** `DELETE /pulls/:n/auto-merge`. */

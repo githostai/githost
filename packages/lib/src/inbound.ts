@@ -569,6 +569,8 @@ interface InboundRunnerKeyMessage {
 interface InboundRepoStandsMessage {
   readonly kind: "repo/stands";
   readonly agentId: number;
+  /** Its role there lets it write. Absent: it only reads, so it's working there only where its goal or its start says. */
+  readonly writes?: true | undefined;
   /** `name` as owner/name. */
   readonly repo: { readonly id: number; readonly name: string };
   readonly deleted: boolean;
@@ -1202,6 +1204,7 @@ function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
     isRecord(v) &&
     v["kind"] === "repo/stands" &&
     isId(v["agentId"]) &&
+    (v["writes"] === undefined || v["writes"] === true) &&
     isRecord(v["repo"]) &&
     isId(v["repo"]["id"]) &&
     typeof v["repo"]["name"] === "string" &&

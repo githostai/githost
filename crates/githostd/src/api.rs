@@ -65,6 +65,10 @@ pub struct MovedFrom {
     /// What that session was started with, by whoever started it then.
     #[serde(default)]
     pub message: Option<String>,
+    /// What wasn't pushed there may be only in its folder, and githost saves it: `now`, or at that codespace's
+    /// `next-start`.
+    #[serde(default)]
+    pub saves: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

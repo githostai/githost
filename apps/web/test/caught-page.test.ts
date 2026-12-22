@@ -52,6 +52,24 @@ void test("a refusal no page caught is the refusal page, and nothing found is th
   );
 });
 
+void test("a post that isn't a form is a 400, and another TypeError is still an error", async () => {
+  // What workerd says, for: no type, another type, no boundary, and one cut short in three places.
+  for (const said of [
+    "Parsing a Body as FormData requires a Content-Type header.",
+    "Unrecognized Content-Type header value. FormData can only parse the following MIME types: multipart/form-data, application/x-www-form-urlencoded",
+    "No boundary string in Content-Type header.",
+    "No initial boundary string (or you have a truncated message).",
+    "No multipart message header termination found.",
+    "No subsequent boundary string after multipart message.",
+  ]) {
+    const res = await caughtPage(throwing(new TypeError(said)), to, null);
+    assert.equal(res.status, 400, said);
+    assert.match(await res.text(), /takes a form/);
+  }
+  const bug = new TypeError("x is not a function");
+  await assert.rejects(caughtPage(throwing(bug), to, null), bug);
+});
+
 void test("anything else goes on to the error page", async () => {
   const boom = new Error("boom");
   await assert.rejects(caughtPage(throwing(boom), to, null), boom);

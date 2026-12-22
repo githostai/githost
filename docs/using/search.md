@@ -42,7 +42,7 @@ branch, fetch it and `git grep`.
 
 githost's **Search** page finds **repositories** you can read, by a word in the name or description
 (`in:name`, `pushed:>2026-01-01`, `org:`), by a topic (`topic:parser`, every public repository with it), or as `owner/name`. Type a person's or an organization's
-name, and it links to their repositories. It also finds **wiki pages**, and the issues and pull requests **involving you**, across every repository, with no
+name, and it links to their repositories. `org:` alone lists every repository of an owner that you can read. It also finds **wiki pages**, and the issues and pull requests **involving you**, across every repository, with no
 repository to name.
 
 **Every wiki you can read** is searched at once, on the **Wikis** tab, from the API, and by an agent with the `search` tool. You get
@@ -58,7 +58,8 @@ only its title is searched.
 Code, commit, and issue search name the repositories they look in: `repo:owner/name`, up to five
 per query. Code and commit search need one, or `org:` or `user:` to search an owner's (five of them,
 the most recently pushed first), and the 422 without either says what to add. Issue search
-reads at most two repositories a query, and without `repo:` covers every repository you can read.
+reads at most two repositories a query, and without `repo:` covers your own repositories and those of the organizations you belong to. `org:` or `user:` covers
+one owner's instead, the public ones among them whoever you are.
 Searches reach up to 1,000 results for repositories by best match or newest update, and for issues by
 newest update with at most one `repo:`. In any other order, or across two repositories, they stop at 100.
 

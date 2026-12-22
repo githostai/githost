@@ -248,6 +248,7 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
     computer: optStr(v, "computer"),
     transcript: v.transcript === true ? true : undefined,
     message: optStr(v, "message"),
+    saves: v.saves === "now" || v.saves === "next-start" ? v.saves : undefined,
   };
 }
 

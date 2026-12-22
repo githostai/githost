@@ -71,7 +71,7 @@ function settleOverdue(
       ? CodespaceSql.select(context.sql)
       : undefined;
   if (
-    job.kind === "retire" &&
+    (job.kind === "retire" || job.kind === "save") &&
     row !== undefined &&
     (row.locked || row.upAt === null || MachineOps.isResting(context))
   )
@@ -137,6 +137,13 @@ function enqueue(
     if (r.machineState !== "Available" && r.machineState !== "Starting")
       return refuse("not-up", "Its machine isn't running");
   }
+  // What an agent left on a computer is its person's, and its session's end there saved what it could.
+  if (spec.kind === "save" && !RunnerQueue.isCloud(r.kind))
+    throw new HttpError({
+      status: 422,
+      type: "not-githosts",
+      message: "Only a machine githost runs is asked to save a folder",
+    });
   const ends = spec.kind === "stop" || spec.kind === "retire";
   const opens =
     spec.kind === "start" || spec.kind === "fresh" || spec.kind === "resume";
@@ -213,10 +220,10 @@ function enqueue(
           " sessions, its most: retire one, or register another runner",
       );
   } else {
-    // A retire for a session this queue has forgotten still deletes the agent's folder: the
-    // session is noted again, ended, for the job to name.
+    // A job for the folder of a session this queue has forgotten still finds it: the session is noted
+    // again, ended, for the job to name.
     if (
-      (spec.kind === "retire" || spec.kind === "remove") &&
+      FOR_FOLDER.has(spec.kind) &&
       SessionsSql.selectSession(sql, spec.session) === undefined
     )
       SessionsSql.insertSession(sql, {
@@ -230,8 +237,7 @@ function enqueue(
     const s = SessionsSql.selectSession(sql, spec.session);
     if (s === undefined || s.agentId !== body.agentId)
       return refuse("no-session", "No such session for that agent here");
-    // A remove is for the agent's folder, which outlives its sessions.
-    if (s.state === "ended" && spec.kind !== "retire" && spec.kind !== "remove")
+    if (s.state === "ended" && !FOR_FOLDER.has(spec.kind))
       return refuse("ended", "That session has ended");
     // A start that waits out a month's limit starts it: a wake would only ask for the same.
     const opening =
@@ -309,6 +315,15 @@ function enqueue(
     if (job !== undefined) finish(context, job, { ok: true }, now);
     return { jobId: id };
   }
+  // It works in its folder here again, so nothing in it is left to save.
+  if (opens)
+    for (const save of JobsSql.selectUntakenSaves(sql, body.agentId))
+      JobsSql.markDone(
+        sql,
+        save,
+        { ok: true, why: "the agent works here again" },
+        now,
+      );
   if (opens)
     SessionsSql.insertSession(sql, {
       id: spec.session,
@@ -328,6 +343,13 @@ function enqueue(
     });
   return { jobId: id };
 }
+
+/** The jobs for an agent's folder here, which outlives its sessions. */
+const FOR_FOLDER: ReadonlySet<RunnerQueue.JobKind> = new Set([
+  "retire",
+  "remove",
+  "save",
+]);
 
 /** The jobs that open a session. */
 const OPENS: ReadonlySet<RunnerQueue.JobKind> = new Set([
@@ -839,6 +861,22 @@ function finish(
       // The one place its agent hears of it, whatever became of the job.
       AnswerActor.queueKeyAnswer(context, j, result, now);
       break;
+    case "save":
+      // No session moves, and its folder stays: the agent's Account hears what became of what was left in it.
+      SessionsOps.tellSaved(
+        context,
+        j.session,
+        {
+          kept: leftOf(result),
+          work:
+            context.entity.kind === "codespace" &&
+            context.entity.revokedAt !== null
+              ? "gone"
+              : (result.work ?? (result.ok ? "saved" : "later")),
+        },
+        now,
+      );
+      break;
     case "retire": {
       const codespace = context.entity.kind === "codespace";
       const gone = codespace && context.entity.revokedAt !== null;
@@ -927,7 +965,7 @@ function failWaiting(
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
     // Held, it waits for its person or its account's limit, and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
-    if (waits && job.kind === "retire") continue;
+    if (waits && (job.kind === "retire" || job.kind === "save")) continue;
     finish(
       context,
       job,
@@ -940,11 +978,12 @@ function failWaiting(
   }
 }
 
-/** The jobs that end something there. No limit holds one up. */
+/** The jobs that end something there, or save what one left. No limit holds one up. */
 const ENDS: ReadonlySet<RunnerQueue.JobKind> = new Set([
   "stop",
   "retire",
   "remove",
+  "save",
 ]);
 
 /**

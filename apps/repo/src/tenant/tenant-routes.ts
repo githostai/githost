@@ -2138,10 +2138,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "views",
     method: "GET",
     path: "/views/writes",
-    accepts: [service(["api"], "codespaces-start")],
+    accepts: [
+      service(["api"], "codespaces-start"),
+      service(["auth"], "repo-stands"),
+    ],
     subrequests: 0,
     summary:
-      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755).",
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628).",
     rows: { read: 2000, written: 0 },
   },
   {
