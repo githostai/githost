@@ -857,6 +857,10 @@ type PullRequestReviewThread implements Node {
   resolvedBy: Actor
   "A later push changed the line it's on."
   isOutdated: Boolean!
+  "Whether it's shown closed until opened, as a resolved one is."
+  isCollapsed: Boolean!
+  viewerCanResolve: Boolean!
+  viewerCanUnresolve: Boolean!
   path: String!
   "null once it's outdated."
   line: Int
@@ -884,6 +888,9 @@ type PullRequestReviewComment implements Node {
   bodyText: String!
   createdAt: DateTime!
   updatedAt: DateTime!
+  publishedAt: DateTime
+  "The review it was left in, if it was: its id is free, and anything more is a read of its own."
+  pullRequestReview: PullRequestReview
   path: String!
   line: Int
   startLine: Int

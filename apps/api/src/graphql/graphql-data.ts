@@ -292,9 +292,8 @@ class GraphqlData {
   >();
   private readonly pullViews = new Memo<Named<Pulls.View>>();
   private readonly reviewPages = new Memo<Named<Repo.Page<Pulls.ReviewVal>>>();
-  private readonly threadPages = new Memo<
-    Named<Repo.Page<Pulls.ReviewThreadVal>>
-  >();
+  private readonly reviewReads = new Memo<Named<Pulls.ReviewVal>>();
+  private readonly threadPages = new Memo<Named<Pulls.ReviewThreadsPage>>();
   private readonly rollups = new Memo<Ci.Rollup>();
   private readonly searchReads = new Memo<GraphqlSearches>();
   /** The accounts the plan's `logins` name, by lower-cased login, from the batch that opened the repositories. */
@@ -1267,7 +1266,7 @@ class GraphqlData {
     page: { readonly cursor?: string; readonly limit: number } & {
       readonly order: Pulls.PageOrder;
     },
-  ): Promise<Named<Repo.Page<Pulls.ReviewThreadVal>>> {
+  ): Promise<Named<Pulls.ReviewThreadsPage>> {
     return this.threadPages.once(
       "threads " + r.dir.id + " " + number + " " + JSON.stringify(page),
       async () => {
@@ -1287,11 +1286,31 @@ class GraphqlData {
     r: GraphqlRepo,
     number: number,
     threadId: number,
-  ): Promise<Named<Pulls.ReviewThreadVal>> {
+  ): Promise<Named<Pulls.ReviewThreadRead>> {
     const t = await failing(
       PullsClient.getThread(this.deps.collab, r.dir.id, number, threadId),
     );
     return await failing(this.namedThreads(t, [t]));
+  }
+
+  /** `review` source: one review (1) and its author's name (1). */
+  review(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number,
+  ): Promise<Named<Pulls.ReviewVal>> {
+    return this.reviewReads.once(
+      "review " + r.dir.id + " " + number + " " + reviewId,
+      async () => {
+        const v = await PullsClient.getReview(
+          this.deps.collab,
+          r.dir.id,
+          number,
+          reviewId,
+        );
+        return await this.named(v, [], actorIds(v.author));
+      },
+    );
   }
 
   /** `reviewComment` source: one line comment (1) and its author's name (1). */
@@ -1314,7 +1333,7 @@ class GraphqlData {
     number: number,
     threadId: number,
     resolved: boolean,
-  ): Promise<Named<Pulls.ReviewThreadVal>> {
+  ): Promise<Named<Pulls.ReviewThreadRead>> {
     const { collab } = this.deps;
     await failing(PullsClient.getThread(collab, r.dir.id, number, threadId));
     await failing(

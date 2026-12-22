@@ -1362,6 +1362,62 @@ describe("pulls: threads and merging", () => {
     expect(out.root).toBe(out.first);
   });
 
+  it("says who may resolve a thread exactly as resolving it does, its author's right gone once it's locked (githost#614)", async () => {
+    const out = await withCollab((access) => {
+      const { number: n } = PullsOps.openPull(
+        access,
+        reader,
+        {
+          create: {
+            title: "Mine",
+            head: { ref: "mine", oid: B, repoId: 1001 },
+            base: { ref: "main", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+      const root = PullsOps.commentOnLine(
+        access,
+        owner,
+        n,
+        { path: "a.ts", line: 1, body: "Why?" },
+        T0 + 1,
+      ).commentId;
+      const outsider = acting(OTHER + 1, "read");
+      const all = [owner, agent, reader, outsider];
+      let at = T0 + 2;
+      const told = () =>
+        [...all, null].map(
+          (who) => PullsOps.thread(access, who, n, root)?.canResolve,
+        );
+      const done = () =>
+        all.map((who) => {
+          try {
+            PullsOps.resolveThread(access, who, root, true, at++);
+            PullsOps.resolveThread(access, who, root, false, at++);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+      const open = [told(), done()];
+      access.context.sql.exec(
+        "UPDATE issues SET locked = 1 WHERE number = ?",
+        n,
+      );
+      return { open, locked: [told(), done()] };
+    });
+    expect(out.open).toEqual([
+      [true, true, true, false, false],
+      [true, true, true, false],
+    ]);
+    expect(out.locked).toEqual([
+      [true, true, false, false, false],
+      [true, true, false, false],
+    ]);
+  });
+
   it("reads one review, its comments, one thread and the repository's comments by id", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -1433,10 +1489,10 @@ describe("pulls: threads and merging", () => {
           0,
           10,
         ).items.length,
-        thread: PullsOps.thread(access, n, firstComment)?.comments.map(
+        thread: PullsOps.thread(access, null, n, firstComment)?.comments.map(
           (c) => c.body,
         ),
-        threadElsewhere: PullsOps.thread(access, m, firstComment),
+        threadElsewhere: PullsOps.thread(access, null, m, firstComment),
         repo: PullsSql.selectRepoReviewComments(sql, 1001, 0, 10).items.map(
           (c) => [c.pull, c.body],
         ),
@@ -1588,7 +1644,7 @@ describe("pulls: threads and merging", () => {
         },
         T0 + 4,
       );
-      const thread = PullsOps.threads(access, n, 0, 10).items[0];
+      const thread = PullsOps.threads(access, null, n, 0, 10).items[0];
       PullsOps.recordMerged(
         access,
         owner,

@@ -93,6 +93,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
   S("reviewThreads", 2, "Repo GET /pulls/:n/threads, names"),
   S("reviewThread", 2, "Repo GET /pulls/:n/threads/:id, names"),
+  S("review", 2, "Repo GET /pulls/:n/reviews/:id, names"),
   S("reviewComment", 2, "Repo GET /pulls/comments/:id, names"),
   S(
     "replyInThread",
@@ -399,6 +400,7 @@ const LEVEL_SOURCE: ReadonlyMap<string, string> = new Map([
   ["projectItem", "projectNode"],
   // A pull request's head commit's message, dates and authors: its pull's list of commits.
   ["commitInfo", "pullCommits"],
+  ["reviewVal", "review"],
 ]);
 
 /**
@@ -498,6 +500,12 @@ const NEEDS: ReadonlyMap<string, string> = new Map([
   // A commit's message, dates and authors: a pull request's list of commits has them
   // (graphql-plan.ts COMMIT_LIST); its head commit, from its view, reads that list.
   ...fields("Commit", COMMIT_INFO, "commitInfo"),
+  // A review comment knows its review's id alone.
+  ...fields(
+    "PullRequestReview",
+    "author authorAssociation body state submittedAt createdAt commit url",
+    "reviewVal",
+  ),
 ]);
 
 /** A level needed only on objects carrying a marker: a Repository's view, only on a fork head. */
@@ -505,6 +513,7 @@ const LEVEL_WITHIN: ReadonlyMap<string, string> = new Map([
   ["repoView", "forkHead"],
   ["commitInfo", "prHead"],
   ["projectItem", "projectMembership"],
+  ["reviewVal", "reviewRef"],
 ]);
 
 /** Levels a field's object(s) carry. */
@@ -533,6 +542,7 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["PullRequest.commits", ["prHead"]],
   // A thread's comments come together, with the one its replies answer.
   ["PullRequestReviewThread.comments", ["inThread"]],
+  ["PullRequestReviewComment.pullRequestReview", ["reviewRef"]],
   ["CreateIssuePayload.issue", ["issue"]],
   ["CloseIssuePayload.issue", ["issue"]],
   ["ReopenIssuePayload.issue", ["issue"]],
@@ -817,6 +827,7 @@ const LEVEL_IMPLIES: ReadonlyMap<string, readonly string[]> = new Map([
   ["projectView", PROJECT_WHOLE],
   ["projectVal", PROJECT_WHOLE],
   ["projectFields", ["projectFields"]],
+  ["reviewVal", ["reviewVal"]],
 ]);
 
 /** A source by name: the table defines every one CALLS and the levels name, so a missing one is a bug. */

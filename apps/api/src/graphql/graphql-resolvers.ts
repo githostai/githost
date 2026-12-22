@@ -1558,6 +1558,20 @@ const REACTIONS = [
   ["eyes", "EYES"],
 ] as const;
 
+const NO_REACTIONS: Issues.ReactionCounts = {
+  total: 0,
+  counts: {
+    "+1": 0,
+    "-1": 0,
+    laugh: 0,
+    confused: 0,
+    heart: 0,
+    hooray: 0,
+    rocket: 0,
+    eyes: 0,
+  },
+};
+
 /** What a reaction is on, for the read of who left it; null for what takes none (a review). */
 interface Reactable {
   readonly ctx: GraphqlContext;
@@ -2747,8 +2761,16 @@ class PullRequestNode extends Conversation {
   /** Its line conversations (`reviewThreads`): a page from a cursor, or its last ones. */
   async reviewThreads(a: PageArgs): Promise<Connection<ReviewThreadNode>> {
     const n = wanted(a);
-    const make = (names: Names) => (t: Pulls.ReviewThreadVal) =>
-      new ReviewThreadNode(this.ctx, this.scope, t, names);
+    const make = (p: Named<Pulls.ReviewThreadsPage>) => {
+      const { canResolve } = p.value;
+      return (t: Pulls.ReviewThreadVal) =>
+        new ReviewThreadNode(
+          this.ctx,
+          this.scope,
+          { ...t, canResolve },
+          p.names,
+        );
+    };
     const last =
       givenNumber(a.first) === undefined && givenNumber(a.last) !== undefined;
     if (last || given(a.before) !== undefined) {
@@ -2768,7 +2790,7 @@ class PullRequestNode extends Conversation {
       const items = page.value.items.slice(0, n).toReversed();
       return connection(
         items.map((t) => ({
-          node: make(page.names)(t),
+          node: make(page)(t),
           cursor: encodeCursor({ from: String(t.threadId), skip: 0 }),
         })),
         items.length + (page.value.next === null ? 0 : 1),
@@ -2789,7 +2811,7 @@ class PullRequestNode extends Conversation {
       at,
       n,
       page.value.items.length + (page.value.next === null ? 0 : 1),
-      make(page.names),
+      make(page),
     );
   }
   /**
@@ -2987,14 +3009,14 @@ class ReviewThreadNode {
   readonly isResolved: boolean;
   private readonly ctx: GraphqlContext;
   private readonly r: GraphqlRepo;
-  private readonly t: Pulls.ReviewThreadVal;
+  private readonly t: Pulls.ReviewThreadRead;
   private readonly names: Names;
   /** Its first comment that's still there: every one of a thread's is on the same lines. */
   private readonly at: Pulls.ReviewCommentVal | undefined;
   constructor(
     ctx: GraphqlContext,
     r: GraphqlRepo,
-    t: Pulls.ReviewThreadVal,
+    t: Pulls.ReviewThreadRead,
     names: Names,
   ) {
     this.ctx = ctx;
@@ -3012,6 +3034,15 @@ class ReviewThreadNode {
       naming(this.r),
       String(this.t.pull) + "/" + String(this.t.threadId),
     );
+  }
+  isCollapsed(): boolean {
+    return this.isResolved;
+  }
+  viewerCanResolve(): boolean {
+    return this.t.canResolve && !this.isResolved;
+  }
+  viewerCanUnresolve(): boolean {
+    return this.t.canResolve && this.isResolved;
   }
   resolvedBy(): ActorNode | null {
     return this.t.resolved === null
@@ -3113,6 +3144,14 @@ class ReviewCommentNode {
   updatedAt(): string | null {
     return iso(this.c.updatedAt ?? this.c.createdAt);
   }
+  publishedAt(): string | null {
+    return iso(this.c.createdAt);
+  }
+  pullRequestReview(): ReviewRefNode | null {
+    return this.c.reviewId === null
+      ? null
+      : new ReviewRefNode(this.ctx, this.r, this.c.pull, this.c.reviewId);
+  }
   path(): string {
     return this.c.path;
   }
@@ -3196,6 +3235,64 @@ class ReviewCommentNode {
   }
 }
 
+/** A review named by one of its comments: its id in hand, the rest read when it's asked (`review`). */
+class ReviewRefNode {
+  readonly __typename = "PullRequestReview";
+  readonly databaseId: number;
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly pull: number;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    pull: number,
+    reviewId: number,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.pull = pull;
+    this.databaseId = reviewId;
+  }
+  id(): string {
+    return nodeId("PullRequestReview", naming(this.r), this.databaseId);
+  }
+  private async whole(): Promise<ReviewNode> {
+    const v = await this.ctx.data.review(this.r, this.pull, this.databaseId);
+    return new ReviewNode(this.ctx, this.r, v.value, v.names);
+  }
+  async author(): Promise<ActorNode | null> {
+    return (await this.whole()).author();
+  }
+  async authorAssociation(): Promise<string> {
+    return (await this.whole()).authorAssociation();
+  }
+  async body(): Promise<string> {
+    return (await this.whole()).body();
+  }
+  async state(): Promise<string> {
+    return (await this.whole()).state();
+  }
+  async submittedAt(): Promise<string | null> {
+    return (await this.whole()).submittedAt();
+  }
+  async createdAt(): Promise<string | null> {
+    return (await this.whole()).createdAt();
+  }
+  async commit(): Promise<CommitNode> {
+    return (await this.whole()).commit();
+  }
+  async url(): Promise<string> {
+    return (await this.whole()).url();
+  }
+  includesCreatedEdit(): boolean {
+    return false;
+  }
+  /** A review takes none (ReviewNode). */
+  reactionGroups() {
+    return reactionGroups(NO_REACTIONS, null);
+  }
+}
+
 class ReviewNode {
   readonly __typename = "PullRequestReview";
   private readonly ctx: GraphqlContext;
@@ -3244,22 +3341,7 @@ class ReviewNode {
     return false;
   }
   reactionGroups() {
-    return reactionGroups(
-      {
-        total: 0,
-        counts: {
-          "+1": 0,
-          "-1": 0,
-          laugh: 0,
-          confused: 0,
-          heart: 0,
-          hooray: 0,
-          rocket: 0,
-          eyes: 0,
-        },
-      },
-      null,
-    );
+    return reactionGroups(NO_REACTIONS, null);
   }
   url(): string {
     return (

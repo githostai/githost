@@ -2885,6 +2885,128 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     expect(writes()).toBe(held);
   });
 
+  it("answers the review queries GitHub's own clients send: gh-pr-review and GitHub's MCP server (githost#614)", async () => {
+    const w = world();
+    const thread = nodeId(
+      "PullRequestReviewThread",
+      PIN,
+      String(PULL.issue.number) + "/7",
+    );
+    const comment = nodeId("PullRequestReviewComment", PIN, 7);
+    const ask = async (query: string, variables: Record<string, unknown>) => {
+      const r = await gql(w, query, variables);
+      expect(answerOf(r).errors).toEqual([]);
+      bounded(r);
+      return answerOf(r).data;
+    };
+    // gh-pr-review (agynio/gh-pr-review), as it sends them.
+    expect(
+      await ask(
+        "query Threads($id: ID!, $after: String) { node(id: $id) { ... on PullRequest { reviewThreads(first: 100, after: $after) { nodes { id isResolved isOutdated path line viewerCanResolve viewerCanUnresolve resolvedBy { login } comments(first: 100) { nodes { databaseId viewerDidAuthor updatedAt } } } pageInfo { hasNextPage endCursor } } } } }",
+        { id: PR_ID },
+      ),
+    ).toMatchObject({
+      node: {
+        reviewThreads: {
+          nodes: [
+            { id: thread, viewerCanResolve: true, viewerCanUnresolve: false },
+          ],
+        },
+      },
+    });
+    expect(
+      await ask(
+        "query PullRequestReviewCommentDetails($id: ID!) { node(id: $id) { ... on PullRequestReviewComment { id databaseId body diffHunk path url createdAt updatedAt author { login } pullRequestReview { id databaseId state } replyTo { id } } } }",
+        { id: comment },
+      ),
+    ).toMatchObject({ node: { id: comment, pullRequestReview: null } });
+    expect(
+      await ask(
+        "mutation AddPullRequestReviewThreadReply($input: AddPullRequestReviewThreadReplyInput!) { addPullRequestReviewThreadReply(input: $input) { comment { id body publishedAt author { login } } } }",
+        { input: { pullRequestReviewThreadId: thread, body: "Done." } },
+      ),
+    ).toMatchObject({
+      addPullRequestReviewThreadReply: {
+        comment: { publishedAt: expect.any(String) as unknown },
+      },
+    });
+    // GitHub's MCP server's pull_request_read (get_review_comments).
+    await ask(
+      "query($owner:String!$repo:String!$prNum:Int!$first:Int!$after:String$commentsPerThread:Int!){ repository(owner: $owner, name: $repo){ pullRequest(number: $prNum){ reviewThreads(first: $first, after: $after){ nodes{ id isResolved isOutdated isCollapsed comments(first: $commentsPerThread){ nodes{ id body path line originalLine startLine originalStartLine author{ login } createdAt updatedAt url } totalCount } } pageInfo{ hasNextPage hasPreviousPage startCursor endCursor } totalCount } } } }",
+      {
+        owner: "acceptance",
+        repo: "pin",
+        prNum: PULL.issue.number,
+        first: 20,
+        after: null,
+        commentsPerThread: 10,
+      },
+    );
+  });
+
+  it("names a review comment's review for free, and reads it once when more is asked (githost#614)", async () => {
+    const line: Pulls.ReviewCommentVal = {
+      repoId: PIN.id,
+      commentId: 7,
+      pull: PULL.issue.number,
+      threadResolved: false,
+      reviewId: 3,
+      author: MONA,
+      authorRelation: "owner",
+      body: "Why?",
+      path: "a",
+      line: 1,
+      side: "RIGHT",
+      startLine: null,
+      startSide: null,
+      commitOid: HEAD,
+      originalCommitOid: HEAD,
+      originalLine: 1,
+      originalStartLine: null,
+      diffHunk: "",
+      inReplyTo: null,
+      reactions: COMMENT.reactions,
+      createdAt: 0,
+      updatedAt: null,
+      version: "1",
+    };
+    const ask = async (fields: string) => {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.method === "GET" && s.path === "/pulls/comments/7"
+            ? { status: 200, body: line }
+            : graphqlRepo(s),
+        project: graphqlProject,
+        tenant: graphqlTenant,
+      });
+      const r = await gql(
+        w,
+        "query($id:ID!){ node(id:$id){ ... on PullRequestReviewComment{ pullRequestReview{ " +
+          fields +
+          " } } } }",
+        { id: nodeId("PullRequestReviewComment", PIN, 7) },
+      );
+      expect(answerOf(r).errors).toEqual([]);
+      bounded(r);
+      return {
+        data: answerOf(r).data,
+        reads: repoCalls(w).filter((c) => c.includes("/reviews/")),
+      };
+    };
+    const id = nodeId("PullRequestReview", PIN, 3);
+    expect(await ask("id databaseId")).toEqual({
+      data: { node: { pullRequestReview: { id, databaseId: 3 } } },
+      reads: [],
+    });
+    const more = await ask("id state body author{ login }");
+    expect(more.data).toMatchObject({
+      node: { pullRequestReview: { id, state: expect.any(String) as unknown } },
+    });
+    expect(more.reads).toEqual([
+      "GET /pulls/" + String(PULL.issue.number) + "/reviews/3",
+    ]);
+  });
+
   it("answers node(id:) for a review thread and a review comment (githost#614)", async () => {
     const w = world();
     for (const [id, type] of [

@@ -482,6 +482,17 @@ interface ReviewThreadVal {
   readonly replies: number;
 }
 
+/** Whether the caller may resolve and reopen a pull's threads, by the rule resolving one follows. */
+interface ReviewThreadsCan {
+  readonly canResolve: boolean;
+}
+
+/** GET /pulls/:n/threads. */
+type ReviewThreadsPage = Repo.Page<ReviewThreadVal> & ReviewThreadsCan;
+
+/** GET /pulls/:n/threads/:id. */
+type ReviewThreadRead = ReviewThreadVal & ReviewThreadsCan;
+
 /** A pending review as its author sees it: the review and its draft comments. */
 /** A draft comment in a pending review: what was asked, and its id (kept when the review is submitted). */
 interface PendingCommentVal extends ReviewCommentCreate {
@@ -604,6 +615,8 @@ export type {
   ReviewCommentCreate,
   ReviewCommentVal,
   ReviewThreadVal,
+  ReviewThreadRead,
+  ReviewThreadsPage,
   PendingReviewVal,
   PendingCommentVal,
   PullViewerAction as ViewerAction,

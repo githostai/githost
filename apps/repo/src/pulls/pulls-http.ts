@@ -727,10 +727,11 @@ async function routePulls(
       );
     }
     case "GET /pulls/:number(\\d+)/threads": {
-      await allows(access, "pulls:read");
+      const answer = await can(access, "pulls:read");
       return json(
         PullsOps.threads(
           access,
+          readerOf(access, answer),
           number(),
           Parse.queryAfter(url),
           Parse.queryLimit(url, Pulls.PAGE_THREADS),
@@ -739,10 +740,14 @@ async function routePulls(
       );
     }
     case "GET /pulls/:number(\\d+)/threads/:threadId(\\d+)": {
-      await allows(access, "pulls:read");
+      const answer = await can(access, "pulls:read");
       return json(
-        PullsOps.thread(access, number(), threadId()) ??
-          notFound("review thread not found"),
+        PullsOps.thread(
+          access,
+          readerOf(access, answer),
+          number(),
+          threadId(),
+        ) ?? notFound("review thread not found"),
       );
     }
     case "GET /pulls/comments": {

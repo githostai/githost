@@ -4505,9 +4505,12 @@ function fakePulls(s: Sent): Answer | undefined {
     return ok({
       items: [thread],
       next: null,
-    } satisfies Repo.Page<Pulls.ReviewThreadVal>);
+      canResolve: true,
+    } satisfies Pulls.ReviewThreadsPage);
   if (s.method === "GET" && /^\/pulls\/\d+\/threads\/\d+$/.test(path))
-    return path.endsWith("/threads/7") ? ok(thread) : missing;
+    return path.endsWith("/threads/7")
+      ? ok({ ...thread, canResolve: true } satisfies Pulls.ReviewThreadRead)
+      : missing;
   const entry: MergeQueue.EntryVal = {
     number: 5,
     title: pull.issue.title,
