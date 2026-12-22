@@ -41,7 +41,7 @@ const field = {
   )}
   <KeyWhy id="key-hosts-why" why={problems.hosts} />
   {ask !== undefined && !ask.known ? (
-    <span class="hint" id="key-hosts-ask">The key is sent to whatever you type, so find {several ? "the addresses" : "the address"} on the service's own site, where you got the key{several && ", and type one on a line"}. {ask.agent} asked for <code>{ask.place.hosts.join(", ")}</code>, and githost doesn't know that service: if the service says another, use the service's.</span>
+    <span class="hint" id="key-hosts-ask">The key is sent to whatever you type, so find {several ? "the addresses" : "the address"} on the service's own site, where you got the key{several && ", and type one on a line"}. {ask.agent} asked for <code>{ask.place.hosts.join(", ")}</code>, and githost doesn't know that service. If the service's site gives {several ? "others" : "a different one"}, that's a warning sign: use the service's, or don't give the key.</span>
   ) : (
     <span class="hint" id="key-hosts-hint">{several ? "One on a line. " : ""}githost adds the key on the way there, so programs and agents don't need it.</span>
   )}
