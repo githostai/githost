@@ -1,4 +1,5 @@
-// Why a pull request isn't in the merge queue any more, for its merge box and its conversation.
+// Why a pull request isn't in the merge queue any more, for its merge box and its conversation; and whether what its
+// reader was told of the queue still holds.
 import type { IssueEvent } from "./collab";
 
 /** Why the merge queue let a pull request go (GitHub's removal reasons), in words. */
@@ -45,4 +46,24 @@ export function refusedByQueue(
     REFUSED_BY_QUEUE.has(last.reason)
     ? LEFT_QUEUE_WHY[last.reason]
     : undefined;
+}
+
+/**
+ * Whether what the merge box answered about the queue is still so. The answer is in the page's address, so it comes
+ * back each time the page is read again, long after the pull request has moved up, merged or been put out. `place` is
+ * where it stands in line, in words ("1st"), and `waiting` whether it joins by itself once it's ready.
+ */
+export function queueAnswerHolds(
+  answer: string,
+  now: { place: string | undefined; waiting: boolean },
+): boolean {
+  if (/^Added to the .+ merge queue, /.test(answer))
+    return now.place !== undefined && answer.endsWith(` ${now.place} in line.`);
+  if (/^It joins the .+ merge queue /.test(answer))
+    return now.place === undefined && now.waiting;
+  if (answer === "Removed from the merge queue.")
+    return now.place === undefined;
+  if (answer === "It won't join the merge queue.")
+    return now.place === undefined && !now.waiting;
+  return true;
 }
