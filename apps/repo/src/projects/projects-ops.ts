@@ -2255,6 +2255,10 @@ async function contentChanged(
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
+  // Told before this repository went back to an earlier moment: it tells what stands since next.
+  const newer = told.epoch - (was.epoch ?? 0);
+  if (newer < 0)
+    return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
   // Another issue under its number, its own gone with the recovery of a repository that couldn't say how far
   // its numbers had got: this item isn't its. The Repo forgets it, and it can be added again.
   if (was.createdAt !== facts.createdAt) {
@@ -2267,8 +2271,7 @@ async function contentChanged(
   // Told before the state this copy has: the Project's own write took a newer one (restated) while the
   // telling was on its way, and the Repo tells that one next. One recovered to an earlier moment tells
   // older states that stand now, under a higher epoch.
-  const newer = told.epoch - (was.epoch ?? 0);
-  if (newer < 0 || (newer === 0 && facts.updatedAt < was.updatedAt))
+  if (newer === 0 && facts.updatedAt < was.updatedAt)
     return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
   // Already as told (the Project's own write put it there): the item hasn't changed, so what a page
   // read of it still holds.

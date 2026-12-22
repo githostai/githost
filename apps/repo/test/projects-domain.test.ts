@@ -4942,6 +4942,38 @@ describe("its items follow their issues", () => {
         "First, again",
       ]);
 
+    // Told before the recovery and arriving after it, under the epoch of then, it changes nothing: neither a
+    // later state nor one of the issue that had the number.
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const issue = await ok(
+      call<Issues.Val>(R, owner, "GET", "/issues/" + String(first)),
+    );
+    const standing = await held(P);
+    for (const late of [
+      { title: "Late", updatedAt: issue.updatedAt + 60_000 },
+      { title: "Late", createdAt: 1 },
+    ])
+      await ok(
+        call(P, repoSeal, "PUT", "/items/facts", {
+          repoId: repo.id,
+          repo: repo.name,
+          ownerId: OWNER,
+          issue: { ...issue, ...late },
+          extras: {
+            parentTitle: null,
+            draft: false,
+            linkedPulls: [],
+            reviewers: [],
+          },
+          readAt: Date.now(),
+        }),
+      );
+    expect(await held(P)).toEqual(standing);
+
     // Undone: what was set aside is back, in its place.
     await end(now, at + 60_000);
     expect(await held(P)).toEqual(before);
