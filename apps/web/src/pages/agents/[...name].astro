@@ -74,6 +74,7 @@ import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
+import { placeInCodespace } from "../../lib/machine-view";
 import { choiceOf, markedIn, noComputerWords, placeWords, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
@@ -84,6 +85,7 @@ import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -333,12 +335,12 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "stop", failed: `It wasn't stopped: ${e.message}.` })}#stop`, 303);
     }
   }
-  // Start it again (githost#146): the stop is lifted, and that's all. The machine follows #145's
-  // promise: whatever reaches it next brings it back, with its memory. A refusal names who stopped it.
+  // Start it again (githost#146, #675): the stop is taken off, and the agent brought back where githost
+  // ran it. A refusal names who stopped it.
   if (action === "again") {
     try {
-      await agentAct(s, name, { kind: "lift" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name.slice(name.indexOf("/") + 1)} is started again: it does what it's asked, from where it was.` })}`, 303);
+      const r = await startAgain(s, name, { stopped: true, by: field("ran") === "1" ? "start" : null });
+      return Astro.redirect(`${here}?${new URLSearchParams(r.started ? { done: r.text } : { failed: r.text })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It wasn't started again: ${e.message}.` })}`, 303);
@@ -654,6 +656,8 @@ const halt = a?.halt ?? null;
 // keeps the way in, and the codespace page says which it is.
 // Where it runs on someone else's Claude login, auth refuses and the codespace page says why.
 const codespace = a !== null && canAct && !revoked && signedIn && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
+// At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
+const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -732,10 +736,10 @@ const haltRunner = live === undefined ? null : (() => {
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
-  {person !== null && blockThem !== undefined && <p slot="aside" class="pf-block"><a href={blockThem}>Block {login}…</a></p>}
+  {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
-      {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
+      {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
     </AgentHeader>
   )}
   {imported && (
@@ -1354,8 +1358,7 @@ const haltRunner = live === undefined ? null : (() => {
     font-size: var(--text-meta);
     color: var(--fg-subtle);
   }
-  .pf-block { margin: 0; font-size: var(--text-sm); }
-  .pf-block a { color: var(--fg-muted); }
+  .pf-block { margin: 0; }
   :global(.profile-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   /* Its gap to the card under it is the page's gap between cards, not a flash's. */
   :global(.profile-flash.spent-at) { margin-bottom: 0; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */

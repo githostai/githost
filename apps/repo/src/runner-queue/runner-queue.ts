@@ -341,6 +341,16 @@ interface JobKit {
 /** A kit's most bytes, as JSON: a program's settings and servers are a few lines each. */
 const MAX_KIT = 32 * 1024;
 
+/** Where an agent moved from (githost#237): its computer by name, left out where that was removed. */
+interface JobMovedFrom {
+  readonly session: string;
+  readonly computer?: string | undefined;
+  /** githost has a transcript of that session, for the agent to read; absent: none was kept. */
+  readonly transcript?: true | undefined;
+  /** What that session was started with. */
+  readonly message?: string | undefined;
+}
+
 /** A job as the runner takes it (the runner's wire). */
 interface Job {
   readonly id: string;
@@ -354,6 +364,8 @@ interface Job {
   readonly native_id?: string | undefined;
   readonly goal?: Goal | undefined;
   readonly message?: string | undefined;
+  /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
+  readonly moved_from?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -397,6 +409,11 @@ interface EnqueueBody {
   readonly agentId: number;
   /** The agent's owner: checked against the runner row's owner. */
   readonly ownerId: number;
+  /**
+   * For a wake: who the agent answers to last asked it for something, by account id, and when, ms. Absent:
+   * nobody did, and githost wakes it of itself (its turn was cut off, a limit reset, news).
+   */
+  readonly asked?: { readonly by: number; readonly at: number } | undefined;
   /**
    * For a `container` runner, which nobody registers: what its queue is made from when this is its
    * first job. It's the agent's alone. Once the queue exists only its `size` and `image` are taken, and only from auth.
