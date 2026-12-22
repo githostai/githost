@@ -6,7 +6,7 @@
 //
 // This hides the branch, not its commits: one can still be read by its id, as a review ref's can.
 import { rank } from "../repo/actions.ts";
-import { can } from "../repo/can.ts";
+import { type Answer as CanAnswer, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { isEnded } from "./refs.ts";
 import * as RefsSql from "./refs-sql.ts";
@@ -18,10 +18,19 @@ import * as RefsSql from "./refs-sql.ts";
  * for a caller who's signed in; ask only when there's saved work to show or leave out.
  */
 async function writesHere(access: Repo.ContextAccess): Promise<boolean> {
-  if (access.context.entity.visibility !== "public") return true;
-  const answer = await can(access, "contents:read");
-  return answer.visitor !== true && rank(answer.role) >= rank("write");
+  return (
+    access.context.entity.visibility !== "public" ||
+    shownTo(access.context, await can(access, "contents:read"))
+  );
 }
+
+/** As writesHere, by an answer can() (never allows(), whose role is only the floor's) already gave. */
+const shownTo = (
+  context: Repo.Context,
+  answer: Pick<CanAnswer, "role" | "visitor">,
+): boolean =>
+  context.entity.visibility !== "public" ||
+  (answer.visitor !== true && rank(answer.role) >= rank("write"));
 
 /** Whether a list leaves saved work out for this caller. No call where there's none here, or nobody to hide it from. */
 async function hidesSaved(access: Repo.ContextAccess): Promise<boolean> {
@@ -38,4 +47,4 @@ async function hidesAny(
   return refs.some(isEnded) && !(await writesHere(access));
 }
 
-export { hidesAny, hidesSaved };
+export { hidesAny, hidesSaved, shownTo };

@@ -50,9 +50,9 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     path: "/git/refs",
     whileStopped: true,
     accepts: GIT_ANY,
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "The refs a client sees, HEAD and repo's capabilities: read for upload-pack, write for receive-pack.",
+      "The refs a client sees, HEAD and repo's capabilities: read for upload-pack, write for receive-pack. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     rows: { read: 20, written: 4 },
   },
   {

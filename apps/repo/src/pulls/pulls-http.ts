@@ -36,6 +36,8 @@ import {
 } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import { isEnded } from "../refs/refs.ts";
+import * as SavedOps from "../refs/saved-ops.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeReviewers from "../merge/merge-reviewers.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
@@ -126,6 +128,26 @@ async function reviewer(
   const ref = "refs/heads/" + PullsOps.mustPull(access, number).base.ref;
   const answer = await can(access, "pulls:judge", { ref });
   return { acting: actingOf(access, answer), teams: answer.teams };
+}
+
+/**
+ * 422 for a branch of this repository that's saved work the caller isn't shown (refs/saved-ops.ts), as
+ * for one that doesn't exist: a pull request from it, or into it, would show what's there.
+ */
+async function requireShown(
+  access: Repo.ContextAccess,
+  branches: readonly string[],
+): Promise<void> {
+  const refs = branches.map((b) => "refs/heads/" + b);
+  if (await SavedOps.hidesAny(access, refs))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        "branch " +
+        (branches.find((b) => isEnded("refs/heads/" + b)) ?? "") +
+        " doesn't exist",
+    });
 }
 
 /** A fork's branch as the head lent it: 422 when it has none, 409 when it moved off the oid given. */
@@ -298,6 +320,12 @@ async function routePulls(
       // A head in another repository must be in this one's fork network, readable by the author,
       // and its branch there must exist at the oid given: the head says so (1).
       const asked = parsed.create.head;
+      await requireShown(
+        access,
+        [asked, parsed.create.base].flatMap((b) =>
+          b.repoId === repoId ? [b.ref] : [],
+        ),
+      );
       const head =
         asked.repoId === repoId
           ? asked
@@ -388,6 +416,8 @@ async function routePulls(
       );
       PushHooksCalls.mustOnly(access, patch, ["state"]);
       const acting = await writerOrJob(access, "pulls:write");
+      if (patch.base !== undefined && patch.base.repoId === repoId)
+        await requireShown(access, [patch.base.ref]);
       const teamMentions = await NotifyTeams.expand(
         access.context,
         NotifyTeams.newlyMentioned(

@@ -1,6 +1,7 @@
 // The git aspect's read of the refs aspect's table: the advertisement. It reads; refs-sql.ts writes.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Ref } from "../packs/packs.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 
 type AdvertisedRow = {
   readonly name: string;

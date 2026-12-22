@@ -337,7 +337,7 @@ computer goes offline with the agent on it, it [waits 15 minutes for the compute
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed when it was stopped is on a branch named `ended/<agent>/<time>` in each
-repository. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+repository. In a public repository, only people who can write there see that branch. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses

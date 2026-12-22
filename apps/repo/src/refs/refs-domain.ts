@@ -33,6 +33,7 @@ import type * as Repo from "../repo/repo.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
 import {
+  isEnded,
   isRefName,
   leadingNames,
   LOG_LIMIT_DEFAULT,
@@ -42,6 +43,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as RefsOps from "./refs-ops.ts";
 import * as RefsSql from "./refs-sql.ts";
+import * as SavedOps from "./saved-ops.ts";
 
 const ACCEPTANCE = { iss: ["api"], purpose: "acceptance" } as const;
 /** An administrator's expiry of kept tips: api's, once auth has said they're a site administrator. */
@@ -513,10 +515,7 @@ async function routeRefs(
   const url = routing.url;
   const leads = url.searchParams.get("leads");
   if (leads !== null) {
-    const named = RefsSql.selectNamed(
-      access.context.sql,
-      leadingNames(leads),
-    );
+    const named = RefsSql.selectNamed(access.context.sql, leadingNames(leads));
     const hidden = await SavedOps.hidesAny(
       access,
       named.map((r) => r.name),

@@ -1003,6 +1003,60 @@ describe("RepoService /code", () => {
     expect(calls).toEqual([]);
   });
 
+  it("knows a public repository's saved work by name, and lists it, only for who can write there (githost#776)", async () => {
+    const saved = "refs/heads/ended/helper/20261221T000000Z";
+    const calls = await repository(
+      3176,
+      "saves",
+      "public",
+      [...REFS, [saved, "8".repeat(40), null]],
+      () => ({ ok: true, value: { total: 0, branches: [], entries: [] } }),
+    );
+    const repo = { owner: "acme", name: "saves" };
+    const nobody = access(await surfaceClaim(false), serviceEngine([]));
+    const owner = access(await surfaceClaim(true), serviceEngine([]));
+    for (const ref of [saved, saved.replace("refs/heads/", "")]) {
+      const read = { repo, action: "tree", params: { ref } } as const;
+      expect(await codeClient.read(nobody, read)).toMatchObject({
+        status: 404,
+      });
+      expect(await codeClient.read(owner, read)).toMatchObject({ ok: true });
+    }
+    const compare = {
+      repo,
+      action: "compare",
+      params: { base: "main", head: saved },
+    } as const;
+    expect(await codeClient.read(nobody, compare)).toMatchObject({
+      status: 404,
+    });
+    // By its id, a commit is read as any other here.
+    expect(
+      await codeClient.read(nobody, {
+        repo,
+        action: "tree",
+        params: { ref: "8".repeat(40) },
+      }),
+    ).toMatchObject({ ok: true });
+    // A page of its own each time: a read asked before is answered without the engine.
+    let perPage = 10;
+    const tips = async (a: SurfaceAccess, q?: string): Promise<unknown> => {
+      calls.length = 0;
+      perPage += 1;
+      await codeClient.read(a, {
+        repo,
+        action: "branches",
+        params: { perPage, ...(q === undefined ? {} : { q }) },
+      });
+      return (calls[0]?.params["tips"] as [string, string][]).map(([n]) => n);
+    };
+    expect(await tips(owner)).toContain(saved);
+    expect(await tips(nobody)).not.toContain(saved);
+    expect(await tips(nobody)).toContain("refs/heads/main");
+    expect(await tips(owner, "ended")).toEqual([saved]);
+    expect(await tips(nobody, "ended")).toEqual([]);
+  });
+
   it("pages branches with the default first and protection, and tags peeled", async () => {
     const calls = await repository(
       3106,

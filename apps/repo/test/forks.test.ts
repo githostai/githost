@@ -309,6 +309,16 @@ describe("forks", () => {
     const first = `r${String(parentId)}/p1.pack`;
     // 1,005 branches and main: the snapshot carries 1,000 names, the copy the rest.
     await seed(parentId, 1005, first);
+    // An agent's saved work, which stays where it was saved: no fork's refs count it (githost#776).
+    await runInDurableObject(
+      domain(parentId),
+      (_: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          "refs/heads/ended/helper/20261221T000000Z",
+          oid(7),
+        ),
+    );
 
     const forked = await service("/forks", claim, {
       parent: { id: parentId },

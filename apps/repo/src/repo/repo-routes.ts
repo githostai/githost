@@ -255,9 +255,9 @@ const REPO_ROUTES: readonly Route[] = [
       service(["api"], "acceptance"),
       COLLAB,
     ],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
+      "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1). In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // An update is its row and whether its tip is kept, its act, and the pull request at its commit (2).
     rows: { read: 20, written: 0, each: { read: 5, written: 0, most: 1000 } },
   },
@@ -266,9 +266,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/refs",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "Refs under `prefix`, by name, paged by `after` (contents:read), `contains=` only those whose name has it, `count=1` with how many in all; or, with `leads=<path>`, the branches and tags whose name the path starts with.",
+      "Refs under `prefix`, by name, paged by `after` (contents:read), `contains=` only those whose name has it, `count=1` with how many in all; or, with `leads=<path>`, the branches and tags whose name the path starts with. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     rows: { read: 50, written: 0 },
   },
   {
@@ -288,9 +288,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/refs/branches",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those.",
+      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // A branch a row, and one more to know whether another page follows.
     rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
@@ -299,8 +299,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/refs/counts",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
-    summary: "How many branches and tags (contents:read).",
+    subrequests: 2,
+    summary:
+      "How many branches and tags (contents:read). In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 10, written: 0 },
   },

@@ -29,7 +29,9 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import type { CodeFailed, RepoName } from "../packs/packs.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
+import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as SavedOps from "../refs/saved-ops.ts";
 import * as SearchSql from "../search/search-sql.ts";
 import { absent, namedAbsent } from "./code-missing.ts";
 import * as CommitsOps from "../search/commits-ops.ts";
@@ -185,9 +187,17 @@ async function resolveAll<const T extends readonly (string | undefined)[]>(
       ? ref
       : (headRef(context) ?? fail(404, "repository is empty")),
   );
-  const found = wants.map((want) =>
+  const named = wants.map((want) =>
     resolveRef(context.sql, context.entity.repoId, want),
   );
+  // Saved work this caller isn't shown is as unknown as a name nothing has.
+  const hidden = await SavedOps.hidesAny(
+    call.access,
+    named.flatMap((r) => (r === undefined ? [] : [r.ref])),
+  );
+  const found = hidden
+    ? named.map((r) => (r !== undefined && isEnded(r.ref) ? undefined : r))
+    : named;
   // Any case, as git takes it; the engine is asked, and answers, in lower case.
   const short = wants
     .filter(
@@ -474,8 +484,11 @@ interface CodeCall {
   readonly repo: RepoName;
   /** The pull request the read is for, when its head may be a fork's (its grant borrows it). */
   readonly pull: number | null;
-  /** Who asks, for a read another repository decides too (a compare's `headRepoId`). */
-  readonly access?: Repo.ContextAccess;
+  /**
+   * Who asks: for a read another repository decides too (a compare's `headRepoId`), and for whether
+   * saved work is shown to them (refs/saved-ops.ts).
+   */
+  readonly access: Repo.ContextAccess;
   /** The repository a compare's `head` is a branch of; null: the name it was given has none. */
   readonly headRepoId?: number | null;
   /**
@@ -917,6 +930,7 @@ async function borrowingFor(call: CodeCall, oid: string): Promise<CodeCall> {
       forId: call.forId,
       repo: call.repo,
       pull: call.pull,
+      access: call.access,
     };
     const brought = await engine<{ commits: CodeEngineCommit[] }>(
       sideOnly,
@@ -1038,8 +1052,7 @@ async function borrowedHead(
       `no branch ${branch} that you can read in that repository, in this one's fork network`,
     );
   const networkId = ForksSql.selectNetwork(context.sql);
-  if (access === undefined || headRepoId === null || networkId === undefined)
-    return none();
+  if (headRepoId === null || networkId === undefined) return none();
   const { subject, act } = await can(access, "contents:read");
   const lent = await context.ports.forks
     .upstream(
@@ -1390,13 +1403,21 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
         ? (RefsSql.select(sql, head)?.oid ?? null)
         : null;
   const needle = optString(p, "q")?.trim() ?? "";
+  const hideSaved = await SavedOps.hidesSaved(call.access);
   const heads =
     needle !== ""
-      ? RefsSql.selectContaining(sql, "refs/heads/", needle, MAX_TIPS + 1)
+      ? RefsSql.selectContaining(
+          sql,
+          "refs/heads/",
+          needle,
+          MAX_TIPS + 1,
+          hideSaved,
+        )
       : RefsSql.selectMany(sql, {
           prefix: "refs/heads/",
           after: "",
           limit: MAX_TIPS + 1,
+          hideSaved,
         });
   const cut = heads.length > MAX_TIPS;
   // By name costs least; only past the cut does it matter which are kept.
@@ -1407,6 +1428,7 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
           "refs/heads/",
           head ?? "refs/heads/" + call.context.entity.defaultBranch,
           MAX_TIPS,
+          hideSaved,
         )
       : heads.slice(0, MAX_TIPS);
   const out = await engine<EngineBranches>(call, "branches", {
@@ -1419,7 +1441,8 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
   const rules = ProtectionSql.list(sql).map((r) => r.pattern);
   return {
     default: head,
-    total: cut && needle === "" ? RefsSql.count(sql).branches : out.total,
+    total:
+      cut && needle === "" ? RefsSql.count(sql, hideSaved).branches : out.total,
     ...(cut ? { listed: MAX_TIPS } : {}),
     page,
     perPage,

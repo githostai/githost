@@ -161,6 +161,34 @@ describe("RepoService POST /git/refs", () => {
     });
   });
 
+  it("advertises a public repository's saved work to who can write there, and to nobody else (githost#776)", async () => {
+    const saved = "refs/heads/ended/helper/20261221T000000Z";
+    await repository(904, "saves", "public", [
+      ["refs/heads/main", MAIN, null],
+      [saved, TAGGED, null],
+      ["refs/tags/v1", TAG, TAGGED],
+    ]);
+    const names = async (
+      signedIn: boolean,
+      refPrefixes?: string[],
+    ): Promise<string[]> => {
+      const got = await postRefs(
+        await gitClaim("fetch", signedIn),
+        refsRequest("saves", "upload-pack", { refPrefixes }),
+      );
+      expect(got.status).toBe(200);
+      return (got.body as RefsResult).refs.map((r) => r.name);
+    };
+    expect(await names(true)).toEqual([
+      saved,
+      "refs/heads/main",
+      "refs/tags/v1",
+    ]);
+    expect(await names(false)).toEqual(["refs/heads/main", "refs/tags/v1"]);
+    expect(await names(true, [saved])).toEqual([saved]);
+    expect(await names(false, [saved])).toEqual([]);
+  });
+
   it("narrows to ls-refs' prefixes, finds the repository by any case, and leaves tags unpeeled when asked", async () => {
     const got = await postRefs(await gitClaim("fetch", true), {
       ...refsRequest("WIDGETS", "upload-pack", { refPrefixes: ["refs/tags/"] }),
