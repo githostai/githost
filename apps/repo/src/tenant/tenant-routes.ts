@@ -20,6 +20,10 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
+import {
+  HOOK_DELIVERIES,
+  KEEP_DELIVERIES,
+} from "../webhooks/webhooks-routes.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
 const AUDIT_COPIES = 100;
@@ -1305,6 +1309,115 @@ const TENANT_ROUTES: readonly Route[] = [
       "The issue type deleted (an owner of the organization): an issue that carried it carries none. 204.",
     // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
     rows: { read: 10, written: 6 },
+  },
+  // org-hooks (GitHub's /orgs/{org}/hooks, githost#604): the organization's owners, as webhooks-routes.ts's are a
+  // repository's administrators; each row there says what the route does. 404 on a person's own Tenant.
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The organization's webhooks, oldest first (an owner, on a credential for every repository).",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Create one (an owner in person, never an agent): Webhooks.Write with its url. 201 with Webhooks.Val; 422 past MAX_HOOKS or for a URL that isn't public. An active hook is pinged: one send.",
+    rows: { read: 80, written: 28 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks/:webhook_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary: "One webhook (an owner).",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "PATCH",
+    path: "/webhooks/:webhook_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "Change one (an owner in person): Webhooks.Write, absent fields kept. 200 with Webhooks.Val.",
+    rows: { read: 50, written: 20 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "DELETE",
+    path: "/webhooks/:webhook_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary: "Delete one and its deliveries (an owner in person). 204.",
+    rows: { read: KEEP_DELIVERIES + 60, written: KEEP_DELIVERIES + 30 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/pings",
+    accepts: [principal],
+    subrequests: 1,
+    summary: "Ping one (an owner in person): one send. 204.",
+    rows: { read: 16, written: 2 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "A page of its deliveries, newest first (an owner): ?limit and ?cursor. Repo.Page of Webhooks.DeliverySummary, each with its repository.",
+    rows: { read: 120, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "GET",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "One delivery with its request and response (an owner): Webhooks.DeliveryVal.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)/attempts",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Send a delivery again, under its guid, to the address the hook has now (an owner in person): one send. 202.",
+    rows: { read: 20, written: 2 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/prepare",
+    accepts: [service(HOOK_DELIVERIES.iss, HOOK_DELIVERIES.purpose)],
+    subrequests: 0,
+    summary:
+      "For the delivery consumer: {message, body} in, the signed request out, or 204 when there is nothing to send. The body is the repository's (its POST /webhooks/body), or null where it is here.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "org-hooks",
+    method: "POST",
+    path: "/webhooks/:webhook_id(\\d+)/deliveries",
+    accepts: [service(HOOK_DELIVERIES.iss, HOOK_DELIVERIES.purpose)],
+    subrequests: 0,
+    summary:
+      "For the delivery consumer: record what a delivery saw (Webhooks.DeliveryResult). 201 with its id, or 204 when the hook has gone.",
+    rows: { read: 52, written: 7 },
   },
   // blocks (GitHub's /user/blocks and /orgs/{org}/blocks, githost#363): the account itself, or the org's owners
   {
