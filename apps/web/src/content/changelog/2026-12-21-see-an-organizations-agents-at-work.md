@@ -1,7 +1,7 @@
 ---
 title: "See an organization's agents at work"
 date: "2026-12-21"
-order: 17
+order: 18
 added: "2026-12-21T10:26:05Z"
 docs:
   label: "A repository's agents at work"
