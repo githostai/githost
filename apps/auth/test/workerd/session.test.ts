@@ -2553,12 +2553,13 @@ describe("stopping", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: id, by: "mona" },
     });
-    // Asked again, the runner is asked again (its queue keeps one), and nothing else changes.
+    // Asked again, the runner is asked again (its queue keeps one), and nothing else changes. Where its
+    // queue doesn't answer, the stop stands and is sent again (githost#858).
     await nextEnqueue("down");
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBe(503);
+    ).toBe(204);
     expect(await newest()).toMatchObject({ id, state: "stopping" });
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
@@ -2575,7 +2576,7 @@ describe("stopping", () => {
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBe(409);
+    ).toBe(204);
     expect(await newest()).toMatchObject({ id, state: "stopping" });
     await move(moveOf(id, 2, "ended"));
 
