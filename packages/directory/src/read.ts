@@ -1703,8 +1703,11 @@ export async function agentsByLogins(
   return new Map(rows.map((x) => [x.asked, agent(x)]));
 }
 
-/** The most ids an assignable read filters: a repository's collaborators, as its object lists them. */
-export const MAX_ASSIGNABLE_IDS = 500;
+/**
+ * The most ids an assignable read filters: a repository's collaborators, as its object lists them. That's 500 who can
+ * be assigned and 100 who can only be asked to review (apps/repo's tenant/reach/reach-ops.ts), sent as one list.
+ */
+export const MAX_ASSIGNABLE_IDS = 600;
 /** The most rows one assignable read answers. */
 export const MAX_ASSIGNABLE = 100;
 
@@ -1772,9 +1775,27 @@ export async function assignable(
   prefix = "",
   limit = MAX_ASSIGNABLE,
 ): Promise<Assignable[]> {
-  if (ids.length === 0) return [];
-  const rows = await query(r, assignableQuery(ids, prefix, limit));
-  return rows.map((x) => ({ id: x.id, login: x.login, type: x.type }));
+  const [list = []] = await assignableLists(r, [{ ids, prefix }], limit);
+  return list;
+}
+
+/** `assignable` for a few lists at once, each with its own prefix: one batch, none when all are empty. */
+export async function assignableLists(
+  r: Reads,
+  lists: readonly {
+    readonly ids: readonly number[];
+    readonly prefix: string;
+  }[],
+  limit = MAX_ASSIGNABLE,
+): Promise<Assignable[][]> {
+  if (lists.every((l) => l.ids.length === 0)) return lists.map(() => []);
+  const rows = await batch(
+    r,
+    lists.map((l) => assignableQuery(l.ids, l.prefix, limit)),
+  );
+  return rows.map((list) =>
+    list.map((x) => ({ id: x.id, login: x.login, type: x.type })),
+  );
 }
 
 /** A write's names: its repository, and the people and owned agents it names, by login as asked. */

@@ -92,6 +92,7 @@ export const pull = (over: Partial<Pull> = {}): Pull => ({
   milestone: null,
   assignees: [],
   requested_reviewers: [],
+  requested_teams: [],
   head: { ref: "docs/diacritics", sha: sha("7a8b") },
   base: { ref: "main", sha: sha("3c4d") },
   maintainer_can_modify: false,

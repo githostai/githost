@@ -149,6 +149,8 @@ interface RepoSettings {
   readonly allowRebaseMerge: boolean;
   readonly allowAutoMerge: boolean;
   readonly deleteBranchOnMerge: boolean;
+  /** GitHub's `allow_update_branch`: a pull request behind its base offers Update branch, whatever its rule asks. */
+  readonly allowUpdateBranch: boolean;
   /**
    * Whether what agents say about the issues here is for everyone who can read the repository, not
    * only those with a role in it (said/said-ops.ts). Off until an administrator turns it on, and off

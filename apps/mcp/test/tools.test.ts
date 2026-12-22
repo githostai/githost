@@ -1234,6 +1234,7 @@ function repoAnswer(s: Sent): Answer {
         autoMerge: null,
         canMerge: false,
         canAutoMerge: false,
+        suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
         notCounted: [],

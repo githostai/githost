@@ -28,7 +28,6 @@ import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountClient from "../account/account-client.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
-import { upgrading } from "../error-response.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as Account from "../account/account.ts";
@@ -1713,12 +1712,11 @@ async function makeOwned(
 
 /**
  * The body of a standing lost, at an organization or at one of its agents: {memberId, at}, 422 when
- * malformed. An agent asked by older code is told no `at` (upgrading).
+ * malformed.
  */
 function parseStandingLost(body: unknown): Agents.MemberLeftBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
   const { memberId, at } = body;
-  if (at === undefined) throw upgrading();
   if (
     typeof memberId !== "number" ||
     !Number.isSafeInteger(memberId) ||

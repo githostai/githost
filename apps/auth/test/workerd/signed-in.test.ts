@@ -78,13 +78,13 @@ async function sealFor(who: Who, credential: string): Promise<string> {
 /** The seals that are `who` themselves: signed in, their full-access token, and a browser it opened. */
 async function personSeals(who: Who): Promise<[string, string][]> {
   const full = await rawToken(who, "personal", who);
-  const opened = await atAccount(who, full, "/sessions", null);
+  const opened = await atAccount(who, full, "/sessions", {});
   expect(opened.status).toBe(201);
   const own = await atAccount(
     who,
     await serviceSeal("auth", "sign-in", { for: ACCOUNTS[who] }),
     "/sessions/oidc",
-    null,
+    {},
   );
   expect(own.status).toBe(201);
   return [
@@ -100,7 +100,7 @@ async function personSeals(who: Who): Promise<[string, string][]> {
 /** Seals the person's agent holds, and a browser its token opened: never the person. */
 async function agentSeals(): Promise<[string, string][]> {
   const full = await rawToken("agent", "personal", "agent");
-  const opened = await atAccount("agent", full, "/sessions", null);
+  const opened = await atAccount("agent", full, "/sessions", {});
   expect(opened.status).toBe(201);
   return [
     ["the agent's token", await principalSeal("agent", "full")],

@@ -923,7 +923,8 @@ async function eventsAnswer(
 /**
  * `GET /reads/assignable`: the repository by name from the directory, its Tenant's assignable ids
  * on the reader's seal (the Tenant refuses a reader who can't see it, as 404), then the directory's
- * names for them by login prefix. An agent's repository lives in its person's Tenant.
+ * names for them by login prefix. An agent's repository lives in its person's Tenant. Asked for reviewers
+ * too, the same calls name both lists: the directory's are one batch.
  */
 async function assignablePage(
   env: Env,
@@ -938,16 +939,28 @@ async function assignablePage(
         repo.ownerId,
       )?.ownerId ?? notFound())
     : repo.ownerId;
-  const { ids, more } = await TenantClient.assignable(
+  const { ids, readers, teams, more } = await TenantClient.assignable(
     {
       TenantDomain: env.TenantDomain,
       token: await onSeal(env, reader, "reads"),
     },
     { tenantId },
     repo.id,
+    q.reviewersQ !== undefined,
+  );
+  const [assignees, reviewers] = await DirectoryRead.assignableLists(
+    directory,
+    [
+      { ids, prefix: q.q },
+      ...(q.reviewersQ === undefined
+        ? []
+        : [{ ids: [...ids, ...readers], prefix: q.reviewersQ }]),
+    ],
+    q.limit,
   );
   return {
-    assignees: await DirectoryRead.assignable(directory, ids, q.q, q.limit),
+    assignees: assignees ?? [],
+    ...(reviewers === undefined ? {} : { reviewers, teams }),
     more,
   };
 }
@@ -2075,6 +2088,7 @@ async function routeReadsService(
           owner,
           name,
           q: url.searchParams.get("q") ?? "",
+          reviewersQ: url.searchParams.get("reviewers") ?? undefined,
           limit: limitOf(url),
         }),
       );

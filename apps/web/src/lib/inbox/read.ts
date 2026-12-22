@@ -551,8 +551,7 @@ const UNSAID: Left = { unread: null, thread: null };
 /**
  * The viewer has looked at `subject`: its notification is read, unless something about it happened after its page
  * was read, and pushes about it wait HELD_MS. Answers how many notifications are left unread, and the id of the
- * subject's own when it's now read, for Mark as unread; each null when the Inbox doesn't say (one still on the
- * version before, in a deploy).
+ * subject's own when it's now read, for Mark as unread; each null for somebody signed out.
  */
 export async function opened(
   s: Services,
@@ -571,14 +570,5 @@ export async function opened(
         viewingUntil: leaving ? now : now + HELD_MS,
       },
     ),
-  ).then(
-    (left: Partial<Left>) => ({
-      unread: left.unread ?? null,
-      thread: left.thread ?? null,
-    }),
-    (e: unknown) => {
-      if (e instanceof SyntaxError) return UNSAID;
-      throw e;
-    },
   );
 }
