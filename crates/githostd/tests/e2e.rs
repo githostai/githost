@@ -675,7 +675,15 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
             .unwrap();
         c.wait().unwrap().code()
     };
-    assert_eq!(asked, Some(0), "{hook}");
+    let log = || std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default();
+    let at = || std::fs::read_to_string(r.home.join("helper-addr")).unwrap_or_default();
+    assert_eq!(
+        asked,
+        Some(0),
+        "{hook}: it's at {}, and said {}",
+        at(),
+        log()
+    );
 
     // Its git's helper is the last of the credential helpers in its environment.
     let env = settings["env"].as_object().unwrap();

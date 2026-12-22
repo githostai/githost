@@ -361,7 +361,7 @@ export async function capOwnAgent(
 
 /**
  * Where an owner has an agent run, from a body's `runs_on`: `{"place", "runner"?}`, or null to take the
- * choice back. The place is "computer", "githost" or "computer-or-githost"; `runner`, one computer's id,
+ * choice back. The place is "computer", "codespaces", "githost" or "computer-or-githost"; `runner`, one computer's id,
  * left out for any of the owner's.
  */
 export function placeOfBody(runsOn: unknown): Place.Choice | null {

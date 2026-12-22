@@ -232,7 +232,7 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   "expires_at"?: ISO | null}` →
   `201` the token, with `"token"` shown once. `name` is required, at most 100 characters, without a `/`, control characters, characters that can't be seen (a zero-width space or joiner) or marks that change the text's direction: it says
   what the token is for, and whoever can see what a person does with it sees that name after theirs
-  ("mona via agent-programs"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
+  ("mona via “agent-programs”"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
   flow is the person's own hands, and what's done with it shows as theirs alone. Permissions: `contents`, `issues`,
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).

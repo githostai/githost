@@ -143,6 +143,14 @@ export function startedWords(
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
     return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
+  if (r.waits === "sign-in" || r.waits === "not-standing-by")
+    return heldWords({
+      on: "codespace",
+      name: "its codespace",
+      waking: false,
+      standingBy: r.waits === "sign-in",
+      signedIn: false,
+    }).line;
   if (r.waits !== null)
     return heldWords({ on: "computer", name: "its computer", waits: r.waits })
       .line;
@@ -279,7 +287,7 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
-      waits: r.waits,
+      waits: r.waits === "offline" || r.waits === "full" ? r.waits : null,
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
