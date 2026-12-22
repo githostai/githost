@@ -6,6 +6,7 @@ import { repoPage } from "../../../../lib/repo/page";
 import { readCommit } from "../../../../lib/repo/commit-read";
 import { LATE, orLate } from "../../../../lib/repo/front";
 import CommitWhole from "../../../../components/repo/CommitWhole.astro";
+import CommitSaid from "../../../../components/repo/CommitSaid.astro";
 import LateCommit from "../../../../components/repo/LateCommit.astro";
 import { diffView } from "../../../../lib/diff-view";
 
@@ -27,7 +28,7 @@ const from = /^[1-9]\d{0,8}$/.test(pullParam) ? Number(pullParam) : undefined;
 // combined status, then the people they name, 3); the last two may fail alone: no checks, or no
 // link, shown then. Past 100 check runs, the checks are a window: the first page and the slice
 // Load more asked for (checks_after, repo's cursor), with repo's roll-up of them all: at most two
-// more calls, whatever the count. Eight at most.
+// more calls, whatever the count. Eight at most, and one more for a commit that's late (its message).
 const checksAfter = Astro.url.searchParams.get("checks_after") ?? undefined;
 const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to
@@ -47,6 +48,12 @@ if (read instanceof Response) return read;
 // Late, it may yet turn out not to be there, under a 200, so nobody keeps such a page. And it goes out
 // uncompressed (no-transform): compressing held its first part back until the whole was ready.
 if (read === LATE) Astro.response.headers.set("cache-control", "private, no-store, no-transform");
+// What it says of itself comes from the log, which doesn't work out what it changed: one call more, only
+// here, and not waited for once the commit is there. A pull request's fork isn't in this repository's log.
+const said = read !== LATE || from !== undefined ? null : Promise.race([
+  code.commits(name, { ref: oid, limit: 1 }).then((l) => l[0] ?? null, () => null),
+  reading.then(() => null, () => null),
+]);
 const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.message)} · ${short(read.commit.oid)}`;
 ---
 <Layout title={title} repo={{ name, tab: "code", code: "commits", detail: found.detail, openPulls: found.openPulls }}>
@@ -56,12 +63,12 @@ const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.me
         <h1 class="cc-title">Commit <span class="mono">{short(oid)}</span></h1>
         <p class="muted">Reading what it changed…</p>
       </div>
+      {said !== null && <CommitSaid oid={oid} said={said} />}
       <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} />
     </>
   ) : <CommitWhole name={name} from={from} dv={dv} read={read} />}
 </Layout>
 <style>
   .commit-coming { min-block-size: 50vh; }
-  .commit-coming:has(~ .commit-come) { display: none; }
   .cc-title { margin: 0 0 var(--space-inline); font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; }
 </style>

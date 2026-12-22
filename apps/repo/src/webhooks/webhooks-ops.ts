@@ -94,6 +94,14 @@ function eventAt(
 }
 
 /**
+ * Whether a webhook may be told of `ev` as things stand. A deleted repository tells only of its deletion: its
+ * webhooks, their secrets and their logs last as long as it can be restored. One that's back doesn't say it was
+ * deleted, on a retry that would have whoever mirrors it drop a live repository.
+ */
+const tells = (entity: Repo.Val, ev: Events.Val): boolean =>
+  (entity.state === "live") === (ev.type !== "repo.deleted");
+
+/**
  * Called by RecordEvent inside the write's transaction: when an active hook subscribes to one of
  * the event's GitHub events, queue webhooks/fanout for it. Local SQL only (at most MAX_HOOKS rows).
  */
@@ -134,7 +142,7 @@ async function fanout(access: Repo.ContextAccess, seq: number): Promise<void> {
 /**
  * POST /webhooks/:id/prepare, for the delivery consumer: the request, built and signed here so the
  * secret never leaves the Domain. Null when there's nothing to send: the hook is gone or inactive
- * (a ping still goes), or the event or the delivery redelivered has gone. At most 3 subrequests,
+ * (a ping still goes), the event or the delivery redelivered has gone, or the repository has (`tells`). At most 3 subrequests,
  * the body's reads (webhooks-body.ts): 1 names everyone in it; a push reads its commits in 1 or 2
  * more, and a run, a suite or a status its commit in 1, or 2 when
  * a fork's pull is at it.
@@ -148,6 +156,9 @@ async function prepare(
   const repo = context.entity;
   const hook = WebhooksSql.select(context.sql, m.webhookId);
   if (hook === undefined || (!hook.val.active && m.event !== "ping"))
+    return null;
+  // A ping or a redelivery is somebody asking, of a repository that's there to ask of.
+  if (repo.state !== "live" && (m.event === "ping" || m.redeliver !== null))
     return null;
   let json: string | null = null;
   let ev: Events.Val | null = null;
@@ -163,7 +174,7 @@ async function prepare(
   }
   if (json === null && m.event !== "ping") {
     ev = m.eventSeq === null ? null : eventAt(access, m.eventSeq);
-    if (ev === null) return null;
+    if (ev === null || (m.redeliver === null && !tells(repo, ev))) return null;
   }
   if (json === null) {
     json = JSON.stringify(
@@ -203,7 +214,7 @@ async function bodyFor(
     ev.seq !== ask.eventSeq ||
     ev.payer.tenantId !== ask.tenantId ||
     entity.tenantId !== ask.tenantId ||
-    (entity.state !== "live" && ev.type !== "repo.deleted") ||
+    !tells(entity, ev) ||
     !githubEvents(ev).some(
       (w) => w.event === ask.event && w.action === ask.action,
     )
