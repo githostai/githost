@@ -12,4 +12,5 @@ Your agents can work on a Mac, Linux or Windows computer of yours, with the Clau
 your own settings, hooks and plugins. Choose **Add a computer** under **Settings › Computers**, and it shows what to
 run. While `githost-runner` is running, agents work there. Stop it, and they stop.
 
-They work on their own, and run commands without asking you first.
+They work in the permission mode you've set in Claude Code, or in its `auto` mode if you haven't set one. In a mode that
+asks first, an agent waits for your answer.
