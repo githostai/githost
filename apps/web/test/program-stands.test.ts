@@ -5,6 +5,7 @@ import type * as Goal from "@githost/auth/goal";
 import {
   restsWithPerson,
   standsOf,
+  toldSince,
   type LeadIs,
   waitsOn,
 } from "../src/lib/program-stands.ts";
@@ -51,7 +52,14 @@ const resting = (
   },
 });
 const stands = (is: LeadIs, goal: Read | null) =>
-  standsOf({ is, goal, viewerId: ME, started: false, question: false });
+  standsOf({
+    is,
+    goal,
+    viewerId: ME,
+    started: false,
+    question: false,
+    told: false,
+  });
 
 void test("an asleep lead is never said to be working", () => {
   assert.equal(stands("asleep", held("working")), "asleep");
@@ -95,6 +103,7 @@ void test("one that goes on by itself says what for, and one with nothing to wai
       viewerId: ME,
       started: true,
       question: false,
+      told: false,
     }),
     "waits",
   );
@@ -108,6 +117,7 @@ void test("a question open in its session is theirs, though its turn goes on", (
       viewerId: ME,
       started: false,
       question: true,
+      told: false,
     });
   assert.equal(asked("working"), "asks");
   assert.equal(asked("reading"), "asks");
@@ -127,4 +137,40 @@ void test("an open page stops asking once the next step is its reader's", () => 
   assert.equal(restsWithPerson("asleep", "asks"), true);
   assert.equal(restsWithPerson("asleep", "asleep"), false);
   assert.equal(restsWithPerson("working", "working"), false);
+});
+
+void test("once its person has spoken, the next move is the lead's, and the page keeps asking", () => {
+  const after = (is: LeadIs, goal: Read | null) =>
+    standsOf({
+      is,
+      goal,
+      viewerId: ME,
+      started: false,
+      question: false,
+      told: true,
+    });
+  // Its question, answered; a finished one, told what's next; one at rest.
+  for (const goal of [resting("mention", ME), met, held("working"), null]) {
+    assert.equal(after("asleep", goal), "told");
+    assert.equal(restsWithPerson("asleep", "told"), false);
+  }
+  // At work it's working, stopped it's stopped, and saying it's done still waits for Done or Not yet.
+  assert.equal(after("working", held("working")), "working");
+  assert.equal(after("spent", held("working")), "spent");
+  assert.equal(after("asleep", held("says_done")), "says-done");
+});
+
+void test("what its person said counts until a turn has ended since it was heard", () => {
+  const you = (heardAt: number | null, toLead = true) =>
+    ({ by: "you", toLead, heardAt }) as const;
+  assert.equal(toldSince(you(null), 5), true);
+  assert.equal(toldSince(you(6), 5), true);
+  assert.equal(toldSince(you(6), null), true);
+  assert.equal(toldSince(you(6), 9), false);
+  assert.equal(toldSince(you(null, false), 5), false);
+  assert.equal(
+    toldSince({ by: "lead", toLead: false, heardAt: null }, 5),
+    false,
+  );
+  assert.equal(toldSince(undefined, null), false);
 });

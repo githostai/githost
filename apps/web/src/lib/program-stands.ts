@@ -16,10 +16,17 @@ export type LeadIs =
 
 /**
  * `asks`: it rests until its person answers. `says-done`: it says it's finished, and that's theirs to answer.
+ * `told`: its person has said something since, and it hasn't taken a turn on it yet: the next move is its own.
  * `finished`: somebody who may say so did, and nothing is under way since. `waits`: it rests until something else
  * happens, and goes on by itself then. Otherwise as its session is; `asleep` is with nothing to wait for.
  */
-export type Stands = LeadIs | "asks" | "waits" | "says-done" | "finished";
+export type Stands =
+  | LeadIs
+  | "asks"
+  | "told"
+  | "waits"
+  | "says-done"
+  | "finished";
 
 export function standsOf(of: {
   readonly is: LeadIs;
@@ -29,10 +36,15 @@ export function standsOf(of: {
   readonly started: boolean;
   /** A question to them is open in its session (agent-state.ts questionOf). */
   readonly question: boolean;
+  /** Its person spoke last, and it has had no turn since it heard (toldSince). */
+  readonly told: boolean;
 }): Stands {
-  const { is, goal, viewerId, started, question } = of;
+  const { is, goal, viewerId, started, question, told } = of;
   if (question && (is === "working" || is === "reading" || is === "asleep"))
     return "asks";
+  // Saying it's done waits for Done or Not yet, whatever else is said to it.
+  if (told && is === "asleep" && goal?.goal?.state !== "says_done")
+    return "told";
   // What stopped it, or that it hasn't begun, is said first: nobody's answer moves it on from there.
   if (goal === null || (is !== "asleep" && is !== "working" && is !== "ended"))
     return is;
@@ -84,6 +96,21 @@ function asksOf(rest: Goal.Read["rest"], viewerId: number): boolean {
         w.asks === true && w.account === viewerId && w.answeredAt === undefined,
     )
   );
+}
+
+/** Whether what was said last is its person's, to the lead, whose last turn ended (`restedAt`) before it heard that. */
+export function toldSince(
+  last:
+    | {
+        readonly by: "lead" | "you";
+        readonly toLead: boolean;
+        readonly heardAt: number | null;
+      }
+    | undefined,
+  restedAt: number | null,
+): boolean {
+  if (last?.by !== "you" || !last.toLead) return false;
+  return last.heardAt === null || restedAt === null || last.heardAt > restedAt;
 }
 
 /** Whether nothing more happens until its person does something: an open page needn't ask. */

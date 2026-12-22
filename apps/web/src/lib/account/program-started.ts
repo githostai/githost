@@ -21,7 +21,13 @@ import { bodies, onRepo } from "../repo/collab";
 import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
-import { standsOf, waitsOn, type LeadIs, type Stands } from "../program-stands";
+import {
+  standsOf,
+  toldSince,
+  waitsOn,
+  type LeadIs,
+  type Stands,
+} from "../program-stands";
 import { leadNameWrong, repoNameWrong, understoodAt } from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { questionOf, questionWords, restingSince } from "./agent-state";
@@ -320,6 +326,14 @@ export async function startedPage(
                 : between
                   ? "asleep"
                   : "working";
+  const remarks: readonly Remark[] = kept.map((c, i) => ({
+    id: c.commentId,
+    by: c.author.accountId === agentId ? "lead" : "you",
+    at: c.createdAt,
+    text: c.body,
+    html: html[i],
+    ...heardBy(c, agentId),
+  }));
   return {
     proposal,
     pull: null,
@@ -336,6 +350,12 @@ export async function startedPage(
         viewerId: me.id,
         started: session?.usage?.waits === "started",
         question: question?.mine === true,
+        told: toldSince(
+          remarks.at(-1),
+          session?.usage?.activity === "idle"
+            ? session.usage.activitySince
+            : null,
+        ),
       }),
       question: question?.mine === true ? questionWords(question, null) : null,
       waitsOn: waitsOn(goal?.rest ?? null),
@@ -348,14 +368,7 @@ export async function startedPage(
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)
           : null,
-      remarks: kept.map((c, i) => ({
-        id: c.commentId,
-        by: c.author.accountId === agentId ? "lead" : "you",
-        at: c.createdAt,
-        text: c.body,
-        html: html[i],
-        ...heardBy(c, agentId),
-      })),
+      remarks,
       more: (page?.issue.comments ?? 0) > kept.length,
     },
   };

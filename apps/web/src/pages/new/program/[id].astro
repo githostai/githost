@@ -102,6 +102,7 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   asleep: ["Your lead is resting", "It goes on when you tell it something."],
   waits: ["Your lead is waiting", `${now === null || now.waitsOn.length === 0 ? "Something it started is still going" : `It's waiting for ${now.waitsOn.join(", and for ")}`}. It goes on by itself then.`],
   asks: ["Your lead needs your answer", null],
+  told: ["Your lead has what you said", "It goes on once it has read it."],
   "says-done": ["Your lead says it's done", null],
   finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. To start it again, tell your lead what's next.`],
 };
