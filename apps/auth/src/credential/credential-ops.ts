@@ -132,7 +132,11 @@ async function standInToken(
     if (still !== undefined && Credential.isLive(still, now))
       revokeToken(context, root.tokenId, now, Audit.NOBODY, {
         act: null,
-        why: maker.siteAdmin ? "maker-token-revoked" : "maker-not-admin",
+        // Made signed in, it's their account that no longer acts, whatever its mark still says.
+        why:
+          maker.siteAdmin && root.madeWithId !== null
+            ? "maker-token-revoked"
+            : "maker-not-admin",
       });
     throw badCredentials();
   }

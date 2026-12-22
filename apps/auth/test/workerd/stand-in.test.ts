@@ -1,6 +1,8 @@
 // A stand-in (githost#747): a person nobody signs in as, whom this site's administrators act as. What one can and
 // can't do, who makes its token, when that ends, and that the same acts on an ordinary person are refused.
 import { SELF, env, runInDurableObject } from "cloudflare:test";
+import { NOBODY } from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { SCOPES } from "../../src/connector/connector-ops.ts";
@@ -285,6 +287,20 @@ describe("a stand-in's token", () => {
     for (const c of [text, session, token])
       expect((await verified(id, c)).status).toBe(401);
     expect(JSON.stringify(await logged(id))).toContain("maker-not-admin");
+  });
+
+  it("ends once its maker's account is revoked, though it's still marked an administrator's", async () => {
+    const id = await standIn();
+    const { token } = await given(id, await principalSeal("admin", "session"));
+    await runInDurableObject(stub(ACCOUNTS.admin), (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec("UPDATE Account SET revokedAt = 1");
+      });
+    });
+    expect((await verified(id, token)).status).toBe(401);
+    const log = JSON.stringify(await logged(id));
+    expect(log).toContain("maker-not-admin");
+    expect(log).not.toContain("maker-token-revoked");
   });
 
   it("ends with the token it was made on", async () => {
