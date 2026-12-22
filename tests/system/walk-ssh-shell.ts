@@ -24,6 +24,17 @@ interface Terminal {
 
 await machineWalk(async (w) => {
   await walkIn(w, w.codespace);
+  // Here the machines share this computer's ports, so one is up at a time.
+  const stopped = await w.cs("stop", "-c", w.codespace);
+  let state = "";
+  for (let i = 0; i < 60 && state !== "Shutdown"; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const now: unknown = JSON.parse(
+      (await w.cs("list", "--json", "state")).out,
+    );
+    state = String(field(Array.isArray(now) ? now[0] : null, "state"));
+  }
+  w.check("the agent's machine stops", stopped, state === "Shutdown");
   await walkIn(w, await ownCodespace(w));
 });
 
@@ -104,9 +115,9 @@ async function walkIn(
   const first = open();
   first.types("echo up-$((40+2)) $GITHOST_TERMINAL\r");
   check("a shell opens", await first.shows("up-42"), first.text());
-  first.types('tty; echo "$TERM"; stty size; type cargo; echo as-$?\r');
+  first.types('tty; echo "$TERM"; stty size; cargo -V; echo as-$?\r');
   await first.shows("as-0");
-  check("with its PATH", first.text().includes("as-0"), first.text());
+  check("its Rust runs", first.text().includes("as-0"), first.text());
   first.types("bash -lc 'echo in-$((1+1))'\r");
   check("a login shell inside", await first.shows("in-2"), first.text());
   first.types(
