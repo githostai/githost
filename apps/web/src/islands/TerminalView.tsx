@@ -37,6 +37,23 @@ interface Told {
   readonly why?: string;
 }
 
+/**
+ * Whether the machine a terminal is on can be reached: up, stopped with whatever ran in it, or on a computer that's
+ * offline, where what ran may have gone on (a closed lid) or ended (githost-runner stopped).
+ */
+export type Reach = "up" | "unheard" | "stopped" | "offline";
+
+const LOST: Record<Reach, (place: string) => string> = {
+  up: () =>
+    "The connection dropped. It's still running there, and this joins it again by itself.",
+  // githost isn't answering, so what goes on there isn't known.
+  unheard: () => "The connection dropped. This joins it again by itself.",
+  stopped: (place) =>
+    `It stopped with ${place}. A new one opens here once ${place} is running.`,
+  offline: () =>
+    "It can't be reached while the computer is offline. This joins it again by itself once it's back.",
+};
+
 interface Props {
   /** The socket's address on this site, without which terminal or its size. */
   url: string;
@@ -44,8 +61,7 @@ interface Props {
   join: string;
   /** Where it is, as the page says it: "lead's machine". */
   place: string;
-  /** The machine went down, and whatever ran in this with it. */
-  stopped?: boolean | undefined;
+  reach?: Reach | undefined;
   /** Its tab is the one showing. */
   shown: boolean;
   /** Opened by a press that asked for one, so it takes the keyboard. */
@@ -171,7 +187,7 @@ export default function TerminalView({
   url: at,
   join,
   place,
-  stopped = false,
+  reach = "up",
   shown,
   take,
   end,
@@ -491,9 +507,7 @@ export default function TerminalView({
             {state === "opening"
               ? `Opening a terminal on ${place}…`
               : state === "lost"
-                ? stopped
-                  ? `It stopped with ${place}. A new one opens here once ${place} is running.`
-                  : "The connection dropped. It's still running there, and this joins it again by itself."
+                ? LOST[reach](place)
                 : (shut ?? endedWords(why))}
           </p>
         )}
@@ -555,7 +569,8 @@ export default function TerminalView({
             ref={button}
             type="button"
             className="btn btn-sm"
-            disabled={state === "ended"}
+            // Lost, what's typed would go nowhere, and the terminal says so above.
+            disabled={state === "ended" || state === "lost"}
             onClick={() => term.current?.focus()}
           >
             {typeWords}

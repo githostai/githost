@@ -403,7 +403,9 @@ const PROVIDER_IDS: Readonly<Record<string, string>> = {
 };
 /** The signed-in person's identities, from Settings → Sign-in methods (no API names them). */
 const identities = async (jar: Jar): Promise<Identity[]> => {
-  const html = await (await req("GET", "/settings/sign-in", { jar })).text();
+  const page = await (await req("GET", "/settings/sign-in", { jar })).text();
+  // The browsers they're signed in on come after, in rows of the same kind.
+  const html = page.split('id="browsers"')[0] ?? "";
   const unlinks = new Map(
     [
       ...html.matchAll(

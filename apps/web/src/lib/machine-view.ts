@@ -322,6 +322,18 @@ export function machineUrl(
   return `/-/machine/${op}?${new URLSearchParams({ ...at, ...query }).toString()}`;
 }
 
+/** The computer an answer came from (`x-computer-id`, `x-computer-name`); undefined from a machine of githost's. */
+export function answeredBy(headers: Headers): Computer | undefined {
+  const id = headers.get("x-computer-id") ?? "";
+  if (id === "") return undefined;
+  try {
+    const name = decodeURIComponent(headers.get("x-computer-name") ?? "");
+    return { id, name: name === "" ? "your computer" : name };
+  } catch {
+    return { id, name: "your computer" };
+  }
+}
+
 /**
  * When the month's machine time is, or will be, used up, as the codespace's answers say (`x-limited-at`,
  * ms); null where they say nothing.
