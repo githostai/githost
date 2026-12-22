@@ -412,7 +412,7 @@ try {
   );
   // What it would have written, for the checks below that it comes back to the same folder.
   inside(
-    `cd "$(find / -xdev -type d -path '*/agents/${AGENT}' 2>/dev/null | head -1)" && echo hello from the walk > hello.txt`,
+    `cd "$(find / -xdev -type d -path '*/agents/*/${AGENT}' 2>/dev/null | head -1)" && echo hello from the walk > hello.txt`,
     "agent",
   );
   check(
@@ -464,6 +464,20 @@ try {
   );
   check("the sign-in is as it was after a wake", same(), same());
   await shoot("standing-by");
+  // Its turn is over at githost before the codespace is stopped: a message answered as its machine stops is
+  // given again with the next one, and the made-up model does only the first thing it's told.
+  await until("the turn over at githost", async () => {
+    const usage = field(
+      await api("GET", sessions, token),
+      "sessions",
+      0,
+      "reported_usage",
+    );
+    return field(usage, "activity") === "idle" &&
+      Date.parse(String(field(usage, "activity_since"))) >= sent - 1000
+      ? true
+      : undefined;
+  });
 
   // The codespace itself goes to sleep, and a message to its agent wakes it: a new container from its saved
   // disk, standing by again by itself, the agent going on there.
