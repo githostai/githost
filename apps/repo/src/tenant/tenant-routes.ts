@@ -1607,7 +1607,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "At an agent's home, by that agent on its own token: ask for a key of its person's, or its organization's, it lacks: {name, where, why, repoId?}. 201 Keys.AskMade, with who heard. The keys object (1), the directory (1), a delivery to at most 2 (2), and who was told kept (1).",
-    rows: { read: 60, written: 0 },
+    // What it now waits for is a row and its index: 2 written.
+    rows: { read: 60, written: 3 },
   },
   {
     aspect: "account-keys",
@@ -2399,6 +2400,16 @@ const TENANT_ROUTES: readonly Route[] = [
     // At its home, 32 at most. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
+  },
+  {
+    aspect: "waiting",
+    method: "PUT",
+    path: "/waiting/key",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "At an agent's home, from where it asked for a key: Waiting.Key, the ask and the first person told, or `on` null once it's over. 204, and again the same.",
+    rows: { read: 4, written: 3 },
   },
   {
     aspect: "status",

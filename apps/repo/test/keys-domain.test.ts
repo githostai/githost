@@ -66,6 +66,7 @@ import {
   use,
   useOf,
   versions,
+  waitsFor,
   setUp,
   type Agent,
 } from "./keys-world.ts";
@@ -1850,6 +1851,9 @@ describe("an agent asks for a key it lacks", () => {
     expect(again.reached).toEqual(["p" + String(OWNER)]);
     expect(await keyAsksOf(person(OWNER), repoId)).toHaveLength(1);
     expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
+    // Its home says it waits for them, so its page can.
+    const whole = "r" + String(repoId) + "." + String(asked.id);
+    expect(await waitsFor(agent.ownerId, agent.id)).toEqual([whole]);
     // Looked at, it still waits for them.
     await ok(
       call(
@@ -1882,6 +1886,7 @@ describe("an agent asks for a key it lacks", () => {
       },
     ]);
     expect(await readyFor(OWNER, repoId)).toEqual([]);
+    expect(await waitsFor(agent.ownerId, agent.id)).toEqual([]);
     // Its page still says how it ended.
     expect(await ok(asPerson(repoId, "GET", path))).toMatchObject({
       ask: { name: "MAPS_TOKEN", agentId: agent.id },

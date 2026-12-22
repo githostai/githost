@@ -19,6 +19,8 @@ const PERSON_ANSWERS_MS = 24 * 3600_000;
  * being asked to go on. Whatever says an agent hasn't answered uses this too, so the two agree.
  */
 export const AGENT_ANSWERS_MS = 3600_000;
+/** An ask for a key: nobody has answered in a week, so the agent looks again at what it can do without. */
+const KEY_ANSWERS_MS = 7 * 24 * 3600_000;
 /** How long after its time a word is still said to have had no answer: the look at that time asks. */
 const LAPSED_MS = 3600_000;
 /** The newest open pull requests and messages looked at. */
@@ -96,11 +98,19 @@ function closed(
   });
 }
 
-/** Retention's page of mentions too old to count. */
+/** Retention's page of mentions and asks for a key too old to count. */
 const prune = (context: Tenant.Context, now: number, limit: number): number =>
-  aside(context, 0, () =>
-    WaitingSql.prune(context.sql, now - PERSON_ANSWERS_MS - LAPSED_MS, limit),
-  );
+  aside(context, 0, () => {
+    const { sql } = context;
+    const gone = WaitingSql.prune(
+      sql,
+      now - PERSON_ANSWERS_MS - LAPSED_MS,
+      limit,
+    );
+    return gone < limit
+      ? gone + WaitingSql.pruneKeys(sql, now - KEY_ANSWERS_MS, limit - gone)
+      : gone;
+  });
 
 /** When a word to `to` stops counting as waiting. */
 const untilOf = (to: number, at: number): number =>
@@ -159,6 +169,19 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(sql, id, MAX_PULLS)
     .filter((pull) => reads(pull.repoId))
     .flatMap(pending);
+  // Kept at its home alone, wherever the key is from.
+  if (atHome)
+    facts.push(
+      ...WaitingSql.selectKeys(sql, id, now - KEY_ANSWERS_MS).map(
+        (key): Waiting.Fact => ({
+          on: "key",
+          person: true,
+          until: key.at + KEY_ANSWERS_MS + 1,
+          what: { account: key.accountId, repoId: key.repoId, thing: null },
+          asks: true,
+        }),
+      ),
+    );
   let lapsed: Word | undefined;
   for (const w of words) {
     const until = untilOf(w.account, w.at);

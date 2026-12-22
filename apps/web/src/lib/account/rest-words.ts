@@ -81,6 +81,7 @@ const ORDER = [
   "review",
   "mention",
   "message",
+  "key",
   "check",
   "merge",
   "watch",
@@ -217,6 +218,8 @@ function clauseOf(
               ? "for an answer to a message"
               : "for an answer to a mention",
           );
+    case "key":
+      return c("for a key", from, { pre: " to use in ", on });
     case "remote_control":
       return c("for you in the Claude app", null, { pre: "", on: null });
     case "check":

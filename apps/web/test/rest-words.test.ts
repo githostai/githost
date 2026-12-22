@@ -36,6 +36,26 @@ const rest = (o: Partial<RestRead>): RestRead => ({
   ...o,
 });
 
+void test("a key it asked for, and where it's for when that's one repository's", () => {
+  const key = (repoId: number | null) =>
+    said(
+      restWords(
+        rest({
+          on: ["key"],
+          what: [{ on: "key", account: 7, repoId, thing: null, asks: true }],
+        }),
+        who,
+        repo,
+      ),
+    );
+  assert.equal(key(null), "for a key from harbor/hooks-lead");
+  assert.equal(
+    key(1),
+    "for a key from harbor/hooks-lead to use in harbor/host",
+  );
+  assert.equal(key(2), "for a key from harbor/hooks-lead");
+});
+
 void test("who and what it waits on, people first, linked where the reader may read them", () => {
   const r = restWords(
     rest({

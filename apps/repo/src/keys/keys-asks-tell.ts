@@ -14,8 +14,10 @@
 // from there it's tried again until it's heard. A yes the agent hears once it has the key, from its own account, which
 // knows whether its machine is running (keys-homes.ts, then auth's POST /session/key-given).
 //
-// Subrequests: an ask, `mayGive` for at most MAX_TOLD + 1 people, and a delivery to each told (1 each). An alarm's: one
-// ask's end, a delivery to each told (1 each), and for a no the decliner's login (1) and a message to the agent (1).
+// The agent's home hears that it waits for them, and when it no longer does, so its page can say so.
+//
+// Subrequests: an ask, `mayGive` for at most MAX_TOLD + 1 people, a delivery to each told (1 each) and its home (1). An
+// alarm's: one ask's end, a delivery to each told (1 each), its home (1), and for a no the decliner's login (1) and a message to the agent (1).
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
@@ -25,6 +27,8 @@ import type { Env } from "../cloudflare.ts";
 import * as InboxClient from "../inbox/inbox-client.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
+import * as TenantClient from "../tenant/tenant-client.ts";
+import type * as Waiting from "../tenant/waiting/waiting.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
@@ -131,6 +135,60 @@ async function tellAsk(
   return { told, line };
 }
 
+/** The agent's home, on a seal for the agent alone: what it waits for, which its page and its goal's check read. */
+async function waits(
+  env: Env,
+  ask: Keys.Ask,
+  body: Omit<Waiting.Key, "agentId">,
+): Promise<void> {
+  await TenantClient.waitsForKey(
+    {
+      TenantDomain: env.TenantDomain,
+      token: await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "authorize", for: ask.agentId },
+        rid: crypto.randomUUID(),
+      }),
+    },
+    { tenantId: ask.ownerId },
+    { agentId: ask.agentId, ...body },
+  );
+}
+
+/**
+ * The agent's home hears that it waits for the first person told, for a repository's key. The ask stands without it, so a
+ * failure is logged alone: the agent may be asked to go on sooner than it need be.
+ */
+async function tellHome(
+  env: Env,
+  scope: string,
+  ask: Keys.Ask,
+  told: readonly Keys.Told[],
+  repoId: number,
+): Promise<void> {
+  const [first] = told;
+  if (first === undefined) return;
+  try {
+    await waits(env, ask, {
+      ask: scope + "." + String(ask.id),
+      on: { account: first.id, repoId, at: ask.askedAt },
+    });
+  } catch (error) {
+    console.error(
+      `keys asks ${scope}: the home of ask ${String(ask.id)}'s agent didn't hear:`,
+      error,
+    );
+  }
+}
+
+/** The same home, once the ask is over. One that's gone waits for nothing. */
+async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
+  try {
+    await waits(env, ask, { ask: scope + "." + String(ask.id), on: null });
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+  }
+}
+
 /** After a request: an alarm, when somebody waits to hear how an ask ended and none is set. */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
   if (!KeysSql.anyUntold(storage.sql)) return;
@@ -163,6 +221,8 @@ async function sendOver(
           state: { v: over.at, now: { ask: "0" }, was: {} },
           quiet: true,
         });
+    // Before the agent is woken, whose next rest reads it.
+    await endWait(env, scope, ask);
     if (!over.given) await sayNo(env, scope, ask, over);
   } catch (error) {
     const failed = kv.get<number>(FAILED) ?? 0;
@@ -208,4 +268,4 @@ async function sayNo(
 }
 
 export type { AskAt };
-export { ensureSending, sendOver, tellAsk };
+export { ensureSending, sendOver, tellAsk, tellHome };

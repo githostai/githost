@@ -2,7 +2,7 @@
 // check its plugin makes at each turn's end (docs/contributing/agents.md#the-goal).
 
 /** What an agent waits on. */
-type WaitingOn = "review" | "check" | "merge" | "mention" | "message";
+type WaitingOn = "review" | "check" | "merge" | "mention" | "message" | "key";
 
 /** Who or what an agent waits on, by id, for whoever reads it to name as they may. */
 interface WaitingTarget {
@@ -34,6 +34,20 @@ interface WaitingLapsed {
   readonly on: "mention" | "message";
   readonly account: number;
   readonly at: number;
+}
+
+/** A key an agent asked for, as its home hears of it; `on` null: the ask is over (`PUT /waiting/key`). */
+interface WaitingKey {
+  readonly agentId: number;
+  /** The ask's whole id: `r12.3`, `a5.3`. */
+  readonly ask: string;
+  readonly on: {
+    /** The first person told, who may give it. */
+    readonly account: number;
+    /** The repository asked; null for a key of whoever the agent belongs to. */
+    readonly repoId: number | null;
+    readonly at: number;
+  } | null;
 }
 
 /** `GET /waiting`: one fact of each kind at most; none when nothing is pending. */
@@ -75,6 +89,7 @@ export { MAX_ELSEWHERE, oneOfEach };
 export type {
   Waiting,
   WaitingFact as Fact,
+  WaitingKey as Key,
   WaitingLapsed as Lapsed,
   WaitingOn as On,
   WaitingTarget as Target,
