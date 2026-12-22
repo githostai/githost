@@ -9420,10 +9420,7 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     const html = (await res.text()).replaceAll("&quot;", '"');
-    assert.match(
-      /"standIn":.{0,120}/.exec(html)?.[0] ?? "",
-      /acceptance\/harbor/,
-    );
+    assert.match(html, /"standIn":\[0,\{"repo":\[0,"acceptance\/atlas"\]/);
   });
 
   void test("a codespace's page is its person's, and an agent at work there has a place of its own", async () => {
