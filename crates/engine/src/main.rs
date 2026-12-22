@@ -4873,8 +4873,11 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         Objects::Range(..) => None,
     };
     // A shallow clone of a few commits sends about what its tree holds, however long the history is:
-    // it's weighed and planned as a fetch, and topped up by its count.
-    let clone = spec.common.is_empty() && shallow.as_ref().is_none_or(|s| s.commits.len() > MANY_COMMITS);
+    // it's weighed and planned as a fetch, and topped up by its count. One of many commits, and a
+    // shallow clone asking for the rest, waits here for all of its weight: once the answer has
+    // opened, being turned away can only cut it short, and git doesn't say why.
+    let deep = shallow.as_ref().map(|s| s.commits.len() > MANY_COMMITS);
+    let clone = deep.unwrap_or(spec.common.is_empty());
     // Borrowed grants (a fork's base's packs) read under this request's own grant: never shared.
     let shared = shares_a_flight(&spec, judge.is_some() || !cfg.grants.is_empty());
     let plan = flight::Plan {
@@ -4884,6 +4887,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         // Built already, its memory held by its own permit: the pack, its size known.
         weight: match (&prebuilt, &pack_dir) {
             (Some(_), _) => 0,
+            (None, Some(d)) if deep == Some(true) => flight::fetch_weight(flight::objects_in(d)),
             (None, Some(d)) if clone => flight::build_weight(flight::objects_in(d)),
             _ => flight::FETCH_WEIGHT,
         },
@@ -6988,6 +6992,23 @@ mod keepalive_tests {
             }
         });
         addr
+    }
+
+    /// Connections that arrive together are each read at once, whatever the others are waiting for:
+    /// a short clone never waits for a long one to finish before the engine has seen it.
+    #[test]
+    fn a_burst_of_connections_is_read_at_once() {
+        for _ in 0..20 {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let addr = server.server_addr().to_ip().unwrap();
+            let mut clients: Vec<TcpStream> = (0..32).map(|_| TcpStream::connect(addr).unwrap()).collect();
+            for c in &mut clients {
+                c.write_all(b"GET / HTTP/1.1\r\nHost: e\r\n\r\n").unwrap();
+            }
+            // None is answered, so every connection stays open.
+            let held: Vec<_> = std::iter::from_fn(|| server.recv_timeout(std::time::Duration::from_secs(5)).unwrap()).take(clients.len()).collect();
+            assert_eq!(held.len(), clients.len(), "requests read while none is answered");
+        }
     }
 
     /// One response's status, its body read by its length, so the next starts where it ends.
