@@ -503,7 +503,7 @@ async function set(
     const goal = words === null ? null : Goal.toSession(words);
     return SessionOps.followGoal(context, {
       goal,
-      message: words === null ? null : briefOf(words.body),
+      message: words === null ? null : Goal.briefOf(words.body),
       by: by.id,
       now,
       // Its brief alone changed: said, or the line would read as no news.
@@ -526,14 +526,6 @@ async function set(
           ? "waking"
           : "now",
   };
-}
-
-/** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
-function briefOf(body: string): string | null {
-  if (body.trim() === "") return null;
-  if (body.length <= Session.MAX_MESSAGE) return body;
-  const rest = "\n\n(Cut here: your goal's body has the rest.)";
-  return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
 }
 
 /**
@@ -602,7 +594,8 @@ function requireVersion(goal: Goal.Val, version: number | null): void {
 /**
  * POST /goal/calls: its supervisor, or anyone above them, calls it done (the agent has no goal then)
  * or not yet (it keeps it), with a reason the agent hears. Over a call that stands, it overrules it,
- * and whoever made that one hears so. An asleep session is woken to hear a goal it still has (1).
+ * and whoever made that one hears so. Not yet, its live session is told so with the reason, not its
+ * brief again (githost#828); with none live, the next start tells it (startSession). An asleep session is woken to hear a goal it still has (1).
  */
 async function call(
   access: Account.ContextAccess,
@@ -657,7 +650,7 @@ async function call(
     const done = body.verdict === "done";
     return SessionOps.followGoal(context, {
       goal: done ? null : Goal.toSession(before),
-      message: done ? null : briefOf(before.body),
+      message: done ? null : Goal.notYetWords(body.reason, null),
       by: by.id,
       now,
       said: done
