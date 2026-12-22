@@ -2043,6 +2043,7 @@ describe("a program's start, for the person who pressed it", () => {
       path: string,
       body: unknown,
       purpose = "program",
+      method: "POST" | "GET" = "POST",
     ): Promise<{ status: number; body: unknown }> => {
       const seal = await testSeal({
         iss: "auth",
@@ -2050,12 +2051,12 @@ describe("a program's start, for the person who pressed it", () => {
         sub: { kind: "service", purpose, for: person },
       });
       const res = await stub.fetch("https://repo" + path, {
-        method: "POST",
+        method,
         headers: {
           Authorization: "Bearer " + seal,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(body),
+        ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
       });
       return { status: res.status, body: await res.json() };
     };
@@ -2106,6 +2107,61 @@ describe("a program's start, for the person who pressed it", () => {
     }
     const { body } = await call(stub, OWNER, "GET", "/issues");
     expect((body as { items: unknown[] }).items).toEqual([]);
+  });
+
+  it("opens one pull request from the start's branch however often it's asked, and says how it stands (program#493)", async () => {
+    const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
+    const start = starts(stub);
+    const branch = "githost/start-" + "0123456789abcdef".repeat(2);
+    // The start's branch as an earlier try left it, its answer lost: nothing is committed again.
+    await runInDurableObject(stub, (_instance, state) => {
+      for (const [name, oid] of [
+        ["refs/heads/main", A],
+        ["refs/heads/" + branch, B],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+          name,
+          oid,
+        );
+    });
+    const asked = {
+      branch,
+      title: "Start a program: A bird guide",
+      body: "Why",
+      message: "Start a program",
+      edits: [{ path: "AGENTS.md", content: "x", base: null }],
+    };
+    for (let i = 0; i < 2; i++)
+      expect(await start(OWNER, "/starts/pull", asked)).toEqual({
+        status: 201,
+        body: { number: 1 },
+      });
+    const stands = (person: number, purpose = "program") =>
+      start(person, "/starts/pull/1?role=program-lead", null, purpose, "GET");
+    expect(await stands(OWNER)).toEqual({
+      status: 200,
+      body: { state: "open" },
+    });
+    // Nobody who couldn't by hand, nor on another claim, nor onto a branch that isn't a start's own.
+    expect((await stands(OTHER)).status).toBe(404);
+    expect((await start(OTHER, "/starts/pull", asked)).status).toBe(404);
+    expect((await stands(OWNER, "session")).status).toBeGreaterThanOrEqual(401);
+    expect(
+      (await start(OWNER, "/starts/pull", { ...asked, branch: "main" })).status,
+    ).toBe(422);
+    expect(
+      (await call(stub, OWNER, "PATCH", "/pulls/1", { state: "closed" }))
+        .status,
+    ).toBe(200);
+    expect(await stands(OWNER)).toMatchObject({
+      status: 200,
+      body: { state: "closed" },
+    });
+    // Closed, it's still the start's: asked again, no second one is opened over its person's head.
+    expect((await start(OWNER, "/starts/pull", asked)).body).toEqual({
+      number: 1,
+    });
   });
 });
 

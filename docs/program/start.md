@@ -51,6 +51,15 @@ Once you've pressed **Start** you can close the page: everything is made without
 whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
 nothing is made twice.
 
+### Where changes go in by pull request
+
+If your repository's default branch takes changes only by pull request, githost opens one with the files, in your name. It says to
+whoever reviews it what the files are and what merging it starts. **Your program starts by itself once it's merged**: the page says
+what the merge still needs, and you can close it meanwhile. Your lead works from what was merged, so a reviewer can change the files
+first.
+
+If it's closed instead, nothing starts. Reopen it and press **Go on**, or give the program up.
+
 ## Make it yours
 
 - **`AGENTS.md`** is short to begin with. Add what your agents should always know: what's yours to decide, and the checks that pass
