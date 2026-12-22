@@ -228,6 +228,9 @@ function enqueue(
       // Asked again past its bound: it's settled now, and the agent may start again.
       const job = JobsSql.selectJob(sql, waiting);
       if (job !== undefined && ends) settleOverdue(context, job, now);
+      // A message can ask for the wake before its Account hears the turn was cut off. Without the
+      // reason, the agent is told that a codespace's files went back when they didn't.
+      if (spec.cut !== undefined) JobsSql.sayCut(sql, waiting, spec.cut);
       return { jobId: waiting };
     }
     const untaken = ends ? JobsSql.selectUntaken(sql, spec.session) : undefined;

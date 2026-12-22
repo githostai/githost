@@ -53,3 +53,15 @@ export function refusedByRule(message: string): string | undefined {
   const todo = rule[2];
   return `A branch rule stops it: ${what}.${todo === undefined ? "" : ` ${todo.charAt(0).toUpperCase()}${todo.slice(1)}.`}`;
 }
+
+const NOT_ALLOWED = "You aren't allowed to do that here.";
+
+/** A 403 said to whoever met it: the refusal, then its reason as a sentence of its own. */
+export function notAllowed(reason: string): string {
+  const said = reason.charAt(0).toUpperCase() + reason.slice(1);
+  return `${NOT_ALLOWED} ${said}${/[.!?]$/.test(said) ? "" : "."}`;
+}
+
+/** Whether words are `notAllowed`'s, a refusal sending again won't change: a redirect carries only them. */
+export const saysNotAllowed = (why: string): boolean =>
+  why.startsWith(NOT_ALLOWED);

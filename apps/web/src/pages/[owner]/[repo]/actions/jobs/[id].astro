@@ -12,6 +12,7 @@
 // lines, numbered from where that part starts, since nobody has counted the lines before it.
 // A writer re-runs the job, and the jobs that need it, as the run's next attempt (one more call,
 // after the repository's read): "Re-run this job", on a finished run's latest attempt.
+import { notAllowed } from "../../../../../lib/rule-words";
 import Button from "../../../../../components/Button.astro";
 import BackLink from "../../../../../components/BackLink.astro";
 import Flash from "../../../../../components/Flash.astro";
@@ -49,7 +50,7 @@ if (Astro.request.method === "POST") {
     await rerunJob(Astro.locals.services, repo.repoId, jobId);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return back("failed", e.status === 403 ? `You aren't allowed to do that here (${e.message}).` : e.message);
+    return back("failed", e.status === 403 ? notAllowed(e.message) : e.message);
   }
   // The new attempt is the run's: its page shows it starting.
   const said = "Re-running this job and the jobs that need it. A new attempt has started.";

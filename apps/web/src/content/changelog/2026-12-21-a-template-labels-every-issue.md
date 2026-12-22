@@ -1,7 +1,7 @@
 ---
 title: "A template labels and assigns every issue"
 date: "2026-12-21"
-order: 2
+order: 3
 added: "2026-12-22T04:27:46Z"
 docs:
   label: "Issue templates"

@@ -4027,7 +4027,7 @@ describe("a call to Claude in githost's container", () => {
 });
 
 describe("a point-in-time recovery's request (POST /pitr)", () => {
-  it("reads and writes no rows of the account's own, as its route declares", async () => {
+  it("waits for the audit log's last entries, and reads no more than its route declares", async () => {
     await world();
     const cursors: { rowsRead: number; rowsWritten: number }[] = [];
     await runInDurableObject(
@@ -4049,20 +4049,36 @@ describe("a point-in-time recovery's request (POST /pitr)", () => {
         });
       },
     );
-    // workerd keeps no history, so the moment is refused, after everything a recovery reads.
-    const { status } = await call(
-      ACCOUNTS.agent,
-      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
-      "POST",
-      "/pitr",
-      { at: Date.now() - 60_000 },
-    );
-    expect(status).toBe(422);
     const declared = ACCOUNT_ROUTES.find(
       (r) => r.method === "POST" && r.path === "/pitr",
     )?.rows;
-    expect(declared).toEqual({ read: 0, written: 0 });
-    expect(cursors.reduce((n, c) => n + c.rowsRead, 0)).toBe(0);
-    expect(cursors.reduce((n, c) => n + c.rowsWritten, 0)).toBe(0);
+    if (declared === undefined) throw new Error("no such route");
+    const ask = async (): Promise<number> => {
+      cursors.length = 0;
+      const { status } = await call(
+        ACCOUNTS.agent,
+        await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+        "POST",
+        "/pitr",
+        { at: Date.now() - 60_000 },
+      );
+      expect(cursors.reduce((n, c) => n + c.rowsRead, 0)).toBeLessThanOrEqual(
+        declared.read,
+      );
+      expect(cursors.reduce((n, c) => n + c.rowsWritten, 0)).toBe(0);
+      return status;
+    };
+    // Its making is still on its way to its home.
+    expect(await ask()).toBe(503);
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.agent }),
+      ),
+      (_instance, state) => {
+        state.storage.sql.exec("DELETE FROM audit_out");
+      },
+    );
+    // workerd keeps no history, so the moment is refused, after everything a recovery reads.
+    expect(await ask()).toBe(422);
   });
 });

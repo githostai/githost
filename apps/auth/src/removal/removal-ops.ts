@@ -15,7 +15,8 @@
 // "Never used" is proved, not inferred: every way of opening a session or making a token writes an
 // entry in the audit log, which can't be changed, so a log that begins with the account being made and
 // holds nothing but what administrators did to it since is one nobody signed in to. An account whose
-// making isn't logged (from before it was) can't be told either way, so it's refused.
+// making isn't logged (from before it was) can't be told either way, so it's refused, and so is one taken
+// back to an earlier moment, whose log went back with it.
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
@@ -33,6 +34,7 @@ import * as AccountSql from "../account/account-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { signService } from "../sign.ts";
 import * as SignInOps from "../signin/signin-ops.ts";
+import * as StreamSql from "../stream/stream-sql.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as RemovalClient from "./removal-client.ts";
 import * as RemovalSql from "./removal-sql.ts";
@@ -71,6 +73,8 @@ const CANT_TELL =
 /** Why this account can't be shown never to have been used, or undefined when it can. */
 function useOf(context: Account.Context): string | undefined {
   const { sql, entity } = context;
+  // Its storage went back to an earlier moment (start-over-ops.ts), and its log with it.
+  if (StreamSql.selectCursor(sql).epoch > 0) return CANT_TELL;
   const log = AuditSql.selectAfter(sql, 0, LOG_READ);
   const [first] = log;
   const own = ({ entry }: AuditSql.Row): boolean =>
