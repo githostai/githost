@@ -1998,7 +1998,7 @@ function stoppedWords(
     return `${login}'s session in Claude Code on ${at} has ended. The folder ${login} worked in is still on that computer`;
   const refused =
     why === "not-theirs" ? `, which ${by} can't start agents on` : "";
-  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. ${login}'s folder is still on that computer`;
+  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. Anything ${login} hadn't pushed is being saved to githost, on a branch named ended/${login}/…, and ${login}'s folder is still on that computer`;
 }
 
 /** How many tokens a notice names. */
