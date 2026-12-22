@@ -102,6 +102,11 @@ export function repoPullWrites(
     number,
     made: made.commentId,
   });
+  const reviewMade = (made: { readonly reviewId: number }): Posted => ({
+    kind: "review",
+    number,
+    made: made.reviewId,
+  });
   /**
    * Which commit a review just given is on, where somebody has pushed since its page was read. The review is made
    * by now, so a read that fails says nothing here rather than that it wasn't; the review form says it still.
@@ -160,35 +165,42 @@ export function repoPullWrites(
     submitReview: async (r) => {
       const commitOid = sha40(r.head);
       const told = await mentionsOf(s, full, [r.body]);
-      const out = await sendOnce(
-        s,
-        (made) => ({ kind: "review", number, made: made.reviewId }),
-        () =>
-          onRepo(s, "repo review", (a) =>
-            PullsClient.submitReview(a, repoId, number, {
-              event: r.event,
-              ...(r.body !== undefined ? { body: r.body } : {}),
-              ...(commitOid !== undefined ? { commitOid } : {}),
-              ...told,
-              sentId: r.sendId,
-            }),
-          ),
+      const out = await sendOnce(s, reviewMade, () =>
+        onRepo(s, "repo review", (a) =>
+          PullsClient.submitReview(a, repoId, number, {
+            event: r.event,
+            ...(r.body !== undefined ? { body: r.body } : {}),
+            ...(commitOid !== undefined ? { commitOid } : {}),
+            ...told,
+            sentId: r.sendId,
+          }),
+        ),
       ).catch(headMoved);
       return { id: out.reviewId, earlier: await earlierThan(out) };
     },
     // Repo keeps one pending review per reviewer: the form's id names it, and needn't be sent.
     submitPending: async (_draft, r) => {
-      const pending = await onRepo(s, "repo pending review", (a) =>
+      // None when an earlier send of this one went through and its answer was lost: its id says so.
+      const drafts = await onRepo(s, "repo pending review", (a) =>
         PullsClient.pendingReview(a, repoId, number),
+      ).then(
+        (p) => p.comments,
+        (e: unknown) => {
+          if (e instanceof HttpError && e.status === 404) return [];
+          throw e;
+        },
       );
-      const said = [r.body, ...pending.comments.map((c) => c.body)];
+      const said = [r.body, ...drafts.map((c) => c.body)];
       const told = await mentionsOf(s, full, said);
-      const out = await onRepo(s, "repo review submit", (a) =>
-        PullsClient.submitPending(a, repoId, number, {
-          event: r.event,
-          ...(r.body !== undefined ? { body: r.body } : {}),
-          ...told,
-        }),
+      const out = await sendOnce(s, reviewMade, () =>
+        onRepo(s, "repo review submit", (a) =>
+          PullsClient.submitPending(a, repoId, number, {
+            event: r.event,
+            ...(r.body !== undefined ? { body: r.body } : {}),
+            ...told,
+            sentId: r.sendId,
+          }),
+        ),
       );
       return {
         id: out.reviewId,
@@ -196,21 +208,20 @@ export function repoPullWrites(
         earlier: await earlierThan(out),
       };
     },
-    addPending: async (draft, c) => {
-      if (draft > 0) {
-        await onRepo(s, "repo review comment", (a) =>
-          PullsClient.addPendingComment(a, repoId, number, lineOf(c)),
-        ).catch(headMoved);
-        return;
-      }
-      // None yet: a review with no verdict is a pending one, started with this comment.
-      const commitOid = sha40(c.head);
-      await onRepo(s, "repo review start", (a) =>
-        PullsClient.submitReview(a, repoId, number, {
-          comments: [lineOf(c)],
-          ...(commitOid !== undefined ? { commitOid } : {}),
-        }),
-      );
+    // Starts the review where there's none.
+    addPending: async (c, sendId) => {
+      await sendOnce(
+        s,
+        (made) => ({ kind: "draft", number, made: made.commentId }),
+        () =>
+          onRepo(s, "repo review comment", (a) =>
+            PullsClient.addPendingComment(a, repoId, number, {
+              ...lineOf(c),
+              sentId: sendId,
+            }),
+          ),
+        "draft",
+      ).catch(headMoved);
     },
     discardPending: async () => {
       await onRepo(s, "repo review discard", (a) =>
@@ -232,14 +243,18 @@ export function repoPullWrites(
     },
     lineComment: async (c, sendId) => {
       const told = await mentionsOf(s, full, [c.body]);
-      const out = await sendOnce(s, lineMade, () =>
-        onRepo(s, "repo line comment", (a) =>
-          PullsClient.commentOnLine(a, repoId, number, {
-            ...lineOf(c),
-            ...told,
-            sentId: sendId,
-          }),
-        ),
+      const out = await sendOnce(
+        s,
+        lineMade,
+        () =>
+          onRepo(s, "repo line comment", (a) =>
+            PullsClient.commentOnLine(a, repoId, number, {
+              ...lineOf(c),
+              ...told,
+              sentId: sendId,
+            }),
+          ),
+        "posted",
       ).catch(headMoved);
       return { id: out.commentId };
     },

@@ -151,15 +151,19 @@ export interface PullWrites {
   /** The viewer's pending review (`draft`), submitted with this verdict. */
   submitPending(
     draft: number,
-    r: { event: Verdict; body?: string | undefined },
+    r: {
+      event: Verdict;
+      body?: string | undefined;
+      sendId?: string | undefined;
+    },
   ): Promise<{
     id: number;
     /** Who its summary and drafts named and weren't told, in words (bodies.ts leftOutNotice). */
     leftOut?: string | undefined;
     earlier?: Earlier | undefined;
   }>;
-  /** A line comment into the viewer's pending review (`draft`; 0 starts one). */
-  addPending(draft: number, c: LineComment): Promise<void>;
+  /** A line comment into the viewer's pending review, which it starts where there's none. */
+  addPending(c: LineComment, sendId?: string): Promise<void>;
   discardPending(draft: string): Promise<void>;
   /** An edit's `was` is the text it began from: refused if that changed since. */
   editPending(comment: string, body: string, was?: string): Promise<void>;
@@ -512,6 +516,7 @@ export async function pullAction(
         const r = await w.submitPending(draft, {
           event,
           ...(body !== "" ? { body } : {}),
+          sendId: sendIdOf(form),
         });
         const sent = reviewSaid(
           event === "APPROVE"
@@ -730,8 +735,7 @@ export async function pullAction(
       // "Start a review" / "Add review comment": into your pending review, seen by you alone
       // until you submit it.
       if (formText(form, "mode") === "review") {
-        const draft = Number(form.get("pending"));
-        await w.addPending(draft > 0 ? draft : 0, one);
+        await w.addPending(one, sendIdOf(form));
         return {
           done: `Added to your review: ${on}. Only you see it until you finish your review.`,
           anchor: "review",

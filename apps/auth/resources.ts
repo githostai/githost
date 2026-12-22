@@ -10,6 +10,7 @@ import {
   type SecretChoice,
 } from "../../config/resources.ts";
 import { PROVIDERS, PROVIDER_SECRETS } from "./src/signin/providers.ts";
+import { KEPT_RETRIES } from "./src/queue-retry.ts";
 import { CONSUMERS, RELEASES_COST, maxSubrequests } from "./src/routes.ts";
 
 /**
@@ -87,13 +88,13 @@ export const resources: ResourcesOf = (mode) => ({
         DEAD,
         perMessage("githost-session-moved"),
       ),
-      // A member's leaving: retried as the others are; a lost one would leave their tokens live.
+      // A member's leaving: tried for three days (src/queue-retry.ts); a lost one would leave their tokens live.
       consumer(
         mode,
         "githost-member-left",
         batch("githost-member-left"),
         batch("githost-member-left"),
-        10,
+        KEPT_RETRIES,
         DEAD,
         perMessage("githost-member-left"),
       ),
@@ -108,14 +109,14 @@ export const resources: ResourcesOf = (mode) => ({
         DEAD,
         perMessage("githost-mod-start"),
       ),
-      // githost tokens a refused push held: retried as the others are, and dead-lettered past the
-      // limit, where githost-dead logs it for an operator; a lost one is a live token someone handled.
+      // githost tokens a refused push held: tried for three days too, then dead-lettered, where
+      // githost-dead logs it for an operator; a lost one is a live token someone handled.
       consumer(
         mode,
         "githost-credential-leaked",
         batch("githost-credential-leaked"),
         batch("githost-credential-leaked"),
-        10,
+        KEPT_RETRIES,
         DEAD,
         perMessage("githost-credential-leaked"),
       ),
