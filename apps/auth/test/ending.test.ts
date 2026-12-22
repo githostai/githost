@@ -396,6 +396,7 @@ void describe("ending: one cause over many agents", () => {
       [
         "stopped",
         "stop-unconfirmed",
+        "repo-deleted",
         "retired",
         "revoked",
         "closed",
