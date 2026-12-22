@@ -231,6 +231,8 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).
 - **A line that asks someone to act wakes them, and one that only informs doesn't.** The first has the reason `delegated` and the second `state_change`.
 
+**Saving a Claude secret again starts the agents that stopped for want of one** (githost#744). The account's keys object keeps an audit entry with each such change and sends it to the account's Tenant until it's taken, so that entry is the only word needed (`tenant/claude-saved`). The Tenant finds who waits by an index of the listing, a page at a time, and tells each agent's Account through `githost-session-moved`. The Account decides from its own rows: asleep since before the save, for want of a secret (`Session.waitsOnKey`), on githost's own machine, and not suspended. An agent in a codespace or on a computer uses the Claude signed in there, which no secret changes. Two cases are left to **Start** or a message: an agent whose start failed and left no session, and an organization's agent on a person's own Remote Control sign-in, which that person's Tenant doesn't list.
+
 `tests/system/walk-secret.ts` takes the Claude secret from a running agent and checks the whole path, from the refused call to the words its person reads.
 
 ## Who reads a transcript
