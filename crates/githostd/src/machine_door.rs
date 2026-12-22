@@ -255,6 +255,8 @@ pub struct Following {
     pub record: Option<PathBuf>,
     /// What's going on now, as the session's plugin says (`follow::NOW`).
     pub now: PathBuf,
+    /// The question Claude Code has open in it, as githost hears it (`runner::Asking`).
+    pub asking: Option<serde_json::Value>,
 }
 
 /// An agent's session at work here, as a terminal shows it.
