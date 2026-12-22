@@ -6,7 +6,7 @@
 // Shed as identify() sheds a cookie: a token that names no account, or that auth refuses, is
 // charged to the caller's address on the AnonLimiter, so guessing costs the guesser's bucket.
 
-import { verifiable } from "@githost/auth/credential";
+import { verifiable, type SignInFrom } from "@githost/auth/credential";
 import * as CredentialClient from "@githost/auth/credential-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { AccountNamespace } from "./identity";
@@ -21,6 +21,8 @@ export type TokenSignIn =
 
 export interface TokenSignInDeps {
   AccountDomain: AccountNamespace;
+  /** The browser signing in, for its person's list (Settings › Sign-in methods). */
+  from: SignInFrom;
   /** Counts one subrequest (the page's Budget). */
   spend(what: string): void;
   /** Charges the caller's address one refusal: whether it's still under (identity.ts chargeAddress). */
@@ -47,6 +49,7 @@ export async function signInWithToken(
     opened = await CredentialClient.openSession(
       { AccountDomain: deps.AccountDomain, token },
       ref,
+      deps.from,
     );
   } catch (e) {
     if (e instanceof HttpError && (e.status === 401 || e.status === 403))

@@ -13,8 +13,12 @@ Owning the organization or administering the site doesn't open it, and none of y
 In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
 your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
-its private repositories isn't set either. They're for what you run: your agents there aren't given them.
+you sign in to Claude there yourself, and a saved one would be used in place of that.
+
+An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
+use there, and it's told their names: any that's held back, and a repository's or an organization's when the
+codespace is on another owner's repository. Secrets of a repository you own reach your agents in any codespace of
+yours.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
@@ -72,12 +76,12 @@ codespace keeps the image it was made on.
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
-size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents working, awake,
+size, the agents there, and what it's doing: waiting for you to sign in, standing by, awake,
 asleep or couldn't start. When some are waiting for a sign-in, the top of the page says so, with a link to
 their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
-settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
+settings. Putting one to sleep, or stopping agents in it, asks first when agents are there. Their
 conversations are kept. In one you put to sleep, each agent waits until you let it go on or ask it for
 something. Opening the codespace doesn't set it going, so you can look at what it did first, and neither does a
 build it was waiting for. The codespace says who is waiting, with a way to let each go on. In one that fell
@@ -119,6 +123,7 @@ there can't act as you. Without a domain for apps, `gh codespace ports forward 3
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
   by itself within seconds.

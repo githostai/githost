@@ -467,7 +467,9 @@ export function useFollowing({
           said={said}
           to={to}
           short={short}
-          state={how ?? ""}
+          state={
+            doing.kind === "asking" ? "waits for your answer" : (how ?? "")
+          }
           later={
             doing.kind === "asking"
               ? `${short} reads this once you've answered its question.`

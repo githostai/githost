@@ -213,7 +213,7 @@ function parseRole(value: unknown): SessionRoleAsk | null {
 function parseStartBody(body: unknown): Session.StartBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   const { runner, goal, message, role, fresh, resume, size, image } = body;
-  const remoteControl = body.remoteControl;
+  const { remoteControl, wait } = body;
   const { model, effort } = parseModelBody(body);
   const repos = Session.parseRepos(body.repos);
   if (typeof repos === "string") throw invalid(repos);
@@ -223,6 +223,8 @@ function parseStartBody(body: unknown): Session.StartBody {
     );
   if (typeof fresh !== "boolean") throw invalid("fresh: true or false");
   if (typeof resume !== "boolean") throw invalid("resume: true or false");
+  if (wait !== undefined && wait !== null && typeof wait !== "boolean")
+    throw invalid("wait: true, false, or left out");
   if (size !== undefined && size !== null && !isAgentSize(size))
     throw invalid("size: one of " + agentSizesSaid() + ", or left out");
   if (image !== undefined && image !== null && !isAgentImage(image))
@@ -241,6 +243,7 @@ function parseStartBody(body: unknown): Session.StartBody {
     repos,
     fresh,
     resume,
+    ...(typeof wait === "boolean" ? { wait } : {}),
     ...(size === undefined || size === null ? {} : { size }),
     ...(image === undefined || image === null ? {} : { image }),
     ...(typeof remoteControl === "boolean" ? { remoteControl } : {}),
@@ -341,6 +344,8 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     throw invalid("count: a number of lines");
   if (body.asked !== undefined && !Inbound.isWakeAsked(body.asked))
     throw invalid("asked: {by, at}");
+  if (body.wrote !== undefined && !Inbound.isWakeWrote(body.wrote))
+    throw invalid("wrote: {by, at, on} each");
   if (body.newest !== undefined && !isTime(body.newest))
     throw invalid("newest: a time");
   if (!isTime(body.at)) throw invalid("at: a time");
@@ -350,6 +355,7 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     also: body.also,
     count: body.count,
     asked: body.asked,
+    wrote: body.wrote,
     newest: body.newest,
     at: body.at,
   };
@@ -840,6 +846,8 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         asksThing: null,
         asksMachine: null,
         asksMachineName: null,
+        answered: null,
+        answeredAt: null,
         goal: null,
         stopped: null,
       },
@@ -854,7 +862,7 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
  */
 function computerOf(session: Session.Val | undefined): string | null {
   return session === undefined ||
-    session.place === "codespace" ||
+    session.place === "githost" ||
     Machine.onMachine(session.runner)
     ? null
     : session.runner;
@@ -1033,6 +1041,7 @@ function recordRun(
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
   const held = standing(ask, live);
   const asks = held === null ? asksOf(rest) : null;
+  const answered = held === null ? answeredOf(rest) : null;
   StreamOps.record(
     context,
     {
@@ -1065,6 +1074,8 @@ function recordRun(
             asksMachine: null,
             asksMachineName: null,
           }),
+      answered: answered?.account ?? null,
+      answeredAt: answered?.at ?? null,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -1084,10 +1095,64 @@ function asksOf(
   rest: Session.Rest | null,
 ): (Session.RestOn & { readonly account: number }) | null {
   if (rest === null || rest.as !== "waiting") return null;
-  const w = rest.what.find((w) => w.asks === true && w.account !== null);
+  const w = rest.what.find(
+    (w) => w.asks === true && w.account !== null && w.answeredAt === undefined,
+  );
   return w === undefined || w.account === null
     ? null
     : { ...w, account: w.account };
+}
+
+/** Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. */
+function answeredOf(
+  rest: Session.Rest | null,
+): { readonly account: number; readonly at: number } | null {
+  if (rest === null || rest.as !== "waiting" || asksOf(rest) !== null)
+    return null;
+  return rest.what.reduce<{ account: number; at: number } | null>(
+    (last, w) =>
+      w.account !== null &&
+      w.answeredAt !== undefined &&
+      w.answeredAt > (last?.at ?? 0)
+        ? { account: w.account, at: w.answeredAt }
+        : last,
+    null,
+  );
+}
+
+/**
+ * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
+ * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
+ * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
+ */
+function takeAnswers(
+  context: Account.Context,
+  wrote: readonly Inbound.WakeWrote[],
+): void {
+  if (wrote.length === 0) return;
+  context.storage.transactionSync(() => {
+    const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+    const rest =
+      live === undefined ? null : GoalSql.selectRest(context.sql, live);
+    if (live === undefined || rest === null || asksOf(rest) === null) return;
+    const answer = (w: Session.RestOn): number | undefined =>
+      w.asks === true && w.answeredAt === undefined
+        ? wrote.find(
+            (x) =>
+              x.by === w.account &&
+              x.at >= rest.at &&
+              (x.on === null ||
+                (x.on.repoId === w.repoId &&
+                  String(x.on.number) === w.thing?.split("/")[1])),
+          )?.at
+        : undefined;
+    const what = rest.what.map((w) => {
+      const answeredAt = answer(w);
+      return answeredAt === undefined ? w : { ...w, answeredAt };
+    });
+    if (what.some((w, i) => w !== rest.what[i]))
+      setRest(context, live, { ...rest, what });
+  });
 }
 
 /** Whether two asks are the same ask, for whether its home hears again. */
@@ -1115,6 +1180,7 @@ function setRest(
   const before = asksOf(prior);
   const asks = asksOf(rest);
   const same = sameAsk(asks, before);
+  const told = answeredOf(prior)?.at === answeredOf(rest)?.at;
   // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
   // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
   // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
@@ -1122,7 +1188,7 @@ function setRest(
   const keeps =
     same && asks !== null && prior !== null && goalStill(context, prior.at);
   GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
-  if (!same) recordNow(context);
+  if (!same || !told) recordNow(context);
 }
 
 // Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
@@ -1978,13 +2044,15 @@ async function startAs(
     if (
       live !== undefined &&
       (lostAsleep(live) ??
-        // Stopped by its person, it waits there however long that is, unless a start says where else.
-        (body.runner === null ? undefined : goneAsleep(live))) !== undefined &&
+        // Stopped by its person, it waits there however long that is, unless a start says where else, or not to wait.
+        (body.runner === null && body.wait !== false
+          ? undefined
+          : goneAsleep(live))) !== undefined &&
       (await shortOf(access, live.runner)) === "offline"
     ) {
       // Named nowhere else, it waits for its computer first, as anything else that wakes it does. Something new
       // to do can't be held with it, so that's refused, saying how to have it now.
-      if (body.runner === null && now < movesAt(live)) {
+      if (body.runner === null && body.wait !== false && now < movesAt(live)) {
         if (body.goal !== null || body.message !== null) throw waitsFirst(live);
         moveLater(context, live);
         return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
@@ -2110,18 +2178,21 @@ async function startAs(
         "computer-removed")
       ? last
       : undefined;
+  // Or it was stopped, and is started on another machine: a new conversation too, which is told the same
+  // of the one it was stopped in (githost#742).
+  const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   const toldBefore =
     body.goal === null && body.message === null
-      ? (movedOff?.message ?? null)
+      ? (without?.message ?? null)
       : null;
-  const movedFrom =
-    movedOff === undefined
+  const from =
+    without === undefined
       ? undefined
       : {
-          session: movedOff.id,
-          computer: goneComputer(movedOff),
-          ...(TranscriptOps.transcriptOf(context, movedOff.id).bytes > 0
+          session: without.id,
+          computer: goneComputer(without),
+          ...(TranscriptOps.transcriptOf(context, without.id).bytes > 0
             ? { transcript: true as const }
             : {}),
           message: toldBefore ?? undefined,
@@ -2147,7 +2218,7 @@ async function startAs(
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
       message: body.message ?? undefined,
-      moved_from: movedFrom,
+      ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       repos: reposOf(body.repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
@@ -2188,7 +2259,7 @@ async function startAs(
       SessionSql.move(sql, renewed, "stopping", now, { by: by.id });
     if (left !== undefined)
       endMachineSession(context, left, "renewed", now, "renewed");
-    if (lost !== undefined) leaveLost(context, lost, by, now);
+    if (lost !== undefined) leaveLost(context, lost, now);
     if (body.remoteControl !== undefined)
       SessionSql.setRemoteControl(
         sql,
@@ -2199,7 +2270,7 @@ async function startAs(
     requireStartWithin(context, by, was.limit, body);
     const chosen = choose(context, body, by.id, now);
     // Read before this start is recorded: it goes on from the same one.
-    const goesOnFrom = movedOff ?? resumes;
+    const goesOnFrom = without ?? resumes;
     const neverWentOn =
       goesOnFrom === undefined
         ? undefined
@@ -2219,7 +2290,7 @@ async function startAs(
         resumes: resumes?.id ?? null,
         overflowed,
         cause,
-        place: container === null ? "computer" : "codespace",
+        place: on.kind,
         limit: was.limit,
         startKey: key,
         // On a person's own sign-in, its calls don't pass githost's door.
@@ -2249,9 +2320,9 @@ async function startAs(
     // What the session before it took in is asked about, or given again where this one can't know of it.
     if (goesOnFrom !== undefined) {
       const next =
-        movedOff === undefined
+        without === undefined
           ? { to: ref.id }
-          : { since: unknownSince(context, movedOff) };
+          : { since: unknownSince(context, without) };
       // One that was to go on from it and never ran holds what it took in, if its Inbox has heard so.
       for (const session of neverWentOn === undefined
         ? [goesOnFrom.id]
@@ -2618,7 +2689,13 @@ function lastRan(access: Pick<Account.ContextAccess, "context">): {
   const { sql, entity } = access.context;
   const last = SessionSql.selectLastRan(sql, entity.accountId);
   return {
-    ran: last === undefined ? null : { runner: last.runner, place: last.place },
+    ran:
+      last === undefined
+        ? null
+        : Runner.sentRan(
+            last.runner,
+            last.place === null ? null : last.place === "githost",
+          ),
   };
 }
 
@@ -3535,6 +3612,22 @@ function lostOf(
   };
 }
 
+/** Why a session left on a computer that was offline ended: the agent went on somewhere else (leaveLost). */
+const MOVED_OFF = "moved: its computer was offline";
+
+/**
+ * The end to record for `session`, which `end` says was stopped: left on a computer that was offline
+ * (leaveLost), it moved, and nobody stopped it. Any other end stands as said.
+ */
+function movedOffEnd(
+  session: Session.Val,
+  end: { readonly why: string | null; readonly cause: Cause | null },
+): { readonly why: string | null; readonly cause: Cause | null } {
+  return session.stopsBy !== null && end.cause === "stopped"
+    ? { why: MOVED_OFF, cause: "moved" }
+    : end;
+}
+
 /** How long a session left on a computer that's gone waits for it to come back and push its work. */
 const LOST_STOP_MS = 24 * 3600_000;
 
@@ -3573,16 +3666,16 @@ function requireElsewhere(
 function leaveLost(
   context: Account.Context,
   from: Session.Val,
-  by: Pick<Principal, "id" | "login">,
   now: number,
 ): void {
+  // By nobody: whoever started it elsewhere, or woke it, didn't end it, and neither its page nor its
+  // computer's terminal says they did (movedOffEnd).
   SessionSql.move(context.sql, from, "stopping", now, {
-    by: by.id,
     stopsBy: now + LOST_STOP_MS,
   });
   QueueSql.enqueue(
     context.sql,
-    { type: "session/stop", session: from.id, by: by.login },
+    { type: "session/stop", session: from.id },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
 }
@@ -3595,7 +3688,7 @@ function waitsFirst(lost: Session.Val): HttpError {
     type: "waits-for-computer",
     message:
       `It's asleep on ${computer}, which has only just gone offline, and waits up to 15 minutes for it before it ` +
-      "starts anywhere else. To start it now, name where in `runner`",
+      "starts anywhere else. To start it now, name where in `runner`, or send `wait` false",
   });
 }
 
@@ -4007,7 +4100,11 @@ async function liftStop(
     for (const root of roots) StopOps.liftTree(context, root);
     const lifted = StopOps.lift(context, "") || roots.length > 0;
     if (roots.length > 0) StopOps.tellRoots(context, roots);
-    if (lifted) AgentsOps.bumpGrantVersion(context, now);
+    if (lifted) {
+      AgentsOps.bumpGrantVersion(context, now);
+      // Its run didn't move, and a message to it needn't wait any more.
+      recompact(context);
+    }
     return lifted;
   });
   if (lifted && (await StreamOps.deliverNow(context, access.rid)) === "failed")
@@ -4082,11 +4179,13 @@ async function queueStop(
     const now = Date.now();
     context.storage.transactionSync(() => {
       SessionSql.move(context.sql, open, "ended", now, {
-        why:
-          "stopped; the runner had nothing to stop (" +
-          (error.type ?? "refused") +
-          ")",
-        cause: "stopped",
+        ...movedOffEnd(open, {
+          why:
+            "stopped; the runner had nothing to stop (" +
+            (error.type ?? "refused") +
+            ")",
+          cause: "stopped",
+        }),
       });
       recompact(context);
       TranscriptOps.scheduleAfterChange(context);
@@ -5680,7 +5779,7 @@ function viewFor(
   const { sql, entity } = access.context;
   // Its place in githost's container: one started since on a computer waits for none.
   const queued =
-    session.place === "codespace" &&
+    session.place === "githost" &&
     waitsForPlace(
       session.state,
       SessionSql.selectMachine(sql, entity.accountId).state,
@@ -6030,7 +6129,10 @@ function endedOf(
  * /runner/start-secrets), what a container start's codespace secrets are chosen by. 404 for an agent
  * revoked, retired or stopped, or with no session open, so a start that's over gets nothing.
  */
-function startOf(access: Account.ContextAccess): Session.StartOf {
+function startOf(
+  access: Account.ContextAccess,
+  on: Session.StartOn | undefined,
+): Session.StartOf {
   const { caller, context } = access;
   const agent = context.entity;
   if (agent.type !== "Bot" || caller.kind !== "claims") throw notFound();
@@ -6049,8 +6151,19 @@ function startOf(access: Account.ContextAccess): Session.StartOf {
     StopSql.selectMark(context.sql, agent.accountId) !== undefined
   )
     throw notFound();
-  const open = SessionSql.selectOpen(context.sql, agent.accountId);
-  if (open === undefined) throw notFound();
+  // One that's stopping may still push its work there, but is given nothing new.
+  const open =
+    on === undefined
+      ? SessionSql.selectOpen(context.sql, agent.accountId)
+      : SessionSql.selectLive(context.sql, agent.accountId);
+  if (
+    open === undefined ||
+    (on !== undefined &&
+      (open.id !== on.session ||
+        open.runner !== on.runner ||
+        open.runnerOwnerId !== claims.acting.id))
+  )
+    throw notFound();
   return {
     personId: EndingOps.personOf(context, agent),
     // Who caps its role, nearest first, as its seals carry them: R's secrets only if it may write R as it stands.
@@ -6602,7 +6715,7 @@ function failure(
   brought?: string,
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
-  const told = Ending.toldOf(ending);
+  const told = Ending.toldOf(ending, what === "wake");
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
@@ -6808,10 +6921,23 @@ function isBack(
 }
 
 /**
+ * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
+ * redo: it calls Claude with its person's kept key or sign-in (`metered`), so one Claude turned away is
+ * `key-refused` (githost#470). On Remote Control it runs on a person's own login, which they do redo.
+ */
+function causeOfMove(
+  body: Session.MovedBody,
+  { metered }: Pick<Session.Val, "metered">,
+): Cause | null {
+  const cause = causeSaid(body);
+  return cause === "credential" && metered ? "key-refused" : cause;
+}
+
+/**
  * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
  * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
  */
-function causeOfMove(body: Session.MovedBody): Cause | null {
+function causeSaid(body: Session.MovedBody): Cause | null {
   const named = causeOfWire(body.cause);
   if (body.state === "ended") return Ending.causeOfEnd(body.why ?? "", named);
   return body.state === "asleep" && body.why !== null
@@ -6972,7 +7098,8 @@ async function wakeFromQueue(
 
 /**
  * Keep a session's rest, and the wake it asked for in place of any it asked for before. The same rest
- * said again is the one it has: since when it began, and no row written. Call it in a transaction.
+ * said again is the one it has: since when it began, and no row written. Said again after whoever it asked
+ * wrote back, it's a new one: it asks them again. Call it in a transaction.
  */
 function keepRest(
   context: Account.Context,
@@ -6985,7 +7112,14 @@ function keepRest(
     JSON.stringify([
       of.as,
       of.on,
-      of.what.map((w) => [w.on, w.account, w.repoId, w.thing, w.asks === true]),
+      of.what.map((w) => [
+        w.on,
+        w.account,
+        w.repoId,
+        w.thing,
+        w.asks === true,
+        w.answeredAt ?? null,
+      ]),
       of.personOnly,
       of.wakeAt,
       of.lookAt,
@@ -7132,7 +7266,7 @@ async function sessionMoved(
   const until = waitOf(body, now);
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { notRenewed: false, resaid: false };
-  const cause = causeOfMove(body);
+  const cause = causeOfMove(body, session);
   const moved = context.storage.transactionSync(() => {
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
@@ -7172,8 +7306,9 @@ async function sessionMoved(
     )
       SessionSql.setResumed(context.sql, ref, body.why);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
-      why: body.state === "ended" ? body.why : null,
-      cause: body.state === "ended" ? cause : null,
+      ...(body.state === "ended"
+        ? movedOffEnd(session, { why: body.why, cause })
+        : { why: null, cause: null }),
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
@@ -7538,6 +7673,7 @@ async function wakeCheck(
   requireActingFor(access, context.entity.accountId);
   const agent = context.entity;
   if (agent.type !== "Bot") return { wake: false, why: "no-session" };
+  takeAnswers(context, body.wrote ?? []);
   const up = (): Session.Val | undefined => {
     const live = SessionSql.selectLive(context.sql, agent.accountId);
     return live?.state === "starting" ? undefined : live;
