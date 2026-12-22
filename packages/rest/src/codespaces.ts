@@ -15,6 +15,7 @@
 //   Account, which decides who may (requireMachineOpener: its person, a person in its chain, never a site
 //   administrator; only the login's person where it runs on a Claude login).
 // - `GET /repos/{owner}/{repo}/codespaces/machines`: the machine types, for a repository the caller reads.
+// - `GET /repos/{owner}/{repo}/codespaces/devcontainers`: the `devcontainer.json` files one can be set up by there.
 //
 // A codespace's name is `<owner>-<name>-<agent id in base36>`, lowercased: unique (the id) and stable (an
 // agent's id never changes), URL-safe, and resolved by its id to the agent's Account with no lookup. A
@@ -36,6 +37,14 @@ import * as Tenant from "@githost/repo/tenant";
 import { viewSources } from "@githost/repo/tenant";
 import type { DirectoryRepo } from "@githost/directory/read";
 import { machineOf, CODESPACE_MACHINES } from "@githost/lib/codespace-machines";
+import {
+  DEVCONTAINER_FOLDER,
+  DEVCONTAINER_PATHS,
+  devcontainerNameOf,
+  isDevcontainerPath,
+} from "@githost/lib/devcontainer";
+import { codeClient } from "@githost/repo/code-client";
+import { answered } from "./code.ts";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
 import { repoNamedShape } from "@githost/github-shapes/repos";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -73,6 +82,8 @@ export const BOUNDS = {
   actOnCodespace: 5,
   codespaceMachines: 4,
   repoMachines: 2,
+  // What `.devcontainer/` holds (1), and the files' text (1).
+  repoDevcontainers: 2,
 } as const;
 
 /** A codespace's name: `<owner>-<name>-<id in base36>`, lowercased. */
@@ -540,4 +551,79 @@ export async function repoMachines(deps: Deps, owner: string, repo: string) {
   signedIn(deps);
   await readableRepo(deps, owner, repo);
   return machinesBody();
+}
+
+/** The most `devcontainer.json` files listed: what one read of files' text takes. */
+const MAX_DEVCONTAINERS = 100;
+/** The most entries looked through under `.devcontainer/`, as at an agent's start (repo's starts-devcontainer.ts). */
+const DEVCONTAINER_ENTRIES = 200;
+
+/**
+ * `GET /repos/{owner}/{repo}/codespaces/devcontainers?ref=`: the `devcontainer.json` files a codespace opened there
+ * can be set up by, those Codespaces takes first ahead of the named ones. `gh codespace create` asks before it
+ * makes one, and has its person choose when there are several. `ref`: null is the default branch, and an empty
+ * repository has none. The Repo decides who may read them (2).
+ */
+export async function repoDevcontainers(
+  deps: Deps,
+  owner: string,
+  repo: string,
+  ref: string | null,
+): Promise<{
+  readonly total_count: number;
+  readonly devcontainers: readonly {
+    readonly path: string;
+    readonly name?: string;
+    readonly display_name: string;
+  }[];
+}> {
+  signedIn(deps);
+  const access = await deps.code();
+  const of = { owner, name: repo };
+  const folder = await codeClient.read(access, {
+    repo: of,
+    action: "tree",
+    params: {
+      ref: ref ?? "HEAD",
+      path: DEVCONTAINER_FOLDER,
+      recursive: true,
+      limit: DEVCONTAINER_ENTRIES,
+    },
+  });
+  // 404: there's no such folder, or no such ref, which the next read says.
+  const named =
+    "ok" in folder && !folder.ok && folder.status === 404
+      ? []
+      : answered(folder)
+          .entries.filter((e) => e.type === "blob")
+          .map((e) => e.path)
+          .filter(
+            (path) =>
+              isDevcontainerPath(path) &&
+              !DEVCONTAINER_PATHS.some((p) => p === path),
+          )
+          .sort();
+  const read = await codeClient.read(access, {
+    repo: of,
+    action: "blobs",
+    params: {
+      commit: ref ?? "HEAD",
+      paths: [...DEVCONTAINER_PATHS, ...named].slice(0, MAX_DEVCONTAINERS),
+    },
+  });
+  const files =
+    ref === null && "ok" in read && !read.ok && read.status === 404
+      ? []
+      : answered(read).files;
+  const devcontainers = files
+    .filter((f) => f.oid !== null)
+    .map((f) => {
+      const name = devcontainerNameOf(f.text ?? "");
+      return {
+        path: f.path,
+        ...(name === undefined ? {} : { name }),
+        display_name: name ?? f.path,
+      };
+    });
+  return { total_count: devcontainers.length, devcontainers };
 }

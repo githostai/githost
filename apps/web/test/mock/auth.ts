@@ -101,6 +101,7 @@ function ownCodespaces(
       save: null,
       git: null,
       unpushed: null,
+      crashes: [],
       held: null,
       ...rest,
     };
@@ -1845,6 +1846,8 @@ async function sessionRoutes(
         chain: [101],
         grant: null,
         session: { state: live.state, goal: live.goal },
+        halted: false,
+        held: null,
         exhausted: false,
         manage: true,
         sees: true,

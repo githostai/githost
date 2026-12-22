@@ -903,6 +903,11 @@ void describe("server rendering", () => {
       /Recently deleted[\s\S]*?v0\.5[\s\S]*?history\?thing=milestone%2F9/,
     );
     assert.doesNotMatch(mp, /v0\.9/);
+    // Due January 15 is due January 15 to a reader west of UTC too, where that day hasn't begun when UTC's has.
+    const west = await fetch(`${base}${M}?state=closed`, {
+      headers: { cookie: `${headers.cookie}; tz=America%2FLos_Angeles` },
+    });
+    assert.match(await west.text(), /v0\.9[\s\S]*?Due by Jan 15, 2031</);
     assert.match(
       await (await get(`${M}?state=closed`)).text(),
       /v0\.9[\s\S]*?value="reopen"/,
