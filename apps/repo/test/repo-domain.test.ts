@@ -385,7 +385,7 @@ async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
     );
 }
 
-/** `POST /pitr/ended`, as api says it on a recovered repository. */
+/** `POST /pitr/ended`, as api says it on a recovered repository, for its owner, who also runs the site. */
 async function endPitr(
   stub: DurableObjectStub<RepoDomain>,
   body: unknown,
@@ -393,7 +393,7 @@ async function endPitr(
   const seal = await testSeal({
     iss: "api",
     key: TEST_KEYS.apiPrivate,
-    sub: { kind: "service", purpose: "admin", for: 1 },
+    sub: { kind: "service", purpose: "admin", for: OWNER },
   });
   const response = await stub.fetch("https://repo/pitr/ended", {
     method: "POST",
