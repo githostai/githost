@@ -63,6 +63,7 @@ import {
   withGiven,
 } from "@githost/rest/limits";
 import { bearerOf } from "../caller/caller.ts";
+import { reasonOfBody } from "../admin/admin-ops.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { readableBy } from "./limits.ts";
 import { budgetOut } from "./sessions-ops.ts";
@@ -496,7 +497,12 @@ async function postAgentState(
   const caller = await signedIn(call);
   const o = await accountByLogin(call.directory, owner);
   if (o === undefined) throw notFound();
-  const access = { AccountDomain: call.env.AccountDomain, token: caller.seal };
+  const access = {
+    AccountDomain: call.env.AccountDomain,
+    token: caller.seal,
+    // Why, where it's a site administrator who does it: the agent's owner is told.
+    reason: reasonOfBody(await bodyOf(call.request)),
+  };
   const key = await resolveAgent(access, { accountId: o.id }, name);
   const ref = { accountId: key.accountId };
   if (act === "revoke") {

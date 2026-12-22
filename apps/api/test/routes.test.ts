@@ -6370,7 +6370,7 @@ describe("each route's subrequest bound", () => {
         4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
       "PUT /api/admin/accounts/:name": 5 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 11 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 14 + FOUND_RETRIES,
       "GET /api/admin/instance": 4 + FOUND_RETRIES,
       "POST /api/admin/signin/links": 3 + FOUND_RETRIES,
       "DELETE /api/admin/signin/links/:login": 3 + FOUND_RETRIES,

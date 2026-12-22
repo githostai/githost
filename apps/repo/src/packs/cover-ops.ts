@@ -27,6 +27,8 @@
 //    kind, the one before it garbage. Whoever waits on it is woken (wait). A rest grown past
 //    REBASE_SHARE of its base since the first rest beside it (the base's floor, 0014), once the
 //    default branch has moved past the base's tip, asks for a new base, built beside the one serving.
+//    A public repository's is made without saved work (refs.ts isEnded): a clone that wants some gets
+//    it in a tail.
 // 4. covered: a full clone streams [base, rest, ...since], or it's dropped, its key garbage, and the
 //    next clone asks for another.
 import type { CodeActions } from "@githost/engine/contract";
@@ -601,9 +603,14 @@ function askIn(context: Repo.Context, now: number): Asked | undefined {
   }
   const heads = [
     ...new Set(
-      GitSql.selectAdvertised(sql, entity.repoId, CLONE_PREFIXES, false).map(
-        (r) => r.oid,
-      ),
+      GitSql.selectAdvertised(
+        sql,
+        entity.repoId,
+        CLONE_PREFIXES,
+        false,
+        false,
+        entity.visibility === "public",
+      ).map((r) => r.oid),
     ),
   ];
   if (heads.length === 0) return undefined;
@@ -770,6 +777,8 @@ async function reach(
           context.entity.repoId,
           rest.reheaded ? undefined : CLONE_PREFIXES,
           false,
+          false,
+          context.entity.visibility === "public",
         )
           .filter((r) => !r.name.startsWith("refs/pull/"))
           .map((r) => r.oid),

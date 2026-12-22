@@ -177,7 +177,7 @@ function causeOfWire(v: unknown): Cause | null {
 }
 
 /**
- * What holds an agent's start on a person, on their machine (auth's MachineAsk): why, and what's said of it
+ * What holds an agent's start on a person's or an organization's machine (auth's MachineAsk): why, and what's said of it
  * to whoever writes to the agent, `on` being what the machine shows as.
  */
 const HELD_ON_PERSON = {
@@ -195,6 +195,10 @@ const HELD_ON_PERSON = {
     `is on ${on}, where Claude Code doesn't trust the agents' folder yet: it reads this once it does`,
   "computer-signing-in": (on: string) =>
     `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
+  "codespace-full": (on: string) =>
+    `is waiting for room in ${on}: it reads this when an agent there finishes or goes to sleep`,
+  "computer-full": (on: string) =>
+    `is waiting for room on ${on}: it reads this when an agent there finishes or goes to sleep`,
 } as const satisfies Record<string, (on: string) => string>;
 
 type HeldOnPerson = keyof typeof HELD_ON_PERSON;
