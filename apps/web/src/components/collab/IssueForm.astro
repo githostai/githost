@@ -1,0 +1,71 @@
+---
+/**
+ * A YAML issue form's fields, in place of New issue's description box (lib/repo/issue-form.ts): each
+ * question with what explains it and a control for its answer. It works without JavaScript: the
+ * browser holds back what a control can say of itself, and the page checks the rest when it's posted.
+ *
+ * @example <IssueForm file="bug.yml" fields={fields} answers={answers} wrong={wrong} html={html} />
+ */
+import MarkdownBox from "../MarkdownBox.astro";
+import { nested } from "../../lib/nest";
+import { lineHtml, nameOf, type Answers, type Field } from "../../lib/repo/issue-form";
+interface Props {
+  /** The form's file, which its answers are kept under as they're typed. */
+  file: string;
+  fields: readonly Field[];
+  answers: Answers;
+  /** What's wrong with an answer, by its field's key. */
+  wrong: ReadonlyMap<string, string>;
+  /** shownMarkdown's texts rendered, in its order; shorter where they couldn't be, and shown as written. */
+  html: readonly string[];
+}
+const { file, fields, answers, wrong, html } = Astro.props;
+let next = 0;
+const take = (text: string) => ({ text, html: html[next++] });
+const rows = fields.map((f) =>
+  f.type === "markdown" ? { f, help: take(f.text), boxes: [] } : { f, help: take(f.description), boxes: f.type === "checkboxes" ? f.options.map((o) => ({ ...take(o.label), required: o.required })) : [] },
+);
+---
+{rows.map(({ f, help, boxes }) => {
+  if (f.type === "markdown") return help.html === undefined ? <p class="as-written">{help.text}</p> : <div class="markdown talk" set:html={nested(help.html, 2)} />;
+  const id = `answer-${f.key}`;
+  const name = nameOf(f);
+  const given = answers.get(f.key) ?? [];
+  const bad = wrong.get(f.key);
+  const about = [help.text === "" ? "" : `${id}-help`, bad === undefined ? "" : `${id}-wrong`].filter((x) => x !== "").join(" ") || undefined;
+  const keep = `${file}:${f.key}`;
+  const group = f.type === "checkboxes" || (f.type === "dropdown" && f.multiple);
+  const Tag = group ? "fieldset" : "div";
+  const Label = group ? "legend" : "label";
+  return (
+    <Tag class="field ask" aria-describedby={group ? about : undefined}>
+      <Label for={group ? undefined : id}>{f.label}{f.required && <span class="must"> (required)</span>}</Label>
+      {help.text !== "" && (help.html === undefined ? <p class="hint as-written" id={`${id}-help`}>{help.text}</p> : <div class="hint markdown talk" id={`${id}-help`} set:html={nested(help.html, 3)} />)}
+      {f.type === "input" && <input id={id} name={name} data-keep={keep} type="text" class="input" value={given[0]} placeholder={f.placeholder || undefined} required={f.required} minlength={f.minLength || undefined} aria-describedby={about} aria-invalid={bad === undefined ? undefined : "true"} autocomplete="off" />}
+      {f.type === "textarea" && f.render !== "" && <textarea id={id} name={name} data-keep={keep} class="mono" rows="8" placeholder={f.placeholder || undefined} required={f.required} minlength={f.minLength || undefined} aria-describedby={about} aria-invalid={bad === undefined ? undefined : "true"} spellcheck="false">{given[0]}</textarea>}
+      {f.type === "textarea" && f.render === "" && <MarkdownBox><textarea id={id} name={name} data-keep={keep} rows="6" placeholder={f.placeholder || undefined} required={f.required} minlength={f.minLength || undefined} aria-describedby={about} aria-invalid={bad === undefined ? undefined : "true"}>{given[0]}</textarea></MarkdownBox>}
+      {f.type === "upload" && <MarkdownBox><textarea id={id} name={name} data-keep={keep} rows="3" required={f.required} aria-describedby={about} aria-invalid={bad === undefined ? undefined : "true"}>{given[0]}</textarea></MarkdownBox>}
+      {f.type === "dropdown" && !f.multiple && (
+        <select id={id} name={name} required={f.required} aria-describedby={about} aria-invalid={bad === undefined ? undefined : "true"}>
+          <option value="" selected={given.length === 0}>{f.required ? "Choose one" : "None"}</option>
+          {f.options.map((o) => <option value={o} selected={given.includes(o)}>{o}</option>)}
+        </select>
+      )}
+      {f.type === "dropdown" && f.multiple && f.options.map((o) => <label class="choice"><input type="checkbox" name={name} value={o} checked={given.includes(o)} /><span>{o}</span></label>)}
+      {boxes.map((o, i) => {
+        const line = o.html === undefined ? undefined : lineHtml(o.html);
+        return <label class="choice"><input type="checkbox" name={name} value={String(i)} checked={given.includes(String(i))} required={o.required} /><span>{line === undefined ? o.text : <Fragment set:html={line} />}{o.required && <span class="must"> (required)</span>}</span></label>;
+      })}
+      {bad !== undefined && <p class="wrong" id={`${id}-wrong`}>{bad}</p>}
+    </Tag>
+  );
+})}
+<style>
+  /* A fieldset's own look goes; the room above each question is the form's (.stack). */
+  .ask { min-width: 0; margin-inline: 0; padding: 0; border: 0; }
+  .ask legend { margin-bottom: 0; }
+  .ask label, .ask legend, .ask .choice span { overflow-wrap: anywhere; }
+  .must { color: var(--fg-muted); font-weight: var(--fw-normal); }
+  .as-written { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .wrong { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
+</style>
