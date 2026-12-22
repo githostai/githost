@@ -2,10 +2,23 @@
 // and its audit entries. (A token's own tokens end with it: mint-authority.test.ts.)
 import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { SELF, env, runInDurableObject } from "cloudflare:test";
+import {
+  SELF,
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { s256 } from "../../src/connector/connector-ops.ts";
-import { call, post, revoke, sealFor, signedIn, world } from "./as-person.ts";
+import {
+  call,
+  made,
+  post,
+  revoke,
+  sealFor,
+  signedIn,
+  world,
+} from "./as-person.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import { makeWorld, rawToken, serviceSeal, stubOf } from "./replay.ts";
@@ -59,6 +72,9 @@ const exchange = (code: string) =>
     codeVerifier: VERIFIER,
   });
 
+/** A full-access token's ask, as mint-authority.test.ts makes one. */
+const MADE = { name: "minted", expires: { kind: "default" } };
+
 type Made = {
   id: string;
   madeWith: string | null;
@@ -70,6 +86,17 @@ const connections = (): Promise<Made[]> =>
     state.storage.sql
       .exec<Made>("SELECT id, madeWith, madeWithId FROM ConnectorGrant")
       .toArray(),
+  );
+
+/** What each connection still standing was approved with. */
+const standing = (): Promise<(string | null)[]> =>
+  runInDurableObject(stubOf("person"), (_instance, state) =>
+    state.storage.sql
+      .exec<{ madeWith: string | null }>(
+        "SELECT madeWith FROM ConnectorGrant WHERE revokedAt IS NULL",
+      )
+      .toArray()
+      .map((g) => g.madeWith),
   );
 
 /** What each of the log's app entries says the person acted through. */
@@ -88,7 +115,7 @@ describe("an administrator's sign-in link", () => {
       "admin",
       await rawToken("admin", "personal", "admin"),
     );
-    const made = await SELF.fetch("https://auth/service/signin/links", {
+    const answer = await SELF.fetch("https://auth/service/signin/links", {
       method: "POST",
       headers: {
         Authorization:
@@ -97,8 +124,8 @@ describe("an administrator's sign-in link", () => {
       },
       body: JSON.stringify({ login: "mona", hours: 24 }),
     });
-    expect(made.status).toBe(201);
-    await made.body?.cancel();
+    expect(answer.status).toBe(201);
+    await answer.body?.cancel();
     const link = await env.signin
       .prepare("SELECT made_with FROM links")
       .first<{ made_with: string }>();
@@ -159,6 +186,47 @@ describe("a connected app", () => {
     });
     expect((await approve(seal)).status).toBe(401);
     expect(await connections()).toEqual([]);
+  });
+
+  it("ends with the token that approved it, and with the one that token came from", async () => {
+    await world();
+    const first = await rawToken("person", "personal", "person");
+    const connect = async (token: string): Promise<string> => {
+      const code = await approve(await sealFor(await openedBy(token)));
+      const pair = await exchange(String(code.body["code"]));
+      expect(pair.status).toBe(200);
+      return String(pair.body["refresh_token"]);
+    };
+    const second = made(await post("/tokens/full", first, MADE));
+    const apps = [await connect(first), await connect(second.text)];
+    // One approved where the person was signed in isn't the token's.
+    const own = await approve(await sealFor(await signedIn()));
+    expect((await exchange(String(own.body["code"]))).status).toBe(200);
+    await revoke("t-personal");
+    expect(await standing()).toEqual(["signed-in"]);
+    for (const refresh of apps)
+      expect(
+        await post("/connector/token", refresh, {
+          grantType: "refresh_token",
+          clientId: CLIENT,
+        }),
+      ).toMatchObject({ status: 400, body: { type: "invalid_grant" } });
+  });
+
+  it("ends from the queue where its token connected more than a page of them", async () => {
+    await world();
+    const seal = await sealFor(
+      await openedBy(await rawToken("person", "personal", "person")),
+    );
+    for (let i = 0; i < 21; i += 1) {
+      const code = await approve(seal);
+      expect((await exchange(String(code.body["code"]))).status).toBe(200);
+    }
+    await revoke("t-personal");
+    expect(await standing()).toHaveLength(1);
+    for (let i = 0; i < 5 && (await standing()).length > 0; i += 1)
+      await runDurableObjectAlarm(stubOf("person"));
+    expect(await standing()).toEqual([]);
   });
 
   it("is its token's maker's once that token has run out and gone", async () => {
