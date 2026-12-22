@@ -2,6 +2,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0009 from "../../../migrations/feed/0009-tables.sql";
 import migration0010 from "../../../migrations/feed/0010-no-titles.sql";
+import migration0011 from "../../../migrations/feed/0011-actor-repo.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { POSTED_SQL, type Excerpt } from "../../events/excerpt.ts";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -10,6 +11,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 const feedMigrations: readonly Migration[] = [
   { aspect: "feed", version: 9, name: "tables", sql: migration0009 },
   { aspect: "feed", version: 10, name: "no-titles", sql: migration0010 },
+  { aspect: "feed", version: 11, name: "actor-repo", sql: migration0011 },
 ];
 
 /** Append an event, at the seq after every one there has been (high_seq: those gone). */
@@ -154,13 +156,12 @@ function repoRanks(
 
 /**
  * The events before `before` (all, for null), newest first, at most `limit`, each with the reader's
- * rank: a page of the feed's own index, by seq or by (actor, seq).
+ * rank: a page of the feed's own index, by seq. One actor's are actorRun's.
  */
 function eventsPage(
   sql: SqlStorage,
   q: {
     readonly before: number | null;
-    readonly actorId: number | null;
     readonly repoId: number | null;
     readonly limit: number;
   },
@@ -174,10 +175,6 @@ function eventsPage(
   if (q.before !== null) {
     where.push("f.seq < ?");
     args.push(q.before);
-  }
-  if (q.actorId !== null) {
-    where.push("f.actor_id = ?");
-    args.push(q.actorId);
   }
   return sql
     .exec<FeedRow>(
@@ -197,7 +194,6 @@ function eventsAfter(
   sql: SqlStorage,
   q: {
     readonly after: number;
-    readonly actorId: number | null;
     readonly repoId: number | null;
     readonly limit: number;
   },
@@ -208,10 +204,6 @@ function eventsAfter(
     where.push("f.repo_id = ?");
     args.push(q.repoId);
   }
-  if (q.actorId !== null) {
-    where.push("f.actor_id = ?");
-    args.push(q.actorId);
-  }
   return sql
     .exec<FeedRow>(
       "SELECT " +
@@ -221,6 +213,83 @@ function eventsAfter(
         where.join(" AND ") +
         " ORDER BY f.seq ASC LIMIT ?",
       ...args,
+      q.limit,
+    )
+    .toArray();
+}
+
+/** The repositories an actor has events in here, newest made first, at most `limit`: a seek each. */
+function actorRepos(sql: SqlStorage, actorId: number, limit: number): number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "WITH RECURSIVE acted (id) AS (SELECT MAX(repo_id) FROM feed_events WHERE actor_id = ?1 " +
+        "UNION ALL SELECT (SELECT MAX(repo_id) FROM feed_events WHERE actor_id = ?1 AND repo_id < acted.id) " +
+        "FROM acted WHERE acted.id IS NOT NULL) " +
+        "SELECT id AS repoId FROM acted WHERE id IS NOT NULL LIMIT ?2",
+      actorId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
+/** Which way a read of the feed goes from where it starts: to older events, or newer. */
+type Way = "older" | "newer";
+
+/** An actor's first event past `from` (null: the newest) in each of `repoIds` that has one: a seek each. */
+function actorHeads(
+  sql: SqlStorage,
+  q: {
+    readonly actorId: number;
+    readonly repoIds: readonly number[];
+    readonly from: number | null;
+    readonly way: Way;
+  },
+): { readonly repoId: number; readonly seq: number }[] {
+  const older = q.way === "older";
+  return sql
+    .exec<{ readonly repoId: number; readonly seq: number | null }>(
+      "SELECT j.value AS repoId, (SELECT " +
+        (older ? "MAX" : "MIN") +
+        "(seq) FROM feed_events WHERE actor_id = ? AND repo_id = j.value" +
+        (q.from === null ? "" : " AND seq " + (older ? "<" : ">") + " ?") +
+        ") AS seq FROM json_each(?) AS j",
+      q.actorId,
+      ...(q.from === null ? [] : [q.from]),
+      JSON.stringify(q.repoIds),
+    )
+    .toArray()
+    .flatMap(({ repoId, seq }) => (seq === null ? [] : [{ repoId, seq }]));
+}
+
+/** An actor's events in one repository from `from`, itself included, up to `until` (null: no end), at most `limit`. */
+function actorRun(
+  sql: SqlStorage,
+  q: {
+    readonly actorId: number;
+    readonly repoId: number;
+    readonly from: number;
+    readonly until: number | null;
+    readonly way: Way;
+    readonly limit: number;
+  },
+): FeedRow[] {
+  const older = q.way === "older";
+  return sql
+    .exec<FeedRow>(
+      "SELECT " +
+        FEED_COLUMNS +
+        " FROM feed_events AS f WHERE f.actor_id = ? AND f.repo_id = ? AND f.seq " +
+        (older ? "<=" : ">=") +
+        " ?" +
+        (q.until === null ? "" : " AND f.seq " + (older ? ">" : "<") + " ?") +
+        " ORDER BY f.seq " +
+        (older ? "DESC" : "ASC") +
+        " LIMIT ?",
+      q.actorId,
+      q.repoId,
+      q.from,
+      ...(q.until === null ? [] : [q.until]),
       q.limit,
     )
     .toArray();
@@ -320,13 +389,16 @@ function anyEvents(sql: SqlStorage): boolean {
   return sql.exec("SELECT 1 FROM feed_events LIMIT 1").toArray().length > 0;
 }
 
-export type { EventRow, FeedRow, RepoRank };
+export type { EventRow, FeedRow, RepoRank, Way };
 export {
   ALL_TAGS,
   feedMigrations as migrations,
   markReplaced,
   selectReplaced,
   grantedRepos,
+  actorHeads,
+  actorRepos,
+  actorRun,
   anyEvents,
   eventsPage,
   pruneEvents,

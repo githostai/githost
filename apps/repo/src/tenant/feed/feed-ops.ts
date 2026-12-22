@@ -28,6 +28,11 @@ import { MAX_AGENTS, NO_SIG, REPOS_COUNTED } from "./feed.ts";
 const MAX_SCAN = 1000;
 /** Most repositories one page ranks the reader on: each is a few rows of their access read. */
 const MAX_RANKED = 50;
+/**
+ * Most repositories an actor's events are read from: the newest made of those they acted in. Past them the
+ * answer is `incomplete`. Each is a seek, and a few rows of the reader's access read.
+ */
+const MAX_ACTED = 500;
 /** Rows read per scan step. */
 const STEP = 100;
 
@@ -106,10 +111,6 @@ function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item | null {
 }
 
 /**
- * An event as the reader is shown it, or null: its repository is theirs to read, and its kind is
- * theirs too, by their token's and grant's permissions, unless any visitor reads it.
- */
-/**
  * `rows` with the reader's rank on each one's repository, read once a repository a request: `ranks`
  * carries what's read across a page's steps. A page ranks at most MAX_RANKED repositories, so a scan
  * through many that each hold an event or two costs no more: `rows` ends before the first row whose
@@ -139,6 +140,10 @@ function ranked(
 /** A repository no longer here: nobody's, and not open. */
 const GONE: FeedSql.RepoRank = { rank: 0, open: 0 };
 
+/**
+ * An event as the reader is shown it, or null: its repository is theirs to read, and its kind is
+ * theirs too, by their token's and grant's permissions, unless any visitor reads it.
+ */
 function shown(
   sql: SqlStorage,
   r: FeedSql.EventRow,
@@ -171,9 +176,92 @@ function withheldFrom(
     : { withheld: [...lacks] };
 }
 
+/** An actor's events here in the repositories the reader reads, one after another as the feed has them. */
+interface Acted {
+  /** The next of them, at most `limit`; fewer once there are no more. */
+  readonly next: (limit: number) => readonly FeedSql.FeedRow[];
+  readonly more: () => boolean;
+  /** They acted in more than MAX_ACTED repositories. */
+  readonly incomplete: boolean;
+}
+
+/**
+ * One actor's events past `from`, for one reader. The repositories they acted in come first, and the reader's
+ * rank on each: only the events of those the reader reads are walked. So nothing in the answer, a cursor
+ * or a short page included, rests on what they did anywhere else.
+ */
+function actedBy(
+  context: Tenant.Context,
+  q: {
+    readonly actorId: number;
+    readonly repoId: number | null;
+    readonly from: number | null;
+    readonly way: FeedSql.Way;
+  },
+  rank: ReachSql.RankSql,
+  granted: readonly number[] | null,
+  ranks: Map<number, FeedSql.RepoRank>,
+): Acted {
+  const { sql } = context;
+  const { actorId, way } = q;
+  const acted =
+    q.repoId !== null
+      ? [q.repoId]
+      : FeedSql.actorRepos(sql, actorId, MAX_ACTED + 1);
+  for (const [id, held] of FeedSql.repoRanks(
+    sql,
+    acted.slice(0, MAX_ACTED),
+    rank,
+  ))
+    if (DirectoryOps.readerSees({ ...held, repoId: id }, granted))
+      ranks.set(id, held);
+  // Where each repository's next event is, the one that comes first at the end.
+  const comesLater = (
+    a: { readonly seq: number },
+    b: { readonly seq: number },
+  ): number => (way === "older" ? a.seq - b.seq : b.seq - a.seq);
+  const heads = FeedSql.actorHeads(sql, {
+    actorId,
+    repoIds: [...ranks.keys()],
+    from: q.from,
+    way,
+  }).sort(comesLater);
+  return {
+    incomplete: acted.length > MAX_ACTED,
+    more: () => heads.length > 0,
+    next: (limit) => {
+      const rows: FeedSql.FeedRow[] = [];
+      while (rows.length < limit) {
+        const head = heads.pop();
+        if (head === undefined) break;
+        const run = FeedSql.actorRun(sql, {
+          actorId,
+          repoId: head.repoId,
+          from: head.seq,
+          until: heads.at(-1)?.seq ?? null,
+          way,
+          limit: limit - rows.length,
+        });
+        rows.push(...run);
+        const [after] = FeedSql.actorHeads(sql, {
+          actorId,
+          repoIds: [head.repoId],
+          from: run.at(-1)?.seq ?? head.seq,
+          way,
+        });
+        if (after === undefined) continue;
+        const at = heads.findIndex((h) => comesLater(h, after) > 0);
+        heads.splice(at === -1 ? heads.length : at, 0, after);
+      }
+      return rows;
+    },
+  };
+}
+
 /**
  * `GET /feed/events`: the events the reader sees, newest first, a page of at most `limit`. The
- * cursor resumes below the last row scanned (null once the feed is done); one from before the
+ * cursor resumes below the last row scanned (null once the feed is done, or, of one actor's, once nothing
+ * older is left where the reader reads); one from before the
  * window is 410 `cursor-gone`, so a reader knows it missed what was pruned.
  */
 function events(
@@ -196,13 +284,26 @@ function events(
   const ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
   let scanned = 0;
+  const acted =
+    q.actorId === null
+      ? null
+      : actedBy(
+          context,
+          { actorId: q.actorId, repoId: q.repoId, from: before, way: "older" },
+          rank,
+          granted,
+          ranks,
+        );
+  const said = acted?.incomplete === true ? { incomplete: true as const } : {};
   while (out.length < q.limit && scanned < MAX_SCAN) {
-    const step = FeedSql.eventsPage(context.sql, {
-      before,
-      actorId: q.actorId,
-      repoId: q.repoId,
-      limit: STEP,
-    });
+    const step =
+      acted === null
+        ? FeedSql.eventsPage(context.sql, {
+            before,
+            repoId: q.repoId,
+            limit: STEP,
+          })
+        : acted.next(scanned === 0 ? q.limit : STEP);
     const { rows, cut } = ranked(context.sql, step, rank, ranks);
     const there = new Set(DeletedIssuesSql.without(context.sql, rows));
     for (const r of rows) {
@@ -213,11 +314,20 @@ function events(
       if (item !== null) out.push(item);
       if (out.length === q.limit) break;
     }
+    if (acted !== null) {
+      if (before === (step.at(-1)?.seq ?? before) && !acted.more())
+        return { events: out, cursor: null, ...said };
+      continue;
+    }
     if (cut) break;
     if (step.length < STEP && out.length < q.limit)
       return { events: out, cursor: null };
   }
-  return { events: out, cursor: before === null ? null : String(before) };
+  return {
+    events: out,
+    cursor: before === null ? null : String(before),
+    ...said,
+  };
 }
 
 /**
@@ -237,7 +347,7 @@ function tail(
     readonly actorId: number | null;
     readonly repoId: number | null;
   },
-): { events: Feed.Item[]; cursor: string | null; head: number } {
+): Feed.TailAnswer {
   if (q.after < FeedSql.selectLowSeq(context.sql) - 1)
     throw new HttpError({
       status: 410,
@@ -253,13 +363,30 @@ function tail(
   const out: Feed.Item[] = [];
   let head = q.after;
   let scanned = 0;
+  const newest = FeedSql.selectHead(context.sql).seq;
+  // Asked again and again while nothing happens: then an actor's repositories needn't be looked for.
+  if (q.actorId !== null && newest <= q.after)
+    return { events: out, cursor: null, head };
+  const acted =
+    q.actorId === null
+      ? null
+      : actedBy(
+          context,
+          { actorId: q.actorId, repoId: q.repoId, from: q.after, way: "newer" },
+          rank,
+          granted,
+          ranks,
+        );
+  const said = acted?.incomplete === true ? { incomplete: true as const } : {};
   while (scanned < MAX_SCAN) {
-    const step = FeedSql.eventsAfter(context.sql, {
-      after: head,
-      actorId: q.actorId,
-      repoId: q.repoId,
-      limit: STEP,
-    });
+    const step =
+      acted === null
+        ? FeedSql.eventsAfter(context.sql, {
+            after: head,
+            repoId: q.repoId,
+            limit: STEP,
+          })
+        : acted.next(scanned === 0 ? q.limit : STEP);
     const { rows, cut } = ranked(context.sql, step, rank, ranks);
     const there = new Set(DeletedIssuesSql.without(context.sql, rows));
     for (const r of rows) {
@@ -268,18 +395,20 @@ function tail(
       // One about a deleted issue is passed over, as one the reader can't see is.
       const item = there.has(r) ? shown(context.sql, r, granted, lacks) : null;
       if (item !== null) out.push(item);
-      if (out.length === q.limit)
-        return { events: out, cursor: String(head), head };
+      if (out.length === q.limit) break;
     }
-    if (cut) break;
-    if (step.length < STEP)
+    if (acted !== null && head === (step.at(-1)?.seq ?? head) && !acted.more())
       return {
         events: out,
         cursor: null,
-        head: Math.max(head, FeedSql.selectHead(context.sql).seq),
+        head: Math.max(head, newest),
+        ...said,
       };
+    if (cut || out.length === q.limit) break;
+    if (acted === null && step.length < STEP)
+      return { events: out, cursor: null, head: Math.max(head, newest) };
   }
-  return { events: out, cursor: String(head), head };
+  return { events: out, cursor: String(head), head, ...said };
 }
 
 /** `GET /feed/head`: the newest event, and the Tenant's epoch: what the merge's head cache holds. */
@@ -484,8 +613,7 @@ async function pull(
         repoId: q.repoId,
       });
       return {
-        events: page.events,
-        cursor: page.cursor,
+        ...page,
         head: FeedSql.selectHead(context.sql).seq,
         ...withheld,
         ...ranked,

@@ -11286,9 +11286,8 @@ describe("the feed and reviews, as a reader sees them", () => {
     const more60 = await page();
     console.info(JSON.stringify({ fifty, more60 }));
     expect(more60.read).toBeLessThanOrEqual(fifty.read + 2);
-    expect(fifty.read).toBeLessThanOrEqual(
-      declared(TENANT_ROUTES, "GET", "/feed/events").read,
-    );
+    // Far inside its route's, which is one actor's events' (feed-actor.test.ts).
+    expect(fifty.read).toBeLessThanOrEqual(1_500);
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
