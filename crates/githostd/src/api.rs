@@ -99,6 +99,9 @@ pub struct Job {
     /// For `start`: where the agent was, when it moved here because its computer was gone.
     #[serde(default)]
     pub moved_from: Option<MovedFrom>,
+    /// For `start`: the session it was stopped in, when that ran on another machine (githost#742).
+    #[serde(default)]
+    pub stopped_on: Option<MovedFrom>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
@@ -299,6 +302,17 @@ impl Client {
     pub fn persons_credential(&self) -> Res<PersonsCredential> {
         let v = self.post("/api/runner/credential", &serde_json::json!({}))?;
         serde_json::from_value(v).map_err(|e| format!("credential: {e}"))
+    }
+
+    /// In a person's codespace, the secrets of the agent whose session it is, which the engine opens
+    /// (`POST gateway.internal/agent-secrets/<session>`).
+    pub fn agents_secrets(&self, session: &str) -> Res<crate::secrets::OfAgent> {
+        let v = self
+            .post(&format!("/agent-secrets/{session}"), &serde_json::json!({}))
+            .map_err(|e| format!("its secrets couldn't be read: {e}"))?;
+        // Never with what it holds: only that it isn't of a known form.
+        serde_json::from_value(v)
+            .map_err(|_| "its secrets couldn't be read: an answer of no known form".into())
     }
 
     /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for

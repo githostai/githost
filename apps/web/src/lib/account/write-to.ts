@@ -114,14 +114,14 @@ export async function writeToAgent(
   }
   if (action === "message")
     try {
-      // Written on its own page: what it had sent the writer by then was before them (githost#730).
+      // Written on its own page: what it had sent the writer by then was before them. On its row in a
+      // list, only the one question the row shows was (githost#730).
       const shownAt = Number(field("shown"));
-      const waits = await Inbox.message(
-        s,
-        { login },
-        text,
-        Number.isSafeInteger(shownAt) && shownAt > 0 ? shownAt : undefined,
-      );
+      const answers = field("answers");
+      const waits = await Inbox.message(s, { login }, text, {
+        ...(Number.isSafeInteger(shownAt) && shownAt > 0 ? { shownAt } : {}),
+        ...(/^[\w-]{1,64}$/.test(answers) ? { answers } : {}),
+      });
       return {
         done:
           waits === undefined
