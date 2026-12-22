@@ -24,6 +24,7 @@ import {
 import { heldWords } from "@githost/lib/held-words";
 import {
   type AgentThere,
+  answeredBy,
   type Computer,
   folderOf,
   isOwn,
@@ -102,6 +103,8 @@ interface Opened {
   readonly now: number;
   /** When the month's machine time is, or will be, used up (limitedAtOf). */
   readonly limitedAt: number | null;
+  /** The computer of its person's it's on; undefined on a machine of githost's. */
+  readonly computer: Computer | undefined;
 }
 
 /**
@@ -152,6 +155,7 @@ export default function Machine(props: Props): ReactNode {
       lately,
       now: Date.now(),
       limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
+      computer: answeredBy(res.headers),
     };
   }, [whose]);
 
@@ -850,13 +854,19 @@ const START_MS = 180_000;
 function useStanding(
   whose: Whose,
   first: number | null,
+  arrivedOn: Computer | undefined,
   onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
   /** What to say while the page can't hear how things stand, and may show what's old. */
   readonly stale: string | undefined;
-  /** How many times it has come back since the page opened. */
+  /** How many times it has come back, or gone to another machine, since the page opened: with none of its terminals. */
   readonly starts: number;
+  /** The computer it's on now, undefined on a machine of githost's, and whether it has moved under the page. */
+  readonly on: {
+    readonly computer: Computer | undefined;
+    readonly moved: boolean;
+  };
   readonly limit: {
     readonly stopsAt: number;
     readonly stopped: boolean;
@@ -869,6 +879,7 @@ function useStanding(
   const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
+  const [on, setOn] = useState({ computer: arrivedOn, moved: false });
   /** Looks in a row that weren't answered. */
   const [missed, setMissed] = useState(0);
   useEffect(() => {
@@ -896,11 +907,13 @@ function useStanding(
       if (res?.ok === true) {
         void res.body?.cancel();
         setAt(limitedAtOf(res.headers));
-        if (up.kind !== "up") {
-          // Back from offline, its terminals may have gone on running: each joins its own again.
-          if (up.kind !== "offline") setStarts((n) => n + 1);
-          setUp({ kind: "up" });
-        }
+        const computer = answeredBy(res.headers);
+        const moved = computer?.id !== on.computer?.id;
+        if (moved) setOn({ computer, moved: true });
+        // Back from offline on the same computer, its terminals may have gone on running: each joins its own again.
+        if (moved || up.kind === "down" || up.kind === "starting")
+          setStarts((n) => n + 1);
+        if (up.kind !== "up") setUp({ kind: "up" });
       } else if (r !== undefined) {
         if (r.kind === "access-ended") onShut(r.kind);
         else if (r.kind === "offline")
@@ -945,7 +958,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, until, up, onShut]);
+  }, [whose, at, looked, until, up, on, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
@@ -975,6 +988,7 @@ function useStanding(
             ? notLive(undefined)
             : undefined,
     starts,
+    on,
     limit:
       at === null || at > looked
         ? null
@@ -1006,6 +1020,26 @@ function WentOffline({
         </a>
       )}
     </div>
+  );
+}
+
+/** What an open page says once its agent has gone on somewhere else: what's shown is from there now. */
+function Moved({
+  short,
+  to,
+}: {
+  short: string;
+  to: Computer | undefined;
+}): ReactNode {
+  const place = to?.name ?? "a machine of githost's";
+  return (
+    <p className="mc-note">
+      <b>
+        {short} is on {place} now.
+      </b>{" "}
+      The files and terminals here are the ones there. What you typed and hadn't
+      saved is kept.
+    </p>
   );
 }
 
@@ -1096,12 +1130,14 @@ function Open({
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
+  computer: arrivedOn,
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
-  const { up, stale, starts, limit, start } = useStanding(
+  const { up, stale, starts, on, limit, start } = useStanding(
     whose,
     limitedAtFirst,
+    arrivedOn,
     onShut,
   );
   const here = useWhoIsHere(
@@ -1153,7 +1189,11 @@ function Open({
         </span>
         {codespaceName === undefined ? (
           <h1 className="mc-title">
-            {whose.agent !== undefined ? "Its machine" : "Your codespace"}
+            {on.computer !== undefined
+              ? `on ${on.computer.name}`
+              : whose.agent !== undefined
+                ? "Its machine"
+                : "Your codespace"}
           </h1>
         ) : (
           // The same file names are in both, so whose folder this is shows at every width.
@@ -1216,6 +1256,9 @@ function Open({
         )}
         {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind === "offline" && <WentOffline computer={up.computer} />}
+        {up.kind === "up" && on.moved && (
+          <Moved short={short} to={on.computer} />
+        )}
         {(up.kind === "down" || up.kind === "starting") &&
           limit?.stopped !== true && (
             <WentDown
@@ -1266,7 +1309,11 @@ function Open({
           now={now}
           pushes={pushes === true}
           reach={
-            up.kind === "up" || up.kind === "offline" ? up.kind : "stopped"
+            stale !== undefined
+              ? "unheard"
+              : up.kind === "up" || up.kind === "offline"
+                ? up.kind
+                : "stopped"
           }
           starts={starts}
         />

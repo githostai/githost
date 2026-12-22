@@ -1193,7 +1193,7 @@ export default function Workspace({
               whose={whose}
               path={t.path}
               login={login}
-              stopped={reach !== "up"}
+              stopped={reach === "stopped" || reach === "offline"}
               shown={on === t.path}
               at={t.at}
               focus={t.focus}

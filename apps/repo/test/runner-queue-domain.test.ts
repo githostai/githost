@@ -2617,6 +2617,9 @@ describe("a person's own computer's machine door, through its runner's own conne
     const res = await answer;
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ entries: [] });
+    // Which computer answered, so an open page knows when the agent has moved.
+    expect(res.headers.get("x-computer-id")).toBe("rn1");
+    expect(res.headers.get("x-computer-name")).not.toBeNull();
     // Taken once: the same id again, or one nobody asked for, is refused.
     expect((await dialBack(door.id)).status).toBe(404);
     expect((await dialBack("0".repeat(64))).status).toBe(404);
