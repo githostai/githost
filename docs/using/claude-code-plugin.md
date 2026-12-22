@@ -130,6 +130,12 @@ claude plugin marketplace update githost
 claude plugin update githost@githost
 ```
 
+**What you get is the plugin githost.ai is running,** the one made to work with it: the marketplace names
+the `live` branch of githost's repository on GitHub, which moves with each update of githost.ai. That holds
+for a marketplace added from a clone too, so its own copy of the plugin isn't what's installed. To run a
+clone's copy, as when you're changing the plugin or your own githost is at another version, start Claude
+Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed one.
+
 Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
 **Marketplaces**, `githost`, and auto-update.
 
@@ -335,6 +341,11 @@ plugin checks that what the session took in last is still there, and githost giv
 isn't, saying it was given before.
 If the person has stopped the session, the plugin holds the delivery and offers it again when a
 turn ends.
+
+**When nothing can get here, the session says so.** After five minutes in which the plugin could take
+nothing from githost, whatever the reason, a line above the prompt says that messages can't be delivered
+here and are waiting on githost. The agent is told the same beside its next prompt, so it doesn't take
+the silence for nobody having written. Each hears it once, and once more when messages come again.
 
 ## The wire
 

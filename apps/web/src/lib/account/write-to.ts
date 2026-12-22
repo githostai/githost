@@ -114,7 +114,14 @@ export async function writeToAgent(
   }
   if (action === "message")
     try {
-      const waits = await Inbox.message(s, { login }, text);
+      // Written on its own page: what it had sent the writer by then was before them (githost#730).
+      const shownAt = Number(field("shown"));
+      const waits = await Inbox.message(
+        s,
+        { login },
+        text,
+        Number.isSafeInteger(shownAt) && shownAt > 0 ? shownAt : undefined,
+      );
       return {
         done:
           waits === undefined
