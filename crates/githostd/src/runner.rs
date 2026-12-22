@@ -2959,7 +2959,7 @@ impl Runner {
     /// isn't given there.
     fn agents_secrets(&self, s: &Session) -> Res<Vec<crate::secrets::Left>> {
         if !self.cfg.codespace() {
-            return Ok(Vec::new());
+            return Ok(crate::secrets::left());
         }
         let answer = self.api.agents_secrets(&s.session)?;
         let given = answer.secrets.into_iter().collect();
