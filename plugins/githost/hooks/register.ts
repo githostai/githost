@@ -2361,6 +2361,11 @@ export interface Port {
   recheck(lost?: readonly string[]): Promise<unknown>;
   /** The conversation's file, read from its end; undefined where there's none to read. */
   file(): Promise<ConversationFile | undefined>;
+  /**
+   * The conversation as Claude Code holds it, each message the model was sent, whole: only what came since
+   * it was last summarized. Undefined where it holds none, or can't say.
+   */
+  held(): Promise<readonly string[] | undefined>;
   log(text: string): void;
 }
 
@@ -2488,6 +2493,43 @@ export async function lostLines(
       lost = lost.filter((a) => a.at > began);
   }
   return [...new Set(lost.map((a) => a.line))];
+}
+
+/** What Claude Code begins a summarized conversation with. */
+const SUMMARIZED =
+  "This session is being continued from a previous conversation";
+
+/**
+ * The lines to ask for again, or undefined while nobody can tell. Claude Code may go on in a copy of the
+ * conversation, as it does at each wake in a codespace, and a copy has no file until its first turn: that
+ * says nothing about what was lost. So a line counts as lost only when what Claude Code holds doesn't
+ * have it either. An id the agent only read in a tool's result counts as there too: giving a message
+ * twice is worse than leaving one out.
+ */
+export async function lostNow(
+  port: Pick<Port, "file" | "held">,
+  acked: readonly AckedLine[],
+  shown: ReadonlySet<string>,
+  started: number,
+): Promise<string[] | undefined> {
+  const file = await port.file();
+  if (
+    file !== undefined &&
+    (await lostLines(acked, file, shown, started)).length === 0
+  )
+    return [];
+  const held = await port.held().catch(() => undefined);
+  const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
+  const lost = await lostLines(acked, file, known, started);
+  if (lost.length === 0 || file !== undefined) return lost;
+  if (held === undefined) return undefined;
+  // Summarized, with none of them since: they may be in what the summary replaced, which only a file has.
+  if (
+    !acked.some((a) => known.has(a.line)) &&
+    held.some((m) => m.includes(SUMMARIZED))
+  )
+    return undefined;
+  return lost;
 }
 
 /** `recheck_deliveries`' lines; undefined when it isn't in a shape known here. */
@@ -2692,6 +2734,8 @@ export class Courier {
   private hearing: string | undefined;
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
   onDeaf: ((line: string | undefined) => void) | undefined;
+  /** What githost said this session had acknowledged when it started. */
+  private acked: readonly AckedLine[] | undefined;
   /** Rechecks that failed though the take after them worked. */
   private recheckMisses = 0;
 
@@ -2807,22 +2851,24 @@ export class Courier {
    * Before the first take: what this session acknowledged and its conversation doesn't have is offered
    * again (githost#742). Every wake comes through here, nearly always with nothing lost. It never stops a
    * take, whatever goes wrong with it (githost#758): false when it should be tried again at the next one. A
-   * githost without the tool, or a file that can't be read, leaves things as they are.
+   * githost without the tool, or a file that can't be read, leaves things as they are. While nobody can
+   * tell yet what's lost, it looks again before each take, at what githost said the first time.
    */
   private async recheck(): Promise<boolean> {
-    let acked: AckedLine[];
+    let acked: readonly AckedLine[];
     try {
-      acked = ackedOf(await this.port.recheck()) ?? [];
+      this.acked ??= ackedOf(await this.port.recheck()) ?? [];
+      acked = this.acked;
     } catch (err) {
       this.rechecked = err instanceof Refused || lacksTool(err);
       return this.rechecked;
     }
     if (acked.length > 0) {
-      let lost: string[];
+      let lost: string[] | undefined;
       try {
-        lost = await lostLines(
+        lost = await lostNow(
+          this.port,
           acked,
-          await this.port.file(),
           new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
           this.started,
         );
@@ -2833,7 +2879,9 @@ export class Courier {
         );
         return true;
       }
+      if (lost === undefined) return true;
       if (lost.length > 0) {
+        // Asked twice, githost gives them again once: it has forgotten their acknowledgment by then.
         let answer: unknown;
         try {
           answer = await this.port.recheck(lost);
@@ -3453,7 +3501,14 @@ export interface Host {
     }): Promise<{ drop?: string | undefined }>;
   };
   session: {
-    messages(): Promise<readonly { text: string }[]>;
+    /** Each message's words; `as: "api"`, as the model is sent them, what went in beside a turn included. */
+    messages(args?: { as: "api" }): Promise<
+      readonly {
+        role?: string | undefined;
+        text?: string | undefined;
+        content?: unknown;
+      }[]
+    >;
     /** Claude Code's session id (its transcript file's name). */
     id(): Promise<string>;
     info(): Promise<{
@@ -3626,7 +3681,7 @@ export function port($: Host): Port {
     // starts a turn of its own.
     submit: async (text) => (await submitOwn($, text)).drop,
     holds: async (text) =>
-      (await $.session.messages()).some((m) => m.text.includes(text)),
+      (await $.session.messages()).some((m) => m.text?.includes(text) === true),
     recheck: (lost) =>
       callWithin($, ANSWER_MS, RECHECK, lost === undefined ? {} : { lost }),
     file: async () => {
@@ -3651,6 +3706,15 @@ export function port($: Host): Port {
         },
       };
     },
+    held: async () => {
+      const rows = await $.session.messages({ as: "api" });
+      // A Claude Code that doesn't know `as` answers without what went in beside a turn.
+      if (rows.length === 0 || !rows.every((m) => Array.isArray(m.content)))
+        return undefined;
+      return rows.flatMap((m) =>
+        m.role === "user" ? [JSON.stringify(m.content)] : [],
+      );
+    },
     log: (text) => void $.ui.log(logged(text)),
   };
 }
@@ -3667,7 +3731,7 @@ export function deskPort(
       await callWithin($, ANSWER_MS, ACK, { id });
     },
     holds: async (text) =>
-      (await $.session.messages()).some((m) => m.text.includes(text)),
+      (await $.session.messages()).some((m) => m.text?.includes(text) === true),
     status: (text) => {
       show(text);
       $.ui.invalidate("ui.render");

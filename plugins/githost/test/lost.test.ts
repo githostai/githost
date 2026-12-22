@@ -8,6 +8,7 @@ import {
   Courier,
   type ConversationFile,
   lostLines,
+  lostNow,
   marks,
   port,
   renderLine,
@@ -165,10 +166,6 @@ void describe("what a conversation lost", () => {
       await lostLines([40, 1].map(acked), cleared, none, began),
       [ring(40), ring(1)],
     );
-    assert.deepEqual(
-      await lostLines([40, 1].map(acked), undefined, none, later),
-      [ring(40), ring(1)],
-    );
   });
 
   void test("nothing from a summarized conversation: its file keeps what the summary replaced", async () => {
@@ -232,6 +229,72 @@ void describe("what a conversation lost", () => {
   });
 });
 
+void describe("what's lost, while Claude Code hasn't written the conversation", () => {
+  const ask = (
+    held: readonly string[] | undefined,
+    file?: ConversationFile,
+  ): Promise<string[] | undefined> =>
+    lostNow(
+      { file: async () => file, held: async () => held },
+      [10, 1].map(acked),
+      none,
+      later,
+    );
+  const row = (n: number): string => JSON.stringify(given(n));
+  const summary =
+    "This session is being continued from a previous conversation";
+
+  void test("nobody can tell while Claude Code holds nothing either, or can't be asked", async () => {
+    assert.equal(await ask(undefined), undefined);
+    assert.equal(
+      await lostNow(
+        {
+          file: async () => undefined,
+          held: () => Promise.reject(new Error("no")),
+        },
+        [10, 1].map(acked),
+        none,
+        later,
+      ),
+      undefined,
+    );
+  });
+
+  void test("nobody can tell from a summary alone, but one line since it answers for those before", async () => {
+    assert.equal(await ask([summary, "go on"]), undefined);
+    assert.deepEqual(await ask([summary, row(10)]), []);
+    assert.deepEqual(await ask([summary, row(1)]), [ring(10)]);
+  });
+
+  void test("all of it, when the conversation holds none", async () => {
+    assert.deepEqual(await ask(["Begin."]), [ring(10), ring(1)]);
+  });
+
+  void test("nothing that's held, though the file doesn't have it yet", async () => {
+    assert.deepEqual(await ask([row(10)], fileOf([given(1)])), []);
+    assert.deepEqual(await ask(undefined, fileOf([given(1)])), [ring(10)]);
+  });
+
+  void test("held is what the model is sent, a line that went in beside a turn included", async () => {
+    const base = bareHost();
+    const held = (rows: readonly object[]) =>
+      port({
+        ...base,
+        session: { ...base.session, messages: async () => rows },
+      }).held();
+    const text = `githost delivery ${delivery(10)}: 1 subject`;
+    const rows = await held([
+      { role: "user", content: [{ type: "text", text }] },
+      { role: "assistant", content: [{ type: "text", text: "Done." }] },
+    ]);
+    assert.equal(rows?.length, 1);
+    assert.deepEqual(await ask(rows), []);
+    // One that only knows the messages' words can't say what went in beside a turn.
+    assert.equal(await held([{ role: "user", text }]), undefined);
+    assert.equal(await held([]), undefined);
+  });
+});
+
 void describe("the plugin, as its session starts", () => {
   const stubs: Stub[] = [];
   after(async () => {
@@ -274,6 +337,7 @@ void describe("the plugin, as its session starts", () => {
       ...p,
       take: async () => ({ delivery: null }),
       file: async () => file,
+      held: async () => undefined,
       log: (t) => void logs.push(t),
       ...over,
     });
@@ -290,6 +354,33 @@ void describe("the plugin, as its session starts", () => {
       logs.join("\n"),
       /went back to before 2 of what it was given; subjects given again: 2/,
     );
+  });
+
+  void test("gives nothing again on a wake into a copy, which has no file until its first turn", async () => {
+    const logs: string[] = [];
+    let file: ConversationFile | undefined;
+    let held: string[] | undefined;
+    const { stub, c } = await courier(undefined, logs, {
+      file: async () => file,
+      held: async () => held,
+    });
+    // Claude Code has nothing to say yet, however long that lasts.
+    for (let i = 0; i < 5; i++) await c.tick();
+    held = [1, 2].map((n) => JSON.stringify(given(n)));
+    await c.tick();
+    file = fileOf([given(1), given(2)]);
+    await c.tick();
+    assert.deepEqual({ lost: stub.lost, logs }, { lost: [], logs: [] });
+  });
+
+  void test("gives again, before it takes anything, what a copy that has no file yet went back to before", async () => {
+    const { stub, c } = await courier(undefined, [], {
+      held: async () => [JSON.stringify(given(1)), "carry on"],
+    });
+    stub.setAcknowledged([5, 1].map((n) => ({ line: ring(n), at: at(n) })));
+    await c.tick();
+    await c.tick();
+    assert.deepEqual(stub.lost, [[ring(5)]]);
   });
 
   void test("says nothing on an ordinary wake", async () => {
