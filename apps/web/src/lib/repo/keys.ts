@@ -489,6 +489,7 @@ export async function giveKey(
     KeysClient.give(a, r.repoId, { number }, agent.id, {
       ownerId: agent.ownerId,
       until,
+      mayPassOn: true,
     }),
   );
   return agent.id;

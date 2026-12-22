@@ -364,13 +364,13 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     container: ContainerOf,
     of: AgentGithost.CodespaceOf,
   ): Promise<ContainerStartupOptions> {
-    const { secrets, heldBack } = await this.secretsFor({
+    const { secrets, keys } = await this.secretsFor({
       kind: "codespace",
       of,
     });
     const holds = this.env.KEYS_PRIVATE_KEYS !== undefined;
-    if (holds) await this.openThere(container, of, heldBack);
-    const env = CodespaceSecrets.ofPerson(secrets, heldBack);
+    if (holds) await this.openThere(container, of, keys);
+    const env = CodespaceSecrets.ofPerson(secrets, keys);
     // First, as the disk is asked for only as the container starts.
     const tools =
       this.disk?.newest() === undefined
@@ -415,7 +415,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * A stand-in, by name, for each held-back secret of an agent whose session is launched in this codespace. None for
+   * A stand-in, by name, for each saved key and held-back secret of an agent whose session is launched in this codespace. None for
    * one that can't have it: its hosts are githost's own or don't fit, or this codespace started without a key door.
    */
   async hold(
@@ -463,35 +463,39 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * The Codespaces secrets of a start, and a stand-in for each held back (the wiki's
-   * How-an-agent-uses-a-key-it-never-sees), its hosts on the key door. Only githost's own hosts (all of them:
-   * githostHosts) are kept from them: a person may hold their model login back toward Anthropic's API, which the
+   * The Codespaces secrets of a start, and a stand-in for each saved key and each held back (the wiki's
+   * How-an-agent-uses-a-key-it-never-sees), its hosts on the key door. Saved keys are kept from Claude's hosts as
+   * they're read. Only githost's own (all of them: githostHosts) are kept from a held-back secret: a person may hold their model login back toward Anthropic's API, which the
    * agent's commands call directly (Claude Code's own calls go to the gateway, never there).
    */
   private async secretsFor(
     caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
   ): Promise<{
     readonly secrets: CodespaceSecrets.StartSecrets;
-    readonly heldBack: AgentKeys.AgentKeys;
+    readonly keys: AgentKeys.AgentKeys;
   }> {
     const { env } = this;
     const secrets = await CodespaceSecrets.forStart(
       githostOf(env),
       caller.of,
       env.KEYS_PRIVATE_KEYS,
+      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
     );
     if (secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined)
-      return { secrets, heldBack: AgentKeys.NONE };
-    const heldBack = await AgentKeys.keysFor(
+      return { secrets, keys: AgentKeys.NONE };
+    const keys = await AgentKeys.keysFor(
       env.KEYS_PRIVATE_KEYS,
       caller,
       secrets.held,
       AgentKeys.githostHosts(env),
     ).catch((error: unknown) => {
-      console.error("held-back secrets: left out", error);
-      return AgentKeys.NONE;
+      console.error("keys and held-back secrets: left out", error);
+      return undefined;
     });
-    return { secrets, heldBack };
+    return {
+      secrets: CodespaceSecrets.naming(secrets, keys),
+      keys: keys ?? AgentKeys.NONE,
+    };
   }
 
   /** Each host of `keys` on the key door, before the container runs. */
@@ -575,22 +579,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     container: ContainerOf,
     of: AgentGithost.Of,
     claude: "key" | "token",
-    /** Only keeping a stopping or retiring agent's work: no secrets are asked for (githost#712). */
+    /** Only keeping a stopping or retiring agent's work: no secrets or keys are asked for (githost#712). */
     finishing: boolean,
   ): Promise<ContainerStartupOptions> {
     const { env } = this;
     const { kv } = this.ctx.storage;
-    // Before the start, so no call goes out before its host is the key door's.
-    const saved = await AgentKeys.agentKeys(
-      githostOf(env),
-      of,
-      env.KEYS_PRIVATE_KEYS,
-      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
-    );
-    const { secrets, heldBack } = finishing
-      ? { secrets: CodespaceSecrets.NONE, heldBack: AgentKeys.NONE }
+    const { secrets, keys } = finishing
+      ? { secrets: CodespaceSecrets.NONE, keys: AgentKeys.NONE }
       : await this.secretsFor({ kind: "agent", of });
-    const keys = AgentKeys.together(saved, heldBack);
+    // Before the start, so no call goes out before its host is the key door's.
     await this.openKeyDoor(container, { kind: "agent", of }, keys);
     if (secrets.userOf === null) kv.delete(SECRETS_OF);
     else kv.put(SECRETS_OF, secrets.userOf);
@@ -1099,7 +1096,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const booted = await this.life.boot(of, pressed === true);
     switch (booted.kind) {
       case "up":
-        return Response.json({ failed: booted.failed });
+        return Response.json({ failed: booted.failed, stays: booted.stays });
       case "refused":
       case "retry":
         return Response.json(

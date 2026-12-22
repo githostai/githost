@@ -125,10 +125,12 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
   try {
     const res = await ask(env, "boot", runner);
     if (res.ok) {
-      const failed: unknown = Reflect.get(Object(await res.json()), "failed");
+      const said: unknown = await res.json();
+      const failed: unknown = Reflect.get(Object(said), "failed");
       return {
         kind: "up",
         error: typeof failed === "string" ? failed.slice(0, 300) : null,
+        ...(Reflect.get(Object(said), "stays") === true ? { stays: true } : {}),
       };
     }
     const { error, cause } = await refusalOf(res);

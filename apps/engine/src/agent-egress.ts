@@ -44,6 +44,11 @@ const RUNNER_CALLS: Door.Place["calls"] = [
     "PUT",
     /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/pictures\/[0-9a-f]{64}$/,
   ],
+  // What one of its subagents did, by the call that started it (githost#612).
+  [
+    "PUT",
+    /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/subagents\/[A-Za-z0-9_-]{1,128}$/,
+  ],
 ];
 /**
  * A codespace's as well: what it's opened on and its devcontainer.json as it is now, for its setup, and what its
@@ -141,7 +146,9 @@ interface CodespaceEgress {
   }>;
   /** Put it to sleep, without waiting for its disk to be saved (ContainerDomain's kept). */
   readonly sleep: () => Promise<void>;
-  /** Stand-ins for the held-back secrets of a session there, by name (ContainerDomain's hold). */
+  /** Hosts no saved key goes to (AgentKeys.answeredElsewhere). */
+  readonly elsewhere: ReadonlySet<string>;
+  /** Stand-ins for the saved keys and held-back secrets of a session there, by name (ContainerDomain's hold). */
   readonly hold: (
     session: string,
     held: readonly AgentKeys.HeldKey[],
@@ -169,6 +176,7 @@ async function agentSecrets(
       egress.of,
       session,
       egress.githost.keys.open,
+      egress.elsewhere,
       (held) => egress.hold(session, held),
     ),
     { headers: { "cache-control": "no-store" } },

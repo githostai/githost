@@ -100,6 +100,7 @@ async function receiveAccountMessage(
     case "codespace/ask":
     case "codespace/expire":
     case "codespace/keep":
+    case "codespace/look":
     case "codespace/save-notice":
     case "codespace/tell":
       return await CodespaceActor.receive(access, message);

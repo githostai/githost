@@ -119,6 +119,11 @@ pub fn uuid() -> String {
 /// Seconds since 1970 of an RFC 3339 time, as Claude Code writes them ("2026-12-16T01:08:42.886Z"),
 /// with any offset; fractions of a second dropped.
 pub fn parse_time(s: &str) -> Option<i64> {
+    Some(parse_time_ms(s)?.div_euclid(1000))
+}
+
+/// `parse_time`, in milliseconds.
+pub fn parse_time_ms(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let num = |r: std::ops::Range<usize>| -> Option<i64> { s.get(r)?.parse().ok() };
     if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't' | b' ') {
@@ -130,9 +135,13 @@ pub fn parse_time(s: &str) -> Option<i64> {
         return None;
     }
     let mut i = 19;
+    let mut ms = 0;
     if b.get(i) == Some(&b'.') {
         i += 1;
-        while b.get(i).is_some_and(u8::is_ascii_digit) {
+        let mut worth = 100;
+        while let Some(digit) = b.get(i).filter(|c| c.is_ascii_digit()) {
+            ms += i64::from(digit - b'0') * worth;
+            worth /= 10;
             i += 1;
         }
     }
@@ -151,7 +160,7 @@ pub fn parse_time(s: &str) -> Option<i64> {
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + hh * 3600 + mm * 60 + ss - offset)
+    Some((days * 86_400 + hh * 3600 + mm * 60 + ss - offset) * 1000 + ms)
 }
 
 pub fn stamp(t: i64) -> String {

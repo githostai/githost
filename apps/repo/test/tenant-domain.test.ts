@@ -2663,7 +2663,6 @@ describe("usage notices", () => {
         at: 0,
         accountId: A.person,
         assigned: "open",
-        limits,
       },
     ]);
     for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
@@ -4465,6 +4464,22 @@ describe("lists", () => {
     expect(await people("member", "&affiliation=outside")).toMatchObject({
       people: [{ accountId: A.stranger }],
     });
+    // The direct list leaves the reader out unless they're on it, so it says where their role comes from.
+    for (const [who, you] of [
+      [
+        "member",
+        [
+          { kind: "team", team: "core", role: "write" },
+          { kind: "org", role: "read" },
+        ],
+      ],
+      ["person", [{ kind: "org", role: "admin" }]],
+      ["stranger", [{ kind: "direct", role: "read" }]],
+    ] as const)
+      expect(await people(who, "&affiliation=direct"), who).toMatchObject({
+        people: [{ accountId: A.stranger }],
+        you,
+      });
     // Outside the org and only reading: direct grants alone, and no outside list.
     expect(await people("stranger")).toMatchObject({
       people: [{ accountId: A.stranger }],
@@ -19898,6 +19913,54 @@ describe("a person's agent that retires", () => {
     ]);
     await drain(home, org);
     expect(await rows()).toEqual([]);
+  });
+
+  it("is said to be saving its work on its own home's list, until it has ended (githost#780)", async () => {
+    const home = tenantName("person");
+    const repo = String(REPOS.personRepo);
+    await ownedBy(mine, A.person);
+    await deliver(home, { kind: "account", id: mine }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: mine,
+        login: "mine",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "mine",
+      },
+      standingEvent(2, mine, 0),
+    ]);
+    await ok(
+      home,
+      "PUT",
+      "/reach/access/" + repo + "/" + String(mine),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    const row = async (): Promise<unknown> => {
+      const people = field(
+        await ok(home, "GET", "/reach/people?repoId=" + repo, as("person")),
+        "people",
+      );
+      return Array.isArray(people)
+        ? people.find((p) => Reflect.get(Object(p), "accountId") === mine)
+        : undefined;
+    };
+    expect(await row()).toMatchObject({ role: "write" });
+    expect(await row()).not.toHaveProperty("saving");
+    // Retired with a session still ending: it keeps the role to save its work, and the list says so.
+    await deliver(home, { kind: "account", id: mine }, [
+      { type: "account/retired", seq: 3, at: 0, accountId: mine },
+      standingEvent(4, mine, 1, "live", { at: 5, by: "mona" }),
+    ]);
+    expect(await row()).toMatchObject({ role: "write", saving: true });
+    await deliver(home, { kind: "account", id: mine }, [
+      standingEvent(5, mine, 2, "ended"),
+    ]);
+    await drain(home);
+    expect(await row()).toBeUndefined();
   });
 });
 

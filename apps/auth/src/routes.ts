@@ -1238,7 +1238,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/:name",
     accepts: [principal],
     subrequests: 0,
-    rows: { read: 10, written: 0 },
+    rows: { read: 50, written: 0 },
     summary:
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. ?internal=1 adds its tunnel tokens (tunnel-token.ts, signed, not stored), for gh's `connection`, while it's theirs to be in. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
@@ -2507,6 +2507,31 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
     summary:
       "A picture the session's agent looked at, streamed from R2 (1), to whoever may read its transcript, checked the same way (1). 404 where it isn't kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/subagents/:call",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    // One that isn't there counts the session's, MAX_SUBAGENTS at most, to say whether it may still come.
+    rows: { read: 215, written: 0 },
+    summary:
+      "What the subagent a call started did: its conversation as JSON lines, streamed from R2 (1), with how it ended in `x-githost-subagent-state` (finished, cut-off), to whoever may read the session's transcript, checked the same way (1). 404 where it isn't kept, `subagent-not-yet` while its session runs and may still send it.",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/subagents/:call",
+    accepts: [runner],
+    // The put, and up to MAX_REVOKE_NOW (4) other accounts' credentials found in it ended, as an append's are,
+    // with the agent's version delivered once (1).
+    subrequests: 6,
+    // It counts the session's MAX_SUBAGENTS before the put and after, from the code. Its row and its
+    // transcript's, and the object it replaces let go: 6 written (transcript-subagents.test.ts).
+    rows: { read: 430, written: 12 },
+    summary:
+      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
   },
   {
     aspect: "transcript",

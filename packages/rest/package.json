@@ -9,6 +9,7 @@
     "./forks": "./src/forks.ts",
     "./deps": "./src/deps.ts",
     "./search": "./src/search.ts",
+    "./silent": "./src/silent.ts",
     "./secrets": "./src/secrets.ts",
     "./page": "./src/page.ts",
     "./listing": "./src/listing.ts",

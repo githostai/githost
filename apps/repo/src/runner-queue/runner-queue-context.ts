@@ -50,7 +50,12 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
  */
 type RunnerQueueBooted =
   /** `error`: how the container before this one failed, when it did: it may again. */
-  | { readonly kind: "up"; readonly error: string | null }
+  | {
+      readonly kind: "up";
+      readonly error: string | null;
+      /** This start called off a stop, so the machine that was up never went down. */
+      readonly stays?: true | undefined;
+    }
   | {
       readonly kind: "retry" | "refused";
       readonly error: string;

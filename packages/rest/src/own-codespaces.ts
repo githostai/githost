@@ -301,6 +301,8 @@ export async function createOwnCodespace(
     { accountId: person },
     {
       displayName: body.displayName ?? found.name,
+      // A name its person typed is its name, as on GitHub.
+      ...(body.displayName === null ? {} : { numbered: false }),
       count: 1,
       repoId: found.id,
       ref: body.ref,

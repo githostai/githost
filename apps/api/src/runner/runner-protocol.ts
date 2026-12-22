@@ -28,6 +28,8 @@
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/transcript/pictures/:sha256  (the picture's bytes, ≤ 4 MiB)
+//   PUT  /api/runner/sessions/:id/transcript/subagents/:call?state=finished|cut-off  (JSON lines, ≤ 4 MiB): what the
+//        subagent that call started did; Content-Digest as an append's
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
@@ -484,6 +486,39 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
               ? undefined
               : await agentThere(call, codespace, session),
         },
+      ),
+    );
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  } catch (error) {
+    if (isRefusedCredential(error)) throw await badCredential(call);
+    throw error;
+  }
+}
+
+/**
+ * POST /api/runner/session-keys/use {session, repoId, use}: the key door's ask for one use of a saved key by an agent's
+ * session in a person's own codespace (secrets-ops.ts useKeyThere), on the engine's claim for that codespace alone.
+ * `repoId`: where the agent works, as githost said at the session's launch and the engine kept.
+ */
+async function sessionKeyUse(call: ProtocolCall): Promise<Response> {
+  const container = containerOf(call, credentialOf(call));
+  const codespace = codespaceOf(call);
+  if (container === undefined || codespace === null)
+    throw refuse(404, "Not Found");
+  const { session, repoId, use } = await bodyOf(call.request);
+  if (typeof use !== "object" || use === null)
+    throw refuse(400, "use: one request, and its key");
+  const key: unknown = Reflect.get(use, "key");
+  if (typeof key !== "string") throw refuse(400, "use.key: a key's id");
+  if (repoId !== null && !(typeof repoId === "number" && repoId > 0))
+    throw refuse(400, "repoId: a repository's id, or null");
+  try {
+    const response = answer(
+      await SecretsOps.useKeyThere(
+        { env: call.env, directory: call.directory, ...container, codespace },
+        await agentThere(call, codespace, session),
+        { repoId, use: { ...use, key } },
       ),
     );
     response.headers.set("Cache-Control", "no-store");
@@ -1543,6 +1578,40 @@ async function picture(
   throw refuse(409, "this session's pictures aren't kept");
 }
 
+/**
+ * PUT /api/runner/sessions/:id/transcript/subagents/:call?state=: what the subagent that call started did, its
+ * conversation's JSON lines, in place of what was there (githost/githost#612).
+ */
+async function subagent(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+  callId: string,
+): Promise<Response> {
+  const state = call.url.searchParams.get("state");
+  if (state !== "finished" && state !== "cut-off")
+    throw refuse(400, "state is finished or cut-off");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(callId)) throw refuse(404, "Not Found");
+  const bytes = await bytesOf(call.request);
+  await requireUnchanged(call.request, bytes);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionClient.putSubagent(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    callId,
+    state,
+    bytes,
+  );
+  if ("kept" in r) return answer({ ok: true });
+  // For good, all of them.
+  if (r.refused === "no-session")
+    throw refuse(404, "no such session on this runner");
+  if (r.refused === "full")
+    throw refuse(409, "this session has as many subagents' as githost keeps");
+  throw refuse(409, "this session's conversation isn't kept");
+}
+
 /** PUT /api/runner/sessions/:id/changes {clones}: what its agent has changed and not pushed, replaced whole. */
 async function changes(
   call: ProtocolCall,
@@ -1592,6 +1661,13 @@ async function dispatch(
     m === "POST"
   )
     return await secretUse(call);
+  if (
+    parts.length === 2 &&
+    parts[0] === "session-keys" &&
+    parts[1] === "use" &&
+    m === "POST"
+  )
+    return await sessionKeyUse(call);
   if (parts.length === 1 && parts[0] === "claude-login") {
     if (m === "POST") return await claudeLogin(call, "ask");
     if (m === "PUT") return await claudeLogin(call, "put");
@@ -1643,6 +1719,16 @@ async function dispatch(
     m === "PUT"
   )
     return await picture(call, who, p1, p4);
+  if (
+    parts.length === 5 &&
+    p0 === "sessions" &&
+    p1 !== undefined &&
+    p2 === "transcript" &&
+    p3 === "subagents" &&
+    p4 !== undefined &&
+    m === "PUT"
+  )
+    return await subagent(call, who, p1, p4);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);
