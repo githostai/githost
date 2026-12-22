@@ -493,6 +493,7 @@ function deliverSlot(
   const row = SlotsSql.select(sql, key);
   const seen: Held = row === undefined ? {} : SlotsSql.heldOf(row.seen);
   const now: Held = row === undefined ? {} : SlotsSql.heldOf(row.now);
+  const held: Held = { ...now };
   const waiting = row !== undefined && differing(seen, now).length > 0;
   let moved = false;
   let earlier = false;
@@ -555,6 +556,13 @@ function deliverSlot(
     watch = old === undefined ? d.watch : widen(old, d.watch);
   }
   forgetWords(seen, now);
+  const ask = Asks.askOf({
+    reason,
+    subjectType: d.subject.type,
+    seen,
+    now,
+    done: row?.askDone ?? 0,
+  });
   noteAsk(
     context,
     key,
@@ -577,16 +585,11 @@ function deliverSlot(
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
-    ask: ((next) =>
-      row === undefined ? next : SlotsSql.askChange(row.ask, next))(
-      Asks.askOf({
-        reason,
-        subjectType: d.subject.type,
-        seen,
-        now,
-        done: row?.askDone ?? 0,
-      }),
-    ),
+    ask:
+      row === undefined ||
+      (ask !== null && Asks.askedIn(ask, now) > Asks.askedIn(ask, held))
+        ? ask
+        : SlotsSql.askChange(row.ask, ask),
     firstAt,
     due,
     at: d.at,

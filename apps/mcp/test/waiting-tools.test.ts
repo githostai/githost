@@ -228,6 +228,50 @@ describe("waiting_for_me", () => {
     expect(text).toContain("ask what your agents last said to see");
   });
 
+  it("says once what several computers with one name ask, with each one's page, and still lists every one", async () => {
+    const from = (n: number, title: string) => ({
+      kind: "transcripts" as const,
+      key: "0|TranscriptAsk|" + String(n),
+      repo: null,
+      subject: {
+        type: "TranscriptAsk" as const,
+        title,
+        url: "https://githost.test/settings/computers/" + String(n),
+      },
+      reason: "transcript_ask",
+      at: n,
+      by: null,
+      read: false,
+      mentions: [],
+    });
+    const { text, data } = await ask([], {
+      groups: [
+        {
+          kind: "transcripts",
+          repoId: null,
+          more: false,
+          asks: [
+            from(3, "Transcripts from laptop"),
+            from(2, "Transcripts from desk"),
+            from(1, "Transcripts from laptop"),
+          ],
+        },
+      ],
+      more: false,
+    });
+    expect(text.split("\n").filter((l) => l.startsWith("- "))).toEqual([
+      "- 2 alike. Asks to read transcripts: Transcripts from laptop",
+      "- Asks to read transcripts: Transcripts from desk",
+    ]);
+    for (const n of [1, 2, 3])
+      expect(text).toContain("/settings/computers/" + String(n));
+    expect([0, 1, 2].map((i) => at(data, "asks", i, "kind"))).toEqual([
+      "transcripts",
+      "transcripts",
+      "transcripts",
+    ]);
+  });
+
   it("says what asks for them by name, where, with the words that do, and when it didn't look at everything", async () => {
     const { text, data } = await ask(
       [],

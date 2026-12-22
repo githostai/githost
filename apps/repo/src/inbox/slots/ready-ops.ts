@@ -1,22 +1,28 @@
-// GET /ready: what's ready for the Inbox's owner, a person's or an agent's, read from the slots' partial
-// index of live asks (slots_ask) and nothing else. Each kind in its tier's order (slots/asks.ts), each
-// repository of it by a seek, at most 3 of one kind in one repository and whether more wait there: a
-// hundred trial pull requests take one group, and three choices in one repository can each be seen.
-// So a read costs what it shows, however many asks wait, and the order comes from the index or from
-// memory, never a sort in SQL (the wiki's What-githost-may-cost, rule 4).
+// GET /ready: what's ready for the Inbox's owner, a person's or an agent's, the newest asked first
+// (githost#793): a person comes to it for what's new, and what they've let wait has waited by their choice.
+// No kind comes above another. Each kind is read from the slots' partial index of live asks (slots_ask),
+// newest first, and the kinds are merged in memory, so many of one kind never hide another. At most 3 of
+// one kind in one repository, and whether more wait there: a hundred trial pull requests take one group.
+//
+// The index is walked, not jumped, so each kind looks at no more than LOOKED entries. Past that, `more`
+// says the list isn't everything: a repository with more asks of one kind than LOOKED, all newer, can hide
+// an older one of the same kind elsewhere. Only what's shown is read whole.
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Ctx from "../inbox-context.ts";
 import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
+import { ASK_KIND_NAMES } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
+import { reaches } from "../inbox-scope.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ASK_KINDS, askTier, askedBy, awaited } from "./asks.ts";
+import { ASK_KINDS, askedBy, awaited } from "./asks.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
 /** Asks one read gives at most, in all. */
 const MAX_READY = 20;
 /** Asks of one kind in one repository a group shows. */
 const GROUP = 3;
-/** The account's unread notices a read looks at, at most: they're few, and ordered in memory. */
-const NOTICES = 12;
+/** Live asks of one kind a read looks at, at most, an index entry each; and the account's own unread notices, which no index orders. */
+const LOOKED = 100;
 
 /** A stored RepoRef, or null. */
 function repoOf(text: string | null): Inbox.RepoRef | null {
@@ -83,9 +89,60 @@ function asked(
   };
 }
 
+type Notice = ReturnType<typeof ThreadsSql.unreadNotices>[number];
+
+/** Something that may be shown, and when it was asked: a live ask, or a notice of the account's own. */
+type Candidate =
+  | {
+      readonly kind: Inbox.AskKind;
+      readonly at: number;
+      readonly ask: SlotsSql.AskAt;
+    }
+  | { readonly kind: "failed"; readonly at: number; readonly notice: Notice };
+
+/** What a candidate says; undefined where its reader can't see it. */
+function askShown(
+  sql: Ctx.Context["sql"],
+  c: Candidate,
+  scope: Inbox.Scope | null,
+): Omit<Inbox.ReadyAsk, "at"> | undefined {
+  if ("notice" in c) {
+    const subject = subjectOf(parseText(c.notice.subject));
+    return subject === undefined
+      ? undefined
+      : {
+          kind: c.kind,
+          key: c.notice.key,
+          repo: null,
+          subject,
+          reason: c.notice.reason,
+          by: null,
+          mentions: [],
+          read: false,
+        };
+  }
+  const row = SlotsSql.selectAsk(sql, c.ask, scope);
+  const subject =
+    row === undefined ? undefined : subjectOf(parseText(row.subject));
+  if (row === undefined || subject === undefined) return undefined;
+  const mentions = mentionsIn(row, "unread");
+  return {
+    kind: c.kind,
+    key: row.key,
+    repo: repoOf(row.repo),
+    subject,
+    reason: row.reason,
+    by:
+      (c.kind === "mention" ? mentions[0]?.by : undefined) ??
+      askedBy(c.kind, SlotsSql.heldOf(row.now)),
+    mentions,
+    read: row.read !== 0,
+  };
+}
+
 /**
- * What's ready, gone wrong first, then what asks by name, the longest waiting first within each tier;
- * at most `limit` asks. `since`: only what became ready after it. `times`: each ask says since when.
+ * What's ready, the newest asked first, at most `limit` asks; a group comes where its
+ * newest does. `since`: only what became ready after it. `times`: each ask says since when.
  */
 function ready(
   context: Ctx.Context,
@@ -100,121 +157,65 @@ function ready(
 ): Inbox.ReadyAnswer {
   const { sql } = context;
   const limit = Math.max(1, Math.min(q.limit, MAX_READY));
-  const groups: (Inbox.ReadyGroup & { readonly oldest: number })[] = [];
-  let taken = 0;
-  let more = false;
-  // The account's own notices first (an agent stopped, a budget spent: Notifications' failures), the
-  // longest waiting first.
-  const notices =
-    q.kinds === null || q.kinds.has("failed")
-      ? ThreadsSql.unreadNotices(
-          sql,
-          { since: q.since, limit: NOTICES + 1 },
-          scope,
-        )
-      : [];
-  const failed = notices
-    .slice(0, NOTICES)
-    .flatMap((r) => {
-      const subject = subjectOf(parseText(r.subject));
-      return subject === undefined ? [] : [{ ...r, subject }];
-    })
-    .sort((a, b) => a.at - b.at);
-  const shown = failed.slice(0, Math.min(GROUP, limit));
-  if (shown.length > 0) {
-    taken += shown.length;
-    groups.push({
-      kind: "failed",
-      repoId: null,
-      asks: shown.map((r) => ({
-        kind: "failed",
-        key: r.key,
-        repo: null,
-        subject: r.subject,
-        reason: r.reason,
-        by: null,
-        mentions: [],
-        read: false,
-        ...(q.times ? { at: r.at } : {}),
-      })),
-      more: notices.length > shown.length,
-      oldest: shown[0]?.at ?? 0,
+  const wanted = (k: Inbox.AskKind): boolean =>
+    q.kinds === null || q.kinds.has(k);
+  countItems(q.kinds?.size ?? ASK_KIND_NAMES.length);
+  const notices = wanted("failed")
+    ? ThreadsSql.unreadNotices(
+        sql,
+        { since: q.since, limit: LOOKED + 1 },
+        scope,
+      )
+    : [];
+  let more = notices.length > LOOKED;
+  const candidates: Candidate[] = notices
+    .slice(0, LOOKED)
+    .map((notice) => ({ kind: "failed", at: notice.at, notice }));
+  for (const kind of ASK_KINDS.filter(wanted)) {
+    const found = SlotsSql.newestAsks(sql, {
+      kind,
+      since: q.since,
+      limit: LOOKED + 1,
     });
+    more ||= found.length > LOOKED;
+    for (const ask of found.slice(0, LOOKED))
+      if (reaches(scope, ask.repoId))
+        candidates.push({ kind, at: ask.at, ask });
   }
-  for (const kind of ASK_KINDS.filter(
-    (k) => q.kinds === null || q.kinds.has(k),
-  )) {
-    if (taken === limit) {
-      more ||= SlotsSql.readyRepo(sql, kind, undefined) !== undefined;
-      if (more) break;
+  candidates.sort((a, b) => b.at - a.at);
+  const groups = new Map<
+    string,
+    {
+      readonly kind: Inbox.AskKind;
+      readonly repoId: number | null;
+      readonly asks: Inbox.ReadyAsk[];
+      more: boolean;
+    }
+  >();
+  let taken = 0;
+  for (const c of candidates) {
+    const repoId = "ask" in c ? c.ask.repoId : null;
+    const id = c.kind + "|" + String(repoId);
+    const group = groups.get(id);
+    if (group === undefined && taken === limit) {
+      more = true;
       continue;
     }
-    let after: number | null | undefined = undefined;
-    for (;;) {
-      const at = SlotsSql.readyRepo(sql, kind, after);
-      if (at === undefined) break;
-      if (taken === limit) {
-        more = true;
-        break;
-      }
-      after = at.repoId;
-      const rows = SlotsSql.readyGroup(
-        sql,
-        {
-          kind,
-          repoId: at.repoId,
-          since: q.since,
-          limit: Math.min(GROUP, limit - taken) + 1,
-        },
-        scope,
-      );
-      const shown = rows.slice(0, Math.min(GROUP, limit - taken));
-      const asks: Inbox.ReadyAsk[] = [];
-      for (const r of shown) {
-        const subject = subjectOf(parseText(r.subject));
-        if (subject === undefined) continue;
-        const mentions = mentionsIn(r, "unread");
-        asks.push({
-          kind,
-          key: r.key,
-          repo: repoOf(r.repo),
-          subject,
-          reason: r.reason,
-          by:
-            (kind === "mention" ? mentions[0]?.by : undefined) ??
-            askedBy(kind, SlotsSql.heldOf(r.now)),
-          mentions,
-          read: r.read !== 0,
-          ...(q.times ? { at: r.at } : {}),
-        });
-      }
-      if (asks.length === 0) continue;
-      taken += asks.length;
-      groups.push({
-        kind,
-        repoId: at.repoId,
-        asks,
-        more: rows.length > shown.length,
-        oldest: shown[0]?.at ?? 0,
-      });
+    // Its group says already that more wait there.
+    if (group?.more === true) continue;
+    const ask = askShown(sql, c, scope);
+    if (ask === undefined) continue;
+    if (group !== undefined && (group.asks.length === GROUP || taken === limit))
+      group.more = true;
+    else {
+      const said = q.times ? { ...ask, at: c.at } : ask;
+      if (group === undefined)
+        groups.set(id, { kind: c.kind, repoId, asks: [said], more: false });
+      else group.asks.push(said);
+      taken += 1;
     }
-    if (more) break;
   }
-  // The tier first, then the longest waiting: in memory, over at most `limit` groups.
-  groups.sort((a, b) =>
-    askTier(a.kind) !== askTier(b.kind)
-      ? askTier(a.kind) - askTier(b.kind)
-      : a.oldest - b.oldest,
-  );
-  return {
-    groups: groups.map((g) => ({
-      kind: g.kind,
-      repoId: g.repoId,
-      asks: g.asks,
-      more: g.more,
-    })),
-    more,
-  };
+  return { groups: [...groups.values()], more };
 }
 
 export { MAX_READY, asked, ready };

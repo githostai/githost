@@ -15,6 +15,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { ASK_KIND_NAMES } from "./inbox.ts";
 
 /** Tenant calls a page of threads, watches, subscriptions or mutes makes at most, each for up to 20 of one Tenant's repositories. */
 const MAX_ROLE_CALLS = 10;
@@ -324,8 +325,14 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts): gone wrong first (the account's own notices, a failed build), then what asks them by name (a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes), the longest waiting first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
-    rows: { read: 80, written: 0 },
+      "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts), whatever its kind (the account's own notices, a failed build, a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes): the newest asked first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
+    // Its items are the kinds it's asked for: a page of the index each, at most (ready-ops.ts LOOKED).
+    // Besides, two rows for each ask shown, and for the one that says a group holds more.
+    rows: {
+      read: 80,
+      written: 0,
+      each: { read: 101, written: 0, most: ASK_KIND_NAMES.length },
+    },
   },
   {
     aspect: "slots",

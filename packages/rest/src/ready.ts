@@ -1,7 +1,6 @@
 // `GET /user/ready` (githost's own): what's ready for the caller, a person or an agent, from their own
 // Inbox's GET /ready. It's the one read of it: Home lists it, and an agent's wake reads the same asks,
-// so a page and a wake can't disagree. What went wrong comes first (the account's own notices, a build
-// that failed), then what asks the caller by name, the longest waiting first within each.
+// so a page and a wake can't disagree. The newest asked comes first, whatever its kind (githost#793).
 //
 // The Inbox knows each ask's repository by id, as it was when the ask arrived. Whether the caller
 // still reads it, and whether it's archived since, is the repository's now, so one merged read asks
@@ -137,7 +136,7 @@ const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
 
 export type ReadyItem = ReturnType<typeof askShape>;
 
-/** A kind in one repository (or none: the account's own), the longest waiting first. */
+/** A kind in one repository (or none: the account's own), the newest asked first. */
 export interface ReadyGroupShape {
   readonly kind: AskKind;
   readonly repository: ReadyRepo | null;

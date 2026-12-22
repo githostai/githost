@@ -24,32 +24,17 @@
 // Messages are a conversation of their own, never a line here.
 import { wakes } from "@githost/github-shapes/notifications";
 import { APPROVAL } from "../inbox-json.ts";
-import { isAskKind } from "../inbox.ts";
+import { ASK_KIND_NAMES, isAskKind } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import type { Held } from "./slots-sql.ts";
 
 /**
- * The kinds a slot holds, in the order /ready reads them: the tier first (askTier), then what asks by
- * name. A failure is the account's own notice, a thread with no slot (threads-ops.ts deliverIn), which
+ * The kinds a slot holds. A failure is the account's own notice, a thread with no slot (threads-ops.ts deliverIn), which
  * /ready reads from the threads.
  */
-const ASK_KINDS: readonly Inbox.AskKind[] = [
-  "build",
-  "review",
-  "changes",
-  "approved",
-  "approval",
-  "key",
-  "transcripts",
-  "invitation",
-  "assigned",
-  "mention",
-  "ask",
-];
-
-/** Where a kind comes: something gone wrong, then everything asked by name. */
-const askTier = (kind: Inbox.AskKind): number =>
-  kind === "failed" || kind === "build" ? 1 : 2;
+const ASK_KINDS: readonly Inbox.AskKind[] = ASK_KIND_NAMES.filter(
+  (k) => k !== "failed",
+);
 
 /** What a slot holds that its ask is read from. */
 interface AskOf {
@@ -178,6 +163,26 @@ function askedBy(kind: Inbox.AskKind, now: Held): number | null {
   return newest?.[3] ?? null;
 }
 
+/**
+ * The version at which `kind` was last asked of the owner, 0 where the slot doesn't say. Asked again, it's
+ * newer, and the ask moves up; whatever else is said there leaves it (GET /ready is newest asked first).
+ */
+function askedIn(kind: Inbox.AskKind, now: Held): number {
+  const facet = FACETS[kind];
+  const asking = Object.entries(now).filter(([k, h]) =>
+    kind === "mention"
+      ? (k === "mention" || k === ANSWER) && h[0] !== ""
+      : facet !== undefined
+        ? k === facet
+        : kind === "approval"
+          ? k.startsWith(APPROVAL) && h[0] !== ""
+          : kind === "build"
+            ? h[2] === "ci_activity"
+            : wakes(h[2]),
+  );
+  return Math.max(0, ...asking.map(([, h]) => h[1]));
+}
+
 /** The newest version among the facets: what Done puts away. */
 const newestOf = (now: Held): number =>
   Math.max(0, ...Object.values(now).map((h) => h[1]));
@@ -187,7 +192,7 @@ export {
   ANSWER,
   ASK_KINDS,
   askOf,
-  askTier,
+  askedIn,
   askedBy,
   asks,
   awaited,
