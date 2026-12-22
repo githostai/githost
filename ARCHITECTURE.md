@@ -123,7 +123,7 @@ The git engine (`crates/engine`) is Rust, built on [gitoxide](https://github.com
 - **While someone waits:** checking pushes, building packs, merging, and reading code (trees, diffs, blame, history, search, archives and rendered Markdown). Answers about a fixed commit never change, so most code reads are kept in KV and the next reader doesn't start the engine.
 - **In the background,** one job at a time for each repository:
   - **Repacking** merges small packs, so clones can keep streaming. A merge takes in at most 4 GiB.
-  - **Reclaiming** rewrites a pack to drop what nothing reaches any more, after a branch is deleted or force-pushed.
+  - **Reclaiming** rewrites a pack to drop what nothing reaches anymore, after a branch is deleted or force-pushed.
   - **Indexing** updates code search after the default branch moves.
 
 A background job never blocks reads or pushes. The repository's object starts it, carries on, and swaps the result in when the engine reports back. Packs that were replaced are deleted later, once no clone can still be reading them.
@@ -159,6 +159,8 @@ So **everything that crosses between our parts is read by the old version and th
 The way to change one is to change the readers first, so they take both the old shape and the new. The writers change in a later release, once nothing old can still be running. Each such format has a test that a message in its old shape is still read (`crates/githostd/tests/memory-v1/` is the agents' memory's).
 
 That includes every answer one of our parts reads from another, which is the case most easily missed, since a typed client makes it look like one program. **A typed client reads a field added since the last release as absent, never as an error.** Its parse at the boundary leaves the field out (or reads it as `undefined`), and whatever builds on it answers without it. Removing or renaming a field takes two releases: the first stops reading it, the next stops sending it. The test for such a client feeds it an answer in the previous release's shape. Without this, the minutes after every deploy are minutes in which a write that landed answers a 500, and a client that retries it writes twice. That happened to MCP's `whoami` and `status` on 2026-12-16.
+
+**Renaming a route takes two releases as well.** For those minutes an old object asks a new one, and a new one asks an old one, and each gets a 404 for a route the other never had. Code that reads a 404 as an answer then acts on it: on 2026-12-22 a renamed route had agents refused as unknown until their owner's object had moved. So the first release answers both names and goes on asking by the old one, and a later one asks by the new. Answering the old name as well isn't enough in one release, since a new object still asks an old one by the new name. `node tests/upgrade/routes.ts <the commit an instance runs>` lists the routes that are gone while the older code still asks for them, and those that are new, to read before an upload. The upgrade test can't show this by running, because there every object of a Worker changes at once.
 
 A Durable Object class leaves in two releases, for the same reason. While a Worker on the old release binds it, Cloudflare refuses an upload of its definer without it. So the first release keeps exporting it as a stub that refuses and ends what's left. Once no Worker binds it, the next release names it in the definer's `deletes` (`config/workers.ts`), and Cloudflare deletes it with everything it stored. The name goes once that release is live.
 

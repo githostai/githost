@@ -239,13 +239,18 @@ async function postLink(
     tokenId === null ? null : await tokenLine(access, admin, tokenId);
   const code = randomToken();
   const now = Date.now();
+  // As of when their seal was signed, up to a minute ago: one from before they signed out everywhere may
+  // arrive after it, and the link it makes must count as made before (credential-ops.ts linkStands).
+  const { caller } = access;
+  const madeAt =
+    caller.kind === "claims" ? Math.min(now, caller.opened.signedAt) : now;
   const link = await SignInOps.issueLink(
     access.signin,
     {
       hash: await sha256b64url(code),
       account_id: person.id,
       created_by: admin,
-      created_at: now,
+      created_at: madeAt,
       expires_at: now + body.hours * 3_600_000,
       made_with: SignInD1.lineText(madeWith),
     },

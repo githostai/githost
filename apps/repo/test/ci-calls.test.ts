@@ -487,7 +487,7 @@ describe("a call of a workflow in another of the owner's repositories", () => {
     // Asked again when it runs again, at the commit it has: the lender may have changed its mind.
     await end(w, "d / ship", "failure");
     w.lend = (_id, { uses }) => ({
-      files: uses.map((u) => ({ uses: u, why: "it doesn't lend any more" })),
+      files: uses.map((u) => ({ uses: u, why: "it doesn't lend anymore" })),
     });
     await rerun(w, { kind: "failed" });
     await drive(w);
@@ -495,7 +495,7 @@ describe("a call of a workflow in another of the owner's repositories", () => {
       THEIRS.replace("@v1", "@" + "e".repeat(40)),
     ]);
     expect((await runNow(w)).conclusion).toBe("failure");
-    expect(await whyOf(w, "d / ship")).toContain("doesn't lend any more");
+    expect(await whyOf(w, "d / ship")).toContain("doesn't lend anymore");
   });
 
   it("says the same of a repository that's gone as of one that isn't there", async () => {

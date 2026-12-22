@@ -1201,6 +1201,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };

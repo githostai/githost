@@ -316,7 +316,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         <section aria-labelledby="start-h" class="sheet hm-start">
           <h2 id="start-h">Start an agent</h2>
           <div class="hm-begin">
-            <p>{AGENT_IS} Say where it works and what to do, and what it says it's on shows here.</p>
+            <p>Give an agent something to make, fix or find out. It works in the repositories you choose, and opens a pull request when there's something for you to look at.</p>
             <Button href="/settings/agents?new=1" icon="cpu">New agent</Button>
           </div>
         </section>
@@ -350,7 +350,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   /* The answer first, at the size of one; what's gone wrong across the page under it; then the work
      on the left and what it costs and says on the right, one column where there isn't room. Sheets,
      rows, meta lines and section heads are the library's (styles/components/). */
-  .hm { max-width: 75rem; margin-inline: auto; display: flex; flex-direction: column; gap: var(--gap-section); }
+  .hm { display: flex; flex-direction: column; gap: var(--gap-section); }
   .hm-head { display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }

@@ -7,13 +7,14 @@
 // Notifications, without saying how many or how long any has been there.
 
 import { listReady, type ReadyShape } from "@githost/rest/ready";
+import { agentShown } from "../format.ts";
 import { localOf } from "../inbox/subject.ts";
 import type { Services } from "../services/request";
 
 /** The asks Home shows: the rest are on Notifications. */
 export const READY_SHOWN = 6;
 
-/** Each kind asked by name: what it says beside its title, and its one act. */
+/** Each kind asked by name: what it says beside its title when nobody is known to have asked, and its one act. */
 const ASKED = {
   review: { words: "asks for your review", act: "Review" },
   // Their own pull request, once reviewed: theirs until they answer the changes, or it's merged (githost#388).
@@ -30,6 +31,30 @@ const ASKED = {
   ask: { words: "for you", act: "Open" },
 } as const;
 type Asked = keyof typeof ASKED;
+
+/** The same, once it's known who asked (githost#388): a kind that isn't here keeps its words above. */
+const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
+  review: (who) => `${who} asks for your review`,
+  changes: (who) => `${who} asked for changes on your pull request`,
+  approved: (who) => `${who} approved your pull request`,
+  // Whoever set the run off, who may not know it waits for somebody: so nothing says they asked.
+  approval: (who) => `a run to approve, from ${who}`,
+  key: (who) => `${who} asks for a key`,
+  invitation: (who) => `${who} invited you`,
+  assigned: (who) => `${who} assigned it to you`,
+  mention: (who) => `${who} mentions you`,
+};
+
+/** What an ask says: with who asked, unless nobody is known to, or it was the reader's own act. */
+function wordsOf(
+  kind: Asked,
+  by: string | null,
+  viewer: string | null,
+): string {
+  if (by === null || by === viewer) return ASKED[kind].words;
+  const owner = by.includes("/") ? by.slice(0, by.indexOf("/")) : undefined;
+  return ASKED_BY[kind]?.(agentShown(by, owner)) ?? ASKED[kind].words;
+}
 const isAsked = (kind: string): kind is Asked => Object.hasOwn(ASKED, kind);
 
 /** One thing asked of the person, as Home says it. */
@@ -55,7 +80,10 @@ export interface Ready {
 }
 
 /** What's ready for the viewer: the Inbox, then the repositories its asks are in and who wrote to them (3), none for a stranger. */
-export async function readReady(s: Services): Promise<Ready> {
+export async function readReady(
+  s: Services,
+  viewer: string | null,
+): Promise<Ready> {
   if (s.viewerId === null) return { lines: [], more: false, partial: false };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
@@ -66,6 +94,7 @@ export async function readReady(s: Services): Promise<Ready> {
         limit: READY_SHOWN,
         kinds: Object.keys(ASKED),
       }),
+      viewer,
     );
   });
 }
@@ -84,8 +113,8 @@ export function transcriptsWords(title: string): string {
   return `Agents' transcripts stay on ${name} until you choose whether they come to githost.`;
 }
 
-/** The answer's groups as Home's lines, in its order. */
-export function readyOf(answer: ReadyShape): Ready {
+/** The answer's groups as Home's lines, in its order; `viewer` is the reader's login. */
+export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const lines = answer.groups.flatMap((g) => {
     const { kind } = g;
     if (!isAsked(kind)) return [];
@@ -93,10 +122,16 @@ export function readyOf(answer: ReadyShape): Ready {
       const page = localOf(a.subject.html_url);
       return {
         kind,
-        ...ASKED[kind],
-        ...(kind === "transcripts"
-          ? { words: transcriptsWords(a.subject.title) }
-          : {}),
+        act: ASKED[kind].act,
+        words:
+          kind === "transcripts"
+            ? transcriptsWords(a.subject.title)
+            : // A mention shown in its author's words already says whose they are.
+              wordsOf(
+                kind,
+                kind === "mention" && a.mention !== null ? null : a.by,
+                viewer,
+              ),
         title: a.subject.title,
         quote: a.mention,
         repo: g.repository?.full_name ?? null,

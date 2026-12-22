@@ -27,7 +27,14 @@ import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { fixtureCode } from "../fake-github.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, rawToken, seedSignIn, send } from "./replay.ts";
+import {
+  makeWorld,
+  principalSeal,
+  rawToken,
+  seedSignIn,
+  send,
+  stubOf,
+} from "./replay.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
 const CLAIM_CODE = "fixture-claim-code-0123456789-abcdef";
@@ -781,6 +788,136 @@ describe("a one-time sign-in link", () => {
       .bind(String(someone.id))
       .first<{ made_with: string }>();
     expect(JSON.parse(made?.made_with ?? "null")).toEqual(ADMINS);
+  });
+
+  /** A link made on the administrator's token t-personal, as postLink keeps it (made-with.test.ts). */
+  const linkOnToken = async (): Promise<string> => {
+    await rawToken("admin", "personal", "admin");
+    const link = await issueLink();
+    await env.signin
+      .prepare("UPDATE links SET made_with = ? RETURNING hash")
+      .bind(JSON.stringify(ADMINS))
+      .run();
+    return link;
+  };
+  const atAdmin = async (method: string, path: string): Promise<void> => {
+    const response = await stubOf("admin").fetch("https://auth" + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("admin", "session")),
+      },
+    });
+    await response.body?.cancel();
+    expect(response.ok).toBe(true);
+  };
+  const DEAD = { status: 303, location: "/join/link?error=link" };
+
+  it("ends with the token it was made on, for somebody already on their way too", async () => {
+    const link = await linkOnToken();
+    const jar = new Jar();
+    expect((await browse(jar, "GET", link)).location).toBe(
+      "/join/link?for=mona",
+    );
+    await atAdmin("DELETE", "/tokens/t-personal");
+    const someone = newcomer();
+    const code = fixtureCode(someone.id, someone.login, someone.email);
+    expect(await signIn(jar, code, { intent: "account" })).toEqual(DEAD);
+    expect(await ownerOf(someone.id)).toBeUndefined();
+    expect(await sessionWorks(jar)).toBe(false);
+    expect(await browse(new Jar(), "GET", link)).toEqual(DEAD);
+  });
+
+  it("outlives a token that only ran out", async () => {
+    const link = await linkOnToken();
+    await runInDurableObject(stubOf("admin"), (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET expiresAt = 1 WHERE tokenId = 't-personal'",
+        );
+      });
+    });
+    expect((await browse(new Jar(), "GET", link)).location).toBe(
+      "/join/link?for=mona",
+    );
+  });
+
+  it("ends once the administrator who made it signs out everywhere, and one made after works", async () => {
+    const link = await issueLink();
+    await atAdmin("DELETE", "/credentials");
+    expect(await browse(new Jar(), "GET", link)).toEqual(DEAD);
+    expect((await browse(new Jar(), "GET", await issueLink())).location).toBe(
+      "/join/link?for=mona",
+    );
+  });
+
+  it("ends when what made its token was revoked, or that token's row is gone", async () => {
+    const link = await linkOnToken();
+    const line = async (tokens: readonly string[]): Promise<void> => {
+      await env.signin
+        .prepare("UPDATE links SET made_with = ? RETURNING hash")
+        .bind(JSON.stringify({ ...ADMINS, tokens }))
+        .run();
+    };
+    await line(["t-personal", "t-long-gone"]);
+    expect(await browse(new Jar(), "GET", link)).toEqual(DEAD);
+    await rawToken("admin", "fine-grained", "admin");
+    await line(["t-personal", "t-fine-grained"]);
+    expect((await browse(new Jar(), "GET", link)).location).toBe(
+      "/join/link?for=mona",
+    );
+    await atAdmin("DELETE", "/tokens/t-fine-grained");
+    expect(await browse(new Jar(), "GET", link)).toEqual(DEAD);
+  });
+
+  it("counts as made when its administrator's seal was signed, before a sign-out it arrived after", async () => {
+    const before = Date.now();
+    const link = await issueLink();
+    const row = await env.signin
+      .prepare("SELECT created_at FROM links")
+      .first<{ created_at: number }>();
+    expect(row?.created_at).toBeLessThanOrEqual(Date.now());
+    expect(row?.created_at).toBeGreaterThan(before - 120_000);
+    // They signed out after the seal was signed, and before the link was written.
+    await runInDurableObject(stubOf("admin"), (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO CodespaceSignedOut (k, at) VALUES (1, ?)",
+        row?.created_at ?? 0,
+      );
+    });
+    expect(await browse(new Jar(), "GET", link)).toEqual(DEAD);
+  });
+
+  it("ends once whoever made it is no longer an administrator", async () => {
+    const link = await issueLink();
+    await runInDurableObject(stubOf("admin"), (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec("UPDATE Account SET siteAdmin = 0");
+      });
+    });
+    expect(await browse(new Jar(), "GET", link)).toEqual(DEAD);
+  });
+
+  it("is left as it was, to open again, when its maker's Account can't be asked", async () => {
+    const link = await linkOnToken();
+    const rename = async (from: string, to: string): Promise<void> => {
+      await runInDurableObject(stubOf("admin"), (_instance, state) => {
+        state.storage.sql.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+      });
+    };
+    const jar = new Jar();
+    await browse(jar, "GET", link);
+    await rename("CodespaceSignedOut", "Away");
+    const later = { status: 303, location: "/join/link?error=later" };
+    expect(await browse(jar, "GET", link)).toEqual(later);
+    const someone = newcomer();
+    const code = fixtureCode(someone.id, someone.login, someone.email);
+    expect(await signIn(jar, code, { intent: "account" })).toEqual(later);
+    expect(await ownerOf(someone.id)).toBeUndefined();
+    expect(jar.cookies.has("githost_link")).toBe(true);
+    await rename("Away", "CodespaceSignedOut");
+    const again = fixtureCode(someone.id, someone.login, someone.email);
+    await signIn(jar, again, { intent: "account" });
+    expect(await ownerOf(someone.id)).toBe(ACCOUNTS.person);
   });
 
   it("leaves the link usable when the identity is someone else's", async () => {

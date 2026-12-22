@@ -8210,7 +8210,7 @@ async function goOnAfterStop(
         ]);
   if (by === null || by === undefined)
     return {
-      refused: (login ?? "whoever started it") + " may not start it any more",
+      refused: (login ?? "whoever started it") + " may not start it anymore",
     };
   try {
     const limit =

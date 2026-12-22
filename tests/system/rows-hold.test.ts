@@ -19,6 +19,7 @@ import {
   planProblems,
   suiteFindings,
   leastEach,
+  leastWoken,
   wholeRows,
   wholeShares,
   wokeIn,
@@ -567,6 +568,18 @@ void describe("an action held whole", () => {
       cost({ read: 71, woke: [[], wokeIn([woken])] }),
     ]);
     ok(line.includes(`run 2: ${woken.class} acme/1`), line);
+  });
+
+  void it("holds an action to the runs that woke the fewest objects", () => {
+    deepStrictEqual(
+      leastWoken(["woke two", "warm", "warm too"], [["a", "b"], [], []]),
+      ["warm", "warm too"],
+    );
+    // One it wakes every time is what it costs.
+    deepStrictEqual(leastWoken(["one", "two"], [["new 1"], ["new 2"]]), [
+      "one",
+      "two",
+    ]);
   });
 
   void it("holds each use at its least over the runs, and leaves out one some run didn't have", () => {

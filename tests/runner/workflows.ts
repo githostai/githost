@@ -699,7 +699,7 @@ async function walk(): Promise<void> {
     repo: theirs,
   });
   check(
-    "someone with no role at the repository any more can take it off",
+    "someone with no role at the repository anymore can take it off",
     back.includes("no longer run on this computer"),
     back,
   );
