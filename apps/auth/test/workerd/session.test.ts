@@ -1659,7 +1659,7 @@ describe("starting", () => {
       AGENT,
       await seal("person"),
       "GET",
-      "/sessions",
+      "/session/list",
       null,
     );
     return Reflect.get(Object(body), "lost");
