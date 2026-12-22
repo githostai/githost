@@ -33,6 +33,7 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         limits: Limits::default(),
         until: Instant::now() + Duration::from_secs(60),
         bundle: true,
+        agents_own: false,
         taken: Box::leak(Box::default()),
     }
 }
@@ -156,6 +157,11 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
     git(&repo, &["commit", "-qam", "committed"]);
     let tip = git(&repo, &["rev-parse", "HEAD"]);
     std::fs::write(repo.join("notes.md"), "not committed\n").unwrap();
+    std::fs::write(repo.join(".git/info/exclude"), "secrets/\nbuild/\n").unwrap();
+    for ignored in ["secrets", "build"] {
+        std::fs::create_dir(repo.join(ignored)).unwrap();
+        std::fs::write(repo.join(ignored).join("a"), "a").unwrap();
+    }
     fake.refuse_pushes("r413");
 
     let branch = "ended/alice/20261216T232453Z";
@@ -202,7 +208,20 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(names, vec!["20261216T232453Z-work.bundle"]);
+    assert_eq!(
+        names,
+        vec!["20261216T232453Z-work.bundle", "20261216T232453Z-work.json"]
+    );
+    let beside: ended::Beside =
+        serde_json::from_slice(&std::fs::read(ended::beside(&file)).unwrap()).unwrap();
+    assert_eq!(
+        beside,
+        ended::Beside {
+            changed: vec!["README.md".into(), "notes.md".into()],
+            ignored: vec!["secrets/".into()],
+        },
+        "what a build makes again isn't named"
+    );
     // Just the unpushed work: it needs what githost has, and a clone of githost's takes it back.
     let f = file.to_str().unwrap();
     let heads = git(&repo, &["bundle", "list-heads", f]);

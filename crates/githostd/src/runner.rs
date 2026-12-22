@@ -12,7 +12,7 @@ use crate::said::{Kept, Rules, Said, Under};
 use crate::socket::Reach;
 use crate::util::Real;
 use crate::util::{now, record, stamp};
-use crate::{disk, ended, left_here, sweep};
+use crate::{disk, ended, kept_zip, left_here, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -310,6 +310,10 @@ pub struct EndedFolder {
     /// the next try leaves them as they are.
     #[serde(default)]
     pub saved: Vec<Value>,
+    /// What its session's end couldn't save, as answered: a retire that comes later makes downloads of it
+    /// (`Runner::leave_downloads`).
+    #[serde(default)]
+    pub left: Vec<Value>,
     /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
     #[serde(default)]
     pub retired: bool,
@@ -1038,6 +1042,8 @@ pub struct Runner {
     person: PathBuf,
     /// In a container: the agent's memory, kept outside it. One save at a time.
     memory: Option<Mutex<Memory>>,
+    /// What this machine's calls to its gateway carry.
+    runner_token: String,
     /// In a codespace, its agents' conversations as they're kept outside its disk (`conversations`).
     conversations: Option<Mutex<Memory>>,
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
@@ -2304,6 +2310,7 @@ impl Runner {
             resume_repeats_flags: cfg.resume_repeats_flags,
         };
         let api = Client::new(cfg.runner_host(), runner_token);
+        let runner_token = runner_token.to_string();
         let exe = crate::claude_code::this_program();
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let disk = crate::disk_save::DiskSave::new(
@@ -2387,6 +2394,7 @@ impl Runner {
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
             memory: memory.map(Mutex::new),
+            runner_token,
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
@@ -5719,6 +5727,7 @@ impl Runner {
                             model: None,
                             effort: None,
                             saved: Vec::new(),
+                            left: Vec::new(),
                             retired: false,
                         }),
                     );
@@ -6949,6 +6958,63 @@ impl Runner {
         Ok(v)
     }
 
+    /// On a retired agent's own machine, what wasn't saved to githost made into downloads for its person
+    /// (kept_zip.rs), and said in the answer: `left`, each one sent, and `left_failed`, why there isn't one of
+    /// everything. The agent's saved folder stays then, until githost is told to drop it. False: nothing is left.
+    fn leave_downloads(&self, v: &mut Value, login: &str, f: &EndedFolder) -> bool {
+        let Some(c) = self.cfg.agents_machine() else {
+            return false;
+        };
+        let kept: Vec<Value> = v["kept"].as_array().cloned().unwrap_or(f.left.clone());
+        let unsaved: Vec<&Value> = kept
+            .iter()
+            .filter(|k| !matches!(k["result"].as_str(), Some("kept" | "nothing")))
+            .collect();
+        let why = |k: &Value| {
+            // Why comes first in them (`ended::keep`).
+            k["notes"][0]
+                .as_str()
+                .unwrap_or("it couldn't be saved")
+                .to_string()
+        };
+        let whys: Vec<String> = unsaved.iter().map(|k| why(k)).collect();
+        let refused: Vec<kept_zip::Refused> = unsaved
+            .iter()
+            .zip(&whys)
+            .filter_map(|(k, why)| {
+                Some(kept_zip::Refused {
+                    repo: k["repo"].as_str()?,
+                    url: k["url"].as_str(),
+                    why,
+                    bundle: k["bundle"].as_str()?,
+                    ref_name: k["ref"].as_str()?,
+                })
+            })
+            .collect();
+        let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
+        let (left, unsent) = kept_zip::send(login, &f.workdir, &refused, &out);
+        let mut failed: Vec<String> = unsaved
+            .iter()
+            .zip(&whys)
+            .filter(|(k, _)| k["bundle"].is_null())
+            .map(|(k, why)| format!("{}: {why}", k["repo"].as_str().unwrap_or(".")))
+            .collect();
+        failed.extend(unsent);
+        if left.is_empty() && failed.is_empty() && f.kept {
+            return false;
+        }
+        if failed.is_empty() && left.is_empty() {
+            failed.push("what its last session couldn't save isn't known".into());
+        }
+        v["ok"] = json!(false);
+        v["error"] = json!(format!("{login}'s work wasn't all saved to githost"));
+        v["left"] = json!(left);
+        if !failed.is_empty() {
+            v["left_failed"] = json!(failed.join("; "));
+        }
+        true
+    }
+
     // By login, not session: a retired agent's name is never given again (auth's retiredNameHeld).
     fn retire(&self, job: &Job) -> Res<serde_json::Value> {
         let login = &job.agent.login;
@@ -7004,6 +7070,9 @@ impl Runner {
             v["work"] = json!(work);
         } else if f.kept {
             v["work"] = json!("saved");
+        }
+        if self.leave_downloads(&mut v, login, &f) {
+            return Ok(v);
         }
         if !f.kept {
             v["ok"] = json!(false);
@@ -7227,6 +7296,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle: false,
+            agents_own: false,
             taken: &taken,
         };
         // The codespace's own repository, as githost says now, else as it said when the codespace opened.
@@ -7309,6 +7379,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle,
+            agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
         };
         let found = ended::search(workdir, &[], ended::Reach::FAR);
@@ -7502,6 +7573,11 @@ impl Runner {
                     saved: kept
                         .iter()
                         .filter(|k| k.result == "kept")
+                        .map(|k| json!(k))
+                        .collect(),
+                    left: kept
+                        .iter()
+                        .filter(|k| !matches!(k.result, "kept" | "nothing"))
                         .map(|k| json!(k))
                         .collect(),
                     retired: false,

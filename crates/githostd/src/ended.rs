@@ -81,6 +81,9 @@ pub struct Ctx<'a> {
     /// Whether a refused push is kept as a bundle in the folder. Not for a codespace's keep, whose
     /// disk githost keeps instead.
     pub bundle: bool,
+    /// Whether this disk is the agent's own machine, which goes with it: then a clone with no remote on githost, or
+    /// that has fetched nothing, is read as well, and its work bundled. Elsewhere its person has the folder.
+    pub agents_own: bool,
     /// The branches already pushed to in each repository, one for all of it: a second clone of the
     /// same repository gets a branch of its own, named for its folder, and doesn't replace the first.
     pub taken: &'a std::sync::Mutex<HashSet<String>>,
@@ -158,6 +161,62 @@ impl Kept {
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
 pub const KEPT_DIR: &str = ".githost-kept";
 
+/// What a refused push left out of githost, written beside its bundle: a retired agent's person downloads the files
+/// themselves too (kept_zip.rs), perhaps from a container that came up long after the session ended.
+#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Beside {
+    /// The files, by where they are in the clone, whose contents githost doesn't have.
+    pub changed: Vec<String>,
+    /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
+    /// in `/`. The first [`IGNORED_NAMED`].
+    pub ignored: Vec<String>,
+}
+
+/// Ignored files and folders a [`Beside`] names.
+const IGNORED_NAMED: usize = 40;
+
+/// Ignored names that a build, an install or a program's run makes again: not said to be left out.
+const MADE_AGAIN: &[&str] = &[
+    ".DS_Store",
+    ".astro",
+    ".cache",
+    ".gradle",
+    ".mypy_cache",
+    ".next",
+    ".nuxt",
+    ".parcel-cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".svelte-kit",
+    ".tox",
+    ".turbo",
+    ".venv",
+    ".wrangler",
+    "__pycache__",
+    "bower_components",
+    "build",
+    "coverage",
+    "dist",
+    "node_modules",
+    "out",
+    "target",
+    "tmp",
+    "vendor",
+    "venv",
+];
+
+fn made_again(name: &str) -> bool {
+    MADE_AGAIN.contains(&name)
+        || [".log", ".o", ".pyc", ".tsbuildinfo"]
+            .iter()
+            .any(|end| name.ends_with(end))
+}
+
+/// Where a bundle's [`Beside`] is.
+pub fn beside(bundle: &Path) -> PathBuf {
+    bundle.with_extension("json")
+}
+
 /// Room a bundle leaves free on the disk, so writing it never fills the disk the session's
 /// memory is saved from.
 const BUNDLE_HEADROOM: u64 = 256 << 20;
@@ -174,6 +233,7 @@ fn write_bundle(
     target: ObjectId,
     refname: &str,
     pack: &[u8],
+    left: &Beside,
 ) -> Res<(String, u64)> {
     let mut head = String::from("# v2 git bundle\n");
     for p in prereqs {
@@ -195,6 +255,8 @@ fn write_bundle(
     let part = dir.join(format!("{name}.bundle.part"));
     let wrote = (|| {
         use std::io::Write;
+        // First, so a bundle that's there has it.
+        std::fs::write(beside(&file), serde_json::to_vec(left)?)?;
         let mut f = std::fs::File::create(&part)?;
         f.write_all(head.as_bytes())?;
         f.write_all(pack)?;
@@ -368,15 +430,24 @@ pub struct Loose {
 /// Files `Loose` names.
 const NAMED: usize = 3;
 
-/// [`Loose`] in `workdir`, nearest first. A folder that can't be read may
-/// hold some, so it isn't `whole`. What's never the agent's work isn't counted: githost-runner's own
-/// folder, and the Finder's `.DS_Store`.
+/// [`Loose`] in `workdir`, nearest first.
 pub fn loose(workdir: &Path) -> Loose {
+    let mut out = Loose::default();
+    out.whole = each_loose(workdir, |at| {
+        out.files += 1;
+        if out.named.len() < NAMED {
+            out.named.push(at.display().to_string());
+        }
+    });
+    out
+}
+
+/// Each file in `workdir` that's in none of its repositories, by where it is there, nearest first; and whether every
+/// folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed over:
+/// githost-runner's own folder, and the Finder's `.DS_Store`.
+pub fn each_loose(workdir: &Path, mut found: impl FnMut(&Path)) -> bool {
     let until = Instant::now() + Reach::FAR.time;
-    let mut out = Loose {
-        whole: true,
-        ..Loose::default()
-    };
+    let mut whole = true;
     let mut opened = 0;
     let mut next = VecDeque::from([workdir.to_path_buf()]);
     while let Some(d) = next.pop_front() {
@@ -384,19 +455,18 @@ pub fn loose(workdir: &Path) -> Loose {
             continue;
         }
         if opened == Reach::FAR.folders || Instant::now() > until {
-            out.whole = false;
-            break;
+            return false;
         }
         opened += 1;
         let Ok(rd) = std::fs::read_dir(&d) else {
-            out.whole = false;
+            whole = false;
             continue;
         };
         let mut entries = Vec::new();
         for x in rd {
             match x {
                 Ok(x) => entries.push(x),
-                Err(_) => out.whole = false,
+                Err(_) => whole = false,
             }
         }
         entries.sort_by_key(std::fs::DirEntry::file_name);
@@ -405,19 +475,15 @@ pub fn loose(workdir: &Path) -> Loose {
             if name == ".DS_Store" || (d == workdir && name == RUNNERS_OWN) {
                 continue;
             }
+            let at = x.path();
             if x.file_type().is_ok_and(|t| t.is_dir()) {
-                next.push_back(x.path());
+                next.push_back(at);
                 continue;
             }
-            out.files += 1;
-            if out.named.len() < NAMED {
-                let at = x.path();
-                let at = at.strip_prefix(workdir).unwrap_or(&at);
-                out.named.push(at.display().to_string());
-            }
+            found(at.strip_prefix(workdir).unwrap_or(&at));
         }
     }
-    out
+    whole
 }
 
 impl Loose {
@@ -643,10 +709,14 @@ fn keep_inner(
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated())
         .map_err(|x| format!("not readable as a git repository: {x}"))?;
     // A codespace's keep reads a clone githost can't take as well, from what it last fetched: one
-    // with nothing unpushed is `nothing`, and one with work is `failed`, since that work is only here.
+    // with nothing unpushed is `nothing`, and one with work is `failed`, since that work is only here. So does an
+    // end on the agent's own machine, which bundles that work.
     let keeping = !ctx.bundle;
     let found = githost_url(&repo, ctx.host);
-    let Some(url) = found.clone().or_else(|| keeping.then(String::new)) else {
+    let Some(url) = found
+        .clone()
+        .or_else(|| (keeping || ctx.agents_own).then(String::new))
+    else {
         k.elsewhere = true;
         return Err(format!("no remote on {}; left on disk", ctx.host));
     };
@@ -680,7 +750,7 @@ fn keep_inner(
             let why = format!("githost won't take a push to {url} from here ({why})");
             k.elsewhere = keeping;
             let fetched = fetched(&repo);
-            if fetched.is_empty() && !keeping {
+            if fetched.is_empty() && !keeping && !ctx.agents_own {
                 k.result = "skipped";
                 return Err(format!(
                     "{why}: its work there is left on disk, for a person to save"
@@ -805,7 +875,7 @@ fn keep_inner(
         .strip_prefix(repo_dir)
         .ok()
         .map(|p| p.to_string_lossy().into_owned());
-    let snap = snapshot(
+    let mut snap = snapshot(
         &repo,
         repo_dir,
         runners.as_deref(),
@@ -814,6 +884,15 @@ fn keep_inner(
     )?;
     let mut snap_objs = Vec::new();
     let snap_tree = build_tree(&snap, "", &mut snap_objs)?;
+    let left = Beside {
+        changed: snap
+            .files
+            .iter()
+            .filter(|(_, (mode, id))| mode & 0o170000 == 0o100000 && !known.contains(id))
+            .map(|(path, _)| path.clone())
+            .collect(),
+        ignored: std::mem::take(&mut snap.ignored),
+    };
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let dirty = Some(snap_tree) != head_tree;
 
@@ -944,7 +1023,7 @@ fn keep_inner(
         k.ref_name = Some(branch);
         k.sha = Some(target.to_string());
         return Err(
-            match write_bundle(workdir, &name, &prereqs, target, &refname, &p) {
+            match write_bundle(workdir, &name, &prereqs, target, &refname, &p, &left) {
                 Ok((path, bytes)) => {
                     // The bundle is in the agent's folder, beside the clone: the command is said from the clone,
                     // where whoever reads it runs it.
@@ -1334,6 +1413,8 @@ fn add_tree(
 struct Snap {
     files: BTreeMap<String, (u32, ObjectId)>,
     data: BTreeMap<ObjectId, Vec<u8>>,
+    /// As in [`Beside`].
+    ignored: Vec<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -1352,6 +1433,7 @@ fn snapshot(
     let mut snap = Snap {
         files: BTreeMap::new(),
         data: BTreeMap::new(),
+        ignored: Vec::new(),
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -1373,6 +1455,7 @@ fn snapshot(
     let mut skipped_big = 0usize;
     let mut skipped_cap = 0usize;
     let mut nested = Vec::new();
+    let mut ignored: Vec<String> = Vec::new();
 
     let mut read_file = |rel: &str, snap: &mut Snap, total: &mut u64| -> Res<()> {
         let path = root.join(rel);
@@ -1477,6 +1560,9 @@ fn snapshot(
                     .map(|p| p.is_excluded())
                     .unwrap_or(false);
                 if excluded {
+                    if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                        ignored.push(format!("{rel}/"));
+                    }
                     continue;
                 }
                 if std::fs::symlink_metadata(ent.path().join(".git")).is_ok() {
@@ -1491,10 +1577,14 @@ fn snapshot(
                     .unwrap_or(false);
                 if !excluded {
                     read_file(&rel, &mut snap, &mut total)?;
+                } else if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                    ignored.push(rel);
                 }
             }
         }
     }
+    ignored.sort();
+    snap.ignored = ignored;
     if skipped_big > 0 {
         notes.push(format!(
             "{skipped_big} {LEFT_OUT}, over {} MiB each",
