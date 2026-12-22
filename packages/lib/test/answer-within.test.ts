@@ -36,8 +36,8 @@ const waits = async (p: Promise<unknown>, ms: number): Promise<boolean> =>
     new Promise<boolean>((r) => setTimeout(() => r(true), ms)),
   ]);
 
-describe("answeringWithin", () => {
-  it("gives up on a read, and doesn't ask that object again for the same request", async () => {
+void describe("answeringWithin", () => {
+  void it("gives up on a read, and doesn't ask that object again for the same request", async () => {
     const { env, asked } = world();
     const silent = env.RepoDomain.getByName("silent");
     await assert.rejects(silent.fetch("/a"), /no answer within 20 ms/);
@@ -51,7 +51,7 @@ describe("answeringWithin", () => {
     assert.equal(env.KEY, "k");
   });
 
-  it("waits for a write, a channel and an object with its own ways to wait", async () => {
+  void it("waits for a write, a channel and an object with its own ways to wait", async () => {
     const { env } = world();
     const silent = env.RepoDomain.getByName("silent");
     const channel = { headers: { Upgrade: "websocket" } };
