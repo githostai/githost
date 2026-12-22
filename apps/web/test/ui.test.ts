@@ -8409,7 +8409,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(merged, /give-up/);
     // Closed: who closed it, reopening it, and going on from there.
     const closed = await read(7);
-    assert.match(closed, /It hasn't started\.<[^]*closed by hubot/);
+    assert.match(closed, /It hasn(?:'|&#39;)t started\.<[^]*closed by hubot/);
     assert.doesNotMatch(closed, /has its files/);
     assert.match(closed, /reopen <a[^>]*href="\/ada\/field-guide\/pull\/3"/);
     assert.match(closed, /value="start"/);

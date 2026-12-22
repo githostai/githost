@@ -4,7 +4,7 @@
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 7 (the proposal; the issue, the session and the budget together; the
 // comments' HTML 3), or 4 while the start waits for its pull request (the proposal; that pull request and what stands before
-// its merge; the press that has it go on at once); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
+// its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import * as ProposalClient from "@githost/auth/proposal-client";
 import * as BudgetClient from "@githost/auth/budget-client";
@@ -49,8 +49,8 @@ export type LeadIs =
 /** The pull request with the start's files, as its person reads it: what somebody has to do for the start to go on. */
 export interface FilesPull {
   readonly number: number;
-  /** Merged already: the start goes on in a moment. */
-  readonly merged: boolean;
+  /** Merged or closed already: the start goes on, or stops, in a moment. */
+  readonly state: "open" | "merged" | "closed";
   /** What stands between it and a merge by them, in the merge box's own words. */
   readonly needs: readonly { readonly what: string; readonly how: string }[];
   readonly canMerge: boolean;
@@ -95,7 +95,7 @@ function heardBy(
   return { toLead: m !== undefined, heardAt: m?.heard?.at ?? null };
 }
 
-/** The pull request a start waits for (2 calls), and, once it's merged, the start asked to go on at once (1). */
+/** The pull request a start waits for (2 calls), and, once it's merged or closed, the start asked to look at once (1). */
 async function filesPull(
   s: Services,
   me: { readonly id: number },
@@ -112,23 +112,28 @@ async function filesPull(
     ).catch(unreadable),
   ]);
   if (pull === null) return null;
-  const merged = pull.merged !== null;
-  // It goes on by itself in a while either way: where this can't ask for it sooner, that's all that's lost.
-  if (merged) await goOn(s, me, proposal);
+  const state =
+    pull.merged !== null
+      ? "merged"
+      : pull.issue.state === "closed"
+        ? "closed"
+        : "open";
+  // The start looks for itself in a while either way: where this can't have it look sooner, that's all that's lost.
+  if (state !== "open") await goOn(s, me, proposal);
   const sentence = (words: string): string =>
     `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
   return {
     number,
-    merged,
+    state,
     needs:
-      merged || box === null
+      state !== "open" || box === null
         ? []
         : box.gate.blockers.map((b) => ({
             what: sentence(b.reason).slice(0, -1),
             how: sentence(b.hint),
           })),
-    canMerge: !merged && box?.canMerge === true,
-    auto: !merged && box !== null && box.autoMerge !== null,
+    canMerge: state === "open" && box?.canMerge === true,
+    auto: state === "open" && box !== null && box.autoMerge !== null,
   };
 }
 

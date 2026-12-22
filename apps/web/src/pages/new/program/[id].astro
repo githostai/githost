@@ -102,10 +102,15 @@ const progress =
 
     <div class="fm-cols">
     <div class="fm-main">
-    <div data-live-part="lead" class="fm-parts" aria-live="polite" data-standing={now === null ? `${stopped?.at ?? ""} ${Object.keys(proposal.made).join(" ")} ${pull?.merged === true ? "merged" : pull?.needs.map((n) => n.what).join() ?? ""}` : `${now.is} ${now.remarks.length}`}>
+    <div data-live-part="lead" class="fm-parts" aria-live="polite" data-standing={now === null ? `${stopped?.at ?? ""} ${Object.keys(proposal.made).join(" ")} ${pull?.state ?? ""} ${pull?.needs.map((n) => n.what).join() ?? ""}` : `${now.is} ${now.remarks.length}`}>
       {now === null && waiting && files !== null ? (
         <section class="set-sheet"><div class="set-body">
-          {pull?.merged === true ? (
+          {pull?.state === "closed" ? (
+            <>
+              <h2><a href={files.path}>{files.name}</a> is closed</h2>
+              <p>It wasn't merged, so nothing starts.</p>
+            </>
+          ) : pull?.state === "merged" ? (
             <>
               <h2><a href={files.path}>{files.name}</a> is merged</h2>
               <p>Your lead is next.</p>
@@ -180,7 +185,7 @@ const progress =
       )}
     </div>
 
-    {now === null && files !== null && pull?.merged !== true && (giving ? (
+    {now === null && files !== null && pull?.state !== "merged" && (giving ? (
       <Confirm id="give-up" level={2} title="Give up this program?" action={here} value="give-up" confirm="Give it up" cancel={here}>
         Nothing starts, whatever happens to {files.name}. What you asked for goes from here, and {files.name} stays as it is, with your words in it.
       </Confirm>
@@ -208,7 +213,7 @@ const progress =
     {now === null ? (
       <div class="fm-end">
         {stopped === null
-          ? <p><strong>You can close this.</strong> {waiting && pull?.merged !== true ? "It starts by itself once that's merged" : "It goes on by itself"}, and it's here when you come back.</p>
+          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? "It starts by itself once that's merged" : "It goes on by itself"}, and it's here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
         <p class="hint">{stopped?.at === "lead" ? "Your lead" : `Your lead ${proposal.made.agentId === undefined ? "will be" : "is"} ${plan.repository.owner}/${lead}. It`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
