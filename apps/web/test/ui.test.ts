@@ -5213,6 +5213,47 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Ask ada\/builder-1 to rebase/);
   });
 
+  void test("a pull request from a fork offers its author maintainers' edits, and shows everyone when they're on", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const side = async (n: number) => {
+      const page = await fetch(`${base}/acceptance/atlas/pull/${n}`, {
+        headers: { cookie },
+      });
+      assert.equal(page.status, 200);
+      return (
+        /id="side-maintainers"[\s\S]*?<\/section>/.exec(
+          await page.text(),
+        )?.[0] ?? ""
+      );
+    };
+    const off = await side(77);
+    assert.match(off, /name="allow" value="1"/);
+    assert.match(off, /Allow anyone who can write to atlas</);
+    // Another's: she writes here, so she may turn it off, and never on.
+    const on = await side(78);
+    assert.match(on, /can push to[\s\S]*fix-typo/);
+    assert.match(on, /name="allow" value="0"/);
+    assert.match(on, /Stop allowing it/);
+    // One from this repository's own branch has nothing to allow.
+    assert.equal(await side(3), "");
+    const allowed = await fetch(`${base}/acceptance/atlas/pull/77`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "maintainers", allow: "1" }),
+      headers: {
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+      },
+      redirect: "manual",
+    });
+    const to = allowed.headers.get("location") ?? "";
+    assert.match(
+      decodeURIComponent(to).replace(/\+/g, " "),
+      /done=Maintainers can push to this branch\./,
+    );
+    assert.match(to, /#side-maintainers$/);
+  });
+
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
     const get = (b: string) =>
       fetch(`${base}/acceptance/atlas/queue/${b}`, {

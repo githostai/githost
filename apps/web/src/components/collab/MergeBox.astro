@@ -203,10 +203,10 @@ const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait"
 const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
-// repository, to whoever may push it; one in a fork, to the author, whose branch it is (the fork
-// decides). One from refs/for has no branch. A conflict has its own row, and an update would only be
+// repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
+// they let push there (`canUpdate`; the fork decides). One from refs/for has no branch. A conflict has its own row, and an update would only be
 // refused for it.
-const updates = (pull.head.fork === true ? isAuthor && pull.head.gone !== true : canUpdate) && branch !== undefined && clean;
+const updates = (pull.head.fork === true ? pushes && pull.head.gone !== true : canUpdate) && branch !== undefined && clean;
 const title = `Merge pull request #${pull.number}${branch !== undefined ? ` from ${branch}` : ""}`;
 // A merge queue base (docs/api/pulls.md "Merge queue"): merging is "Merge when ready", and once queued
 // the box says where it stands in line and how its merge group's checks are doing.
