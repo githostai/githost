@@ -726,6 +726,7 @@ try {
   };
   await watched(partway, () => turned("closed"), [
     "without being merged",
+    "To start it after all, reopen",
     "Nothing more happens until you go on",
     "Give up this program",
   ]);
