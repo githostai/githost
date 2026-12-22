@@ -22,13 +22,13 @@ export type KeyProblems = Partial<Record<KeyField, string>>;
 /** In the order the forms have them, so the first with a problem is the one to focus. */
 const ORDER: readonly KeyField[] = [
   "name",
-  "about",
   "key",
   "hosts",
   "header",
   "requests",
   "agent",
   "until",
+  "about",
   "form",
 ];
 export const firstProblem = (problems: KeyProblems): KeyField | undefined =>
@@ -266,6 +266,59 @@ export function nameProblem(name: string): string | undefined {
   return refused === null
     ? undefined
     : `${refused.charAt(0).toUpperCase()}${refused.slice(1)}.`;
+}
+
+/**
+ * A refusal about a person's or an organization's key: `refusal`, but for what's said of a repository there. A save
+ * names each agent that can't have the key (`errors`); `login` is what an agent's id is called.
+ */
+export function accountRefusal(
+  e: {
+    readonly type: string | undefined;
+    readonly message: string;
+    readonly errors:
+      | readonly { readonly field?: string; readonly code: string }[]
+      | undefined;
+  },
+  at: {
+    readonly owner: string;
+    readonly yours: boolean;
+    readonly key: string;
+    readonly agent?: string | undefined;
+    readonly login: (id: number) => string | undefined;
+  },
+): KeyProblems {
+  const cant = (code: string | undefined, agent: string): string | undefined =>
+    code === "agent-stopped"
+      ? `${agent} is stopped. Start it again first.`
+      : code === "agent-ended"
+        ? `${agent} was retired, so it can't use a key.`
+        : code === "agent-not-theirs"
+          ? `${agent} doesn't answer to ${at.yours ? "you" : at.owner}, so it can't use ${at.yours ? "your" : "its"} keys.`
+          : undefined;
+  const each = (e.errors ?? []).flatMap((x) => {
+    const id = Number(/^agents\.(\d+)$/.exec(x.field ?? "")?.[1]);
+    const why = cant(x.code, at.login(id) ?? at.agent ?? "An agent you chose");
+    return why === undefined ? [] : [why];
+  });
+  const agent =
+    each.length > 0 ? each.join(" ") : cant(e.type, at.agent ?? "That agent");
+  if (agent !== undefined) return { agent };
+  switch (e.type) {
+    case "keys-full":
+      return {
+        form: `${at.yours ? "You have" : `${at.owner} has`} 100 keys, which is the most there can be. Remove one first.`,
+      };
+    case "claude-key":
+      return {
+        hosts:
+          "A key for Claude goes under Claude, at the top of the Keys page.",
+      };
+    case "not-its-repository":
+      return { agent: `Only ${at.owner}'s own repositories can have its key.` };
+    default:
+      return refusal(e, { repo: at.owner, key: at.key, agent: at.agent });
+  }
 }
 
 /** The end of a day someone chose (YYYY-MM-DD) in their own zone, as every page says days; null for none chosen. */

@@ -1,8 +1,9 @@
 // What one of a session's subagents did, for its conversation (githost/githost#612), same origin:
 // `GET /-/read/subagent?agent=<owner/name>&session=<id>&call=<id>[&repo=<owner/name>]` answers `{rows, cutOff}`
 // (lib/account/transcript-view.ts SubagentRows), read and drawn as /-/read/transcript's chunks are. Where it has
-// none, `{none}`: "not-yet" while the subagent works, "not-kept" where it won't come. A
-// conversation the viewer can't read is 404, as one that isn't there: auth's own check.
+// none, `{none}`: "not-yet" while the subagent works, "not-chosen" where it stays on a person's computer until they say
+// otherwise ("yours" to that person), "not-kept" where it won't come. A conversation the viewer can't read is 404, as
+// one that isn't there: auth's own check.
 //
 // Bounds, in subrequests: 2 (the directory's agent by login, auth's subagent, at most 4 MiB of it).
 import { HttpError } from "@githost/lib/http-error";
@@ -16,7 +17,7 @@ import {
 /** This read's answer. */
 export type SubagentSaid =
   | SubagentRows
-  | { readonly none: "not-yet" | "not-kept" };
+  | { readonly none: "not-yet" | "not-chosen" | "yours" | "not-kept" };
 
 const json = (
   status: number,
@@ -39,8 +40,8 @@ export const GET: APIRoute = async ({ url, locals }) => {
     return json(400, { message: "agent, session and call are required" });
   try {
     const read = await subagentRead(locals.services, agent, session, call);
-    if (read === "not-yet") return json(200, { none: "not-yet" });
     if (read === "none") return json(200, { none: "not-kept" });
+    if (typeof read === "string") return json(200, { none: read });
     return json(
       200,
       subagentRows(read, /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : null),

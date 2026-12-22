@@ -2076,7 +2076,7 @@ class GraphqlData {
     );
   }
 
-  /** `compare` source: how far `head` is ahead of and behind `base`, both branches here (1). */
+  /** `compare` source: how far `head` (a branch here, or one across the fork network) is ahead of and behind `base` (1). */
   async compare(
     repo: { readonly owner: string; readonly name: string },
     base: string,

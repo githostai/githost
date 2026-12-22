@@ -47,6 +47,7 @@ export const HIDDEN = [
   "come_back",
   "append_transcript",
   "append_picture",
+  "append_subagent",
   "end_session",
   TURN_END,
   TURN_REST,
@@ -532,6 +533,8 @@ function unbroken(line: string): string {
 
 /** A watch's answer at most: what happened, and a reason of up to 500 characters. */
 const MAX_ANSWER = 900;
+/** A mod's words at most: `$.start`'s 4,000 characters, for an agent already at work, and what githost says of them. */
+const MAX_HOOK = 5_000;
 
 export function renderLine(l: Line, now = Date.now()): string {
   const line = lineOf(l, now);
@@ -552,8 +555,16 @@ function lineOf(l: Line, now: number): string {
         : `${dated(l.writtenAt, now)}, passed on ${ago(l.at, now)}`;
   if (l.message !== undefined)
     return renderMessage(l.message, l.meantFor, when);
-  // A watch's answer carries the agent's own reason, which it may have forgotten: kept whole.
-  const change = flat(l.change, l.reason === "watch_done" ? MAX_ANSWER : 120);
+  // A watch's answer carries the agent's own reason, which it may have forgotten, and a mod's words are
+  // nowhere else: both kept whole. A mod's may run to several lines, quoted below as a message's are.
+  const hook = l.reason === "hook";
+  const [first = "", ...more] = hook
+    ? l.change.slice(0, MAX_HOOK).split(/\r\n?|\n|\u2028|\u2029/)
+    : [l.change];
+  const change = flat(
+    first,
+    hook ? MAX_HOOK : l.reason === "watch_done" ? MAX_ANSWER : 120,
+  );
   const reason =
     why(l.reason) +
     (l.reach === "now"
@@ -577,6 +588,9 @@ function lineOf(l: Line, now: number): string {
     ago(t, now) === told ? "" : ago(t, now);
   return [
     head,
+    ...more
+      .filter((line) => line.trim() !== "")
+      .map((line) => `  > ${unbroken(line)}`.trimEnd()),
     ...renderSaid(l.said, flat(l.subject.url, 200), quoteTime),
   ].join("\n");
 }
@@ -3667,6 +3681,13 @@ export interface Host {
       options: { as: "bytes"; offset?: number; length?: number },
     ): Promise<string | { base64: string }>;
     stat(path: string): Promise<{ size: number }>;
+    list(path: string): Promise<
+      readonly {
+        name: string;
+        size?: number | undefined;
+        mtimeMs?: number | undefined;
+      }[]
+    >;
     exists(path: string): Promise<boolean>;
   };
   process: {
@@ -4832,6 +4853,7 @@ const asTurn = (t: KeptTurn): Turn => ({
 const BEGIN = "begin_session";
 const APPEND = "append_transcript";
 const PICTURE = "append_picture";
+const SUBAGENT = "append_subagent";
 
 /** Bytes read from the transcript for one piece: scrubbed, it stays under githost's 1 MiB. */
 export const READ_BYTES = 512 << 10;
@@ -4862,8 +4884,17 @@ const MACHINE = "machine";
 const SHIP_DAYS = 30;
 /** How often one sending asks again as the person's answer changes under it. */
 const CHANGES = 3;
-/** How often a picture githost didn't answer is tried before its words go without it. */
-const PICTURE_TRIES = 3;
+/** How often a picture, or what a subagent did, is tried where githost didn't answer, before the words go without it. */
+const SEND_TRIES = 3;
+/**
+ * A subagent's long conversation goes without its middle: what it was asked is at its start, and what it
+ * concluded at its end. With the line between them, under githost's 1.9 MB, which in JSON stays under its
+ * 4 MiB for a call however much is escaped.
+ */
+export const SUBAGENT_START = 512 << 10;
+export const SUBAGENT_END = 1_900_000 - SUBAGENT_START - 128;
+/** Claude Code says a subagent is finished a moment before it writes its last lines. */
+export const SUBAGENT_QUIET_MS = 2_000;
 /** Another live session may still be sending one touched this recently: left to it. */
 const BUSY_MS = 120_000;
 
@@ -4891,6 +4922,16 @@ export interface Own {
   saw?: string[];
   /** Whole lines, in bytes, written by the time it last read that no data rule applies: no more goes. */
   clear: number;
+  /**
+   * When that was, in ms, as it began to ask. A subagent's file isn't counted in `clear`: what this session
+   * doesn't send itself goes only if its file hasn't changed since.
+   */
+  clearAt?: number | undefined;
+  /**
+   * When Claude Code could last say again, in ms, after it couldn't; as of the asking while it still can't. No
+   * subagent started before then goes: nobody can say what held as it wrote.
+   */
+  unsure?: number | undefined;
   /** When it began, in ms: text older than that was copied in from another conversation. */
   since: number;
   /** The conversations /clear began it from, here: the only others its file may say it came from. */
@@ -4934,6 +4975,14 @@ export interface Sent {
    * pictures. Where one closed is kept, as githost's copy is found again by making the same lines.
    */
   pictures: [number, number | null][];
+  /**
+   * From where in the file what a subagent does goes, if its call is there or further on: undefined while
+   * the yes it's sent under doesn't cover subagents. One whose call is before it never goes, even
+   * where it's sent another message later.
+   */
+  subagents: number | undefined;
+  /** How long the file of each subagent sent was, by the call that started it: a longer one goes again. */
+  told: Readonly<Record<string, number>>;
   /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
   marks: number[];
   /** The skips sent after all, a block at a time, in order: the last may be under way. */
@@ -5297,8 +5346,8 @@ const typeOf = (line: unknown): string =>
 
 /**
  * What `append_transcript` answered. Asked with no text and going ahead, `earlier` says whether what
- * was said before the person's yes may go too, `pictures` whether the pictures looked at after it may, and
- * `yes` which yes it is.
+ * was said before the person's yes may go too, `pictures` whether the pictures looked at after it may,
+ * `subagents` whether what subagents started after it do may, and `yes` which yes it is.
  */
 type Appended =
   | {
@@ -5306,6 +5355,7 @@ type Appended =
       final: boolean;
       earlier: boolean;
       pictures: boolean;
+      subagents: boolean;
       yes: string | undefined;
     }
   | { have: number }
@@ -5318,6 +5368,8 @@ export interface Heard {
   earlier: boolean;
   /** With `githost`: the pictures looked at from then on go too (githost/githost#764). */
   pictures: boolean;
+  /** With `githost`: what subagents started from then on do goes too (githost/githost#612). */
+  subagents: boolean;
   /**
    * With `githost`: which yes it is. githost gives each a mark of its own, so another mark says there was
    * a no in between, though nothing here heard it (githost/githost#657).
@@ -5329,11 +5381,13 @@ export interface Heard {
 const answered = ({
   earlier,
   pictures,
+  subagents,
   yes,
 }: Extract<Appended, { bytes: number }>): Heard => ({
   transcripts: "githost",
   earlier,
   pictures,
+  subagents,
   yes,
 });
 
@@ -5345,6 +5399,7 @@ function parseAppended(x: unknown): Appended | undefined {
       final: x.final === true,
       earlier: x.earlier === true,
       pictures: x.pictures === true,
+      subagents: x.subagents === true,
       yes: str(x, "yes"),
     };
   if (typeof x.have === "number") return { have: x.have };
@@ -5603,6 +5658,18 @@ export interface Dock {
     picture: Picture,
     yes: string,
   ): Promise<string | undefined>;
+  /** What a subagent did, by the call that started it: why githost didn't take it, or undefined. */
+  subagent(
+    session: string,
+    call: string,
+    state: "finished" | "cut-off",
+    text: string,
+    yes: string,
+  ): Promise<string | undefined>;
+  /** The files in a folder; none where it can't be read, or this Claude Code can't list one. */
+  list(
+    path: string,
+  ): Promise<readonly { name: string; size: number; mtimeMs: number }[]>;
   size(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
@@ -5670,11 +5737,121 @@ const shut = (s: Sent): [number, number | null][] =>
     to !== null ? [[from, to]] : from < s.local ? [[from, s.local]] : [],
   );
 const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
-/** What a no changes: the next yes skips again, and no more pictures go. */
+/** What a no changes: the next yes skips again, and no more pictures go, nor what subagents did. */
 const taken = (s: Sent): Partial<Sent> => ({
   yes: undefined,
   pictures: shut(s),
+  subagents: undefined,
 });
+
+/** A subagent's conversation here: its file, the call that started it, and whether it has its last lines. */
+interface Subagent {
+  call: string;
+  path: string;
+  size: number;
+  /** Claude Code said it's done. It still says so of one that works again on another message (Told's `answered`). */
+  finished: boolean;
+  /** When its file last changed, in ms. */
+  mtimeMs: number;
+}
+
+/** What goes of a subagent's conversation. */
+interface Told {
+  text: string;
+  /** Its last words are an answer, with nothing to follow. */
+  answered: boolean;
+}
+
+/** A call that may have started a subagent: when it was made, in ms, and what it asked, if it did. */
+interface Call {
+  id: string;
+  at: number;
+  prompt: string | undefined;
+}
+
+/** The calls a line makes, by their ids: a subagent's file says which started it. */
+const callsIn = (line: unknown): [string, Call][] =>
+  isObj(line) &&
+  line.type === "assistant" &&
+  isObj(line.message) &&
+  Array.isArray(line.message.content)
+    ? line.message.content.flatMap((b: unknown): [string, Call][] =>
+        isObj(b) && b.type === "tool_use" && typeof b.id === "string"
+          ? [
+              [
+                b.id,
+                {
+                  id: b.id,
+                  at: writtenAt(line),
+                  prompt: isObj(b.input) ? str(b.input, "prompt") : undefined,
+                },
+              ],
+            ]
+          : [],
+      )
+    : [];
+/**
+ * Whether a line of a subagent's file is where its own work begins: what its call asked, word for word, or, in
+ * a fork's, the answer to its call; and no earlier than the call. A file that holds more of the
+ * conversation has that before it, and some of it may be from before the person's yes. The time alone
+ * wouldn't do, as a copied line could say it was written later. Claude Code 2.1.355 writes, before an ordinary
+ * one's prompt, everything the person has typed in the session; and in a fork's, where its context came
+ * from and its call's own line.
+ */
+const beginsAt = (line: unknown, { id, at, prompt }: Call): boolean => {
+  if (
+    !isObj(line) ||
+    line.type !== "user" ||
+    !isObj(line.message) ||
+    !(writtenAt(line) >= at)
+  )
+    return false;
+  const { content } = line.message;
+  const is = (t: unknown): boolean =>
+    typeof t === "string" && t.trim() === prompt?.trim();
+  return Array.isArray(content)
+    ? content.some(
+        (b: unknown) =>
+          isObj(b) &&
+          ((b.type === "text" && is(b.text)) ||
+            (b.type === "tool_result" && b.tool_use_id === id)),
+      )
+    : is(content);
+};
+/** When a line was written, in ms: NaN where it doesn't say. */
+const writtenAt = (line: unknown): number =>
+  isObj(line) && typeof line.timestamp === "string"
+    ? Date.parse(line.timestamp)
+    : NaN;
+/** The call a subagent gives its report with, as Claude Code 2.1.355 has it: its answer, beside words with no call. */
+const HANDBACK = "SubagentHandback";
+/** Whether a subagent has answered, once it's written this line, where `reports` are its HANDBACK calls so far. */
+function answersWith(line: unknown, reports: Set<string>): boolean {
+  if (!isObj(line) || !isObj(line.message)) return false;
+  const { content } = line.message;
+  const parts = Array.isArray(content) ? content.filter(isObj) : [];
+  if (line.type === "assistant") {
+    const calls = parts.filter((b) => b.type === "tool_use");
+    for (const c of calls)
+      if (c.name === HANDBACK && typeof c.id === "string") reports.add(c.id);
+    return calls.length === 0
+      ? parts.some((b) => b.type === "text")
+      : calls.every((c) => c.name === HANDBACK);
+  }
+  // That the report was taken: nothing to follow.
+  return (
+    parts.length > 0 &&
+    parts.every(
+      (b) =>
+        b.type === "tool_result" &&
+        typeof b.tool_use_id === "string" &&
+        reports.has(b.tool_use_id),
+    )
+  );
+}
+/** What the person told the main conversation, which Claude Code also writes in a subagent's file: not the subagent's. */
+const forwarded = (line: unknown): boolean =>
+  isObj(line) && isObj(line.attachment) && "forwardedIntent" in line.attachment;
 
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
@@ -5722,8 +5899,11 @@ export class Shipper {
   private mine: Own | undefined;
   /** The agents whose person's last answer heard here sends earlier conversations too. */
   private earlier = new Set<string>();
-  /** How often each picture has been tried, by session and name: PICTURE_TRIES once that's settled. */
-  private pictured = new Map<string, number>();
+  /**
+   * How often each picture has been tried, by session and name: SEND_TRIES once that's settled. And how often
+   * githost didn't answer what a subagent did, by session, call and size.
+   */
+  private tried = new Map<string, number>();
 
   private readonly dock: Dock;
 
@@ -5762,6 +5942,8 @@ export class Shipper {
         ? { saw: v.saw.filter((s) => typeof s === "string") }
         : {}),
       clear: v.clear,
+      ...(typeof v.clearAt === "number" ? { clearAt: v.clearAt } : {}),
+      ...(typeof v.unsure === "number" ? { unsure: v.unsure } : {}),
       since: typeof v.since === "number" ? v.since : 0,
       ...(Array.isArray(v.from)
         ? { from: v.from.filter((s) => typeof s === "string") }
@@ -5807,6 +5989,14 @@ export class Shipper {
                   : [],
               )
             : [],
+          subagents: typeof v.subagents === "number" ? v.subagents : undefined,
+          told: isObj(v.told)
+            ? Object.fromEntries(
+                Object.entries(v.told).flatMap(([call, size]) =>
+                  typeof size === "number" ? [[call, size]] : [],
+                ),
+              )
+            : {},
           marks: Array.isArray(v.marks)
             ? v.marks.map((m: unknown) => (typeof m === "number" ? m : -1))
             : [],
@@ -5822,6 +6012,8 @@ export class Shipper {
           yes: undefined,
           skips: [],
           pictures: [],
+          subagents: undefined,
+          told: {},
           marks: [],
           late: [],
           resent: 0,
@@ -5889,6 +6081,7 @@ export class Shipper {
       rules: why === undefined ? "unknown" : "held",
       ...(why === undefined ? {} : { why, saw: types ?? [] }),
       clear,
+      ...(was?.unsure === undefined ? {} : { unsure: was.unsure }),
       since: at,
       from: [...new Set([...(start.from ?? []), ...(was?.from ?? [])])],
       ended: false,
@@ -5906,6 +6099,8 @@ export class Shipper {
             yes: undefined,
             skips: [],
             pictures: [],
+            subagents: undefined,
+            told: {},
             marks: [],
             late: [],
             resent: 0,
@@ -5951,6 +6146,7 @@ export class Shipper {
    *
    * Where the yes covers pictures, those the file gets from `at` on go too, and none from before: only
    * where a prompt or a session starts (`opens`), as a turn under way may have looked at some already.
+   * So with subagents: those started from `at` on.
    */
   private async heard(
     path: string,
@@ -5960,15 +6156,36 @@ export class Shipper {
     opens = true,
   ): Promise<Partial<Sent>> {
     const words = await this.heardWords(path, s, answer, at);
-    const covers = answer.transcripts === "githost" && answer.pictures;
-    if (isOpen(s) ? covers && answer.yes === s.yes : !(covers && opens))
-      return words;
-    if (!covers || !opens) return { ...words, pictures: shut(s) };
-    const from = Math.max(
-      s.local,
-      await this.lineEnd(path, Math.max(at, s.local)),
-    );
-    return { ...words, pictures: [...shut(s), [from, null]] };
+    const yes = answer.transcripts === "githost";
+    /** As it is where nothing changes for one of them; else from `at` on, or no more. */
+    const goes = (
+      covered: boolean,
+      open: boolean,
+    ): "same" | "from-here" | "no" =>
+      open && yes && covered && answer.yes === s.yes
+        ? "same"
+        : yes && covered && opens
+          ? "from-here"
+          : open
+            ? "no"
+            : "same";
+    const pictures = goes(answer.pictures, isOpen(s));
+    const subagents = goes(answer.subagents, s.subagents !== undefined);
+    const from =
+      pictures === "from-here" || subagents === "from-here"
+        ? Math.max(s.local, await this.lineEnd(path, Math.max(at, s.local)))
+        : s.local;
+    return {
+      ...words,
+      ...(pictures === "same"
+        ? {}
+        : {
+            pictures: pictures === "no" ? shut(s) : [...shut(s), [from, null]],
+          }),
+      ...(subagents === "same"
+        ? {}
+        : { subagents: subagents === "no" ? undefined : from }),
+    };
   }
 
   private async heardWords(
@@ -6116,6 +6333,7 @@ export class Shipper {
   ): Promise<void> {
     if (id !== this.own) return;
     const path = this.mine?.path ?? "";
+    const asking = this.dock.now();
     // The size first: a rule in force by the reading holds all that was written before it too.
     const size = await this.dock.size(path).catch(() => 0);
     // A person can open another conversation in this session: its rules say nothing of this file.
@@ -6144,6 +6362,13 @@ export class Shipper {
     if (was.rules !== "held" && rules !== undefined) {
       next.rules = rules;
       if (rules === "held") next.why = "rule";
+      if (rules === "clear") next.clearAt = asking;
+      // Still unsure, or sure again: either way, what was written by now is from a time it wasn't.
+      if (
+        rules === "unknown" ||
+        (was.rules === "unknown" && was.unsure !== undefined)
+      )
+        next.unsure = this.dock.now();
       if (vouched !== undefined && vouched.saw.length > 0) {
         next.rules = "held";
         next.why = "before";
@@ -6154,6 +6379,8 @@ export class Shipper {
     if (
       next.rules === was.rules &&
       next.clear === was.clear &&
+      next.clearAt === was.clearAt &&
+      next.unsure === was.unsure &&
       next.ended === was.ended &&
       // Open in two processes, the other's reading may have been written over this one's hold.
       isObj(stored) &&
@@ -6169,7 +6396,7 @@ export class Shipper {
    * what each wrote, and neither can say which lines are its own.
    */
   private async shared(id: string): Promise<boolean> {
-    const conversation = SHIP + shipId(this.native ?? "", "");
+    const conversation = SHIP + id.slice(0, id.indexOf(" ") + 1);
     return (await this.dock.store.keys()).some(
       (k) => k.startsWith(conversation) && k !== SHIP + id,
     );
@@ -6211,6 +6438,9 @@ export class Shipper {
     const tooLate = (): boolean => late;
     const own = await this.kept(id);
     if (own === undefined || own.rules === "held") return;
+    // Its data rules, which Claude Code may not have known yet as the session started: known before this turn
+    // starts a subagent, they hold none of it back.
+    void this.note(id, {}).catch(() => undefined);
     const { yes, done } = await this.sent(id, own);
     if (done || (yes === undefined && !starts)) return;
     // The prompt doesn't wait for githost where there's been a yes, so what the file holds is read first.
@@ -6235,15 +6465,17 @@ export class Shipper {
       if (!("bytes" in r)) return;
       await this.keepAnswer(own.who, r.yes);
       if (s.yes === r.yes) {
-        // The same yes, which may cover pictures since, or no longer: from this prompt on, where it's in time.
-        if (r.pictures === isOpen(s)) return;
-        if (!r.pictures) await this.keepSent(id, s, { pictures: shut(s) });
-        else if (before !== undefined && !tooLate())
-          await this.keepSent(
-            id,
-            s,
-            await this.heard(own.path, s, answered(r), before),
-          );
+        // The same yes, which may cover pictures and subagents since, or no longer: from this prompt on, where
+        // it's in time.
+        const inTime = before !== undefined && !tooLate();
+        const change = await this.heard(
+          own.path,
+          s,
+          answered(r),
+          before ?? 0,
+          inTime,
+        );
+        if (Object.keys(change).length > 0) await this.keepSent(id, s, change);
         return;
       }
       let size = before;
@@ -6275,6 +6507,7 @@ export class Shipper {
     const next = this.running
       .then(() => noted)
       .then(() => this.shipNow(id))
+      .then(() => this.shipSubagents(id))
       .then(() => void this.told.delete("unreached"))
       .catch((e: unknown) => {
         this.failed(e);
@@ -6410,6 +6643,7 @@ export class Shipper {
         if (piece === undefined) {
           // All of it is up. An ended session's last piece closes it.
           if ((await this.kept(id))?.ended !== true) return;
+          await this.shipSubagents(id);
           const end = await this.dock.append(
             own.session,
             s.remote,
@@ -6516,6 +6750,201 @@ export class Shipper {
     }
   }
 
+  /** Whether a subagent has finished whose last lines may still be on their way: sent a moment later. */
+  settling = false;
+
+  /**
+   * What the conversation's subagents did, each whole, in place of what githost had: once it has answered, and
+   * again where it has worked on since. An ended session's goes as far as it got. Only where its call is
+   * in what was sent under a yes to subagents (Sent's), or in what another did that went. The words go
+   * whatever becomes of these.
+   */
+  private async shipSubagents(id: string): Promise<void> {
+    this.settling = false;
+    const own = await this.kept(id);
+    if (own === undefined || own.rules !== "clear") return;
+    let s = await this.sent(id, own);
+    const { yes } = s;
+    if (s.done || yes === undefined || s.subagents === undefined) return;
+    const there = await this.subagentsOf(own.path);
+    if (there.size === 0 || (await this.shared(id))) return;
+    const calls = new Map<string, Call>();
+    await this.findCalls(own.path, s.subagents, s.local, calls);
+    // Those a subagent made join the rest as it's reached.
+    for (const [call, made] of calls) {
+      const sub = there.get(call);
+      if (sub === undefined || !(made.at >= own.since)) continue;
+      if (s.told[call] !== sub.size) {
+        if (!own.ended && !sub.finished) continue;
+        if (!own.ended && this.dock.now() - sub.mtimeMs < SUBAGENT_QUIET_MS) {
+          this.settling = true;
+          continue;
+        }
+        const { text, answered } = await this.tell(sub, made);
+        if (!own.ended && !answered) continue;
+        // Read after all that goes was written, so a data rule in force by then holds it. For another
+        // session's, only what it wrote before it last read them itself.
+        await this.note(id, {});
+        const read = await this.kept(id);
+        if (read?.rules !== "clear") return;
+        if (read.unsure !== undefined && !(made.at > read.unsure)) continue;
+        if (id !== this.own && !(sub.mtimeMs < (read.clearAt ?? 0))) continue;
+        if (text === "")
+          this.once(
+            "subagent " + call,
+            "githost: transcript: what a subagent did stays on this machine, as its file doesn't say where its own work begins",
+          );
+        else {
+          let refused: string | undefined;
+          try {
+            refused = await this.dock.subagent(
+              own.session,
+              call,
+              answered ? "finished" : "cut-off",
+              text,
+              yes,
+            );
+          } catch (e) {
+            // Not a tool this session has: it connected to githost before there was one.
+            if (e instanceof Unreached && notConnected(e)) return;
+            const key = own.session + " " + call + " " + String(sub.size);
+            const tries = (this.tried.get(key) ?? 0) + 1;
+            this.tried.set(key, tries);
+            if (tries < SEND_TRIES) throw e;
+          }
+          if (refused === "not-chosen" || refused === "changed") {
+            // They've taken it back, or answered again: the next prompt hears which (hear).
+            await this.keepSent(id, s, { subagents: undefined });
+            return;
+          }
+        }
+        const told = { ...s.told, [call]: sub.size };
+        await this.keepSent(id, s, { told });
+        s = { ...s, told };
+      }
+      await this.findCalls(sub.path, 0, sub.size, calls, made);
+    }
+  }
+
+  /**
+   * The calls the lines from `from` to `to` make. In a subagent's own file, only those where its own work is:
+   * from what the call that `made` it asked (beginsAt).
+   */
+  private async findCalls(
+    path: string,
+    from: number,
+    to: number,
+    calls: Map<string, Call>,
+    made?: Call,
+  ): Promise<void> {
+    let found: [string, Call][] = [];
+    let begun = made === undefined;
+    for await (const read of this.wholeFrom(path, from, to))
+      for (const l of read.lines) {
+        if (made === undefined && !l.includes('"tool_use"')) continue;
+        const line = parsedLine(l);
+        if (made !== undefined && beginsAt(line, made)) {
+          begun = true;
+          found = [];
+        }
+        if (begun) found.push(...callsIn(line));
+      }
+    for (const [call, its] of found) if (!calls.has(call)) calls.set(call, its);
+  }
+
+  /**
+   * The conversation's subagents, by the call that started each: Claude Code keeps them in a folder beside its
+   * file, each with a small file saying which call that was. Those a workflow starts have none, and stay here.
+   */
+  private async subagentsOf(path: string): Promise<Map<string, Subagent>> {
+    const folder = path.replace(/\.jsonl$/, "") + "/subagents";
+    const files = await this.dock.list(folder);
+    const byName = new Map(files.map((f) => [f.name, f]));
+    const found = new Map<string, Subagent>();
+    for (const about of files) {
+      const name = /^(agent-.+)\.meta\.json$/.exec(about.name)?.[1];
+      const file = byName.get(String(name) + ".jsonl");
+      if (file === undefined || about.size > READ_BYTES) continue;
+      const at = folder + "/";
+      const says = parsedLine(
+        new TextDecoder().decode(
+          await this.dock.read(at + about.name, 0, about.size),
+        ),
+      );
+      if (!isObj(says)) continue;
+      const call = str(says, "toolUseId");
+      if (call === undefined || !/^[A-Za-z0-9_-]{1,128}$/.test(call)) continue;
+      found.set(call, {
+        call,
+        path: at + file.name,
+        size: file.size,
+        finished: says.finished === true,
+        mtimeMs: file.mtimeMs,
+      });
+    }
+    return found;
+  }
+
+  /**
+   * What goes of a subagent's conversation: the same of each line as of the session's own, scrubbed the
+   * same, its pictures said and not sent; and of a long one its start and its end, with how much is missing.
+   * Only from where its own work begins (beginsAt), and nothing where that isn't found.
+   */
+  private async tell(sub: Subagent, made: Call): Promise<Told> {
+    const home = await this.dock.home();
+    let text = "";
+    let room = SUBAGENT_START;
+    let last: { line: string; bytes: number }[] = [];
+    let begun = false;
+    let held = 0;
+    let leftOut = 0;
+    let answered = false;
+    const reports = new Set<string>();
+    for await (const read of this.wholeFrom(sub.path, 0, sub.size)) {
+      let lines: string[] =
+        read.lines.length === 0 && begun ? [NOTE_TOO_LONG] : [];
+      for (const l of read.lines) {
+        const line = parsedLine(l);
+        if (beginsAt(line, made)) {
+          begun = true;
+          answered = false;
+          text = "";
+          lines = [];
+          last = [];
+          room = SUBAGENT_START;
+          held = leftOut = 0;
+        }
+        if (!begun || !(writtenAt(line) >= made.at) || forwarded(line))
+          continue;
+        const goes = conversation(line);
+        if (goes === undefined) continue;
+        answered = answersWith(line, reports);
+        lines.push(hideHome(JSON.stringify(goes), home) + "\n");
+      }
+      const scrubbed = await scrub(lines.join(""), (t) => this.dock.redact(t));
+      for (const l of scrubbed.split("\n")) {
+        if (l === "") continue;
+        const line = l + "\n";
+        const bytes = byteLength(line);
+        if (last.length === 0 && leftOut === 0 && bytes <= room) {
+          text += line;
+          room -= bytes;
+          continue;
+        }
+        last.push({ line, bytes });
+        held += bytes;
+        while (held > SUBAGENT_END) {
+          const gone = last.shift()?.bytes ?? 0;
+          held -= gone;
+          leftOut += gone;
+        }
+      }
+    }
+    if (leftOut > 0)
+      text += JSON.stringify({ type: "githost", left_out: leftOut }) + "\n";
+    return { text: text + last.map((l) => l.line).join(""), answered };
+  }
+
   /**
    * The pictures a piece names, before it goes. False where the person's answer no longer covers them.
    * Any other no is for good, and the words go on without: the page says it isn't kept. So they do past
@@ -6529,19 +6958,19 @@ export class Shipper {
     if (s.yes === undefined) return pictures.length === 0;
     for (const picture of pictures) {
       const key = session + " " + picture.name;
-      const tries = this.pictured.get(key) ?? 0;
-      if (tries >= PICTURE_TRIES) continue;
+      const tries = this.tried.get(key) ?? 0;
+      if (tries >= SEND_TRIES) continue;
       try {
         const refused = await this.dock.picture(session, picture, s.yes);
         if (refused === "not-chosen" || refused === "changed") return false;
       } catch (e) {
         // Not a tool this session has, though githost just answered another: it connected before there was one.
         if (e instanceof Unreached && !notConnected(e)) {
-          this.pictured.set(key, tries + 1);
-          if (tries + 1 < PICTURE_TRIES) throw e;
+          this.tried.set(key, tries + 1);
+          if (tries + 1 < SEND_TRIES) throw e;
         }
       }
-      this.pictured.set(key, PICTURE_TRIES);
+      this.tried.set(key, SEND_TRIES);
     }
     return true;
   }
@@ -6942,6 +7371,29 @@ export function dock($: Host): Dock {
       });
       return isObj(r) ? str(r, "refused") : undefined;
     },
+    subagent: async (s, call, state, text, yes) => {
+      const r = await callWithin($, ANSWER_MS, SUBAGENT, {
+        session: s,
+        call,
+        state,
+        text,
+        yes,
+      }).catch((e: unknown) => {
+        throw e instanceof Refused ? e : new Unreached(String(e));
+      });
+      return isObj(r) ? str(r, "refused") : undefined;
+    },
+    list: async (path) => {
+      try {
+        return (await $.fs.list(path)).flatMap(({ name, size, mtimeMs }) =>
+          size === undefined || mtimeMs === undefined
+            ? []
+            : [{ name, size, mtimeMs }],
+        );
+      } catch {
+        return [];
+      }
+    },
     size: async (path) => (await $.fs.stat(path)).size,
     read: async (path, offset, length) =>
       bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
@@ -7001,6 +7453,7 @@ function parseBegun(x: unknown): Begun | undefined {
           : "unasked",
       earlier: x.earlier === true,
       pictures: x.pictures === true,
+      subagents: x.subagents === true,
       yes: str(x, "yes"),
     },
   };
@@ -7191,7 +7644,11 @@ async function shipTurn($: Host): Promise<void> {
   await beginning;
   // Only where githost couldn't be reached: what it refused, it would refuse again.
   if (unreached) await shipFrom($, open, true);
-  await shipping?.shipper.ship(shipping.id);
+  const s = shipping;
+  await s?.shipper.ship(s.id);
+  if (s?.shipper.settling !== true) return;
+  await $.clock.sleep(SUBAGENT_QUIET_MS);
+  await s.shipper.ship(s.id);
 }
 
 /** The main conversation's turn is running: a prompt now enters it, and starts none. */
