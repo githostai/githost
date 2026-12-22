@@ -120,8 +120,6 @@ async function filesPull(
         : "open";
   // The start looks for itself in a while either way: where this can't have it look sooner, that's all that's lost.
   if (state !== "open") await goOn(s, me, proposal);
-  const sentence = (words: string): string =>
-    `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
   return {
     number,
     state,
@@ -129,8 +127,14 @@ async function filesPull(
       state !== "open" || box === null
         ? []
         : box.gate.blockers.map((b) => ({
-            what: sentence(b.reason).slice(0, -1),
-            how: sentence(b.hint),
+            what: b.reason.charAt(0).toUpperCase() + b.reason.slice(1),
+            // Its first word may be a branch's name, so it stays as it is.
+            how:
+              b.hint.replace(/\.$/, "") +
+              "." +
+              (b.rule === "required_pull_request_reviews"
+                ? " It's in your name, so somebody else has to approve it: ask them on its page."
+                : ""),
           })),
     canMerge: state === "open" && box?.canMerge === true,
     auto: state === "open" && box !== null && box.autoMerge !== null,
