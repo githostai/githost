@@ -56,9 +56,17 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   });
 }
 
-/** Its machine has ended: what waited for that is seen to, if it's locked or was unlocked meanwhile. */
+/**
+ * Its machine has ended: what waited for that is seen to, if it's locked, was unlocked meanwhile, or something was
+ * to end there.
+ */
 function isOff(context: Ctx.Context, now: number): void {
-  if (StandingBy.isLocked(context) || wanted(context))
+  if (
+    StandingBy.isLocked(context) ||
+    wanted(context) ||
+    (context.entity.kind === "codespace" &&
+      JobsSql.anyQueuedEnd(context.sql, now))
+  )
     context.storage.transactionSync(() => {
       BootActor.queueAsk(context, now);
     });
@@ -187,10 +195,18 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   return false;
 }
 
-/** In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. */
-function isUp(context: Ctx.Context): void {
+/**
+ * In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. The
+ * first time since it came up, what waited to end there has its bound from now.
+ */
+function isUp(context: Ctx.Context, now: number): void {
   // The one that was up as it was locked: they wait for the next.
   if (StandingBy.isEnding(context)) return;
+  if (CodespaceSql.select(context.sql)?.upAt === null) {
+    CodespaceSql.setUp(context.sql, now);
+    if (JobsSql.anyQueuedEnd(context.sql, now))
+      UnansweredActor.queueOverdue(context, now);
+  }
   if (wanted(context)) CodespaceSql.setStopped(context.sql, null);
   unwant(context);
 }
