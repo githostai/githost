@@ -12624,6 +12624,118 @@ jobs:
         (access.html.split('id="teams-h"')[1] ?? "").includes("reviewers"),
         "g-repo's Collaborators and teams doesn't list reviewers",
       );
+      // A pull request there offers the team, says it was asked by name, and takes the request back.
+      const g = "/api/v3/repos/guild/g-repo";
+      await api("PUT", `${g}/contents/a.md`, {
+        body: { message: "Start", content: btoa("one\n") },
+      });
+      const { object } = await api<{ object: { sha: string } }>(
+        "GET",
+        `${g}/git/ref/heads/main`,
+      );
+      await api("POST", `${g}/git/refs`, {
+        body: { ref: "refs/heads/two", sha: object.sha },
+      });
+      await api("PUT", `${g}/contents/b.md`, {
+        body: { message: "Two", content: btoa("two\n"), branch: "two" },
+      });
+      const { number: gn } = await api<{ number: number }>(
+        "POST",
+        `${g}/pulls`,
+        { body: { title: "Two files", head: "two", base: "main" } },
+      );
+      const gp = `/guild/g-repo/pull/${gn}`;
+      const reviewers = async () =>
+        (await b.get(gp)).html
+          .split('id="side-reviewers"')[1]
+          ?.split("</section>")[0] ?? "";
+      const teamId =
+        /name="team" value="(\d+)"/.exec(await reviewers())?.[1] ?? "";
+      expect(teamId !== "", "the reviewers menu doesn't offer the team");
+      ok(await b.post(gp, { action: "reviewers", team: teamId }), "ask a team");
+      const teamAsked = await b.get(gp);
+      for (const [tab, page] of [
+        ["", "index"],
+        ["/commits", "commits"],
+        ["/files", "files"],
+      ] as const) {
+        const there = await b.get(gp + tab);
+        expect(
+          /Ready for [^<]* to review/.test(there.html) &&
+            !there.html.includes("Ready for a team"),
+          `${gp}${tab} doesn't say which team it waits on`,
+        );
+        expect(
+          there.calls <=
+            (CEILINGS[`[owner]/[repo]/pull/[n]/${page}.astro`] ?? 0),
+          `${gp}${tab}: ${there.calls} subrequests`,
+        );
+      }
+      expect(
+        teamAsked.calls <=
+          (CEILINGS["[owner]/[repo]/pull/[n]/index.astro"] ?? 0),
+        `${gp}: ${teamAsked.calls} subrequests`,
+      );
+      expect(
+        (await reviewers()).includes(
+          'aria-label="Withdraw the request from reviewers"',
+        ),
+        "the sidebar doesn't name the team that was asked",
+      );
+      expect(
+        /requested a review from[\s\S]{0,3000}\/orgs\/guild\/teams\/reviewers/.test(
+          teamAsked.html,
+        ),
+        "the timeline doesn't name the team that was asked",
+      );
+      ok(
+        await b.post(gp, { action: "withdraw_team", team: teamId }),
+        "withdraw the team's request",
+      );
+      const teamsAsked = async (n: number): Promise<number> =>
+        (await api<{ requested_teams: unknown[] }>("GET", `${g}/pulls/${n}`))
+          .requested_teams.length;
+      expect((await teamsAsked(gn)) === 0, "the team is still asked");
+      // hale, outside the organization, opens one: the team's id, posted anyway, asks nobody.
+      await grant("guild/g-repo", hale, "push", ada);
+      const asHale = { auth: `Bearer ${hale.token}` };
+      await api("PUT", `${g}/contents/c.md`, {
+        ...asHale,
+        body: { message: "Three", content: btoa("three\n"), branch: "two" },
+      });
+      await api("POST", `${g}/git/refs`, {
+        ...asHale,
+        body: {
+          ref: "refs/heads/three",
+          sha: (
+            await api<{ object: { sha: string } }>(
+              "GET",
+              `${g}/git/ref/heads/two`,
+            )
+          ).object.sha,
+        },
+      });
+      const { number: hers } = await api<{ number: number }>(
+        "POST",
+        `${g}/pulls`,
+        { ...asHale, body: { title: "Three", head: "three", base: "main" } },
+      );
+      const hp = `/guild/g-repo/pull/${hers}`;
+      expect(
+        !(await hb.get(hp)).html.includes('name="team"'),
+        "somebody outside the organization is offered its teams",
+      );
+      const forged = await hb.post(hp, { action: "reviewers", team: teamId });
+      expect(
+        decodeURIComponent(forged.location ?? "").includes(
+          "can't be asked to review here",
+        ) || said(forged, "failed").includes("can't be asked to review here"),
+        `an outsider's request to a team: ${forged.status} ${forged.location}`,
+      );
+      expect(
+        (await teamsAsked(hers)) === 0,
+        "somebody outside the organization asked its team",
+      );
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)

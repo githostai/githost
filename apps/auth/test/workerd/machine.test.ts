@@ -346,7 +346,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(await alone("machine")).toBe(200);
     expect(await list()).toEqual([]);
 
-    // An ask that says only which machine keeps it, as an agent's object still on the version before `look` sends.
+    // An ask that only looks keeps nothing, and one that doesn't keeps the machine, unasked.
     const ask = async (body: object) =>
       (
         await call(

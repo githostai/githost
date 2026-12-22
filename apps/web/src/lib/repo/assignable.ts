@@ -1,7 +1,8 @@
 // Who an issue or pull request in a repository may be assigned to, on repo's merged reads
 // (GET /reads/assignable): anyone its Tenant ranks write or above, and the owning org's members who
 // read it, named by the directory, by login. People as their login; an owned agent as a Bot named
-// `owner/name`, acting for its owner. A stranger assigns no one, so asks nothing.
+// `owner/name`, acting for its owner. A stranger assigns no one, so asks nothing. A pull request asks in
+// the same call who can be asked to review it: they, and whoever else has a role, who only reads included.
 //
 // Bounds, in subrequests: 1 (the merged reads' root; the directory and the Tenant are its own), or
 // 0 for a stranger.
@@ -9,7 +10,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import type { Assignable } from "@githost/directory/read";
-import type { User } from "../collab";
+import type { AskedTeam, User } from "../collab";
 import type { Services } from "../services/request";
 
 /** The most a picker lists: repo's own limit. */
@@ -18,6 +19,10 @@ export const ASSIGNABLE_LISTED = 100;
 /** Who may be assigned, and whether the Tenant stopped at its bound with some left out. */
 export interface AssignablePeople {
   readonly items: User[];
+  /** Who can be asked to review, where that was asked (`reviewersQ`). */
+  readonly reviewers: User[];
+  /** The organization's teams that can be, for somebody inside it. */
+  readonly teams: AskedTeam[];
   readonly more: boolean;
 }
 
@@ -42,10 +47,12 @@ export async function assignable(
   signedIn: boolean,
   fullName: string,
   q: string,
+  /** List who can be asked to review too, whose login starts with this. */
+  reviewersQ?: string,
 ): Promise<AssignablePeople> {
   const [owner, name] = fullName.split("/");
   if (!signedIn || owner === undefined || name === undefined)
-    return { items: [], more: false };
+    return { items: [], reviewers: [], teams: [], more: false };
   const answer = await s
     .withSeal(async (on) => {
       const { reads } = await s.rest(on);
@@ -54,13 +61,22 @@ export async function assignable(
         owner,
         name,
         q,
+        reviewersQ,
         limit: ASSIGNABLE_LISTED,
       });
     })
     .catch((e: unknown) => {
       if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-        return { assignees: [], more: false };
+        return { assignees: [], reviewers: [], teams: [], more: false };
       throw e;
     });
-  return { items: answer.assignees.map(assigneeOf), more: answer.more };
+  return {
+    items: answer.assignees.map(assigneeOf),
+    reviewers: (answer.reviewers ?? []).map(assigneeOf),
+    teams: (answer.teams ?? []).map((t) => ({
+      id: t.teamId,
+      named: { org: owner, slug: t.slug, name: t.name },
+    })),
+    more: answer.more,
+  };
 }

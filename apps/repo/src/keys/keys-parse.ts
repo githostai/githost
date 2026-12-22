@@ -453,7 +453,7 @@ function parseUse(body: Body): Keys.UseBody {
   const { uses } = body;
   if (!Array.isArray(uses) || uses.length < 1 || uses.length > Keys.MAX_USES)
     return contract("uses must be 1 to " + String(Keys.MAX_USES) + " uses");
-  // An older api or engine says neither, and asks only about a repository's keys, which need neither.
+  // Left out where the asker has none to say: a repository's keys need neither.
   const id = (value: unknown, field: string): number | null =>
     value === undefined || value === null ? null : idOf(value, field);
   return {

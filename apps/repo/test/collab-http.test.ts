@@ -60,6 +60,7 @@ import { NO_PLANNER } from "./fixtures/planner-fake.ts";
 import { NO_BEACON } from "./fixtures/beacon-fake.ts";
 import { NO_CROSS_REFS, NO_PROJECTS } from "./fixtures/cross-refs-fake.ts";
 import { NO_WEBHOOKS } from "./fixtures/webhooks-fake.ts";
+import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
 const OWNER = 11;
 const OTHER = 22;
@@ -147,6 +148,8 @@ function fakes(
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
         },
         standing: () => Promise.reject(new Error("no standing reads here")),
@@ -3828,6 +3831,7 @@ describe("what agents said, over HTTP", () => {
             },
             {
               type: "repo/facts",
+              ...PLAIN_FACTS,
               seq: 2,
               at: 1,
               repoId: id,

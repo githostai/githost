@@ -74,10 +74,6 @@ describe("the engine's question about a key", () => {
     expect(
       w.sent.filter((s) => s.to === "keys").map((s) => [s.name, s.body]),
     ).toEqual([["a5", { uses, repoId: 501, homeId: 9 }]]);
-    // An account that doesn't say, on the version before a deploy: asked again, never judged without it.
-    const old = fakeWorld({ account: standing({ may: true }) });
-    expect((await call(old, "POST", PATH, { auth, body })).status).toBe(503);
-    expect(old.sent.map((s) => s.to)).toEqual(["account"]);
   });
 
   it("is refused in words, each use of it, when the agent's own account says it's stopped or gone, with no keys object asked", async () => {
