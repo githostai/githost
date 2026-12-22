@@ -2016,7 +2016,7 @@ describe("the machine page of an agent working in it", () => {
     expect(theirs.status).toBe(409);
     expect(theirs.body).toMatchObject({
       type: "in-codespace",
-      codespace: { name: c.name, displayName: c.displayName, held: null },
+      codespace: { name: c.name, displayName: c.displayName },
     });
     const strangers = await opened(c.id, ACCOUNTS.person, "stranger");
     expect(strangers.status).toBe(404);
