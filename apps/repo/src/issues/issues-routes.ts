@@ -138,7 +138,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/:number(\\d+)",
     accepts: readMods,
-    subrequests: 4,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 5,
     summary: "An issue, or a pull request's issue part.",
     rows: { read: 20, written: 0 },
   },
@@ -147,7 +148,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/:number(\\d+)/page",
     accepts: read,
-    subrequests: 5,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 6,
     summary:
       "The issue page's one read (Issues.PageRead): the issue, the viewer's allowances with reasons and hints and own reactions, the timeline window (head, tail, and a middle slice from `timeline_from`, their bodies within Issues.TIMELINE_BYTES, the tail first), and the label and milestone pickers (the first 100 and totals).",
     rows: { read: 60, written: 6 },
@@ -624,7 +626,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/:number(\\d+)/comments",
     accepts: readMods,
-    subrequests: 1,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 2,
     summary:
       "A page of the issue's comments, oldest first; `last` (1..100) instead: its last N, oldest first, with no next.",
     rows: { read: 20, written: 0 },
@@ -655,7 +658,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/comments",
     accepts: readMods,
-    subrequests: 2,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 3,
     summary:
       "A page of the repository's live comments on every issue and pull request, in id order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
     rows: { read: 10, written: 0 },
@@ -675,7 +679,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/comments/:commentId(\\d+)",
     accepts: readMods,
-    subrequests: 1,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 2,
     summary: "A comment by id.",
     rows: { read: 10, written: 0 },
   },

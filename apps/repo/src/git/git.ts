@@ -284,8 +284,7 @@ interface ReceiveCommit {
   readonly staged: boolean;
   /**
    * Which of the push's checks this is, from 1 (RECEIVE_CHECKS at most). Absent: the caller can't
-   * have it checked again, so this one decides. An import, a ref moved by the API, or a RepoService
-   * from before the field, which a deploy leaves calling for a few minutes.
+   * have it checked again, so this one decides. An import, or a ref moved by the API.
    */
   readonly check?: number | undefined;
 }

@@ -22,7 +22,12 @@ import type * as AgentTime from "./agent-time.ts";
  */
 function budgetOf(sql: SqlStorage, agentId: number): number | undefined {
   const place = ListingSql.selectBudgetsAbove(sql, agentId);
-  if (place === undefined) return AgentTimeSql.selectLastBudget(sql, agentId);
+  return place === undefined
+    ? AgentTimeSql.selectLastBudget(sql, agentId)
+    : budgetAt(place);
+}
+
+function budgetAt(place: ListingSql.BudgetsAbove): number | undefined {
   // The owner is the path's first.
   const line = CreatorPath.idsOf(place.path).slice(1);
   return line.findLast((id) => place.budgeted.includes(id)) ?? line[0];
@@ -67,8 +72,10 @@ function addCi(
  * to the budget it has now. In the transaction that takes its place away, before it does.
  */
 function leaving(sql: SqlStorage, agentId: number, now: number): void {
-  if (ListingSql.selectBudgetsAbove(sql, agentId) !== undefined)
-    add(sql, agentId, AgentTimeSql.NONE, now);
+  const place = ListingSql.selectBudgetsAbove(sql, agentId);
+  const budgetId = place === undefined ? undefined : budgetAt(place);
+  if (budgetId !== undefined)
+    AgentTimeSql.addOwn(sql, agentId, budgetId, AgentTimeSql.NONE, now);
 }
 
 /** What agent `agentId`'s budget used, or what it did itself out of another's, its machine now included. */

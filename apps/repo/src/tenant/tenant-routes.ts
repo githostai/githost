@@ -98,9 +98,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
     // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
     // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
+    // One that leaves also has the budget it spent from kept (AgentTimeOps.leaving): 1 R 1 W, and 3 R for
+    // each agent from the owner's down to it, so 10 and 1 for one three down.
     rows: {
-      read: 87,
-      written: 44,
+      read: 97,
+      written: 45,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -1102,9 +1104,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/invitations",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "The Tenant's open invitations (?kind=org|repo&repoId=): an org owner sees all, a repository admin the repository's, an invitee their own, a person their agents', an owner of an org its agents'; each `answerable` or not. Invited agents' owners from the directory (1, for those not held); each other owning org asked whether the viewer owns it (1 each, at most 4: `omitted` past it).",
+      "The Tenant's open invitations (?kind=org|repo&repoId=): an org owner sees all, a repository admin the repository's, an invitee their own, a person their agents', an owner of an org its agents'; each `answerable` or not. Invited agents' owners from the directory (1, for those not held); each other owning org asked whether the viewer owns it (1 each, at most 4: `omitted` past it). In one repository's list, for its admins, each invited agent has the role of the person it works for (1, for those whose chain isn't held).",
     // Every live invitation, read whole through invitations_live (no lapsed one), at most MAX_INVITATIONS:
     // measured 14 read with 10, 244 with 240, 1,003 with 998. A viewer who isn't an owner has its role
     // judged on each repository invited to, once (about 14 rows, one of them the look at whether a team
@@ -1888,7 +1890,9 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The reader's best matches (?q=&limit=&in=&owner=) among this Tenant's wiki pages that aren't public, as it reads them now, with the reader's (sig, epoch): a /feed/pull answer.",
     // A row for each match ranked, of the newest WIKI_WALK, and about 700 besides, whoever reads:
-    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). Wikis that don't match cost nothing.
+    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). A reader held to
+    // what they're given also pays about 4 rows for each such wiki that isn't public, and about 9 to
+    // rank each of the newest, up to MAX_WIKIS + 1 they may read (tests/system/rows.json).
     rows: { read: 6_000, written: 0 },
   },
   {
