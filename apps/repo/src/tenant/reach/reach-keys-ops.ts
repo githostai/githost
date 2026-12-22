@@ -25,40 +25,11 @@ import { KEY_REPOS } from "../tenant-routes.ts";
 import { contract } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import type * as Tenant from "../tenant.ts";
-import { isNoGrant, served, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 import type * as Reach from "./reach.ts";
 
-/**
- * Whether this agent's own grant, as its home keeps it, is live and names the repository. An organization's
- * own agent's names none: its role there is the other half's (keyStanding).
- */
-function grantStands(
-  context: Tenant.Context,
-  accountId: number,
-  repoId: number,
-  now: number,
-): Reach.KeyRefusal | null {
-  const row = ReachSql.selectGrant(context.sql, accountId);
-  const grant = row === undefined ? undefined : storedGrant(row.limits);
-  // No row, or one that doesn't read: refused, never taken as unrestricted.
-  if (grant === undefined) return "agent";
-  if (grant === null) return null;
-  if (grant.expiresAt !== null && grant.expiresAt <= now) return "agent";
-  const { repos } =
-    served(context.entity.kind, grant, row?.early ?? false) ?? grant;
-  if (repos === "all" || repos === "roles") return null;
-  if (repos.includes(repoId)) return null;
-  return isNoGrant(grant) ? "agent" : "repository";
-}
-
 /** `GET /reach/key-grant`, at the agent's home: its half, and the chain the other half needs. */
-function keyGrant(
-  context: Tenant.Context,
-  accountId: number,
-  repoId: number,
-  now: number,
-): Reach.KeyGrant {
+function keyGrant(context: Tenant.Context, accountId: number): Reach.KeyGrant {
   const chain = DirectorySql.selectChain(context.sql, accountId);
   if (
     DirectorySql.selectAccount(context.sql, accountId)?.kind !== "Bot" ||
@@ -67,12 +38,12 @@ function keyGrant(
     chain.length === 0
   )
     return { may: false, why: "agent" };
-  for (const id of [accountId, ...chain.filter(isAgentId)]) {
-    const why = grantStands(context, id, repoId, now);
-    if (why !== null) return { may: false, why };
-  }
-  const own = ReachSql.selectGrant(context.sql, accountId);
-  if (own === undefined) return { may: false, why: "agent" };
+  // Each has to be live; its role on the repository is the other half's (keyStanding).
+  for (const id of chain.filter(isAgentId))
+    if (ReachSql.selectStanding(context.sql, id)?.state !== "live")
+      return { may: false, why: "agent" };
+  const own = ReachSql.selectStanding(context.sql, accountId);
+  if (own?.state !== "live") return { may: false, why: "agent" };
   if (own.stopped !== null) return { may: false, why: "stopped" };
   return { may: true, chain, endedAt: own.endedAt };
 }
@@ -152,7 +123,7 @@ async function agentKeyUses(
     given.flatMap(({ repoId, keys }) => (keys.length === 0 ? [] : [repoId])),
   );
   // As its home has it now: what it had when it was revoked isn't its again.
-  const endedAt = ReachSql.selectGrant(sql, accountId)?.endedAt ?? null;
+  const endedAt = ReachSql.selectStanding(sql, accountId)?.endedAt ?? null;
   const repos = given.flatMap(({ repoId, keys }) => {
     const has = keys.filter((k) => endedAt === null || k.givenAt > endedAt);
     if (has.length === 0) return [];
@@ -291,10 +262,9 @@ function mayManage(
 async function homeKeyGrant(
   context: Tenant.Context,
   q: Reach.KeyQuery,
-  now: number,
 ): Promise<Reach.KeyGrant> {
   if (q.homeId === context.entity.tenantId)
-    return keyGrant(context, q.accountId, q.repoId, now);
+    return keyGrant(context, q.accountId);
   const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "authorize", for: q.accountId },
     rid: crypto.randomUUID(),
@@ -317,7 +287,7 @@ async function keyStanding(
   context: Tenant.Context,
   q: Reach.KeyQuery,
 ): Promise<Reach.KeyStanding> {
-  const held = await homeKeyGrant(context, q, Date.now());
+  const held = await homeKeyGrant(context, q);
   if (!held.may) return held;
   // As its own requests are judged (ReachSql.lowestRank): its own rows, at most its person's role.
   const rank = ReachSql.chainRankOn(

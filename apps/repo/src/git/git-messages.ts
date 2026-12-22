@@ -164,8 +164,7 @@ function refReports(v: unknown, name: string): RefReport[] {
 function needs(v: unknown, at: string): PathNeeds {
   if (!isRecord(v)) return contract(at + " must be an object");
   const code = v.code;
-  if (code !== "token_limit" && code !== "agent_grant")
-    return contract(at + ".code must be token_limit or agent_grant");
+  if (code !== "token_limit") return contract(at + ".code must be token_limit");
   return {
     accepted: str(v.accepted, at + ".accepted"),
     permission: str(v.permission, at + ".permission"),

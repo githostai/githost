@@ -59,13 +59,13 @@ interface TenantPort {
     body: Reach.RolesBody,
   ): Promise<Reach.RolesAnswer>;
   /**
-   * `GET /reach/grants/:accountId` at the agent's home: its grant and version. Rejects with 404
-   * `not-found` when the home holds none (the caller refuses the agent: closed).
+   * `GET /reach/standings/:accountId` at the agent's home: whether it may act. Rejects with 404
+   * `not-found` when the home doesn't know it (the caller refuses the agent: closed).
    */
-  grant(
+  standing(
     homeId: Repo.AccountId,
     accountId: Repo.AccountId,
-  ): Promise<Reach.GrantAnswer>;
+  ): Promise<Reach.StandingAnswer>;
   reserve(
     tenantId: Repo.AccountId,
     r: Usage.ReserveBody,

@@ -71,11 +71,9 @@ export default async function walk(w: Walk): Promise<void> {
   for (const name of ["surveyor", "plotter"])
     await send("POST", "/api/v3/orgs/harbor/agents", {
       name,
-      grant: {
-        permissions: { contents: "write", issues: "write" },
-        repositories: ["harbor/host", "harbor/trials"],
-        budget_usd: 20,
-      },
+      repositories: ["harbor/host", "harbor/trials"],
+      role: "write",
+      budget_usd: 20,
     });
   const form = "/agents/harbor/surveyor?tab=sessions&start=1";
   const role = page.getByLabel("Role", { exact: true });

@@ -63,7 +63,7 @@ function done(access: Tenant.ContextAccess, since: number, now: number): Done {
     scan: SCAN,
     rank: DirectoryOps.readerRank(reader, false),
     least: ReachSql.rankOf("read"),
-    granted: DirectoryOps.readerGrants(reader, now),
+    granted: DirectoryOps.readerGrants(reader),
   });
   const closed = rows.toSorted((a, b) => b.closedAt - a.closedAt);
   return {

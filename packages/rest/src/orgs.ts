@@ -74,27 +74,44 @@ export const BOUNDS = {
 async function standing(
   deps: Deps,
   org: DirectoryAccount,
+  whom: For,
 ): Promise<OrgStanding> {
   const baseRole = null;
   const v = deps.viewer;
   if (v === undefined) return { member: false, role: null, baseRole };
   // The Tenant tells only those inside who's a member, and how the caller itself stands (an agent
-  // through its grant and its owner, never a member row of its own); to anyone else it isn't
+  // through its roles and its owner, never a member row of its own); to anyone else it isn't
   // there, which here means the caller isn't one.
   const which = await outsideIsNone(
     membersWhich(deps.tenant, { tenantId: org.id }, { ids: [v.accountId] }),
     null,
+    whom,
   );
   const role = which === null ? null : which.caller;
   return { member: role !== null, role, baseRole };
 }
 
-/** What a Tenant read answers, or `none` where the Tenant answers 404: the caller is outside it. */
-async function outsideIsNone<T, N>(read: Promise<T>, none: N): Promise<T | N> {
+/**
+ * Who a read is for. `anyone`: a caller outside is answered something else (the public members). `members`:
+ * they're refused, so an agent that an owner could make a member hears that, in the Tenant's words
+ * (TenantAuth.membersOnly), where anyone else hears Not Found.
+ */
+type For = "anyone" | "members";
+
+/** What a Tenant read answers, or `none` where the caller is outside it. */
+async function outsideIsNone<T, N>(
+  read: Promise<T>,
+  none: N,
+  whom: For,
+): Promise<T | N> {
   try {
     return await read;
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) return none;
+    if (
+      e instanceof HttpError &&
+      (e.status === 404 || (e.type === "members-only" && whom === "anyone"))
+    )
+      return none;
     throw e;
   }
 }
@@ -108,12 +125,13 @@ export async function getOrg(deps: Deps, login: string) {
   const org = await orgNamed(deps, login);
   const [view, s, base] = await Promise.all([
     getAccount(deps.auth, { accountId: org.id }),
-    standing(deps, org),
+    standing(deps, org, "anyone"),
     deps.viewer === undefined
       ? null
       : outsideIsNone(
           getTenant(deps.tenant, { tenantId: org.id }).then((t) => t.base),
           null,
+          "anyone",
         ),
   ]);
   return orgShape(
@@ -169,7 +187,7 @@ export async function orgMembers(
   q: PageQuery & { readonly role?: MemberRoleFilter | undefined },
 ): Promise<Page<ReturnType<typeof simpleUser>>> {
   const org = await orgNamed(deps, login);
-  const member = (await standing(deps, org)).member;
+  const member = (await standing(deps, org, "anyone")).member;
   return memberPage(deps, org, q, member ? tenantMembers : tenantPublicMembers);
 }
 
@@ -236,7 +254,7 @@ export async function orgTeams(
   const after = idKeyOf(q);
   signedIn(deps);
   const org = await orgNamed(deps, login);
-  if (!(await standing(deps, org)).member) throw notFound();
+  if (!(await standing(deps, org, "members")).member) throw notFound();
   const answer = await tenantTeams(
     deps.tenant,
     { tenantId: org.id },
@@ -361,6 +379,7 @@ async function roleAsMember(
   org: DirectoryAccount,
   viewer: Viewer,
   person: DirectoryAccount | undefined,
+  whom: For,
 ): Promise<{ readonly role: "owner" | "member" | null } | null> {
   const ids = [viewer.accountId];
   if (person !== undefined && person.id !== viewer.accountId)
@@ -368,6 +387,7 @@ async function roleAsMember(
   const which = await outsideIsNone(
     membersWhich(deps.tenant, { tenantId: org.id }, { ids }),
     null,
+    whom,
   );
   // How the caller stands is the Tenant's to say: an agent inside has no member row of its own.
   if (which === null || which.caller === null) return null;
@@ -399,7 +419,7 @@ async function memberAsking(
 }> {
   const viewer = signedIn(deps);
   const { org, person } = await orgAndPerson(deps, orgLogin, login);
-  const asMember = await roleAsMember(deps, org, viewer, person);
+  const asMember = await roleAsMember(deps, org, viewer, person, "members");
   if (asMember === null) throw notFound();
   return { org, person, role: asMember.role };
 }
@@ -432,7 +452,7 @@ export async function orgMember(
   const asMember =
     deps.viewer === undefined
       ? null
-      : await roleAsMember(deps, org, deps.viewer, person);
+      : await roleAsMember(deps, org, deps.viewer, person, "anyone");
   const found =
     asMember === null ? await shows(deps, org, person) : asMember.role !== null;
   if (!found) throw notFound();
@@ -491,7 +511,7 @@ async function teamAsking(
   signedIn(deps);
   if (!TEAM_SLUG.test(slug)) throw notFound();
   const org = await orgNamed(deps, orgLogin);
-  if (!(await standing(deps, org)).member) throw notFound();
+  if (!(await standing(deps, org, "members")).member) throw notFound();
   const named = await teamNamed(
     deps.tenant,
     { tenantId: org.id },

@@ -67,7 +67,7 @@ describe("pathGate: a CI job", () => {
 });
 
 describe("pathGate: a credential without workflows: write", () => {
-  const token = heldScope("workflows", "this token", "token");
+  const token = heldScope("workflows", "this token");
 
   it("refuses each path that runs with secrets, naming the permission, who gives it, and GitHub's header", () => {
     const gate = pathGate([token]);
@@ -103,8 +103,7 @@ describe("pathGate: a credential without workflows: write", () => {
 });
 
 describe("pathGate: a credential without administration: write", () => {
-  const token = heldScope("administration", "this token", "token");
-  const grant = heldScope("administration", "builder-7's agent grant", "grant");
+  const token = heldScope("administration", "this token");
 
   it("refuses .githost/config, the repository's policy, and nothing else, naming who gives it", () => {
     expect(
@@ -122,18 +121,11 @@ describe("pathGate: a credential without administration: write", () => {
       code: "token_limit",
       accepted: "administration=write",
     });
-    expect(pathGate([grant]).check([".githost/config"], true)).toMatchObject({
-      ok: false,
-      code: "agent_grant",
-      accepted: "administration=write",
-      reason:
-        "builder-7's agent grant lacks administration: write, which changing .githost/config takes (the agent's creator can give its grant administration: write)",
-    });
   });
 
   it("names both permissions on a change too large to read whole", () => {
     expect(
-      pathGate([heldScope("workflows", "this token", "token"), token]).check(
+      pathGate([heldScope("workflows", "this token"), token]).check(
         ["src/a.ts"],
         false,
       ),

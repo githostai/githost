@@ -86,7 +86,7 @@ interface UserRef extends KeyRef {
 }
 
 interface UserVal extends UserRef {
-  /** The agent's owner, whose Tenant holds its grant. */
+  /** The agent's owner, whose Tenant holds its standing. */
   readonly ownerId: number;
   readonly givenBy: number;
   readonly givenAt: number;

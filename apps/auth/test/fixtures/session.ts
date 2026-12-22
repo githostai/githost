@@ -1067,7 +1067,6 @@ const reach = {
     exhausted: false,
     manage: true,
     sees: true,
-    grant: null,
   },
   match: ["ownerId", "session", "exhausted", "manage", "sees"],
 } satisfies Fixture<null, Session.Reach>;
@@ -1097,7 +1096,6 @@ const reachStranger = {
     exhausted: false,
     manage: false,
     sees: false,
-    grant: null,
   },
   match: ["ownerId", "manage", "sees"],
 } satisfies Fixture<null, Session.Reach>;
