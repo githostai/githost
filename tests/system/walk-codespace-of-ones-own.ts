@@ -38,6 +38,8 @@ const field = (v: unknown, ...keys: readonly (string | number)[]): unknown => {
   return at;
 };
 
+/** When the machine was killed; undefined before. */
+let killed: number | undefined;
 let failed = false;
 const check = (what: string, ok: boolean, got: unknown): void => {
   if (!ok) failed = true;
@@ -100,13 +102,24 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   stdio: ["ignore", "pipe", "pipe"],
 });
 const said: string[] = [];
+/** What it said of sessions, wakes and the runner's reports, with when it was said. */
+const moments: { readonly at: number; readonly line: string }[] = [];
+const heardOf = (line: string): void => {
+  said.push(line);
+  if (
+    /inbox:|githost-wake|githost-session-moved|"path":"\/api\/runner(\/report|\/jobs\/take|\/sessions\/[^"]*\/state)?"/.test(
+      line,
+    )
+  )
+    moments.push({ at: Date.now(), line });
+};
 createInterface({ input: serve.stderr }).on("line", (l) => {
-  said.push(l);
+  heardOf(l);
   if (process.env.SYSTEM_LOG === "1") console.error(l);
 });
 const ready = await new Promise<boolean>((resolve) => {
   createInterface({ input: serve.stdout }).on("line", (l) => {
-    said.push(l);
+    heardOf(l);
     if (l.includes("ready")) resolve(true);
   });
   serve.on("exit", () => {
@@ -628,7 +641,8 @@ try {
   };
   looked("before the kill");
   docker("kill", "-s", "KILL", container);
-  const killed = Date.now();
+  const at0 = Date.now();
+  killed = at0;
   await tool(token, "send", {
     to: [agent],
     text: "RUN echo after the kill",
@@ -639,7 +653,7 @@ try {
     600,
   );
   made.push(container);
-  note("a new container after the kill", `${String(Date.now() - killed)} ms`);
+  note("a new container after the kill", `${String(Date.now() - at0)} ms`);
   toModel();
   /** What the person's messages say in the conversation written last, a line each. */
   const heard = (): readonly string[] =>
@@ -717,6 +731,13 @@ try {
       console.log("couldn't look inside: " + String(e));
     }
 } finally {
+  // From just before the kill until well past the wake, whether or not the walk got to its end.
+  if (killed !== undefined)
+    for (const { at, line } of moments)
+      if (at > killed - 5000 && at < killed + 240_000)
+        console.log(
+          `at ${new Date(at).toISOString()} (${((at - killed) / 1000).toFixed(1)} s): ${line.slice(0, 260)}`,
+        );
   serve.kill("SIGTERM");
   await new Promise((r) => serve.once("exit", r));
   for (const id of made)
