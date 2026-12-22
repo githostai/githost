@@ -12,6 +12,13 @@ export const ANSWER_WITHIN_MS = 4_000;
 /** The same for code, which a Container may have to work out: a commit's page has taken 20 s and come. */
 export const CODE_WITHIN_MS = 30_000;
 
+/**
+ * How long a post that's made once however often it's sent (lib/sent.ts) waits for each call. Longer than a page
+ * does, since giving up on one that would have come leaves its sender not knowing.
+ */
+export const sendWithin = (path: string): number =>
+  path.startsWith("/code/") ? CODE_WITHIN_MS : 10_000;
+
 /** The header's unread dot waits less: every page would wait for it, and without it there's only no dot. */
 export const DOT_WITHIN_MS = 2_000;
 
