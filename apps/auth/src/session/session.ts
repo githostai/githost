@@ -1089,6 +1089,8 @@ type TranscriptCheck =
       readonly earlier?: boolean | undefined;
       /** The pictures its agent looks at there may go too (githost/githost#764). */
       readonly pictures?: boolean | undefined;
+      /** What its subagents do there may go too (githost/githost#612). */
+      readonly subagents?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }

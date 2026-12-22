@@ -85,6 +85,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
       exists: async () => false,
       write: async () => undefined,
       rename: async () => undefined,
+      list: async () => [],
       stat: async (p: string) => ({ size: bytes(text(p)).byteLength }),
       read: async (p: string, o: { offset?: number; length?: number }) => ({
         base64: Buffer.from(bytes(text(p)))

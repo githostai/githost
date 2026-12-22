@@ -142,6 +142,8 @@ type Appending = {
   readonly earlier: boolean | undefined;
   /** The pictures looked at there may go too. */
   readonly pictures: boolean | undefined;
+  /** What subagents started there do may go too. */
+  readonly subagents: boolean | undefined;
   readonly yes: string | undefined;
 };
 
@@ -171,7 +173,13 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined, pictures: undefined, yes: undefined };
+  return {
+    row,
+    earlier: undefined,
+    pictures: undefined,
+    subagents: undefined,
+    yes: undefined,
+  };
 }
 
 /**
@@ -216,6 +224,7 @@ async function machinesSession(
         row: kept,
         earlier: answer.earlier,
         pictures: answer.pictures,
+        subagents: answer.subagents,
         yes: answer.yes,
       };
 }
@@ -311,6 +320,7 @@ async function checkTranscript(
         ok: true,
         earlier: appending.earlier,
         pictures: appending.pictures,
+        subagents: appending.subagents,
         yes: appending.yes,
       }
     : c;
@@ -736,7 +746,8 @@ const noSubagent = (): HttpError =>
 /**
  * PUT /transcripts/:session/subagents/:call: what a subagent did (githost/githost#612), from its session's
  * runner, in place of what was there under the call that started it. What's stored of it is what's
- * stored of the session's own conversation (transcript-leaks.ts).
+ * stored of the session's own conversation (transcript-leaks.ts). A session on a person's own computer
+ * sends its own, only while its person's yes covers subagents, and naming that yes.
  */
 async function putSubagent(
   access: Account.ContextAccess,
@@ -744,11 +755,18 @@ async function putSubagent(
   callId: string,
   state: Session.SubagentState,
   bytes: Uint8Array,
+  yes: string | undefined,
   now: number,
 ): Promise<Session.SubagentTaken> {
   const appending = await appendersSession(access, session);
   if (typeof appending === "string") return { refused: appending };
   const { row } = appending;
+  if (Machine.onMachine(row.runner)) {
+    if (appending.subagents !== true) return { refused: "not-chosen" };
+    // Sent under a yes they've since taken back, subagents included (githost/githost#657).
+    if (yes === undefined || yes !== appending.yes)
+      return { refused: "changed" };
+  }
   const { context } = access;
   const ref = { accountId: context.entity.accountId, session };
   const refusal = (): Session.SubagentTaken | undefined => {

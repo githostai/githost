@@ -1016,7 +1016,9 @@ lines, to whoever may read the transcript.
   their own, and aren't kept.
 - A session keeps 200. Deleting its transcript deletes them.
 
-Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=<state>`, at most
+On a person's own computer, githost's plugin sends them ([`append_subagent`](mcp.md)), only under a yes that covers
+them, and one past 1.9 MB goes without its middle. A session's runner sends each with
+`PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=<state>`, at most
 4 MiB, with a `Content-Digest` as [an append](#transcripts) has. Sending one again replaces it. 413 past that, and 409 where
 the session's transcript isn't kept or it has its 200. Those are final.
 

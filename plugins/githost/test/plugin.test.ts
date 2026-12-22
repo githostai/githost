@@ -3428,6 +3428,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__come_back",
       "mcp__githost__append_transcript",
       "mcp__githost__append_picture",
+      "mcp__githost__append_subagent",
       "mcp__githost__end_session",
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",

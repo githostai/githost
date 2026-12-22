@@ -224,7 +224,7 @@ function callOf(call: string): string {
   throw TranscriptOps.noSubagent();
 }
 
-/** PUT /transcripts/:session/subagents/:call?state=: its conversation's lines, at most MAX_PIECE. */
+/** PUT /transcripts/:session/subagents/:call?state=&yes=: its conversation's lines, at most MAX_PIECE. */
 async function putSubagent(
   access: Account.ContextAccess,
   session: string,
@@ -248,6 +248,7 @@ async function putSubagent(
       callId,
       state,
       new Uint8Array(bytes),
+      url.searchParams.get("yes") ?? undefined,
       Date.now(),
     ),
   );

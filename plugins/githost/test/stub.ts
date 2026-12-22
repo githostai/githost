@@ -607,6 +607,7 @@ export const NO_FILES = {
   read: async (): Promise<never> => {
     throw new Error("no such file");
   },
+  list: async () => [],
   stat: async (): Promise<never> => {
     throw new Error("no such file");
   },

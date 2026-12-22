@@ -52,6 +52,7 @@ void test("a window opened while githost is out of reach begins its session once
       write: async () => undefined,
       rename: async () => undefined,
       exists: async () => false,
+      list: async () => [],
       stat: async () => ({ size: 0 }),
       read: async () => ({ base64: "" }),
     },
