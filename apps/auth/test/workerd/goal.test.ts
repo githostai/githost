@@ -338,6 +338,65 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("called done or cleared, lets a sleeping agent sleep: it reads so at its next turn, and a new goal or not yet still wakes it (githost#819)", async () => {
+    await start(null);
+    /** The line it's told a change by, and whether its session was woken for it. */
+    const after = async (change: () => Promise<{ status: number }>) => {
+      // What was said before this change goes first.
+      await runDurableObjectAlarm(stubOf("agent"));
+      await moveTo("asleep");
+      const before = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .length;
+      const jobs = (await sentTo(env.RunnerQueueDomain, "rr1")).length;
+      expect((await change()).status).toBeLessThan(300);
+      await runDurableObjectAlarm(stubOf("agent"));
+      const told = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .slice(before)
+        .filter((s) => JSON.stringify(s.body).includes('"event":"goal:'))
+        .map((s) => s.body);
+      const woken = (await sentTo(env.RunnerQueueDomain, "rr1"))
+        .slice(jobs)
+        .some((s) => JSON.stringify(s.body).includes('"kind":"wake"'));
+      await moveTo("running");
+      return { told, woken };
+    };
+    expect(await after(async () => await set())).toMatchObject({
+      told: [{ reason: "goal" }],
+      woken: true,
+    });
+    expect(await after(async () => await judge("not_yet"))).toMatchObject({
+      told: [{ reason: "goal" }],
+      woken: true,
+    });
+    expect(await after(async () => await judge("done"))).toMatchObject({
+      told: [
+        {
+          reason: "state_change",
+          subject: { title: "Goal called done: Because." },
+          actor: { accountId: ACCOUNTS.person },
+        },
+      ],
+      woken: false,
+    });
+    await set();
+    expect(await after(async () => await set(null))).toMatchObject({
+      told: [{ reason: "state_change", subject: { title: "Goal cleared" } }],
+      woken: false,
+    });
+    // By the session's own route too, but words with it are something to do.
+    await set();
+    const bySession = async (message: string | null) =>
+      await call("person", "PUT", "/session/goal", { goal: null, message });
+    expect(await after(async () => await bySession(null))).toMatchObject({
+      told: [{ reason: "state_change" }],
+      woken: false,
+    });
+    await set();
+    expect(
+      await after(async () => await bySession("Drop it, this instead.")),
+    ).toMatchObject({ told: [{ reason: "goal" }], woken: true });
+  });
+
   it("cleared, says no call made on a goal set before it", async () => {
     await set();
     await judge("done");

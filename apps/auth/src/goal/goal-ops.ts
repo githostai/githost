@@ -515,12 +515,13 @@ async function set(
         : {}),
     });
   });
-  if (followed !== undefined)
+  // Cleared, it has nothing to wake for: it reads so when it next works.
+  if (followed !== undefined && words !== null)
     await SessionOps.wakeIfAsleep(access, followed, by);
   return {
     ...viewFor(access),
     hears:
-      followed === undefined
+      followed === undefined || (words === null && followed.state === "asleep")
         ? "at-start"
         : followed.state === "asleep"
           ? "waking"
