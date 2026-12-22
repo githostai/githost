@@ -135,10 +135,8 @@ export default async function walk(w: Walk): Promise<void> {
       (await section(path).locator("a.fd-comment").count()) === 1,
     );
   check(
-    "a picture isn't said to have no changes",
-    (await section(FILES.picture).innerText()).includes(
-      "Binary file not shown.",
-    ),
+    "a picture is drawn",
+    (await section(FILES.picture).locator("img[data-picture]").count()) === 1,
   );
   await looks("files-before", `section.file:has(a[aria-label$=", ${LONG}"])`);
 

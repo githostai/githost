@@ -2886,10 +2886,17 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      const both = await b.get(thread);
-      const first = both.html.indexOf("Which notes are oldest?");
+      // A message reaches the page through its Inbox's queue, a moment after it's sent.
+      const both = await until(
+        () => b.get(thread),
+        ({ html }) =>
+          html.includes("Which notes are oldest?") &&
+          html.includes("And the newest?"),
+        "both messages on the messages page",
+      );
       expect(
-        first !== -1 && both.html.indexOf("And the newest?") > first,
+        both.html.indexOf("And the newest?") >
+          both.html.indexOf("Which notes are oldest?"),
         "the messages page doesn't hold both messages, oldest first",
       );
       const tv = await audit(thread, both.html);
@@ -12170,7 +12177,7 @@ jobs:
       const answering = await get(askPage);
       expect(
         answering.status === 200 &&
-          /asks to use it at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
+          /asks to use the key at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
             text(answering.html),
           ) &&
           /id="key-hosts"[^>]*(value="api\.cloudflare\.com"|>api\.cloudflare\.com<)/.test(
@@ -12222,7 +12229,7 @@ jobs:
         typing.status === 200 &&
           text(typing.html).includes("asked for api.tides.example") &&
           text(typing.html).includes(
-            "It asked for only this request there, and githost refuses any other: GET /v1/tides/**",
+            "asked to make only this request to the service, and githost refuses any other: GET /v1/tides/**",
           ) &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
@@ -12285,7 +12292,8 @@ jobs:
       const herPage = await get(herAsk);
       expect(
         herPage.status === 200 &&
-          text(herPage.html).includes("asked for api.moon.example"),
+          text(herPage.html).includes("asked for api.moon.example") &&
+          text(herPage.html).includes("can use the key until you take it away"),
         `${herAsk}: ${herPage.status}`,
       );
       await audited(herAsk, herPage.html);
@@ -12313,7 +12321,7 @@ jobs:
       const over = await get(herAsk);
       expect(
         over.status === 200 &&
-          text(over.html).includes("You let it use the key."),
+          /You let \S+ use the key\./.test(text(over.html)),
         `an answered ask: ${over.status}`,
       );
       await audited(herAsk, over.html);
@@ -12601,7 +12609,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Remove ada</button>"),
+        ).html.includes("Remove from reviewers</button>"),
         "no team-member confirmation",
       );
       ok(
@@ -17983,6 +17991,18 @@ jobs:
   await check(
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     async () => {
+      // Notifications was asked for early, before the checks since gave ada agents and pull requests
+      // that wait on her. Each adds a read the page makes once, however many wait, so it's asked again
+      // here: what it costs past this is growth.
+      const waits = "/notifications?view=all";
+      if (
+        pageChecks === undefined ||
+        forPages.includes("notifications/index.astro")
+      )
+        expect(
+          (await b.get(waits)).status === 200,
+          "Notifications, before there's more to show",
+        );
       // The worst case: more repositories than a page lists, many issues, a long pull request
       // timeline that notifies ada, a branch with a long history, then every URL again.
       for (let i = 0; i < 105; i++)

@@ -967,9 +967,19 @@ export function archivePath(
 ): string {
   return `${repoPath(repo)}/archive/${ref.split("/").map(encodeURIComponent).join("/")}.${format}`;
 }
-/** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
-export function rawPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
+/**
+ * The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). `pull`:
+ * the pull request whose fork the commit may be in.
+ */
+export function rawPath(
+  repo: string,
+  ref: string,
+  path: string,
+  pull?: number,
+): string {
+  const q = fileQuery(ref, path);
+  if (pull !== undefined) q.set("pull", String(pull));
+  return `${repoPath(repo)}/raw?${q}`;
 }
 
 /** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */

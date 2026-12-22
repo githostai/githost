@@ -2,6 +2,7 @@
 // became of the key since. Pure, so it's tested without a Worker.
 import type * as Inbound from "@githost/lib/inbound";
 import type * as KeyPlace from "@githost/lib/key-place";
+import type { Directors } from "./account/who-steers";
 import type { KeyThere, UsedIn } from "./keys-held";
 
 /** An agent's ask for a key it lacks, as a person answers it. */
@@ -83,4 +84,26 @@ export function became(
   return there.notSet === null
     ? `${agent} has it now, and has been told.`
     : NOT_SET[there.notSet](agent, name);
+}
+
+/**
+ * Who else a yes gives the key's use to: whoever can tell the agent what to do. `by` is null when that couldn't be
+ * read; undefined is nothing to say, since only the reader can.
+ */
+export function directedToo(
+  agent: string,
+  by: Directors | null,
+): string | undefined {
+  const rest = `what they ask of ${agent} can use the key. They can't see the key.`;
+  if (by === null)
+    return `Other people and agents may direct ${agent} too, and ${rest}`;
+  const [first, second, ...more] = by.others;
+  if (first === undefined) return undefined;
+  const who =
+    second === undefined
+      ? first
+      : more.length === 0
+        ? `${first} and ${second}`
+        : `${first}, ${second} and ${String(more.length)} ${more.length === 1 ? "other" : "others"}`;
+  return `${who} can direct ${agent}${by.viewer ? " too" : ""}, and ${rest}`;
 }

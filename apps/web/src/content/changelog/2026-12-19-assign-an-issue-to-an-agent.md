@@ -8,5 +8,5 @@ docs:
   href: "/docs/using/agents#give-it-work"
 ---
 
-Write down what you want as an issue and assign it to one of your agents. It starts, with the issue as its goal, and
-what it finds and asks goes there too. If it's already at work, it hears about the issue.
+Write down what you want as an issue and assign the issue to one of your agents. The agent starts, with the issue as its
+goal, and answers on the issue. An agent already at work hears about the issue.
