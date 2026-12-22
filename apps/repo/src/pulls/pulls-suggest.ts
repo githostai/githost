@@ -20,39 +20,16 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Pulls from "./pulls.ts";
+import { MAX_APPLIED, mark, suggestionOf } from "./pulls-applied.ts";
 import * as PullsSql from "./pulls-sql.ts";
 
-/** Comments one apply takes, at most; older revisions they may be on, besides the head. */
-const SUGGEST_MAX = 50;
+/** The older revisions one apply's comments may be on, at most, besides the head. */
 const SUGGEST_REVISIONS = 3;
 /** A commit message's length, at most, in characters. */
 const SUGGEST_MESSAGE_MAX = 10_000;
 
 function fail(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
-}
-
-/**
- * A comment's suggestion block (```suggestion … ```) as its lines, or null when it has none. An empty
- * block is no lines: it deletes the lines the comment is on.
- */
-function suggestionOf(body: string): readonly string[] | null {
-  const lines = body.replace(/\r\n/g, "\n").split("\n");
-  const open = lines.findIndex((l) =>
-    /^\s*(`{3,}|~{3,})suggestion\s*$/.test(l),
-  );
-  if (open < 0) return null;
-  const fence = lines[open]?.trim().match(/^(`{3,}|~{3,})/)?.[1];
-  if (fence === undefined) return null;
-  const close = lines.findIndex(
-    (l, i) =>
-      i > open &&
-      l.trim().startsWith(fence.charAt(0)) &&
-      l.trim().length >= fence.length &&
-      /^[`~]+$/.test(l.trim()),
-  );
-  if (close < 0) return null;
-  return lines.slice(open + 1, close);
 }
 
 /** One suggestion on a file: lines `start` to `end` (1-based, inclusive) become `lines`. */
@@ -122,11 +99,11 @@ async function applySuggestions(
       "validation",
       `commit_message: at most ${String(SUGGEST_MESSAGE_MAX)} characters`,
     );
-  if (ids.length === 0 || ids.length > SUGGEST_MAX)
+  if (ids.length === 0 || ids.length > MAX_APPLIED)
     fail(
       422,
       "validation",
-      `comments: 1 to ${String(SUGGEST_MAX)} review comment ids`,
+      `comments: 1 to ${String(MAX_APPLIED)} review comment ids`,
     );
   const pull =
     PullsSql.selectRow(sql, number) ??
@@ -289,7 +266,13 @@ async function applySuggestions(
     return {
       elsewhere: {
         repoId: pull.headRepoId,
-        commit: { branch: pull.headRef, expect: head, message, edits },
+        commit: {
+          branch: pull.headRef,
+          expect: head,
+          message,
+          edits,
+          applies: { repoId: entity.repoId, number, comments: ids },
+        },
       },
       applied: ids,
       revision: pull.revision + 1,
@@ -306,6 +289,12 @@ async function applySuggestions(
             { number, head: commit, pastPaths: false, addsToHead: true },
             at,
           );
+          mark(
+            sql,
+            { repoId: entity.repoId, ref: pull.headRef },
+            { number, comments: ids },
+            commit,
+          );
         },
       }
     : null;
@@ -317,6 +306,9 @@ async function applySuggestions(
       branch: proposal ? pull.baseRef : pull.headRef,
       expect: head,
       message,
+      ...(proposal
+        ? {}
+        : { applies: { repoId: entity.repoId, number, comments: ids } }),
       edits: edits.map(({ path, content }): Commits.Edit => ({
         path,
         content: new TextEncoder().encode(content),
@@ -333,11 +325,4 @@ async function applySuggestions(
   };
 }
 
-export {
-  SUGGEST_MAX,
-  SUGGEST_REVISIONS,
-  SUGGEST_MESSAGE_MAX,
-  applySuggestions,
-  spliced,
-  suggestionOf,
-};
+export { SUGGEST_REVISIONS, SUGGEST_MESSAGE_MAX, applySuggestions, spliced };
