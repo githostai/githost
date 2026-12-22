@@ -2886,10 +2886,17 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      const both = await b.get(thread);
-      const first = both.html.indexOf("Which notes are oldest?");
+      // A message reaches the page through its Inbox's queue, a moment after it's sent.
+      const both = await until(
+        () => b.get(thread),
+        ({ html }) =>
+          html.includes("Which notes are oldest?") &&
+          html.includes("And the newest?"),
+        "both messages on the messages page",
+      );
       expect(
-        first !== -1 && both.html.indexOf("And the newest?") > first,
+        both.html.indexOf("And the newest?") >
+          both.html.indexOf("Which notes are oldest?"),
         "the messages page doesn't hold both messages, oldest first",
       );
       const tv = await audit(thread, both.html);
