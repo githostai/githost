@@ -3039,7 +3039,7 @@ describe("a pull request's state, draft, fields and reviewers (gh pr ready, reop
     ]);
   });
 
-  it("adds reviewers with union, an agent by owner/name even as gh sends it (a team slug), and refuses a team", async () => {
+  it("adds reviewers with union, an agent by owner/name even as gh sends it (a team slug), and a team by its slug (#614)", async () => {
     const w = world();
     const r = await gql(
       w,
@@ -3054,12 +3054,28 @@ describe("a pull request's state, draft, fields and reviewers (gh pr ready, reop
         { reviewers: [2 ** 40 + 1] },
       ],
     ]);
-    const teams = await gql(
+    // gh pr edit --add-reviewer acceptance/core, and a bare slug as GitHub takes one.
+    for (const slug of ["acceptance/core", "core"]) {
+      const w2 = world();
+      const team = await gql(
+        w2,
+        `mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,teamSlugs:["${slug}"],union:true}){ clientMutationId } }`,
+        { id: PR_ID },
+      );
+      expect(answerOf(team).errors).toEqual([]);
+      bounded(team);
+      expect(pullCalls(w2)).toEqual([
+        ["POST /pulls/" + n + "/requested_reviewers", { teams: [7] }],
+      ]);
+    }
+    const none = await gql(
       w,
-      'mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,teamSlugs:["core"]}){ clientMutationId } }',
+      'mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,userLogins:["mona"],teamSlugs:["nobody"],union:true}){ clientMutationId } }',
       { id: PR_ID },
     );
-    expect(JSON.stringify(answerOf(teams).errors)).toContain("names none");
+    expect(answerOf(none).errors).toMatchObject([
+      { type: "NOT_FOUND", message: expect.stringContaining("Team") as string },
+    ]);
     expect(pullCalls(w)).toHaveLength(1);
   });
 });

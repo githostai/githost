@@ -471,6 +471,7 @@ const WHO: Account.WhoAmI = {
     revokedAt: null,
     retiredAt: null,
     placeholder: false,
+    standIn: false,
   },
   session: {
     id: "0123456789abcdef0123",

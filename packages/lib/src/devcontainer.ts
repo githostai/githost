@@ -683,6 +683,21 @@ function namedPathOf(paths: readonly string[]): string | undefined {
   return named[0];
 }
 
+/** The `name` a devcontainer.json's text gives it, for somebody choosing among several; undefined for none, or a broken file. */
+function devcontainerNameOf(text: string): string | undefined {
+  let config: unknown;
+  try {
+    config = parseJsonc(text);
+  } catch {
+    return undefined;
+  }
+  return isObject(config) &&
+    typeof config.name === "string" &&
+    config.name !== ""
+    ? config.name
+    : undefined;
+}
+
 /** Whether `path` is one Codespaces would read: one of DEVCONTAINER_PATHS or a named one. */
 const isDevcontainerPath = (path: string): boolean =>
   DEVCONTAINER_PATHS.some((p) => p === path) || namedPathOf([path]) === path;
@@ -702,6 +717,7 @@ export {
   DEVCONTAINER_PATHS,
   MAX_DEVCONTAINER,
   baseOf,
+  devcontainerNameOf,
   devcontainerStart,
   imageAskedOf,
   isDevcontainerPath,

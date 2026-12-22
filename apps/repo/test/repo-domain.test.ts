@@ -239,6 +239,8 @@ function fakes(
         }),
       },
       directory: {
+        kin: () =>
+          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async (repoId) => {
@@ -2279,6 +2281,10 @@ describe("the record of who changed whether a repository can be reached", () => 
         adding: q
           .exec<{ n: number }>("SELECT count(*) AS n FROM auto_add_projects")
           .one().n,
+        // Whom it moved from, for good: a workflow here may still name them (ci-called-ops.ts).
+        past: q
+          .exec<{ id: number }>("SELECT owner_id AS id FROM repo_past_owners")
+          .toArray(),
       })),
     ).toEqual({
       rule: JSON.stringify({ pr: true, bypass: [], bypassTeams: [] }),
@@ -2286,6 +2292,7 @@ describe("the record of who changed whether a repository can be reached", () => 
       secrets: 0,
       variables: 0,
       adding: 0,
+      past: [{ id: OWNER }],
     });
   });
 
@@ -2374,8 +2381,14 @@ describe("the record of who changed whether a repository can be reached", () => 
     expect(await telling()).toEqual({ telling: false });
     const told = f.sent.slice(from);
     // Each once, though it was asked twice, and nothing that a feed, an inbox or a webhook hears.
-    expect(told.map((e) => e.type)).toEqual(["review/upsert", "review/upsert"]);
+    expect(told.map((e) => e.type)).toEqual([
+      "repo/facts",
+      "review/upsert",
+      "review/upsert",
+    ]);
+    // The repository's own facts first, as they are (githost#748), then what it holds.
     expect(told).toMatchObject([
+      { type: "repo/facts", archived: false, hasIssues: true },
       { entry: { number: 1, updatedAt: 7, blocked: true, blocking: false } },
       { entry: { number: 2, updatedAt: 9, blocked: false, blocking: false } },
     ]);

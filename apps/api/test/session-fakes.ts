@@ -147,6 +147,7 @@ function sessionAccount(s: Sent): Answer | undefined {
       headers: {
         "x-githost-transcript-from": "0",
         "x-githost-transcript-to": "37",
+        "x-githost-transcript-now": "37",
         "x-githost-transcript-complete": "true",
       },
     };
