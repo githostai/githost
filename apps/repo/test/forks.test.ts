@@ -661,8 +661,6 @@ describe("forks", () => {
           ours: oid(9999),
           theirs: ahead,
           method: "merge",
-          fresh: [],
-          held: null,
           fastForward: true,
           dryRun: false,
           message: "Merge branch 'main' of its parent repository into main",

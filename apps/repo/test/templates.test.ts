@@ -244,8 +244,8 @@ async function copy(
           body.bytes > left
             ? {
                 ok: false,
+                reason: "over-limit",
                 message: "This pack doesn't fit in what's left",
-                limit: undefined,
               }
             : { ok: true, reservationId: "copy" },
       },

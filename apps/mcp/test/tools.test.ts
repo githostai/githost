@@ -8462,7 +8462,8 @@ describe("create_repository", () => {
   it("gives it a first commit of what was asked for, as the caller", async () => {
     const w = fakeWorld({
       reads: answerFor,
-      repo: (c) => (c.path === "/commits" ? Response.json({}) : repoAnswer(c)),
+      repo: (c) =>
+        c.path === "/commits" ? { status: 200, body: {} } : repoAnswer(c),
     });
     const r = await callTool(w, w.accounts.person.token, "create_repository", {
       name: "atlas",
