@@ -113,8 +113,9 @@ async function forget(
     const ran: unknown = Reflect.get(Object(JSON.parse(answer)), "ran");
     return { ran: ran === undefined ? undefined : Parse.parseRan(ran) };
   } catch (error) {
+    // It's taken all the same: nothing is charged for a run it doesn't say.
     console.error("runner-queue forget: its answer", runner.runnerId, error);
-    return undefined;
+    return { ran: undefined };
   }
 }
 

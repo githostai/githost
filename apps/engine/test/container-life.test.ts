@@ -1121,6 +1121,18 @@ void describe("an agent's container", () => {
     assert.deepEqual(await w.restart().end(), ran);
   });
 
+  void it("says it still when its checks were refused until it was given up on", async () => {
+    const w = await ownUp();
+    const from = w.now;
+    w.closed = true;
+    for (let i = 0; i < 10 && w.record?.up === true; i++) await w.tick();
+    assert.equal(w.record?.up, false);
+    const to = w.record.endedAt;
+    assert.ok(to !== undefined && to > from);
+    w.now += 60_000;
+    assert.deepEqual(await w.life.end(), { start: from, from, to });
+  });
+
   void it("says nothing of a run githost has heard the end of", async () => {
     const w = await ownUp();
     w.exit();

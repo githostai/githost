@@ -444,14 +444,16 @@ class ContainerLife {
 
   /**
    * End it for good, and when its last run was: for whoever has it forgotten to charge, since githost takes no
-   * more calls from a deleted codespace's machine. Undefined once githost has heard of that end, or if it never ran;
+   * more calls from a deleted codespace's machine. Undefined once githost has taken that end, or if it never ran;
    * asked again, the same.
    */
   async end(): Promise<LifeRan | undefined> {
     const ports = this.#ports;
     if (ports.container.running) await ports.container.destroy();
     const record = ports.read();
-    if (record?.up !== true) return undefined;
+    // Given up on telling isn't told: githost refused it each time.
+    if (record === undefined || (!record.up && record.refused < REFUSED_CALLS))
+      return undefined;
     const endedAt = record.endedAt ?? ports.now();
     if (record.endedAt === undefined) ports.write({ ...record, endedAt });
     return {
