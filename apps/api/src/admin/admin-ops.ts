@@ -61,11 +61,7 @@ const ADMIN_METER: Meter = {
   conditional: false,
 };
 const ADMIN_READ_METER: Meter = { ...ADMIN_METER, write: false };
-/**
- * Setting an account's limits: free, as GET /rate_limit is, so an administrator whose own requests or
- * writes are used up can still raise them, their own included.
- */
-const LIMITS_METER: Meter = { ...ADMIN_READ_METER, cost: 0 };
+const FREE_METER: Meter = { ...ADMIN_READ_METER, cost: 0 };
 
 const meterOf = (request: Request): Meter =>
   request.method === "GET" || request.method === "HEAD"
@@ -217,12 +213,25 @@ async function adminAccessOn(
  * administrator's route another Worker serves, which takes api's purpose seal on this check's
  * strength. One auth call, after the caller's own.
  */
-async function siteAdmin(
-  call: AdminCall,
-  meter: Meter = meterOf(call.request),
-): Promise<AdminWho> {
-  const who = await adminCaller(call, meter);
+async function siteAdmin(call: AdminCall): Promise<AdminWho> {
+  const who = await adminCaller(call);
   await checkSiteAdmin(await adminAccess(call.env, who.caller, who.req));
+  return who;
+}
+
+/**
+ * siteAdmin for setting an account's limits: free to an administrator, as GET /rate_limit is, so one
+ * whose own requests or writes are used up can still raise them, their own included. Anyone else is
+ * charged for it as for any write, and refused once theirs are used up: one more call, on a refusal alone.
+ */
+async function siteAdminFree(call: AdminCall): Promise<AdminWho> {
+  const who = await adminCaller(call, FREE_METER);
+  try {
+    await checkSiteAdmin(await adminAccess(call.env, who.caller, who.req));
+  } catch (refused) {
+    await adminCaller(call);
+    throw refused;
+  }
   return who;
 }
 
@@ -288,11 +297,11 @@ async function deleteSignInLinkOf(
 
 export type { AdminCall, AdminWho };
 export {
-  LIMITS_METER,
   adminAccess,
   adminAccessOn,
   adminCaller,
   deleteSignInLinkOf,
   postSignInLink,
   siteAdmin,
+  siteAdminFree,
 };

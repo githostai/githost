@@ -23,8 +23,8 @@ import { HttpError } from "@githost/lib/http-error";
 import type { Caps } from "@githost/lib/ratelimit";
 import {
   adminAccess,
-  LIMITS_METER,
   siteAdmin,
+  siteAdminFree,
   type AdminCall,
   type AdminWho,
 } from "./admin-ops.ts";
@@ -197,7 +197,7 @@ async function patchRateLimit(
   call: AdminCall,
   login: string,
 ): Promise<Response> {
-  const { caller } = await siteAdmin(call, LIMITS_METER);
+  const { caller } = await siteAdminFree(call);
   const b = await bodyOf(call.request);
   if (!("rate_limit" in b))
     return invalid("rate_limit is required: an object or null");

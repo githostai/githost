@@ -1,6 +1,7 @@
 // An administrator's sign-in links (src/admin): the caller authenticated once at auth, then auth's
 // `/service/signin/links` routes with S(api, admin) acting for the caller, where auth decides who's
 // a site administrator. api refuses on sight what can't be one's own full credential.
+import type { Meter } from "@githost/lib/ratelimit";
 import { describe, expect, it } from "vitest";
 import {
   CHECKED,
@@ -1485,6 +1486,26 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       body: { rate_limit: { core: -1 } },
     });
     expect(bad.status).toBe(422);
+  });
+
+  it("charges somebody who isn't an administrator for asking to set a limit", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { rate_limit: { pages: 20_000 } },
+    });
+    expect(r.status).toBe(403);
+    // Asked free first, since it might be an administrator, then charged as a write.
+    expect(
+      w.sent.flatMap((s) => {
+        const meter = (s.body as { meter?: Meter } | null)?.meter;
+        return meter === undefined ? [] : [[meter.cost, meter.write]];
+      }),
+    ).toEqual([
+      [0, false],
+      [1, true],
+    ]);
+    expect(w.sent.some((s) => s.path === "/rate")).toBe(false);
   });
 });
 
