@@ -442,6 +442,18 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
+  // Take over… (githost#835): the viewer answers for it, in place of the person who left its organization. It starts
+  // nothing: that's their next press, or their words to it.
+  if (action === "take" && s.viewerId !== null) {
+    const it = name.slice(name.indexOf("/") + 1);
+    try {
+      await agentAct(s, name, { kind: "take", by: s.viewerId });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${it} answers to you now. It isn't running: start it, or write to it, when you want it to work.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "take", failed: `You haven't taken ${it} over: ${e.message}.` })}#take`, 303);
+    }
+  }
   // Retire… (githost#507): for good. Its open work goes back to its owner, the agents it made to its creator.
   if (action === "retire") {
     const why = field("why");
@@ -743,6 +755,11 @@ const answersFor = a !== null && me.name !== null && (a.chain.includes(me.name) 
 const who = short;
 // Asked whether to stop it: how many agents are under it, whoever owns them, so it can be stopped with them (1).
 const underIt = confirm === "stop" && canAct && a !== null && retired === null && a.halt === null ? await countUnder(s, a.agent.id) : 0;
+// Its person left the organization: the question whether to take it over says how many agents come with it (1).
+const taking = confirm === "take" && a !== null && retired === null && a.stopped?.mayTake === true;
+const comesWith = taking && a !== null ? await countUnder(s, a.agent.id) : 0;
+/** Who that was; an agent's chain ends in a person. */
+const leftBy = agentPerson ?? "The person it worked for";
 // Someone stopped it: the stop panel, at the top of every tab, with its computer's last call.
 const halt = a?.halt ?? null;
 // Its codespace (program#394): a person who may steer it looks into its folder and opens a shell there,
@@ -859,9 +876,25 @@ const haltRunner = live === undefined ? null : (() => {
   {retired !== null && !imported && workSaid !== null && (left === null || left.left.every((l) => l.folder === NO_REPOSITORY)) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
   {leftBehind.map((w) => <p class:list={["profile-flash retired-line", { "work-left": w.warn }]}>{w.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{w.line}{w.link !== null && <> <a href={w.link.href}>{w.link.text}</a></>}</span></p>)}
   {retired === null && a?.stopped && (
-    <Flash variant="attention" title="Stopped." class="profile-flash">
-      Its creator left {a.stopped.org}, so {who} can do nothing there. An owner of {a.stopped.org} can adopt it to bring it back by asking Claude to, with githost's tools. They read its messages from then on, and the conversations it starts afresh from then on, not the ones before. Whoever made it is told.
-    </Flash>
+    taking ? (
+      <div class="profile-flash">
+        <Confirm id="take" level={2} neutral title={`Take over ${short}?`} action={here} value="take" confirm={`Take over ${short}`} cancel={here}>
+          {short} stopped when {leftBy} left {a.stopped.org}. Take {short} over, and {short} answers to you instead. {short} starts working when you start it or write to it, not before.
+          <Fragment slot="facts">
+            <li><strong>Comes with {short}:</strong> its goal, its roles{limited && ", what's left of its budget"} and the files in its folder.</li>
+            {comesWith > 0 && <li><strong>{comesWith === 1 ? "The agent" : `The ${comesWith} agents`} below {short}</strong> {comesWith === 1 ? "comes" : "come"} along too. You answer for {comesWith === 1 ? "that agent" : "them"} as well, and for what {comesWith === 1 ? "it spends" : "they spend"}.</li>}
+            <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal and in the same folder. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
+            <li><strong>Tokens:</strong> those {short} has go on working. If somebody else may hold one, replace it afterward.</li>
+            <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
+          </Fragment>
+        </Confirm>
+      </div>
+    ) : (
+      <Flash variant="attention" title="Stopped." class="profile-flash">
+        {leftBy} is no longer in {a.stopped.org}, so {short} can do nothing there. {a.stopped.mayTake ? <>Take {short} over to bring it back.</> : <>An <a href={`/orgs/${a.stopped.org}/people`}>owner of {a.stopped.org}</a> can take {short} over to bring it back.</>}
+        {a.stopped.mayTake && <Button slot="actions" href={`${here}?confirm=take#take`}>Take over…</Button>}
+      </Flash>
+    )
   )}
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
@@ -1217,7 +1250,7 @@ const haltRunner = live === undefined ? null : (() => {
       <div class="pf-head">
         <h2 id="sess-h">Sessions</h2>
         {sessions.length > 0 && <span class="pf-sub">newest first</span>}
-        {canAct && sessionForm === null && confirm === null && (live
+        {canAct && a?.stopped == null && sessionForm === null && confirm === null && (live
           ? asPerson && <Button size="sm" href={goalHere ? `${here}?goal=1#goal` : sessionsPath(name, { goal: "1" })} icon="pencil">Change goal…</Button>
           : <Button size="sm" variant="primary" href={sessionsPath(name, { start: "1" })} icon="play">Start a session…</Button>)}
       </div>

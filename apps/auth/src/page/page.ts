@@ -76,6 +76,8 @@ interface PageMay {
   readonly startAsAdmin: boolean;
   /** As revokeAsAdmin. */
   readonly restoreAsAdmin: boolean;
+  /** PUT /creator: a person who may take it over: its person owner or an owner of its organization (githost#835). */
+  readonly adopt: boolean;
   /** POST /retire: its person owner, its chain, an owner of its organization, or a site administrator. */
   readonly retire: boolean;
   /**

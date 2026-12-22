@@ -1072,13 +1072,14 @@ until the change is in force: it never keeps its old reach in the meantime.
   reused, so its history keeps its name. Its page stays, and says who retired it, when, and where
   what was left of its budget went; its activity, sessions, transcripts and ledger stay readable to
   whoever could read them before, and nothing on it starts, funds or stops it.
-- **Adopt** (`POST /api/v3/users/<login>/adopt`): when the user who started an organization's
+- **Take over** (`POST /api/v3/users/<login>/adopt`): when the user who started an organization's
   agent leaves the organization, the agent stops, with its session on its computer or in githost's
-  container, and an owner of the organization can adopt it, which lifts the stop.
-  They read its messages from then on, and the transcripts of conversations it starts afresh from then
-  on, not the ones before: if its session goes on with an earlier conversation, renew it to have one you
-  can read. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
-  Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
+  container. An owner of the organization can take the agent over, with **Take over…** on the agent's page.
+  The agent then answers to that owner, and starts working when they start it or write to it, not before. It starts a
+  fresh conversation, on the same goal and in the same folder. The new person reads the agent's messages and
+  conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
+  and tell them what was said. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
   one, replace the agent's token.
 
