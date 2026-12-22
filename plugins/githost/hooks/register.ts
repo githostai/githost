@@ -429,8 +429,10 @@ function subjectRef(s: Subject): string {
   const repo = flat(s.repo, 80);
   const title = flat(s.title, 72);
   const quoted = title === "" ? "" : ` "${title}"`;
-  // A subject outside any repository (the agent's session): its title names it.
-  if (repo === "") return title === "" ? flat(s.type, 30) : `"${title}"`;
+  // A subject outside any repository (the agent's session): its title is the whole of what githost says, and may end
+  // in somebody's words, such as why they said no (githost#757).
+  if (repo === "")
+    return title === "" ? flat(s.type, 30) : `"${flat(s.title, MAX_NOTICE)}"`;
   if (s.number !== undefined) return `${repo}#${s.number}${quoted}`;
   const kind =
     s.type === "pull_request"
@@ -481,10 +483,7 @@ export function renderMessage(m: Message, meantFor = "", sent = ""): string {
           : kind;
   const text =
     m.text.length > MAX_MESSAGE ? `${m.text.slice(0, MAX_MESSAGE)}…` : m.text;
-  const quoted = text
-    .replace(/\r\n?/g, "\n")
-    .split(/\n|\u2028|\u2029/)
-    .map((line) => `  > ${unbroken(line)}`.trimEnd());
+  const quoted = quotedLines(text).map((line) => `  ${line}`);
   const to = meantFor === "" ? "" : ` ${forRetired(meantFor)}`;
   const when = sent === "" ? "" : `, sent ${sent}`;
   return [`- Message from ${from} (${who})${to}${when}:`, ...quoted].join("\n");
@@ -541,6 +540,13 @@ function unbroken(line: string): string {
   return out;
 }
 
+/** Somebody's words, a quote's mark before every line. */
+const quotedLines = (text: string): string[] =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split(/[\n\u2028\u2029]/)
+    .map((line) => `> ${unbroken(line)}`.trimEnd());
+
 /** A watch's answer at most: what happened, and a reason of up to 500 characters. */
 const MAX_ANSWER = 900;
 /** A mod's words at most: `$.start`'s 4,000 characters, for an agent already at work, and what githost says of them. */
@@ -567,13 +573,18 @@ function lineOf(l: Line, now: number): string {
     return renderMessage(l.message, l.meantFor, when);
   // A watch's answer carries the agent's own reason, which it may have forgotten, and a mod's words are
   // nowhere else: both kept whole. A mod's may run to several lines, quoted below as a message's are.
+  // A goal called done says why in somebody's words, and where the rest is when it's cut.
   const hook = l.reason === "hook";
   const [first = "", ...more] = hook
     ? l.change.slice(0, MAX_HOOK).split(/\r\n?|\n|\u2028|\u2029/)
     : [l.change];
   const change = flat(
     first,
-    hook ? MAX_HOOK : l.reason === "watch_done" ? MAX_ANSWER : 120,
+    hook
+      ? MAX_HOOK
+      : l.reason === "watch_done" || l.change.startsWith("goal: called done: ")
+        ? MAX_ANSWER
+        : 120,
   );
   const reason =
     why(l.reason) +
@@ -930,12 +941,12 @@ export function goalSection(s: Session | null | undefined): string | undefined {
   return `githost: your goal is ${goalRef(g)}, set by ${by}. Read it at ${flat(g.url, 200)}; ${settled}${words}`;
 }
 
-/** A goal's words, quoted line by line, so none of them reads as the plugin's or the person's prompt. */
-const quoteWords = (text: string): string =>
-  text
-    .split(/\r?\n|\u2028|\u2029/)
-    .map((l) => `> ${flat(l, 2000)}`.trimEnd())
-    .join("\n");
+/**
+ * A goal's words, or what came with it, quoted line by line, so none of them reads as the plugin's or the
+ * person's prompt. Whole, however long a line is: githost has already held them to what it takes, and the
+ * end of a long paragraph is often its point (githost/githost#831).
+ */
+const quoteWords = (text: string): string => quotedLines(text).join("\n");
 
 const capitalized = (t: string): string =>
   t.charAt(0).toUpperCase() + t.slice(1);
@@ -957,10 +968,8 @@ export function renderGoal(s: Session): string {
           (g.text === undefined
             ? ""
             : `\nIn ${by}'s words:\n${quoteWords(g.text)}`);
-  const words = s.message
-    .split(/\r?\n|\u2028|\u2029/)
-    .map((l) => `> ${flat(l, 2000)}`.trimEnd());
-  const from = s.message.trim() === "" ? [] : [`From ${by}:`, ...words];
+  const from =
+    s.message.trim() === "" ? [] : [`From ${by}:`, quoteWords(s.message)];
   return [`${goalMark(s)}: ${goal}`, ...from].join("\n");
 }
 
@@ -1745,7 +1754,8 @@ export type AskWhy = "goal" | "work";
 
 /**
  * The question, in one line, with the status it's about word for word, and the ask to say what's
- * unchecked. It says why it's asked: a new goal has no work behind it yet.
+ * unchecked. It says why it's asked: a new goal has no work behind it yet. The work may be from another
+ * of the agent's windows, so it never says that this one did it.
  */
 export function renderAsk(s: Since, why: AskWhy = "work"): string {
   const say =
@@ -1753,7 +1763,7 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
   if (s.status === null)
     return why === "goal"
       ? `githost: your goal changed, and you haven't said what you're on. ${say}`
-      : `githost: you've done work and haven't said what you're on. ${say}`;
+      : `githost: there's work under your name on githost, and no status says what you're on. ${say}`;
   const quoted = `"${unbroken(s.status.text)}"`;
   return why === "goal"
     ? `githost: your goal changed. Still on this? ${quoted} If not, ${say.charAt(0).toLowerCase()}${say.slice(1)}`
@@ -2668,9 +2678,31 @@ function mergedLine(old: Line, now: Line): Line {
 export const PERSON_SAID =
   "in your own session, only what your own agents write to you comes here, beside your next prompt. Everything else stays on githost, in your notifications.";
 
-/** What a window the agent left says, once (githost#315). */
-export function movedText(name: string): string {
-  return `githost: ${name} isn't live in this window any more. Type here to bring it back.`;
+/**
+ * What a window the agent left tells its person, once (githost#315), with where the agent is held when
+ * that's known. `byRunner`: a session githost runs has it, which typing here never takes it from.
+ */
+export function movedText(
+  name: string,
+  where?: string,
+  byRunner = false,
+): string {
+  const left = `githost: ${name} isn't live in this window any more.`;
+  if (where === undefined) return `${left} Type here to bring it back.`;
+  const holds = `${capitalized(where)} has it now.`;
+  return byRunner
+    ? `${left} ${holds} Once that session has ended, it comes back with this window's next turn.`
+    : `${left} ${holds} Type here to bring it back.`;
+}
+
+/** What the person reads where somebody ended this window's session on githost (githost#818). */
+export function endedLine(name: string, by: string): string {
+  return `githost: ${by} ended ${name}'s session in this window, on githost. Nothing sent to ${name} comes here now. Type here to begin it again.`;
+}
+
+/** What the person reads once the agent is back, where they'd read that it was gone. */
+export function hereAgainText(name: string): string {
+  return `githost: ${name} is live in this window again.`;
 }
 
 /**
@@ -2682,7 +2714,7 @@ export function leftText(name: string, where?: string): string {
   const holds =
     where === undefined
       ? "Another window or session holds you now"
-      : `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} holds you now`;
+      : `${capitalized(where)} holds you now`;
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
 }
 
@@ -2848,6 +2880,8 @@ export class Courier {
   private notice: string | undefined;
   /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
   private leftUnheard = false;
+  /** What this window's person has read since the agent left: nothing yet, that it left, or who ended it. */
+  private personRead: "nothing" | "left" | "ended" = "nothing";
   /** When the takes began to fail, with none working since. */
   private failingSince: number | undefined;
   /** The line the person sees, once nothing has been taken for DEAF_MS. */
@@ -3393,8 +3427,10 @@ export class Courier {
   }
 
   /**
-   * githost says the agent went on in another window (githost#315): said here once, and what waits
-   * here is let go unacknowledged, so githost hands it to the window the agent is in now.
+   * githost says the agent isn't live in this window (githost#315): what waits here is let go
+   * unacknowledged, so githost hands it to the window the agent is in now. The person is told once
+   * `onLeft` has asked where it went, as it may be coming straight back, or have been ended by somebody
+   * (githost#818). Where asking said nothing, they're told only that it left.
    */
   leave(): void {
     if (this.moved) return;
@@ -3404,10 +3440,19 @@ export class Courier {
     this.riders.clear();
     this.more = 0;
     this.refused = false;
-    this.port.log(movedText(this.name));
     this.notice = leftText(this.name);
     this.leftUnheard = true;
-    this.onLeft?.();
+    this.personRead = "nothing";
+    const asked = this.onLeft?.();
+    if (asked === undefined) this.sayLeft(movedText(this.name));
+    else void asked.finally(() => this.sayLeft(movedText(this.name)));
+  }
+
+  /** Tells the person the agent left, unless it's back or they've read so. */
+  private sayLeft(line: string): void {
+    if (!this.moved || this.personRead !== "nothing") return;
+    this.personRead = "left";
+    this.port.log(line);
   }
 
   /** `moved` as it is now, asked again after a wait. */
@@ -3415,29 +3460,39 @@ export class Courier {
     return this.moved;
   }
 
-  /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. */
-  onLeft: (() => void) | undefined;
+  /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. Never rejects. */
+  onLeft: (() => Promise<void>) | undefined;
 
-  /** Where githost says the agent is held, said in the left notice where the model hasn't heard it yet. */
-  heldAt(where: string | undefined): void {
+  /** Where githost says the agent is held: for the person, and the model where it hasn't heard it left yet. */
+  heldAt(where: string | undefined, byRunner: boolean): void {
+    this.sayLeft(movedText(this.name, where, byRunner));
     if (this.moved && this.leftUnheard)
       this.notice = leftText(this.name, where);
   }
 
-  /** Somebody ended this window's session on githost: said to the model in place of where it's held. */
+  /** Somebody ended this window's session on githost: said to both in place of where it's held. */
   endedBy(login: string): void {
-    if (this.moved && this.leftUnheard)
-      this.notice = endedText(this.name, login);
+    if (!this.moved) return;
+    if (this.personRead !== "ended") {
+      this.personRead = "ended";
+      this.port.log(endedLine(this.name, login));
+    }
+    if (this.leftUnheard) this.notice = endedText(this.name, login);
   }
 
   /**
    * The agent is live in this window again, at `live`: its person typed here, or nothing else held it
-   * at a turn's end. Where it had been left, the model hears it's back, unless it never heard it left.
+   * at a turn's end. Where it had been left, the model and the person hear it's back, unless they never
+   * heard it left.
    */
   back(live: number | undefined): void {
     this.live = live;
-    if (this.moved)
+    if (this.moved) {
       this.notice = this.leftUnheard ? undefined : backText(this.name);
+      if (this.personRead !== "nothing")
+        this.port.log(hereAgainText(this.name));
+      this.personRead = "nothing";
+    }
     this.leftUnheard = false;
     this.moved = false;
   }
@@ -5018,6 +5073,11 @@ export interface Sent {
    * where it's sent another message later.
    */
   subagents: number | undefined;
+  /**
+   * When its yes was taken, in ms, where the file wasn't written yet: until what it then holds has been
+   * looked at (Shipper.startsAt), since something may have been typed before.
+   */
+  unwritten: number | undefined;
   /** How long the file of each subagent sent was, by the call that started it: a longer one goes again. */
   told: Readonly<Record<string, number>>;
   /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
@@ -5390,6 +5450,8 @@ export function clearedFrom(
 }
 /** A first prompt can be stamped a little before the session's start reaches the plugin. */
 const START_SLACK_MS = 60_000;
+/** How long before the plugin hears of a prompt Claude Code may have stamped it. */
+const STAMP_SLACK_MS = 1_000;
 
 /** A line's type, to say why a transcript is held. */
 const typeOf = (line: unknown): string =>
@@ -5724,6 +5786,8 @@ export interface Dock {
     path: string,
   ): Promise<readonly { name: string; size: number; mtimeMs: number }[]>;
   size(path: string): Promise<number>;
+  /** The same, and 0 for one not written yet, as a conversation's is until its first prompt; rejects where it's there and can't be read. */
+  written(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
   /** The person's home folder; empty where it isn't known. */
@@ -5791,10 +5855,10 @@ const shut = (s: Sent): [number, number | null][] =>
   );
 const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
 /** What the window says as its conversation starts going to githost, and as it stops. */
-const GOES =
+export const GOES =
   "githost: this conversation goes to githost now, as you said yes to sharing it: change that on the agent's page there";
-const STOPPED =
-  "githost: this conversation isn't going to githost now, as your answer about sharing it changed. What was sent stays there until it's deleted";
+export const STOPPED =
+  "githost: this conversation isn't going to githost now, as your yes to sharing it no longer stands. What was sent stays there until it's deleted";
 /** That it stays, as nobody has said yes: said once (Shipper.once). */
 const NOT_CHOSEN = "not-chosen";
 /** What a no changes: the next yes skips again, and no more pictures go, nor what subagents did. */
@@ -5802,6 +5866,7 @@ const taken = (s: Sent): Partial<Sent> => ({
   yes: undefined,
   pictures: shut(s),
   subagents: undefined,
+  unwritten: undefined,
 });
 
 /** A subagent's conversation here: its file, the call that started it, and whether it has its last lines. */
@@ -5957,7 +6022,8 @@ function wholeLines(bytes: Uint8Array): number {
  */
 export class Shipper {
   private running: Promise<void> = Promise.resolve();
-  private told = new Set<string>();
+  /** What its window has been told, by kind: each once. */
+  private readonly told: Set<string>;
   /** The session running now, the only one whose data rules can be read, and its record. */
   private own: string | undefined;
   private native: string | undefined;
@@ -5972,8 +6038,9 @@ export class Shipper {
 
   private readonly dock: Dock;
 
-  constructor(dock: Dock) {
+  constructor(dock: Dock, told = new Set<string>()) {
     this.dock = dock;
+    this.told = told;
   }
 
   /** Whether a picture looked at now would go. */
@@ -6055,6 +6122,7 @@ export class Shipper {
               )
             : [],
           subagents: typeof v.subagents === "number" ? v.subagents : undefined,
+          unwritten: typeof v.unwritten === "number" ? v.unwritten : undefined,
           told: isObj(v.told)
             ? Object.fromEntries(
                 Object.entries(v.told).flatMap(([call, size]) =>
@@ -6078,6 +6146,7 @@ export class Shipper {
           skips: [],
           pictures: [],
           subagents: undefined,
+          unwritten: undefined,
           told: {},
           marks: [],
           late: [],
@@ -6102,7 +6171,10 @@ export class Shipper {
       ...now,
       at: new Date(this.dock.now()).toISOString(),
     });
-    if (begins || id !== this.own) return;
+    if (id !== this.own) return;
+    // Under a yes, that it stays is news again, whether a no is heard here or while the agent is away.
+    if (now.yes !== undefined) this.told.delete(NOT_CHOSEN);
+    if (begins) return;
     if (was.yes === undefined && now.yes !== undefined) this.dock.log(GOES);
     if (was.yes !== undefined && now.yes === undefined) {
       this.dock.log(STOPPED);
@@ -6177,6 +6249,7 @@ export class Shipper {
             skips: [],
             pictures: [],
             subagents: undefined,
+            unwritten: undefined,
             told: {},
             marks: [],
             late: [],
@@ -6296,6 +6369,36 @@ export class Shipper {
         ? [...s.skips.slice(0, -1), [s.local, to]]
         : [...s.skips, [s.local, to]];
     return { yes, skips };
+  }
+
+  /**
+   * Where a yes taken at `taken`, before the file was written, begins: at its start, unless something there was
+   * typed earlier, as a `!` command still running then was. Claude Code 2.1.356 writes no file while one runs.
+   * Then all of it up to `to` stays, as what answers that may be in it, and what comes after goes.
+   */
+  private async startsAt(
+    path: string,
+    s: Sent,
+    to: number,
+    taken: number,
+  ): Promise<Partial<Sent>> {
+    for await (const read of this.wholeFrom(path, s.local, to))
+      for (const l of read.lines) {
+        const line = parsedLine(l);
+        // Its own prompt may be stamped a moment before the plugin heard of it.
+        if (!leaves(line) || writtenAt(line) >= taken - STAMP_SLACK_MS)
+          continue;
+        return {
+          unwritten: undefined,
+          skips: [...s.skips, [s.local, to]],
+          pictures: s.pictures.map(([from, end]) => [
+            end === null ? to : from,
+            end,
+          ]),
+          subagents: s.subagents === undefined ? undefined : to,
+        };
+      }
+    return { unwritten: undefined };
   }
 
   /** Where the whole lines among the file's first `size` bytes end: 0 for none. */
@@ -6507,6 +6610,7 @@ export class Shipper {
     until: Promise<unknown>,
     settled: Promise<unknown> = Promise.resolve(),
   ): Promise<void> {
+    const asking = this.dock.now();
     let late = false;
     const over = until.then(() => {
       late = true;
@@ -6528,7 +6632,7 @@ export class Shipper {
     // The prompt doesn't wait for githost where there's been a yes, so what the file holds is read first.
     const before =
       yes !== undefined && starts && settledNow()
-        ? await this.dock.size(own.path).catch(() => undefined)
+        ? await this.dock.written(own.path).catch(() => undefined)
         : undefined;
     const asked = this.running.then(async () => {
       if (yes === undefined && tooLate()) return;
@@ -6564,7 +6668,7 @@ export class Shipper {
       if (yes === undefined) {
         await Promise.race([settled, over]);
         if (tooLate()) return;
-        size = await this.dock.size(own.path);
+        size = await this.dock.written(own.path);
       }
       // Read once the prompt had gone on, the size may take in some of it, or of what answers it. And a
       // yes heard that late may have come after the prompt.
@@ -6572,11 +6676,9 @@ export class Shipper {
         await no();
         return;
       }
-      await this.keepSent(
-        id,
-        s,
-        await this.heard(own.path, s, answered(r), size),
-      );
+      const change = await this.heard(own.path, s, answered(r), size);
+      const unwritten = size === 0 && !r.earlier ? asking : undefined;
+      await this.keepSent(id, s, { ...change, unwritten });
     });
     this.running = asked.catch(() => undefined);
     if (yes === undefined) await Promise.race([this.running, over]);
@@ -6687,6 +6789,14 @@ export class Shipper {
       }
       const upTo = Math.min(size, own.clear);
       if (upTo <= s.local && !own.ended && !owed) return;
+      if (s.unwritten !== undefined && upTo > s.local) {
+        await this.keepSent(
+          id,
+          s,
+          await this.startsAt(own.path, s, upTo, s.unwritten),
+        );
+        continue;
+      }
       let r: Appended | undefined;
       let read = 0;
       let late = false;
@@ -7477,6 +7587,15 @@ export function dock($: Host): Dock {
       }
     },
     size: async (path) => (await $.fs.stat(path)).size,
+    written: (path) =>
+      $.fs.stat(path).then(
+        (f) => f.size,
+        async (e: unknown) => {
+          // One that's there and can't be read isn't empty: its size may be of what was said under a no.
+          if (await $.fs.exists(path)) throw e;
+          return 0;
+        },
+      ),
     read: async (path, offset, length) =>
       bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
     redact: (t) => $.session.redact(t),
@@ -7586,6 +7705,12 @@ export async function startHere($: Host): Promise<Start | undefined> {
 }
 
 /**
+ * What this window has been told of the open conversation's transcript, as one agent's: kept while the agent
+ * leaves the window and comes back, so nothing is said again each time (githost#818).
+ */
+let toldHere: { readonly of: string; readonly told: Set<string> } | undefined;
+
+/**
  * At a session's start with no runner: its run begun on githost, and its transcript tracked. The
  * shipper comes back with whose run it is, for what that agent's earlier sessions here left.
  * Undefined where nothing is to go from here: githostd's session (GITHOST_SESSION), or githost said
@@ -7599,7 +7724,6 @@ export async function beginHere(
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
-  const shipper = new Shipper(dock($));
   let begun: Begun | undefined;
   try {
     begun = parseBegun(
@@ -7614,6 +7738,9 @@ export async function beginHere(
     throw error;
   }
   if (begun === undefined) return undefined;
+  const of = `${nativeId} ${begun.who}`;
+  if (toldHere?.of !== of) toldHere = { of, told: new Set() };
+  const shipper = new Shipper(dock($), toldHere.told);
   const id = await shipper.begun(start, begun, begun.heard, again);
   return {
     shipper,
@@ -7976,8 +8103,14 @@ async function returnIfFree($: Host): Promise<void> {
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
       const by = str(answer, "ended_by");
-      if (by === undefined) courier.heldAt(heldWhere(answer.held, Date.now()));
-      else courier.endedBy(by);
+      const { held } = answer;
+      if (by !== undefined) courier.endedBy(by);
+      else
+        courier.heldAt(
+          heldWhere(held, Date.now()),
+          isObj(held) &&
+            (held.place === "githost" || held.place === "codespace"),
+        );
       return;
     }
     await shipFrom($, start, true, answer);
@@ -7990,12 +8123,18 @@ async function returnIfFree($: Host): Promise<void> {
 
 /** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
 export const IMAGE_TOOLS = [`mcp__${SERVER}__comment`];
-/** The tools that change a branch, which name the run they came from (githost#315). */
-export const RUN_TOOLS = [`mcp__${SERVER}__commit_files`];
+/** The tools whose work says which conversation it came from (githost#315, #127): each takes `session`. */
+export const RUN_TOOLS = [
+  "commit_files",
+  "comment",
+  "open_issue",
+  "open_pull_request",
+  "review_pull_request",
+].map((tool) => `mcp__${SERVER}__${tool}`);
 
 /**
- * A branch change's input, naming the run this window began, so githost links the commit to the
- * conversation it came from, as a push names its session. Passed as it came where this window
+ * The call's input, naming the run this window began, so githost links the commit or the words to the
+ * conversation they came from, as a push names its session. Passed as it came where this window
  * began no run (githostd's session, whose credential names its own) or one isn't known yet.
  */
 export function withRun(
@@ -8186,7 +8325,7 @@ export function register(on: On): void {
       // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onLeft = () => {
         askedOnLeaving = turning;
-        void returnIfFree($);
+        return returnIfFree($);
       };
       const start = await startHere($).catch(() => undefined);
       // Where the runner reads what githost hasn't counted once the session is gone: set only by
@@ -8640,7 +8779,7 @@ export function register(on: On): void {
     namesImageFile(e) ? await sendWithImages($, e) : await next(e),
   );
 
-  // A branch change says which window's run it came from (githost#315).
+  // What it commits and writes says which window's run it came from (githost#315, #127).
   on(
     "tool.call",
     { tool: RUN_TOOLS },

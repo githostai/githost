@@ -8,6 +8,7 @@
 // one's to save what it left (session/retire).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as Budget from "../budget/budget.ts";
 import * as OwedOps from "./owed-ops.ts";
 import type * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
@@ -101,6 +102,13 @@ interface SessionMoveMessage {
   readonly session: string;
 }
 
+/** The try githost was going to make at `at` to wake a session, refused before, may not have come: say so. */
+interface SessionStillRefusedMessage {
+  readonly type: "session/still-refused";
+  readonly session: string;
+  readonly at: number;
+}
+
 /**
  * Wake a session its machine stopped under, in the middle of its turn, to carry on, unless something
  * holds the agent; `how`: what its runner said; `attempt`: failures before it.
@@ -164,6 +172,12 @@ interface SessionOwedMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Say again a line about the agent that didn't arrive (SessionOps.tellAboutAgain). */
+interface SessionAboutMessage {
+  readonly type: "session/about";
+  readonly about: Session.About;
+}
+
 /**
  * Look at the agent's Remote Control link: the down one that began at `since`, once it has lasted, or,
  * null, whether the one its person was told of is over (SessionOps.tellLink). `attempt`: failures before it.
@@ -204,6 +218,7 @@ type SessionMessage =
   | SessionListedMessage
   | SessionToldMessage
   | SessionLineMessage
+  | SessionAboutMessage
   | SessionAsleepMessage
   | SessionLeftMessage
   | SessionWaitsMessage
@@ -211,9 +226,13 @@ type SessionMessage =
   | SessionStopMessage
   | SessionWaitedMessage
   | SessionMoveMessage
+  | SessionStillRefusedMessage
   | SessionCutMessage
   | SessionRestedMessage
   | SessionRetireMessage;
+
+/** A wake from the queue (wakeFromQueue): the budget it spends from, asked and passed on, and the wake. */
+const WAKE_COST = Budget.MAX_PASSES + 1;
 
 const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/resting": {
@@ -235,6 +254,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     cost: 3,
     rows: { read: 14, written: 6 },
   },
+  "session/about": {
+    kind: "must-not-be-lost",
+    why: "A line about the agent that its Inbox or its people's didn't take when it was said, such as that it stopped because its repository was deleted. Nothing else says it, so lost, nobody hears. The receiver never throws: a send that may pass later queues its own successor with backoff, for an hour, after which it's old news; one refused for good is logged and let go. Its event is when it was said, so a repeat lands once.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
   "session/link": {
     kind: "must-not-be-lost",
     why: "A person who works with an agent in the Claude app can't see that its link is down until they try it, and only this tells them. Lost, they aren't told; or, once told, the line stays when the link is back. Scheduled for a while after the link went down, so one that comes back by itself says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the link's own time, so a repeat lands once.",
@@ -252,7 +278,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/prepare": {
     kind: "must-not-be-lost",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
-    cost: 4,
+    // A role's guide read (2), then what follows it. For a start: what its maker runs on (1), its devcontainer (2) and
+    // its job (1), and its stop where it ended meanwhile (1). For a role changed as the agent sleeps, its wake, which is more.
+    cost: 2 + WAKE_COST,
     rows: { read: 30, written: 7 },
   },
   "session/listed": {
@@ -309,8 +337,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/stop": {
     kind: "must-not-be-lost",
-    why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
-    cost: 1,
+    why: "Queued with whatever ends the agent's work, for its session and any that one was renewing (askToStop): it's what makes sure the runner hears, so if this is lost the session may go on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
+    // Its runner told; and past its hour, who above it should hear looked up, or its person told.
+    cost: 2,
     // Most runs read the session and queue the next look. One that ends an overdue session writes its
     // end and what its home is told.
     rows: { read: 80, written: 40 },
@@ -318,7 +347,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/waited": {
     kind: "must-not-be-lost",
     why: "Scheduled for when its owner's Claude limit resets: an agent asleep on it is woken only by this, since its Inbox's wakes are held until then. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good ends the wait.",
-    cost: 1,
+    cost: WAKE_COST,
     // The session, stop and budget read, and the wake's mark written; or, the budget spent, the wait
     // ended, the hold and what its home is told.
     rows: { read: 45, written: 10 },
@@ -330,10 +359,17 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // Its session read; the wake is sent on.
     rows: { read: 6, written: 0 },
   },
+  "session/still-refused": {
+    kind: "must-not-be-lost",
+    why: "Scheduled for just after githost's next try at waking an agent, while whoever answers for it is told nothing. Where no try comes (what waited was read, say), nothing else tells them, and its page goes on from an old time. The receiver never throws, and does nothing where a newer try has been said.",
+    cost: 0,
+    // Its session read; or what it's owed and what its home is told written.
+    rows: { read: 20, written: 10 },
+  },
   "session/cut": {
     kind: "must-not-be-lost",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
-    cost: 2,
+    cost: WAKE_COST,
     // Its session, stop, goal and budget read, the wake's mark written, and a successor queued; or the
     // hold, as session/waited's.
     rows: { read: 45, written: 12 },
@@ -341,7 +377,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/rested": {
     kind: "must-not-be-lost",
     why: "Scheduled for the wake-up an agent set itself before resting: once its process is put to sleep, the harness's timer is gone, and only this starts it again. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
-    cost: 2,
+    cost: WAKE_COST,
     // As session/waited's, and its rest read.
     rows: { read: 45, written: 10 },
   },
@@ -372,6 +408,8 @@ async function receiveSessionMessage(
         message.to,
         message.attempt ?? 0,
       );
+    case "session/about":
+      return await SessionOps.tellAboutAgain(access.context, message.about);
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":
@@ -402,6 +440,9 @@ async function receiveSessionMessage(
       return await SessionOps.tellWaited(access.context, message);
     case "session/move":
       return await SessionOps.askMove(access.context, message);
+    case "session/still-refused":
+      SessionOps.stillRefused(access.context, message);
+      return;
     case "session/cut":
       return await SessionOps.tellCut(access.context, message);
     case "session/rested":

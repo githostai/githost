@@ -30,6 +30,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use russh::server::{Auth, Msg, Session};
@@ -51,7 +52,7 @@ const TUNNEL_USER: &str = "tunnel";
 /// sshds one tunnel may have running at once.
 const MAX_SSHD: usize = 4;
 /// How often an open tunnel looks for ports that have started listening.
-const LOOK: std::time::Duration = std::time::Duration::from_secs(1);
+const LOOK: std::time::Duration = Duration::from_secs(1);
 /// How many times gh is told of a listening port, a look apart. gh hands each word of a port to one of
 /// its waiters, whichever port that one waits for, and drops it if none is ready at that instant
 /// (go/tunnels' remoteForwardedPorts), so `ports forward 3000:3000 5173:5173` can miss a single one.
@@ -91,13 +92,13 @@ pub fn config() -> Arc<russh::server::Config> {
     Arc::new(russh::server::Config {
         methods: MethodSet::from(&[MethodKind::None][..]),
         keys: vec![host_key()],
-        auth_rejection_time: std::time::Duration::from_millis(100),
-        auth_rejection_time_initial: Some(std::time::Duration::ZERO),
+        auth_rejection_time: Duration::from_millis(100),
+        auth_rejection_time_initial: Some(Duration::ZERO),
         // The socket's life is the relay's to decide; gh keeps it busy anyway (gRPC each minute).
         inactivity_timeout: None,
         // Often, so that a person who comes back is soon known to have been cut off (ssh_shell.rs). Two minutes
         // without an answer end it.
-        keepalive_interval: Some(std::time::Duration::from_secs(5)),
+        keepalive_interval: Some(Duration::from_secs(5)),
         keepalive_max: 24,
         nodelay: true,
         ..Default::default()
@@ -115,9 +116,31 @@ struct State {
     told: Mutex<Option<BTreeMap<u16, u8>>>,
     sshds: Mutex<Vec<Sshd>>,
     ssh: OnceLock<russh::server::Handle>,
+    /// What still passes bytes as githost ends this tunnel (`Passes`).
+    passes: tokio::sync::watch::Sender<Passes>,
+}
+
+/// What a tunnel passes between gh and the machine: everything, until githost ends it.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Passes {
+    All,
+    /// Only sshd's connections, for a shell to say why it ends.
+    Ssh,
+    Nothing,
 }
 
 impl State {
+    /// End it for `why`, which each shell on it says. Then every connection through it closes, so ssh and gh end by
+    /// themselves: a tunnel that's only cut leaves gh waiting for a key.
+    async fn end(&self, connection: &crate::ssh_shell::Connection, why: &str) {
+        if self.door.end_ssh(connection, why) {
+            self.passes.send_replace(Passes::Ssh);
+            tokio::time::sleep(SAYS_WHY).await;
+        }
+        self.passes.send_replace(Passes::Nothing);
+        tokio::time::sleep(CLOSES).await;
+    }
+
     /// The person's own ports to tell gh of now; none until it has asked.
     fn to_tell(&self, listening: &[u16]) -> Vec<u16> {
         let mut told = self.told.lock().unwrap();
@@ -364,9 +387,14 @@ impl russh::server::Handler for Tunnel {
         };
         reply.accept().await;
         let door = self.state.door.clone();
+        let mut passes = self.state.passes.subscribe();
         tokio::spawn(async move {
             let _ = tcp.set_nodelay(true);
-            bridge(channel.into_stream(), tcp).await;
+            let last = if served { Passes::Ssh } else { Passes::All };
+            tokio::select! {
+                () = bridge(channel.into_stream(), tcp) => {}
+                _ = passes.wait_for(|p| *p > last) => {}
+            }
             door.note(Use::Sign);
         });
         Ok(())
@@ -442,6 +470,7 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, mut env: Vec<(St
         told: Mutex::new(None),
         sshds: Mutex::new(Vec::new()),
         ssh: OnceLock::new(),
+        passes: tokio::sync::watch::Sender::new(Passes::All),
     });
     let (grpc_tx, grpc_rx) = tokio::sync::mpsc::channel(8);
     let (stop_grpc, grpc_stopped) = tokio::sync::oneshot::channel::<()>();
@@ -461,6 +490,12 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, mut env: Vec<(St
             match m {
                 Message::Binary(b) => {
                     if to_ssh.write_all(&b).await.is_err() {
+                        break;
+                    }
+                }
+                Message::Text(t) => {
+                    if let Some(why) = ending(&t) {
+                        state.end(&connection, &why).await;
                         break;
                     }
                 }
@@ -513,6 +548,21 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, mut env: Vec<(St
     // Every sshd this tunnel started stops, and its files go.
     state.sshds.lock().unwrap().clear();
 }
+
+/// Why githost is about to end this tunnel, in the one text message it sends a tunnel (githost/githost#845): the
+/// access it was opened with is over, so nothing more comes from the person. gh's own messages are binary.
+fn ending(text: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Ending {
+        ending: String,
+    }
+    Some(serde_json::from_str::<Ending>(text).ok()?.ending)
+}
+
+/// How long a shell has to say why it ends. githost closes the tunnel two seconds after it asks.
+const SAYS_WHY: Duration = Duration::from_secs(1);
+/// How long the end of each connection has to reach gh.
+const CLOSES: Duration = Duration::from_millis(300);
 
 /// The channel's receiving end as the stream tonic's server takes connections from.
 fn tokio_stream_of<T: Send + 'static>(

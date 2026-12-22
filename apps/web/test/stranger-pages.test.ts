@@ -1,8 +1,8 @@
-// Strangers' repository pages on Workers Caching (src/lib/stranger-pages.ts): a page is forwarded to
-// the cache-enabled entrypoint only when repo's beacon says public, and a cached render is kept only
+// Strangers' repository pages on Workers Caching (src/lib/stranger-pages.ts): a page from
+// the cache-enabled entrypoint is shown only when repo's beacon says public, and a cached render is kept only
 // when it's a 200 page with no cookie. The middleware calls these for clean signed-out GETs only;
 // tests/web/run.ts checks that end to end.
-import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, rejects, strictEqual } from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   STRANGER_TTL_S,
@@ -43,6 +43,8 @@ function ports(shown: boolean | Error): StrangerPorts & {
   };
 }
 
+const AT = "https://githost.example/acme/x";
+
 void describe("strangers' pages", () => {
   void it("reads a repository page's owner and name, and nothing else's", () => {
     deepStrictEqual(repositoryOf("/acme/tools"), {
@@ -57,7 +59,7 @@ void describe("strangers' pages", () => {
     strictEqual(repositoryOf("/"), null);
   });
 
-  void it("forwards a public repository's page, after the beacon, with the page's URL alone", async () => {
+  void it("forwards a public repository's page with the page's URL alone", async () => {
     const p = ports(true);
     const url = "https://githost.example/acme/tools/tree/main?x=1";
     const res = await viaPages("/acme/tools/tree/main", url, p);
@@ -67,19 +69,28 @@ void describe("strangers' pages", () => {
     deepStrictEqual(p.spent, ["beacon", "pages"]);
   });
 
-  void it("renders here when the beacon doesn't say public, or fails: never forwarded", async () => {
+  void it("asks for the page beside the beacon, and shows it only once the beacon says public", async () => {
+    const p = ports(true);
+    const beacon = Promise.withResolvers<boolean>();
+    let shown = false;
+    const res = viaPages("/acme/tools", "https://githost.example/acme/tools", {
+      ...p,
+      beacon: () => beacon.promise,
+    }).then((r) => {
+      shown = true;
+      return r;
+    });
+    await new Promise((done) => setTimeout(done, 5));
+    deepStrictEqual([p.forwarded.length, shown], [1, false]);
+    beacon.resolve(true);
+    strictEqual(await (await res)?.text(), "kept page");
+  });
+
+  void it("renders here when the beacon doesn't say public, or fails: the page made beside it is dropped", async () => {
     for (const shown of [false, new Error("repo down")]) {
       const p = ports(shown);
-      strictEqual(
-        await viaPages(
-          "/acme/secret",
-          "https://githost.example/acme/secret",
-          p,
-        ),
-        null,
-      );
-      deepStrictEqual(p.forwarded, []);
-      deepStrictEqual(p.spent, ["beacon"]);
+      strictEqual(await viaPages("/acme/x", AT, p), null);
+      deepStrictEqual(p.spent, ["beacon", "pages"]);
     }
     const p = ports(true);
     strictEqual(
@@ -87,6 +98,103 @@ void describe("strangers' pages", () => {
       null,
     );
     deepStrictEqual(p.spent, []);
+  });
+
+  void it("passes an answer that isn't kept on as soon as it's there, whatever the beacon says", async () => {
+    const never = Promise.withResolvers<boolean>().promise;
+    const none = (): Promise<Response> =>
+      Promise.resolve(new Response("nothing here", { status: 404 }));
+    for (const beacon of [
+      never,
+      Promise.resolve(false),
+      Promise.resolve(true),
+    ]) {
+      const res = await viaPages("/acme/x", AT, {
+        ...ports(false),
+        beacon: () => beacon,
+        pages: none,
+      });
+      deepStrictEqual([res?.status, await res?.text()], [404, "nothing here"]);
+      for (const status of [200, 303, 401, 405]) {
+        const sent = await viaPages("/acme/x", AT, {
+          ...ports(false),
+          beacon: () => beacon,
+          pages: () =>
+            Promise.resolve(
+              new Response(null, {
+                status,
+                headers: { "cache-control": "private, no-store" },
+              }),
+            ),
+        });
+        strictEqual(sent?.status, status);
+      }
+    }
+  });
+
+  void it("waits for the page's 404 when the beacon says it isn't public, and not when it has no answer", async () => {
+    const page = Promise.withResolvers<Response>();
+    let done = false;
+    const res = viaPages("/acme/x", AT, {
+      ...ports(false),
+      pages: () => page.promise,
+    }).then((r) => {
+      done = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    strictEqual(done, false);
+    page.resolve(new Response(null, { status: 404 }));
+    strictEqual((await res)?.status, 404);
+    const making = {
+      pages: () => Promise.withResolvers<Response>().promise,
+    };
+    strictEqual(
+      await viaPages("/acme/x", AT, { ...ports(new Error("down")), ...making }),
+      null,
+    );
+  });
+
+  void it("holds a page that may be a kept copy, and one that failed, until the beacon answers", async () => {
+    const kept = { headers: { "cache-control": "public, max-age=5" } };
+    for (const res of [
+      new Response("page", kept),
+      new Response("page"),
+      new Response("broken", { status: 500 }),
+    ])
+      strictEqual(
+        await viaPages("/acme/x", AT, {
+          ...ports(false),
+          pages: () => Promise.resolve(res),
+        }),
+        null,
+      );
+  });
+
+  void it("fails with the page only when it was to be shown", async () => {
+    const failing = (shown: boolean): StrangerPorts => ({
+      ...ports(shown),
+      pages: () => Promise.reject(new Error("no page")),
+    });
+    strictEqual(await viaPages("/acme/x", AT, failing(false)), null);
+    await rejects(viaPages("/acme/x", AT, failing(true)), /no page/);
+  });
+
+  void it("renders a web page's frame here: a forward couldn't say it's asked for as a frame", async () => {
+    const p = ports(true);
+    strictEqual(
+      await viaPages(
+        "/acme/tools/frame",
+        "https://githost.example/acme/tools/frame?path=index.html",
+        p,
+      ),
+      null,
+    );
+    deepStrictEqual(p.spent, []);
+    // A folder or a branch of that name is a page like any other.
+    const tree = "/acme/tools/tree/main/frame";
+    await viaPages(tree, `https://githost.example${tree}`, p);
+    deepStrictEqual(p.forwarded, [`https://githost.example${tree}`]);
   });
 
   void it("reads the beacon as public only when it says exactly that", async () => {
@@ -101,7 +209,7 @@ void describe("strangers' pages", () => {
     strictEqual(await beaconSays(answer(true, { public: false })), false);
     strictEqual(await beaconSays(answer(true, { public: "yes" })), false);
     strictEqual(await beaconSays(answer(true, null)), false);
-    strictEqual(await beaconSays(answer(false, { public: true })), false);
+    strictEqual(await beaconSays(answer(false, { public: true })), undefined);
   });
 
   void it("keeps a cached render only when it's a 200 page that sets no cookie", () => {

@@ -528,6 +528,59 @@ const accountKeys = {
       accountKeyPath(key) + "/repositories/" + seg(repoId),
     );
   },
+  /** At an agent's home, as that agent: {name, where, why, repoId?}. */
+  ask: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    body: unknown,
+  ): Promise<Keys.AskMade> =>
+    (
+      await callTenant(access, ref, "POST", "/account-keys/asks", body)
+    ).json<Keys.AskMade>(),
+  asks: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+  ): Promise<Keys.AsksAnswer> =>
+    (
+      await callTenant(access, ref, "GET", "/account-keys/asks")
+    ).json<Keys.AsksAnswer>(),
+  askAnswer: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    id: number,
+  ): Promise<AccountKeys.AskAnswer> =>
+    (
+      await callTenant(access, ref, "GET", "/account-keys/asks/" + seg(id))
+    ).json<AccountKeys.AskAnswer>(),
+  answer: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    id: number,
+    body: unknown,
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "PUT",
+        "/account-keys/asks/" + seg(id),
+        body,
+      )
+    ).json<AccountKeys.View>(),
+  decline: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    id: number,
+    body: unknown,
+  ): Promise<void> => {
+    await callTenant(
+      access,
+      ref,
+      "DELETE",
+      "/account-keys/asks/" + seg(id),
+      body,
+    );
+  },
   /** At an agent's home, as that agent: let one below it use a key it has by this name. */
   pass: async (
     access: Tenant.DomainAccess,
@@ -1671,6 +1724,15 @@ async function statusSinceOfAgent(
   ).json<Status.Since>();
 }
 
+/** `PUT /waiting/key` (repo `authorize`), at the agent's home: a key it asked for, or that the ask is over. */
+async function tenantWaitsForKey(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Omit<Waiting.Key, "agentId">,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/waiting/key", body);
+}
+
 /** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
@@ -2100,7 +2162,7 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/home?at=&since=`: what `incidents` and `spend` answer, and what a merge got done since `since`, in one call. */
+/** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -2943,6 +3005,7 @@ export {
   statusesAroundAgent as statusesAround,
   statusesBesideAgent as statusesBeside,
   waitingOfAgent as waiting,
+  tenantWaitsForKey as waitsForKey,
   tenantReposByName as reposByName,
   shownTenantRepos as shownRepos,
   tenantAgentsWithRole as withRole,

@@ -680,6 +680,13 @@ const CALLS = {
   },
   "GET /runners/:id/allowed": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.listAllowed(account(f, sent), refOf(f), arg(f, 0)),
+  "GET /runners/:id/takes/:accountId": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.takes(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      Number(arg(f, 1)),
+    ),
   "PUT /runners/:id/allowed/:accountId": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.changeAllowed(
       account(f, sent),
@@ -1207,6 +1214,10 @@ const CALLS = {
     f: Fixture<Inbound.KeyGivenMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.keyGiven(account(f, sent), refOf(f), f.body),
+  "POST /session/key-declined": (
+    f: Fixture<Inbound.KeyDeclinedMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.keyDeclined(account(f, sent), refOf(f), f.body),
   "POST /session/runner-key": (
     f: Fixture<Inbound.RunnerKeyMessage, unknown>,
     sent: Sent[],

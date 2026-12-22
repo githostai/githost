@@ -1,5 +1,9 @@
 // The codespace aspect's one row: what a person's own codespace has beside its runner row. Only this
 // module writes it, and only for a runner of kind `codespace`.
+import {
+  type CodespaceShut,
+  isCodespaceShut,
+} from "@githost/lib/codespace-shut";
 import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
@@ -17,6 +21,7 @@ import migration0011 from "../../../migrations/runner-queue/codespace/0011-endin
 import migration0012 from "../../../migrations/runner-queue/codespace/0012-up.sql";
 import migration0013 from "../../../migrations/runner-queue/codespace/0013-folders.sql";
 import migration0014 from "../../../migrations/runner-queue/codespace/0014-unused.sql";
+import migration0015 from "../../../migrations/runner-queue/codespace/0015-shut.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -39,6 +44,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 12, name: "up", sql: migration0012 },
   { aspect: "codespace", version: 13, name: "folders", sql: migration0013 },
   { aspect: "codespace", version: 14, name: "unused", sql: migration0014 },
+  { aspect: "codespace", version: 15, name: "shut", sql: migration0015 },
 ];
 
 interface CodespaceVal {
@@ -50,6 +56,8 @@ interface CodespaceVal {
   /** Whether it's locked (auth's codespace.ts), and when it last stopped being, ms. */
   readonly locked: boolean;
   readonly unlockedAt: number | null;
+  /** Why it's locked; null while it isn't, or where its Account hasn't said. */
+  readonly shut: CodespaceShut | null;
   /** Whether the machine that was up as it was locked is still to end (standing-by.ts). */
   readonly ending: boolean;
   /** When its githostd first asked for work since it last came up, ms; null while it's down. */
@@ -75,6 +83,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly stoppedAt: number | null;
       readonly locked: number;
       readonly unlockedAt: number | null;
+      readonly shut: string | null;
       readonly ending: number;
       readonly upAt: number | null;
       readonly signedIn: number | null;
@@ -84,7 +93,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, ending, up_at AS upAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, shut, ending, up_at AS upAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -92,6 +101,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
     : {
         ...row,
         locked: row.locked === 1,
+        shut: isCodespaceShut(row.shut) ? row.shut : null,
         ending: row.ending === 1,
         signedIn: row.signedIn === null ? null : row.signedIn === 1,
         standingBy: row.standingBy === 1,
@@ -178,6 +188,14 @@ function setLocked(sql: SqlStorage, locked: boolean, at: number): void {
       "UPDATE codespace SET locked = 0, unlocked_at = ? WHERE k = 1",
       at,
     );
+}
+
+/** Why it's locked now; null: it isn't. */
+function setShut(sql: SqlStorage, shut: CodespaceShut | null): void {
+  sql.exec(
+    "UPDATE codespace SET shut = ?1 WHERE k = 1 AND shut IS NOT ?1",
+    shut,
+  );
 }
 
 /** It's locked, and its machine is asked to stop. */
@@ -288,6 +306,7 @@ export {
   setKeep,
   setEnding,
   setLocked,
+  setShut,
   setSignedIn,
   setStanding,
   setStopped,

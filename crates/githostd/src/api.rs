@@ -71,6 +71,13 @@ pub struct MovedFrom {
     pub saves: Option<String>,
 }
 
+/// Who an agent that was taken over answers to now, by login, and since when (an ISO time).
+#[derive(Deserialize, Clone, Debug)]
+pub struct TakenOver {
+    pub by: String,
+    pub at: String,
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
@@ -106,6 +113,9 @@ pub struct Job {
     /// For `start`: the session it was stopped in, when that ran on another machine (githost#742).
     #[serde(default)]
     pub stopped_on: Option<MovedFrom>,
+    /// For `start` and `fresh`: somebody took the agent over since its last conversation began (githost#835).
+    #[serde(default)]
+    pub taken_over: Option<TakenOver>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
@@ -558,11 +568,19 @@ impl Client {
     /// Whether an error from a call here is githost's refusal (a 4xx), which asking again won't change;
     /// not 408 or 429, which ask for exactly that. A call that never arrived isn't one.
     pub fn refused(error: &str) -> bool {
-        error
-            .split_once("githost answered ")
-            .and_then(|(_, rest)| rest.get(..3))
-            .and_then(|status| status.parse::<u16>().ok())
-            .is_some_and(|s| (400..500).contains(&s) && s != 408 && s != 429)
+        Self::answered(error).is_some_and(|s| (400..500).contains(&s) && s != 408 && s != 429)
+    }
+
+    /// Whether a [`Client::token`] error says that githost gives the session no token any more (a 409), as for a revoked
+    /// agent's. Not a 401, which is this machine's own credential, and passes while githost is being deployed.
+    pub fn over(error: &str) -> bool {
+        Self::answered(error) == Some(409)
+    }
+
+    /// The status in an error from a call here, where githost answered one.
+    fn answered(error: &str) -> Option<u16> {
+        let (_, rest) = error.split_once("githost answered ")?;
+        rest.get(..3)?.parse().ok()
     }
 
     pub fn token(&self, session: &str) -> Res<Token> {

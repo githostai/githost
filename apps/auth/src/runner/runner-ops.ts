@@ -18,6 +18,7 @@
 // Interleaving: the awaits are the Tenant's answer, a credential's hash and the seal's signing. After
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
@@ -76,7 +77,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked, leaves } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves, stays } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -92,6 +93,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("asked: true or false");
   if (leaves !== undefined && typeof leaves !== "boolean")
     throw invalid("leaves: true or false");
+  if (stays !== undefined && typeof stays !== "boolean")
+    throw invalid("stays: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -107,6 +110,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     ran: parseRan(body.ran),
     asked: asked ?? false,
     leaves: leaves ?? false,
+    stays: stays ?? false,
   };
 }
 
@@ -1190,7 +1194,10 @@ async function credentialFor(
   readonly has: boolean;
   /** The secret it's kept as. */
   readonly name?: string | undefined;
+  /** With none: one kept that isn't for this agent. */
   readonly notChosen?: string | undefined;
+  /** With none, nor one to choose: one its owner limited to other hosts or calls than messages to Claude. */
+  readonly elsewhere?: string | undefined;
 }> {
   const { context, rid } = access;
   const { accountId } = context.entity;
@@ -1221,6 +1228,7 @@ async function credentialFor(
     has: secret.kept,
     name: secret.name,
     notChosen: secret.notChosen,
+    elsewhere: secret.elsewhere,
   };
 }
 
@@ -1382,7 +1390,7 @@ function decide(
     ran,
   } = nextPlace(context, body.agentId, body.ran ?? null);
   const container = credential?.has === true;
-  const { every, loads } = startLoads(context);
+  const { every, loads, shut } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
     every.find((load) => load.runner.id === id);
   // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
@@ -1410,15 +1418,17 @@ function decide(
   // A person may name another place for one start; an agent may not, so of those by the name it gives, only the
   // ones the choice allows are left to pick from: with none, it's told so, whether or not one has that name.
   const heldTo = isAgentId(body.by) && body.renews !== true ? holds : null;
+  // Named where its conversation is, it goes back there whoever starts it; anywhere else is for the starter to use.
+  const lets = runner !== null && runner === body.resumes ? kept : may;
   // Named by its id, or by its name.
   const matches = (runner === null ? [] : namedIn(every, runner)).filter(
     (load) =>
       heldTo === null ||
       (heldTo.place === "codespaces"
-        ? isCodespace(load) && may(load)
+        ? isCodespace(load) && lets(load)
         : // One chosen that isn't here anymore is still the only one it's kept to.
           heldTo.runner === null ||
-          (load === chosen && (may(load) || !isCodespace(load)))),
+          (load === chosen && (lets(load) || !isCodespace(load)))),
   );
   const mayName = (at: Place.Choice): boolean => {
     if (contained) return Place.onGithost(at.place);
@@ -1463,8 +1473,18 @@ function decide(
     (runner === null && to !== Place.NO_COMPUTER && to.place === "codespaces")
   )
     return pickCodespace(context, body, every, now);
+  const chosenShut =
+    runner === null && chosen === undefined && holds !== null
+      ? shutOf(shut, body, ({ runner: r }) => r.id === holds.runner)
+      : undefined;
   if (runner === null && to === Place.NO_COMPUTER)
-    return { picked: false, why: "no-computer", chosen: holds !== null };
+    return (
+      chosenShut ?? {
+        picked: false,
+        why: "no-computer",
+        chosen: holds !== null,
+      }
+    );
   // The one chosen can't be used now, as a codespace whose repository its person lost can't: never another.
   if (
     runner === null &&
@@ -1474,7 +1494,7 @@ function decide(
   )
     return Place.onGithost(holds.place) && container
       ? acts.container()
-      : { picked: false, why: "no-computer", chosen: true };
+      : (chosenShut ?? { picked: false, why: "no-computer", chosen: true });
   if (
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
@@ -1490,7 +1510,8 @@ function decide(
     return !contained &&
       holds === null &&
       ran === null &&
-      credential?.notChosen === undefined
+      credential?.notChosen === undefined &&
+      credential?.elsewhere === undefined
       ? { picked: false, why: "none" }
       : noContainer(context, credential);
   }
@@ -1522,12 +1543,22 @@ function decide(
   };
   if (runner !== null) {
     // A renewal stays where its session runs, which was its person's to say.
-    const [named, ...more] = matches.filter(body.renews === true ? kept : may);
+    const [named, ...more] = matches.filter(body.renews === true ? kept : lets);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
     // Only others' by that name: refused as any computer they aren't allowed on. A codespace has no
     // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
     if (named === undefined && other !== undefined)
       return notAllowed(context, other.runner);
+    if (named === undefined) {
+      const byName = new Set(
+        namedIn(
+          shut.map(({ load }) => load),
+          runner,
+        ),
+      );
+      const named = shutOf(shut, body, (load) => byName.has(load));
+      if (named !== undefined) return named;
+    }
     if (named === undefined)
       return {
         picked: false,
@@ -1588,7 +1619,10 @@ function decide(
   if (!pick.picked && pick.why === "none") {
     if (overflows) return acts.container();
     // No computer either: the secret they have, not "set one".
-    if (credential?.notChosen !== undefined)
+    if (
+      credential?.notChosen !== undefined ||
+      credential?.elsewhere !== undefined
+    )
       return noContainer(context, credential);
   }
   // A start its person makes brings their own codespace up, by the place they chose or the conversation it
@@ -1598,6 +1632,29 @@ function decide(
   if (pick.picked && overflows) return { ...pick, overflows };
   return withOthers(
     at === undefined ? pick : heldIfStopped(context, body, at, pick),
+  );
+}
+
+/**
+ * Whether the place chosen for the agent, if any, allows `runner`, where its session is. One that's no place now, as a
+ * codespace that's shut, isn't: it goes on nowhere there, and is to be stopped first.
+ */
+function stillAllowed(
+  context: Account.Context,
+  body: Runner.PickBody,
+): boolean {
+  const { holds } = nextPlace(context, body.agentId, body.ran ?? null);
+  if (isContained(context, body))
+    return holds === null || Place.onGithost(holds.place);
+  const at = startLoads(context).every.find(
+    (load) => load.runner.id === body.runner,
+  );
+  if (at === undefined) return false;
+  if (holds === null) return true;
+  if (holds.place === "codespaces") return at.runner.kind === "codespace";
+  return (
+    Place.onComputer(holds.place) &&
+    (holds.runner === null || holds.runner === body.runner)
   );
 }
 
@@ -1616,7 +1673,10 @@ async function pickRunner(
     from !== null && CodespaceSql.selectStopped(sql).has(from)
       ? CodespaceSql.selectNamed(sql, from)
       : undefined;
-  if (body.leaves === true && stoppedIn === undefined)
+  if (
+    (body.leaves === true && stoppedIn === undefined) ||
+    (body.stays === true && !stillAllowed(access.context, body))
+  )
     return { picked: false, why: "live" };
   const pick = await pickPlace(access, body, now);
   if (!pick.picked) return pick;
@@ -1817,11 +1877,12 @@ function nextPlace(
  * computer of theirs (program#474): `every` has each, for a start that names one, or the conversation or
  * choice it holds, which goes there and waits for it to stand by. `loads` leaves out those its person
  * hasn't offered (not standing by), for a start that names none, so it never waits somewhere they didn't
- * say agents may work.
+ * say agents may work. `shut` has the codespaces that are no place now, for a start that names one to say why.
  */
 function startLoads(context: Account.Context): {
   readonly every: readonly Runner.Load[];
   readonly loads: readonly Runner.Load[];
+  readonly shut: readonly ShutLoad[];
 } {
   const { sql, entity } = context;
   // One whose person's access to its repository has ended, or that's locked, isn't a place: it doesn't open, and
@@ -1842,7 +1903,31 @@ function startLoads(context: Account.Context): {
   return {
     every: [...computers, ...codespaces],
     loads: [...computers, ...offered],
+    shut: [...records].flatMap(([load, c]) => {
+      const why = c === undefined ? undefined : Codespace.shutBy(c);
+      return c === undefined || why === undefined
+        ? []
+        : [{ load: { ...load, shown: c.displayName }, why }];
+    }),
   };
+}
+
+/** A codespace that's shut to its person, and why. */
+interface ShutLoad {
+  readonly load: Runner.Load;
+  readonly why: CodespaceShut;
+}
+
+/** The refusal of a start where `is` finds a codespace that's shut, said to its person alone, as they start it: what githost or a mod starts in their name is answered where others read it (githost#851). */
+function shutOf(
+  shut: readonly ShutLoad[],
+  body: Runner.PickBody,
+  is: (load: Runner.Load) => boolean,
+): Runner.Placed | undefined {
+  const found = shut.find(({ load }) => isOwnAct(body, load) && is(load));
+  return found === undefined
+    ? undefined
+    : { picked: false, why: "shut", name: found.load.shown, shut: found.why };
 }
 
 /**
@@ -1867,14 +1952,21 @@ function namedIn(
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */
 function noContainer(
   context: Account.Context,
-  credential: { readonly notChosen?: string | undefined } | undefined,
+  credential:
+    | {
+        readonly notChosen?: string | undefined;
+        readonly elsewhere?: string | undefined;
+      }
+    | undefined,
 ): Runner.Placed {
   const because =
     credential === undefined
       ? { because: "off" as const }
-      : credential.notChosen === undefined
-        ? { because: "no-key" as const }
-        : { because: "not-chosen" as const, secret: credential.notChosen };
+      : credential.notChosen !== undefined
+        ? { because: "not-chosen" as const, secret: credential.notChosen }
+        : credential.elsewhere !== undefined
+          ? { because: "elsewhere" as const, secret: credential.elsewhere }
+          : { because: "no-key" as const };
   return {
     picked: false,
     why: "no-container",
@@ -1920,6 +2012,45 @@ async function listAllowed(
   return {
     createdBy: runner.createdBy,
     allowed: RunnerSql.selectAllowed(access.context.sql, runner),
+  };
+}
+
+/**
+ * GET /runners/:id/takes/:accountId, at the runner's owner: whether they may start agents on it, for the agent auth
+ * acts for, one of this owner's that somebody is taking over while it works there (SessionOps.takesPerson). 404 where
+ * the runner isn't here or was removed.
+ */
+function takes(
+  access: Account.ContextAccess,
+  id: string,
+  accountId: number,
+): Runner.Takes {
+  const { caller, context } = access;
+  const { sql } = context;
+  const agentId =
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (
+    agentId === undefined ||
+    AgentsSql.selectOwned(sql, agentId) === undefined
+  )
+    throw forbidden("Asked for an agent of this owner's");
+  const runner = RunnerSql.select(sql, {
+    accountId: context.entity.accountId,
+    id,
+  });
+  if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
+  return {
+    takes: Runner.mayStartOn(
+      runner,
+      accountId,
+      () => RunnerSql.isAllowed(sql, runner, accountId),
+      undefined,
+    ),
+    name: runner.name,
   };
 }
 
@@ -2000,6 +2131,7 @@ export {
   endIfDue,
   queueEnds,
   listAllowed,
+  takes,
   containerAgentOf,
   credentialFor,
   getRunner,

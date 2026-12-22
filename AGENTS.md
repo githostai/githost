@@ -76,8 +76,9 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Every Worker request makes a small, fixed number of subrequests, by construction.** A subrequest is any `fetch()`, any
   service-binding call, any call to R2, KV, D1 or a Durable Object. Nothing may make a number of them that grows with
   repository size, history, pushes, packs, objects, refs, repositories or agents. Work that would grow goes to a Container,
-  or into bounded pieces driven one request at a time. Local development doesn't enforce the limit and production does, so
-  a design that breaks it passes every test here.
+  or into bounded pieces driven one request at a time. Local development never enforces the limit.
+  Production does, but may let a Worker run over it for a while first, so a design that breaks the limit can pass every
+  test here and look fine just after a deploy. Our own counts are the guard.
 - **Application code is TypeScript** in Workers and Durable Objects. **The UI is Astro**, rendered on the server, with React
   islands only where it has to be dynamic.
 - **The backend follows the backend skills' patterns:** domains of aspects that own their tables, each object's own queue
@@ -125,6 +126,10 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Quality is judged by looking at the real thing whole,** as the person or agent using it would. githost is for people
   as much as agents: beautiful, readable and a pleasure to use, as well as correct. Tests guard correctness. They don't
   replace looking.
+- **Name the thing you mean.** "The deploy failed because the deploy's token had expired" reads at once. "It failed because
+  its token had expired" leaves the reader to work out both words. "It", "its" and "they" are fine with the noun right
+  beside them and only one reading possible. This holds for messages, issues, docs and githost's own pages, and the aim is
+  a clearer sentence, not a longer one.
 - **Times a person reads are in their own zone.** American English everywhere, with GitHub's wire values as GitHub spells them.
 
 ## Coding standards

@@ -802,6 +802,7 @@ describe("locked, once the token that made it is revoked", () => {
     expect(await read(c.id)).toMatchObject({ state: "Available" });
     expect(await heard(c.id)).not.toContain("POST /machine/down");
     expect(await lastPut(c.id)).toMatchObject({ locked: true, start: false });
+    expect(await lastPut(c.id)).toMatchObject({ shut: "access-ended" });
     const looked = await send(
       "POST",
       `/codespaces/${c.id}/look`,
@@ -1070,7 +1071,12 @@ describe("starting and stopping", () => {
     await send("POST", "/codespaces/stop", { names: [c.name] });
     expect((await read(c.id))?.state).toBe("ShuttingDown");
     await settle();
-    expect(await heard(c.id)).toEqual(["PUT /codespace", "POST /machine/down"]);
+    expect(await heard(c.id)).toEqual([
+      "PUT /codespace",
+      "PUT /codespace",
+      "POST /machine/down",
+    ]);
+    expect(await lastPut(c.id)).toMatchObject({ start: false, locked: false });
     await machineSays(c.id, { state: "Shutdown" });
     expect(await read(c.id)).toMatchObject({
       state: "Shutdown",
@@ -1161,7 +1167,10 @@ describe("starting and stopping", () => {
     await send("POST", "/codespaces/stop", { names: [other.name] });
     await settle();
     expect((await read(other.id))?.state).toBe("Shutdown");
-    expect(await heard(other.id)).toEqual(["POST /machine/down"]);
+    expect(await heard(other.id)).toEqual([
+      "PUT /codespace",
+      "POST /machine/down",
+    ]);
   });
 
   it("lets agents work there, or not, as the page says at once", async () => {
@@ -1214,6 +1223,28 @@ describe("starting and stopping", () => {
       body: { type: "over-limit", code: "ci_minutes_limit" },
     });
     expect((await read(c.id))?.state).toBe("Shutdown");
+  });
+
+  it("asks its machine to stop though its queue didn't take what else it was told, and tells it again", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    const before = (await heard(c.id)).length;
+    await set(queueOf(c.id), { queueDown: 1 });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    await settle();
+    const both = ["PUT /codespace", "POST /machine/down"];
+    expect((await heard(c.id)).slice(before)).toEqual(both);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toMatchObject({
+      up: false,
+    });
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual([...both, ...both]);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toBeUndefined();
   });
 
   it("is asked again until its queue answers, and holds up no other", async () => {

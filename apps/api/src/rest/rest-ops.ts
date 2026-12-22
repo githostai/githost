@@ -186,10 +186,25 @@ function keepCaller(request: Request, caller: RestCaller): void {
   awaited.get(request)?.(caller);
 }
 
+/** What a request's caller has to pass before a route does anything for them (onceKnown). */
+const passes = new WeakMap<Request, (caller: RestCaller) => Promise<void>>();
+
+/** `pass` runs once the caller is known, before the route goes on, and throws to stop it. Ask before the route runs. */
+const onceKnown = (
+  request: Request,
+  pass: (caller: RestCaller) => Promise<void>,
+): void => {
+  passes.set(request, pass);
+};
+
 /** The caller (resolveCaller), kept for depsKnown. */
 async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
   const caller = await resolveCaller(call, asked);
   keepCaller(call.request, caller);
+  const pass = passes.get(call.request);
+  // Once: a route's refusal may ask for the caller again.
+  passes.delete(call.request);
+  await pass?.(caller);
   return caller;
 }
 
@@ -322,6 +337,8 @@ function refuseFineGrainedWrite(
   if (/^\/api\/v3\/notifications(\/|$)/.test(path)) return;
   // A repository's keys: the Repo decides, by the token's secrets permission and its repositories.
   if (/^\/api\/repos\/[^/]+\/[^/]+\/keys(\/|$)/.test(path)) return;
+  // An agent asking for a key gives itself nothing: a person decides.
+  if (request.method === "POST" && /^\/api\/keys\/asks\/?$/.test(path)) return;
   // An agent saying what it's on changes no account: a fine-grained token is what most agents hold.
   if (request.method === "POST" && /^\/api\/v3\/user\/statuses\/?$/.test(path))
     return;
@@ -515,6 +532,11 @@ function teamRoleOf(url: URL): TeamRoleFilter | undefined {
 /** @route GET /api/v3/users/:username */
 async function getUser(call: RestCall, login: string): Promise<Response> {
   return json(await Users.getUser(await depsOf(call), login));
+}
+
+/** @route GET /api/v3/user/:account_id */
+async function getUserById(call: RestCall, id: number): Promise<Response> {
+  return json(await Users.getUserById(await depsOf(call), id));
 }
 
 /** @route GET /api/v3/user */
@@ -817,6 +839,7 @@ export {
   strangerWatching,
   depsFor,
   depsKnown,
+  onceKnown,
   depsOf,
   getMeta,
   originOf,
@@ -837,6 +860,7 @@ export {
   getRoot,
   getRepoById,
   getUser,
+  getUserById,
   getViewer,
   getMe,
   getViewerPlan,

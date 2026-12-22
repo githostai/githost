@@ -612,7 +612,6 @@ async function call(
   const { sql } = context;
   const agent = SessionOps.refreshAgent(context);
   const { accountId } = agent;
-  const lead = Goal.leadOf(body.reason);
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
     if (before === undefined || before.state === "cleared") throw noGoal();
@@ -653,11 +652,17 @@ async function call(
           body.reason,
       });
     const done = body.verdict === "done";
-    // Whoever says it's finished has answered what it had asked them on its issue.
-    if (done && before.issue !== null && !isAgentId(by.id))
+    // Whoever calls it has read what it wrote them on its issue, and by done has answered what it asked.
+    if (before.issue !== null && !isAgentId(by.id))
       QueueSql.enqueue<GoalActor.GoalAnswered>(
         sql,
-        { type: "goal/answered", to: by.id, issue: before.issue, at: now },
+        {
+          type: "goal/answered",
+          to: by.id,
+          issue: before.issue,
+          at: now,
+          ...(done ? {} : { notYet: true as const }),
+        },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
     return SessionOps.followGoal(context, {
@@ -666,8 +671,11 @@ async function call(
       by: by.id,
       now,
       said: done
-        ? "called done: " + lead
-        : before.sentence + " (called not yet: " + lead + ")",
+        ? Goal.doneWords(body.reason, agent.login)
+        : before.sentence +
+          " (called not yet: " +
+          Goal.leadOf(body.reason) +
+          ")",
     });
   });
   // Called done, it has nothing to wake for.
@@ -725,7 +733,7 @@ function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
 
 /**
  * What an agent waits on that only work of its own brings: a review it asked for, a check on its pull
- * request, its place in the merge queue, a watch that answers once. A mention or a message isn't one,
+ * request, its place in the merge queue, a watch that answers once, an agent at work on a goal it set. A mention or a message isn't one,
  * since a "thanks" counts as waiting too.
  */
 const OWN_WORK: ReadonlySet<string> = new Set([
@@ -733,6 +741,7 @@ const OWN_WORK: ReadonlySet<string> = new Set([
   "check",
   "merge",
   "watch",
+  "agent",
 ]);
 const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
 
@@ -928,10 +937,10 @@ async function tellMessage(
   }
 }
 
-/** How long after a goal was called done its goal/answered tries again on a 404. */
-const ANSWERED_404_MS = 60 * 60_000;
+/** How long after a goal was called its goal/answered tries again on a 404. */
+const JUDGED_404_MS = 60 * 60_000;
 
-/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it done (1). */
+/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it (1). */
 async function tellAnswered(
   context: Account.Context,
   message: GoalActor.GoalAnswered,
@@ -949,7 +958,7 @@ async function tellAnswered(
       acting: { for: message.to },
       rid: crypto.randomUUID(),
     });
-    await InboxClient.answeredOn(
+    await InboxClient.judged(
       { InboxDomain: context.env.InboxDomain, token },
       { accountId: message.to },
       {
@@ -957,6 +966,7 @@ async function tellAnswered(
         number,
         from: context.entity.accountId,
         at: message.at,
+        done: message.notYet !== true,
       },
     );
   } catch (error) {
@@ -964,7 +974,7 @@ async function tellAnswered(
     const settling =
       error instanceof HttpError &&
       error.status === 404 &&
-      Date.now() < message.at + ANSWERED_404_MS;
+      Date.now() < message.at + JUDGED_404_MS;
     tryAgain(context, message, error, settling);
   }
 }

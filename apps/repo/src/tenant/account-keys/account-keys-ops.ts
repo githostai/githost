@@ -9,6 +9,7 @@
 import * as Audit from "@githost/lib/audit";
 import { isOwnAgentToken } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import * as KeysParse from "../../keys/keys-parse.ts";
@@ -118,6 +119,20 @@ const isNearer = (context: Tenant.Context, other: string): boolean =>
   (context.entity.kind === "User" &&
     other !== "a" + String(context.entity.tenantId));
 
+/** The nearer keys an agent has: those it was given itself, and the one its last start chose, its repository's included. */
+function nearerOf(
+  context: Tenant.Context,
+  given: readonly AccountKeys.OtherKey[],
+  chosen: string | null,
+): readonly AccountKeys.OtherKey[] {
+  const own = given.filter((k) => isNearer(context, k.scope));
+  const key = chosen === null ? undefined : KeyPlace.parseKeyId(chosen);
+  return key === undefined ||
+    own.some((k) => k.scope === key.scope && k.number === key.number)
+    ? own
+    : [...own, key];
+}
+
 /** The key `key` says: its number, or its name (1 more call), which never starts with a digit. */
 async function refOf(
   { keys, home }: Front,
@@ -167,7 +182,7 @@ async function shown<T extends Shown>(
       return {
         ...user,
         stopped: known?.stopped ?? null,
-        instead: (known?.keys ?? []).filter((k) => isNearer(context, k.scope)),
+        instead: nearerOf(context, known?.keys ?? [], user.nearer),
       };
     }),
     repositories: key.repositories.map((r) => ({
@@ -357,27 +372,34 @@ function homeOf(scope: string): Keys.Home {
   return scope.startsWith("r") ? { repoId: id } : { accountId: id };
 }
 
-/** The agent itself, homed here, on its own token; and the one key it has by `name`. */
+/** The agent itself, homed here, on its own token: whose asks for keys these are, and whose keys to pass on. */
+function itself(access: Tenant.ContextAccess): number {
+  const p = TenantAuth.principalOf(access);
+  if (
+    p.kind !== "agent" ||
+    !isOwnAgentToken(p) ||
+    p.owner !== access.context.entity.tenantId
+  )
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "Only an agent that belongs here does this for itself, on its own token",
+    });
+  return p.id;
+}
+
+/** itself, and the one key it has by `name`. */
 function itsKey(
   access: Tenant.ContextAccess,
   name: string,
   scope: string | null,
 ): { readonly agentId: number; readonly key: AccountKeys.OtherKey } {
   const { context } = access;
-  const p = TenantAuth.principalOf(access);
-  if (
-    p.kind !== "agent" ||
-    !isOwnAgentToken(p) ||
-    p.owner !== context.entity.tenantId
-  )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "An agent passes on a key it was given, on its own token",
-    });
+  const agentId = itself(access);
   const has = ReachSql.selectKeysNamed(
     context.sql,
-    p.id,
+    agentId,
     name,
     Date.now(),
   ).filter((k) => scope === null || k.scope === scope);
@@ -400,7 +422,7 @@ function itsKey(
         ": say which with `of`, one of " +
         has.map((k) => k.scope).join(", "),
     });
-  return { agentId: p.id, key };
+  return { agentId, key };
 }
 
 /** An agent lets one below it use a key it has: the keys object says whether it may. */
@@ -449,11 +471,15 @@ async function takeBack(
 
 export {
   change,
+  front,
   give,
   giveRepo,
+  itself,
+  keysFor,
   list,
   names,
   namesOf,
+  one,
   pass,
   remove,
   save,

@@ -36,6 +36,43 @@ const rest = (o: Partial<RestRead>): RestRead => ({
   ...o,
 });
 
+void test("a key it asked for, and where it's for when that's one repository's", () => {
+  const key = (repoId: number | null) =>
+    said(
+      restWords(
+        rest({
+          on: ["key"],
+          what: [{ on: "key", account: 7, repoId, thing: null, asks: true }],
+        }),
+        who,
+        repo,
+      ),
+    );
+  assert.equal(key(null), "for a key from harbor/hooks-lead");
+  assert.equal(
+    key(1),
+    "for a key from harbor/hooks-lead to use in harbor/host",
+  );
+  assert.equal(key(2), "for a key from harbor/hooks-lead");
+  // Each ask is answered on the page of whose key it is, and one in a repository the reader can't open is nowhere.
+  const at = (thing: string, repoId: number | null) => {
+    const r = restWords(
+      rest({
+        on: ["key"],
+        what: [{ on: "key", account: 7, repoId, thing, asks: true }],
+      }),
+      (id) => (id === 9 ? { login: "harbor", href: "/harbor" } : who(id)),
+      repo,
+    );
+    return r?.kind === "waiting" ? r.clauses[0]?.answerAt : undefined;
+  };
+  assert.equal(at("key/r1.3", 1), "/harbor/host/settings/keys/asks/3");
+  assert.equal(at("key/r2.3", 2), null);
+  assert.equal(at("key/a7.4", null), "/settings/keys/asks/4");
+  assert.equal(at("key/a9.5", null), "/orgs/harbor/settings/keys/asks/5");
+  assert.equal(at("key/a8.5", null), null);
+});
+
 void test("who and what it waits on, people first, linked where the reader may read them", () => {
   const r = restWords(
     rest({
@@ -103,6 +140,22 @@ void test("what it watches: a run to finish, an issue to close", () => {
     ),
     "for harbor/host#12 to close",
   );
+});
+
+void test("the agent still at work on a goal it set, by name where the page has one", () => {
+  const on = (account: number) =>
+    said(
+      restWords(
+        rest({
+          on: ["agent"],
+          what: [{ on: "agent", account, repoId: null, thing: null }],
+        }),
+        who,
+        repo,
+      ),
+    );
+  assert.equal(on(7), "for harbor/hooks-lead to finish its goal");
+  assert.equal(on(8), "for an agent to finish its work");
 });
 
 void test("on a page: whom it names join the page's names, links go to each, and what's in a repository waits", () => {

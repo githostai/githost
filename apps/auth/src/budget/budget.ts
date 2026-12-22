@@ -26,6 +26,12 @@ const SOON_HOURS = 0.75;
 /** How long after an agent above could cover a day before they're asked again. */
 const ASK_AGAIN_MS = 3_600_000;
 
+/**
+ * The most accounts one question is passed on to: each is one that has changed whose budget it spends
+ * from since the last time it was asked, so it's nearly always one, and two just after a change.
+ */
+const MAX_PASSES = 6;
+
 interface BudgetState {
   /** Micro-dollars; null: no budget of its own (it spends from one above it, or has no limit). */
   readonly budget: number | null;
@@ -394,14 +400,11 @@ interface BudgetBelowBody {
 }
 
 /** POST /budget/below/spend: what an agent spent, for the budget that let it. */
-type BudgetBelowSpendBody = BudgetBelowBody & {
+interface BudgetBelowSpendBody extends BudgetBelowBody {
   /** This budget let these calls through, so it takes them even where the agent has a share since. */
   readonly letGo: boolean;
-} & (
-    | { readonly runs: readonly Ledger.Run[] }
-    /** An entry a call, as an Account on the last release sends them while a deploy goes round. */
-    | { readonly entries: readonly Ledger.Entry[] }
-  );
+  readonly runs: readonly Ledger.Run[];
+}
 
 /** What a budget has of a running total. */
 interface BudgetHad extends BudgetUse {
@@ -613,6 +616,7 @@ export {
   LEDGER_PAGE,
   MAX_AMOUNT,
   MAX_LEDGER_PAGE,
+  MAX_PASSES,
   MAX_READERS,
   MAX_UNPRICED,
   NONE,

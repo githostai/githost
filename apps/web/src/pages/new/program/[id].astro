@@ -10,14 +10,14 @@ import PageHeader from "../../../components/PageHeader.astro";
 import GoalForms from "../../../components/agents/GoalForms.astro";
 import Said from "../../../components/program/Said.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { giveUp, goOn, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
+import { giveUp, goOn, keepAnswer, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
 import { goalAnswer } from "../../../lib/account/goal-row";
 import { amountWords } from "../../../lib/amounts";
 import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { usd } from "../../../lib/money";
-import { flash, load } from "../../../lib/page";
+import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
-import { anotherName, startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
+import { anotherName, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -40,7 +40,14 @@ const typed = form === null ? null : String(form.get("name") ?? "").trim();
 let kept: string | null = null;
 // Done or Not yet, on what the lead says it finished: the agent's page's own answer.
 const answer = now === null ? null : await goalAnswer(services, form, Astro.url, (params) => `${here}?${new URLSearchParams(params)}`, () => "");
-if (answer !== null && "redirect" in answer) return Astro.redirect(answer.redirect, 303);
+if (answer !== null && "redirect" in answer) {
+  // Its words stay on the issue too, so whoever comes back finds what was asked for between one version and the next.
+  const verdict = form?.get("verdict");
+  const stays =
+    now === null || now.goal?.state !== "says_done" || (verdict !== "done" && verdict !== "not_yet")
+    || await keepAnswer(services, now, proposal.made.repoId!, verdict, String(form?.get("reason") ?? ""));
+  return Astro.redirect(stays ? answer.redirect : `${here}?unkept=1`, 303);
+}
 const refused = answer !== null && answer.called !== "sent";
 if (refused) Astro.response.status = 422;
 if (form !== null && form.get("action") === "give-up") {
@@ -59,7 +66,7 @@ if (form !== null && form.get("action") === "give-up") {
   if (text === "") return Astro.redirect(here, 303);
   try {
     await tellLead(services, now, proposal.made.repoId!, text);
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: "Your lead has it." })}`, 303);
+    return Astro.redirect(here, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     unsent = { text, why: `${e.message.replace(/\.$/, "")}.` };
@@ -67,7 +74,6 @@ if (form !== null && form.get("action") === "give-up") {
   }
 }
 
-const said = flash(Astro.url);
 const title = titleFrom(plan.words);
 const whole = plan.words.trim();
 const lead = plan.lead;
@@ -95,15 +101,15 @@ const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} 
 /** How it stands, and what that means for whoever reads it. */
 const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   starting: ["Your lead is starting", "That takes a minute or so."],
-  waiting: ["Your lead is next", "As many of your agents are running as can at once. It starts when one finishes."],
-  reading: ["Your lead is reading what you said", "It writes here what it understood, and what it's doing first."],
+  waiting: ["Your lead is next", "As many of your agents are running as can at once. Your lead starts when one of them finishes."],
+  reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
   working: ["Your lead is working", null],
-  asleep: ["Your lead is resting", "It goes on when you tell it something."],
-  waits: ["Your lead is waiting", `${now === null || now.waitsOn.length === 0 ? "Something it started is still going" : `It's waiting for ${now.waitsOn.join(", and for ")}`}. It goes on by itself then.`],
+  asleep: ["Your lead is resting", "Your lead goes on when you tell it something."],
+  waits: ["Your lead is waiting", `${now === null || now.waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${now.waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
   asks: ["Your lead needs your answer", null],
-  told: ["Sent to your lead", "It goes on once it has read it."],
+  told: ["Sent to your lead", "Your lead goes on once it has read what you said."],
   "says-done": ["Your lead says it's done", null],
-  finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. To start it again, tell your lead what's next.`],
+  finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. ${now?.is === "working" ? "Your lead is wrapping up. " : ""}To start again, tell your lead what's next.`],
 };
 const standing = stands === null ? undefined : heading[stands];
 const asking =
@@ -111,7 +117,9 @@ const asking =
   : stands === "finished" ? "What's next?"
   : newest === -1 ? "Anything to add?"
   : remarks.some((r) => r.by === "you") ? "Anything else?"
-  : "Is any of it wrong?";
+  : "Did your lead get anything wrong?";
+// Said before the press: a reason can be blunt, and the issue may be one anyone can read.
+const reads = now === null ? "" : whoReads(full, now.isPublic);
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
 // A name that's taken is changed here, beside the button that goes on, and comes filled with another: the same one
 // would only stop it again.
@@ -139,7 +147,7 @@ const progress =
     <PageHeader title={title}>
       <Fragment slot="description">{there ? <a href={repoPath(full)}>{full}</a> : full}</Fragment>
     </PageHeader>
-    {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
+    {Astro.url.searchParams.has("unkept") && <Flash variant="attention" focus>Your answer counted, but what you wrote couldn't be added to your issue.</Flash>}
 
     <div class="fm-cols">
     <div class="fm-main">
@@ -159,7 +167,7 @@ const progress =
           ) : (
             <>
               <h2>Your program starts when <a href={files.path}>{files.name}</a> is merged</h2>
-              <p>{full} takes changes only by pull request, so what your agents read first is in one: <FileNames files={plan.files} />. Once it's merged, your lead starts by itself.</p>
+              <p>{full} takes changes only by pull request, so what your agents read first is in a pull request: <FileNames files={plan.files} />. Once that's merged, your lead starts by itself.</p>
               {pull !== null && pull.needs.length > 0 && (
                 <div class="fm-needs">
                   <h3>{pull.auto ? "It merges by itself after this" : "Before it can be merged"}</h3>
@@ -176,13 +184,13 @@ const progress =
           <h2>Setting it up</h2>
           {progress !== null && <p>{progress}</p>}
           {stopped !== null && (
-            <Flash variant="danger" title={number !== undefined ? "It hasn't started." : progress === null ? "It stopped before anything was made." : "It stopped partway."} focus>{cannot ?? stopped.why}</Flash>
+            <Flash variant="danger" title={number !== undefined ? "Your program hasn't started." : progress === null ? "The start stopped before anything was made." : "The start stopped partway."} focus>{cannot ?? stopped.why}</Flash>
           )}
-          {stopped?.at === "files" && files === null && <p>They're <FileNames files={plan.files} />: what you asked for, and how its agents work.</p>}
+          {stopped?.at === "files" && files === null && <p>The files are <FileNames files={plan.files} />: what you asked for, and how your agents work.</p>}
           {files !== null && stopped?.at === "closed" && (
-            pull?.state === "open" ? <p><a href={files.path}>{files.name}</a> is open again. Go on, and your program starts when it's merged.</p>
+            pull?.state === "open" ? <p><a href={files.path}>{files.name}</a> is open again. Go on, and your program starts when that's merged.</p>
             : pull?.state === "merged" ? <p><a href={files.path}>{files.name}</a> is merged now. Go on, and your lead starts.</p>
-            : <p>To start it after all, reopen <a href={files.path}>{files.name}</a>, then go on from here: your program starts when it's merged.</p>
+            : <p>To start your program after all, reopen <a href={files.path}>{files.name}</a>, then go on from here: your program starts when {files.name} is merged.</p>
           )}
           {files !== null && stopped?.at === "unread" && <p>If you can open <a href={files.path}>{files.name}</a>, go on from here.</p>}
           {stopped !== null && (
@@ -193,7 +201,7 @@ const progress =
                   <input id="fm-name" name="name" type="text" value={typed ?? naming.free} maxlength={naming.max} required autocomplete="off" autocapitalize="none" spellcheck="false" />
                 </div>
               )}
-              <p class="hint">It goes on from here and makes nothing twice. You can also <a href={startProgramPath(id)}>change how it starts</a>.</p>
+              <p class="hint">The start goes on from here and makes nothing twice. You can also <a href={startProgramPath(id)}>change how your program starts</a>.</p>
               <Button type="submit" name="action" value="start" variant="primary">Go on</Button>
             </form>
           )}
@@ -201,11 +209,11 @@ const progress =
       ) : (
         <>
           {(now.is === "failed" || now.is === "ended") && (
-            <Flash variant="attention" title={newest === -1 ? "Your lead hasn't started on it." : "Your lead has stopped."}>
-              {now.ended}. What you asked for is kept. <a href={again}>Start it again</a>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a>.
+            <Flash variant="attention" title={newest === -1 ? "Your lead hasn't started on what you asked for." : "Your lead has stopped."}>
+              {now.ended}. What you asked for is kept. <a href={again}>Start your lead again</a>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a>.
             </Flash>
           )}
-          {now.is === "spent" && <Flash variant="attention" title={`Your lead has spent its ${limit}.`}>Its work is saved. <a href={agentPath(now.lead)}>Give it more</a>, and it goes on from there.</Flash>}
+          {now.is === "spent" && <Flash variant="attention" title={`Your lead has spent its ${limit}.`}>The work is saved. <a href={agentPath(now.lead)}>Give your lead more</a>, and it goes on from there.</Flash>}
           {now.is === "unread" && <p><a href={agentPath(now.lead)}>Your lead</a> can't be read here now.</p>}
           {(standing !== undefined || latest.length > 0) && (
             <section class="set-sheet"><div class="set-body">
@@ -216,16 +224,16 @@ const progress =
                   {spent !== null && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
                 </div>
               )}
-              {now.question !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open its session</a></p>}
+              {now.question !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
               {made !== undefined && (
-                <div class="fm-open"><Button href={made.href}>Open what it made</Button> <span class="fm-by">{shownRef(made.ref)}</span></div>
+                <div class="fm-open"><Button href={made.href}>Open what your lead made</Button> <span class="fm-by">{shownRef(made.ref)}</span></div>
               )}
               {pointed.length > 0 && (
-                <p class="fm-made">{made === undefined ? "It points to" : "It also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
+                <p class="fm-made">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (
-                <GoalForms of="program" goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" reads={reads} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
           )}
@@ -249,7 +257,8 @@ const progress =
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
         <div class="field">
           <label for="fm-body"><span data-live-part="asking">{asking}</span></label>
-          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? undefined : "fm-why"}>{unsent?.text ?? ""}</textarea>
+          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? "fm-reads" : "fm-why fm-reads"}>{unsent?.text ?? ""}</textarea>
+          <p class="fm-by" id="fm-reads">{reads}</p>
         </div>
         <div><Button type="submit" variant="primary">Tell your lead</Button></div>
       </div></form>}</div>
@@ -259,6 +268,7 @@ const progress =
         {earlier.length > 0 && (
           <section class="set-sheet"><div class="set-body">
             <h2>Before that</h2>
+            {now.more && <p class="fm-by">Only some of what was said before is here. <a href={issuePath(full, now.issue)}>Your issue</a> has it all.</p>}
             {earlier.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
           </div></section>
         )}
@@ -271,14 +281,14 @@ const progress =
     {now === null ? (
       <div class="fm-end" data-live-part="end">
         {stopped === null
-          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? "It starts by itself once that's merged" : "It goes on by itself"}, and it's here when you come back.</p>
+          ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? `Your program starts by itself once ${files?.name ?? "the pull request"} is merged` : "Your program goes on by itself"}, and this page is here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
-        <p class="hint">{stopped?.at === "lead" ? "Your lead" : `Your lead ${proposal.made.agentId === undefined ? "will be" : "is"} ${plan.repository.owner}/${lead}. It`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
+        <p class="hint">{stopped?.at === "lead" ? "Your lead" : proposal.made.agentId === undefined ? `Your lead will be ${plan.repository.owner}/${lead}, which` : `Your lead, ${plan.repository.owner}/${lead},`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
     ) : (
       <div class="fm-end" data-live-part="end">
         <p><strong>You can close this.</strong> What your lead says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
-        <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {limit} is spent.</p>
+        <p class="hint">Your lead, <a href={agentPath(now.lead)}>{now.lead}</a>, can change only {full}, and stops when {limit} is spent.</p>
       </div>
     )}
     </div>

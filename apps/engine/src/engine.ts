@@ -469,6 +469,7 @@ export type CodeAction =
   | "overlap-paths"
   | "base-moved"
   | "hunks"
+  | "lines"
   | "suggest"
   | "dirs"
   | "tree-delta"
@@ -891,7 +892,7 @@ export interface CodeActions {
       oid: string;
       hl?: boolean;
       /**
-       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * How long to wait for highlighting not done yet, in ms: at most 5,000. 0 starts none. Absent,
        * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
        */
       hlWait?: number | undefined;
@@ -937,7 +938,7 @@ export interface CodeActions {
       stats?: boolean;
       hl?: boolean;
       /**
-       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * How long to wait for highlighting not done yet, in ms: at most 5,000. 0 starts none. Absent,
        * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
        */
       hlWait?: number | undefined;
@@ -971,12 +972,17 @@ export interface CodeActions {
       /** Both absent with the body's `pull`: Repo reads the pull's own sides. */
       base?: string;
       head?: string;
+      /**
+       * The branch a pull request goes into, `base` and `head` being its older and newer heads: rebased,
+       * amended or brought up to date between them, `files` are what changed in it, without what this branch gained (`since`).
+       */
+      onto?: string | undefined;
       page?: number;
       perPage?: number;
       files?: boolean;
       hl?: boolean;
       /**
-       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * How long to wait for highlighting not done yet, in ms: at most 5,000. 0 starts none. Absent,
        * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
        */
       hlWait?: number | undefined;
@@ -996,6 +1002,16 @@ export interface CodeActions {
       headRef: string;
       mergeBase: string | null;
       status: "identical" | "ahead" | "behind" | "diverged";
+      /**
+       * With `onto`: null where the pull request was only pushed to. `rewritten`: `head` doesn't have `base` in its
+       * history. `moved`: it leaves `onto` at another place, by a rebase or by merging it in. `carried`: `files` start
+       * from the older change put there; else from `base` as it was, with what `onto` gained among them. `commits` are
+       * the ones neither `base` nor `onto` has.
+       */
+      since?:
+        | { rewritten: boolean; moved: boolean; carried: boolean }
+        | null
+        | undefined;
       aheadBy: number;
       behindBy: number;
       countsCapped: boolean;
@@ -1285,6 +1301,40 @@ export interface CodeActions {
       comments: { path: string; line: number; side?: "LEFT" | "RIGHT" }[];
     };
     answer: ({ diffHunk: string; position: number } | null)[];
+  };
+  /**
+   * Where a pull request's line comments are in `head` now, `base` being its base branch's tip: each from the
+   * commit and lines it was written on, a LEFT one's text from that commit's merge base with its own `base` (else
+   * the call's). `last` is where it was placed since, in the same terms, gone by only when that commit or base
+   * can't be read. In order; null for one whose lines changed or had a line added among them, whose file is
+   * gone or no commit of its own can be read, whose line the pull's diff doesn't show, whose suggestion was `applied` (by a commit still
+   * in the pull, or its text is there), or past the 32 MiB of files one call reads. At most 300 comments (lines.rs). 422
+   * when `base` and `head` are too far apart.
+   */
+  lines: {
+    params: {
+      base: string;
+      head: string;
+      comments: {
+        commit: string;
+        base?: string | null | undefined;
+        path: string;
+        side?: "LEFT" | "RIGHT" | undefined;
+        start?: number | null | undefined;
+        line: number;
+        last?:
+          | {
+              commit: string;
+              base?: string | null | undefined;
+              start?: number | null | undefined;
+              line: number;
+            }
+          | null
+          | undefined;
+        applied?: { oid: string; text: string } | null | undefined;
+      }[];
+    };
+    answer: ({ start: number | null; line: number } | null)[];
   };
   /**
    * The entries of each directory in `dirs` ("" is the root) at `commit`, as git's tree rows

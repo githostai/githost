@@ -111,6 +111,58 @@ export default async function walk(w: Walk): Promise<void> {
     "MCP names it to a reader",
     mcp.text.includes(`${SILENT} isn't answering`),
   );
+  // `gh` reads issues so, and comments with a mutation it sends no key against posting twice.
+  const graphql = (query: string, variables: object, as = token) =>
+    ask("/api/graphql", {
+      token: as,
+      method: "POST",
+      body: { query, variables },
+    });
+  const [login, name] = SILENT.split("/");
+  const view = say(
+    "a reader, GraphQL",
+    await graphql(
+      "query($o:String!,$n:String!,$i:Int!){repository(owner:$o,name:$n){issue(number:$i){id title}}}",
+      { o: login, n: name, i: issue.number },
+    ),
+  );
+  check(
+    "GraphQL names it to a reader",
+    view.text.includes(`${SILENT} isn't answering`),
+  );
+  // gh itself (docs/api/gh.md, "Local"): what it prints, and how it ends.
+  const gh = (...args: string[]): Promise<string> =>
+    new Promise((done) => {
+      execFile(
+        "gh",
+        args,
+        {
+          timeout: 90_000,
+          env: {
+            ...process.env,
+            GH_HOST: "github.localhost",
+            GH_TOKEN: token,
+            GH_ENTERPRISE_TOKEN: token,
+            HTTP_PROXY: base,
+            HTTPS_PROXY: base,
+            NO_PROXY: "",
+            GH_TELEMETRY: "false",
+            GH_NO_UPDATE_NOTIFIER: "1",
+            GH_PROMPT_DISABLED: "1",
+          },
+        },
+        (error, out, stderr) =>
+          done((error === null ? "ok: " : "failed: ") + out + stderr),
+      );
+    });
+  const number = String(issue.number);
+  const ghView = await gh("issue", "view", number, "--repo", SILENT);
+  console.log(`SAID gh issue view: ${ghView}`);
+  check(
+    "gh names it to a reader",
+    ghView.includes(`${SILENT} isn't answering`),
+    ghView,
+  );
   const cloned = await new Promise<string>((done) => {
     execFile(
       "git",
@@ -169,6 +221,52 @@ export default async function walk(w: Walk): Promise<void> {
     comments.length === 1,
     comments.length,
   );
+  // An agent's comment over MCP: it's told it can't be told, and sends it again with the id it's given.
+  const there = async (words: string): Promise<number> =>
+    (
+      JSON.parse((await ask(at + "/comments", { token })).text) as {
+        body: string;
+      }[]
+    ).filter((c) => c.body === words).length;
+  silence(repo);
+  const words = { repo: SILENT, number: issue.number, markdown: "By MCP" };
+  const lost = tool("comment", words);
+  await new Promise((r) => setTimeout(r, 45_000));
+  silence();
+  const told = say("a comment, MCP", await lost);
+  const sent = /sent_id\W+([0-9A-Za-z-]{8,})/.exec(told.text)?.[1];
+  check("MCP gives an id to send it again with", sent !== undefined, told.text);
+  if (sent !== undefined)
+    say(
+      "the same comment again, MCP",
+      await tool("comment", { ...words, sent_id: sent }),
+    );
+  check("by MCP it's there once", (await there("By MCP")) === 1);
+  // By GraphQL, as `gh issue comment` does: only looked at, since nothing in it says it's the same comment.
+  const { node_id } = JSON.parse((await ask(at, { token })).text) as {
+    node_id: string;
+  };
+  silence(repo);
+  const byGh = graphql(
+    "mutation($s:ID!,$b:String!){addComment(input:{subjectId:$s,body:$b}){commentEdge{node{url}}}}",
+    { s: node_id, b: "By gh" },
+  );
+  await new Promise((r) => setTimeout(r, 45_000));
+  silence();
+  say("a comment, GraphQL", await byGh);
+  console.log(
+    `SAID by GraphQL it's there ${String(await there("By gh"))} time(s)`,
+  );
+  silence(repo);
+  const said = gh("issue", "comment", number, "-R", SILENT, "-b", "From gh");
+  await new Promise((r) => setTimeout(r, 45_000));
+  silence();
+  console.log(`SAID gh issue comment: ${await said}`);
+  const once = await gh(
+    ...["issue", "comment", number, "-R", SILENT, "-b", "From gh"],
+  );
+  console.log(`SAID gh issue comment, again: ${once}`);
+  check("by gh, sent again, it's there once", (await there("From gh")) === 1);
   const back = say("a reader, once it answers", await ask(at, { token }));
   check("it answers again", back.status === 200);
   await page.goto(`${base}/${SILENT}`);

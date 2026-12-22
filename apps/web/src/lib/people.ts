@@ -17,6 +17,8 @@ export interface PersonSource {
   kind: SourceKind;
   /** A team's slug (kind "team"). */
   team?: string;
+  /** They own the organization (kind "org"): a member's base role can be Admin too. */
+  owns?: boolean;
   /** The role this source gives; absent from servers that send only the highest. */
   role?: ExactRole;
 }
@@ -80,7 +82,7 @@ const GROUPS: readonly {
   { key: "triage", title: "Triage", roles: ["triage"] },
   { key: "read", title: "Read", roles: ["read"] },
   // An agent granted here whom someone above caps to nothing: listed, so the cap is said.
-  { key: "none", title: "No access", roles: [null] },
+  { key: "none", title: "No role", roles: [null] },
 ];
 
 /** A group's heading, by its key. */

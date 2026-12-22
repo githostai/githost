@@ -171,7 +171,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "it comes back saying both are stopping",
     after.includes(
-      "The 2 sessions on cedar are stopping, pushing their work. Remove cedar once they've ended.",
+      "The 2 sessions on cedar were asked to stop, and push their work first. When they've ended, you can remove cedar below.",
     ),
     after,
   );
@@ -216,6 +216,60 @@ export default async function walk(w: Walk): Promise<void> {
     ended,
   );
   await four("stop-first-after");
+
+  // 4. githost-runner looks in the folders once a session has ended: what it found is what the question says.
+  const folderOf = (name: string, files: readonly string[]) => ({
+    agent: `mara/${name}`,
+    path: `/srv/githostd/agents/mara/${name}`,
+    bytes: 120_000,
+    last_used_at: Date.now(),
+    looked_at: Date.now(),
+    session: false,
+    retired: false,
+    loose: { files: files.length, named: files, whole: true },
+    unpushed: { at: Date.now(), clones: [], more: 0, unread: 0, cut: false },
+  });
+  const looks = async (files: readonly string[]): Promise<string> => {
+    const said = await R("POST", "/report", {
+      sessions: [],
+      folders: [],
+      agent_folders: {
+        folders: [folderOf("tidewater", files), folderOf("lantern", [])],
+        more: 0,
+      },
+    });
+    check("the computer says what the folders hold", said.status === 200, said);
+    const read = await call(
+      "GET",
+      `/api/v3/user/runners/${joined.id}`,
+      seed.token,
+    );
+    check(
+      "its person is told what they hold",
+      Reflect.get(read.body, "agent_folders") !== undefined,
+      read.body,
+    );
+    // Going to the address it's at, with its #danger, wouldn't load it again.
+    await page.reload();
+    return await main();
+  };
+  const saved = await looks([]);
+  check(
+    "with nothing found, it doesn't say work is only there, or to save it first",
+    /No work was found in them that's saved nowhere else/.test(saved) &&
+      !/first saves what the agents hadn't pushed/.test(saved),
+    saved,
+  );
+  await four("stop-first-saved");
+  const loose = await looks(["notes.md"]);
+  check(
+    "with a file found, it names whose, and how to save the rest",
+    /mara\/tidewater may have left work there that's saved nowhere else: see Folders, above\./.test(
+      loose,
+    ) && /first saves what the agents hadn't pushed/.test(loose),
+    loose,
+  );
+  await four("stop-first-left");
   for (const [i, name] of ["tidewater", "lantern"].entries()) {
     await page.goto(
       `${base}/agents/mara/${name}/sessions/${sessions[i] ?? ""}`,

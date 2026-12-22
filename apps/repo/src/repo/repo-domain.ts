@@ -130,6 +130,7 @@ import * as MembersOps from "./members-ops.ts";
 import * as Members from "./members.ts";
 import * as PitrOps from "./pitr-ops.ts";
 import type * as Pitr from "./pitr.ts";
+import { runNamed } from "./run.ts";
 import * as RepoOps from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -412,6 +413,7 @@ class RepoDomain extends DurableObject<Env> {
           hold.step,
           Messages.policies,
           receive,
+          FOUND_RETRIES,
         );
       } finally {
         await this.arm(context);
@@ -635,6 +637,7 @@ class RepoDomain extends DurableObject<Env> {
       context,
       claims: opened?.claims,
       iss: opened?.iss,
+      run: runNamed(routing.request.headers),
       ...((routing.path === RECEIVE_START ||
         routing.path === RECEIVE_COMMIT ||
         IMPORT_FINISH.test(routing.path)) &&

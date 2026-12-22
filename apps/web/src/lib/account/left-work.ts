@@ -75,6 +75,38 @@ export function leftElsewhere(
     .filter((w) => !(w.githosts && w.work === "later" && !w.failed));
 }
 
+/**
+ * Where a revoked agent last ran, when what it hadn't pushed may still be only there: a revoke ends every save, so
+ * nothing its session said of one to come holds (githost/githost#780). Null where that session's work was saved.
+ */
+export function leftByRevoked(
+  sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
+    readonly nativeId: string | null;
+  })[],
+): LeftWork | null {
+  const last = sessions.find((d) => d.nativeId !== null);
+  if (last === undefined) return null;
+  const left = leftWorkOf(last);
+  const gone = left.work === "gone" || left.work === "none";
+  return gone || (left.saved && !left.failed) ? null : left;
+}
+
+/**
+ * What retiring a revoked agent does with what it hadn't pushed, for the question before it: it has no access left to
+ * push with. On githost's own machine its person gets it to download (githost/githost#846); anywhere else it stays in
+ * its folder, `on` that computer or codespace where the reader may know it. `left` null: there's nothing left there.
+ */
+export function retiringRevokedWords(
+  short: string,
+  left: LeftWork | null,
+  on: string | null,
+): string {
+  if (left === null) return `Nothing ${short} did is waiting to be saved.`;
+  return left.githosts
+    ? `${short} was revoked and can't push, so githost puts its unpushed files on this page for you to download.`
+    : `${short} was revoked and can't push, so its unpushed files stay in its folder ${on === null ? "where it ran" : `on ${on}`}.`;
+}
+
 export interface LeftWorkSaid {
   readonly line: string;
   /** What the link to its session says there is to read; null for none. */
@@ -86,12 +118,13 @@ export interface LeftWorkSaid {
 /**
  * The sentence, and whether its session's page says more: which repositories, and why. `on`: the computer or
  * codespace by name, where the reader may know it. `whose`: whose work it was, where that isn't the agent's last
- * session. Null where there's nothing to say.
+ * session. `retired`: it's its retired agent's. Null where there's nothing to say.
  */
 export function leftWorkWords(
   left: LeftWork,
   on: string | null,
   whose: "it" | "an earlier session" = "it",
+  retired = false,
 ): LeftWorkSaid | null {
   const where =
     on ?? (left.githosts ? "githost's own machine" : "where it ran");
@@ -136,6 +169,14 @@ export function leftWorkWords(
       line: `What ${whose} hadn't pushed couldn't be saved, and may be lost.`,
       more: why,
       warn: true,
+    };
+  // On githost's own machine a retired agent's folder goes with its last download, and the downloads themselves are
+  // on its page for whoever may have them (LeftWork.astro). So this says only what stays true once they're gone.
+  if (retired && left.githosts && (left.failed || left.work === "left"))
+    return {
+      line: `What ${whose} hadn't pushed couldn't be saved to githost.`,
+      more: why,
+      warn: false,
     };
   if (left.failed || left.work === "left")
     return {

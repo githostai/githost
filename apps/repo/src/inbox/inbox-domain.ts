@@ -23,6 +23,8 @@
 // - await testDevice's send: the device is re-read after it, by id, before its outcome is written.
 // - The alarm's receivers: see each (slots-ops.ts, wake-ops.ts, push-ops.ts).
 // - Every write is one transactionSync, so nothing interleaves inside a write.
+//
+// Unasked calls: none. The channel hibernates; a message on it is a ping, and its close is written here.
 import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {
@@ -746,7 +748,7 @@ class InboxDomain extends DurableObject<Env> {
     if (here === undefined) return notFound();
     // A delivery sealed for one recipient (repo's key asks) is theirs alone: another Inbox refuses it.
     if (
-      (key === "POST /deliver" || key === "POST /subjects/answered") &&
+      (key === "POST /deliver" || key === "POST /subjects/judged") &&
       opened?.claims.kind === "service" &&
       opened.claims.acting.kind === "for" &&
       opened.claims.acting.id !== here.entity.accountId
@@ -1152,11 +1154,14 @@ class InboxDomain extends DurableObject<Env> {
     id: string | null = null,
     written?: number,
   ): Promise<Inbox.MessageAnswer> {
+    const as =
+      id ??
+      (await ThreadsOps.sentAs(sender, context.entity.accountId, body.sentId));
     return context.entity.retiredAt === null
-      ? ThreadsOps.message(context, sender, body, how, meantFor, id, written)
+      ? ThreadsOps.message(context, sender, body, how, meantFor, as, written)
       : HeirOps.forwardMessage(context, sender, body, {
           meantFor,
-          id,
+          id: as,
           written,
         });
   }
@@ -1342,10 +1347,10 @@ class InboxDomain extends DurableObject<Env> {
           now,
         );
         return noContent();
-      case "POST /subjects/answered":
-        ThreadsOps.answeredOn(
+      case "POST /subjects/judged":
+        ThreadsOps.judged(
           context,
-          ThreadsOps.answeredOnOf(await readObject(request)),
+          ThreadsOps.judgedOf(await readObject(request)),
           now,
         );
         return noContent();

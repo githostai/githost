@@ -6336,10 +6336,15 @@ jobs:
         "three pushes in a row are one line, up to the last",
       );
       expect(
-        /href="[^"]*\/compare\?base=[0-9a-f]{40}&amp;head=[0-9a-f]{40}"[^>]*>Compare</.test(
+        /href="[^"]*\/compare\?pull=\d+&amp;onto=main&amp;base=[0-9a-f]{40}&amp;head=[0-9a-f]{40}"[^>]*>Compare</.test(
           page.html,
         ),
-        "the line compares the head before the first push with the last",
+        "the line compares the head before the first push with the last, as this pull request's",
+      );
+      expect(
+        page.html.includes(`onto=main&amp;base=${last}&amp;head=`) &&
+          page.html.includes(">See what changed<"),
+        "the force push compares what it replaced with what it left",
       );
       await audit(at, page.html);
     },
@@ -6474,7 +6479,7 @@ jobs:
       // Its author's move, as the API says (waiting_on: author), on the page, /pulls and the
       // Overview (the review index's rows carry draft). Escaped: the page's own text.
       const working = (h: string) =>
-        h.includes("is still working on it") ||
+        h.includes("This draft is ") ||
         h.includes("Your draft: mark it ready for review");
       expect(
         working(shown.html),
@@ -9940,7 +9945,7 @@ jobs:
         auth,
         body: { title: "Add x.ts", head: "code", base: "main" },
       });
-      // A thread on line 2 at the first head, then a new head: the thread is outdated, shown with its hunk.
+      // A thread on line 2 at the first head, then a push that changes the line: the thread is outdated, shown with its hunk.
       await api("POST", `${H}/pulls/${pr.number}/comments`, {
         auth,
         body: {
@@ -9951,8 +9956,11 @@ jobs:
           body: "Is this comment needed?",
         },
       });
-      writeFileSync(join(hw, "x.ts"), "const a = 2;\n// <b>not markup</b>\n");
-      await git(hw, "commit", "-qam", "a is 2");
+      writeFileSync(
+        join(hw, "x.ts"),
+        "const a = 1;\n// <b>still not markup</b>\n",
+      );
+      await git(hw, "commit", "-qam", "Say it still isn't");
       await git(hw, "push", "-q", hremote, "code");
       const head = (
         await until(
@@ -9961,6 +9969,16 @@ jobs:
           "new head",
         )
       ).head.sha;
+      // The push is looked at from the queue, a moment after it.
+      await until(
+        () =>
+          api<{ line: number | null }[]>(
+            "GET",
+            `${H}/pulls/${pr.number}/comments`,
+          ),
+        (all) => all[0]?.line === null,
+        "the thread's line is outdated",
+      );
       // A suggestion on line 1 at the new head: its removed line is the file's line 1.
       await api("POST", `${H}/pulls/${pr.number}/comments`, {
         auth,
@@ -12177,7 +12195,7 @@ jobs:
       const answering = await get(askPage);
       expect(
         answering.status === 200 &&
-          /asks to use it at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
+          /asks to use the key at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
             text(answering.html),
           ) &&
           /id="key-hosts"[^>]*(value="api\.cloudflare\.com"|>api\.cloudflare\.com<)/.test(
@@ -12206,7 +12224,7 @@ jobs:
       );
       await audited(askPage, answering.html);
       // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
-      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      // The requests and how it's sent are said in sentences, with their fields folded under them.
       const unknown = await api<{ id: number }>(
         "POST",
         "/api/repos/ada/e2e-new/keys/asks",
@@ -12228,32 +12246,103 @@ jobs:
       expect(
         typing.status === 200 &&
           text(typing.html).includes("asked for api.tides.example") &&
-          text(typing.html).includes("in its words: read.") &&
+          text(typing.html).includes(
+            "asked to make only this request to the service, and githost refuses any other: GET /v1/tides/**",
+          ) &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
-          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+          !/<details class="key-more ka-fold[^>]*\bopen\b/.test(typing.html),
         `an ask for a name githost doesn't know: ${typing.status}`,
       );
       await audited(unknownPage, typing.html);
-      await post(unknownPage, { action: "decline" });
-      const declined = await post(askPage, { action: "decline" });
+      // Declined, the ask's own page says who said no and why, for its agent and for anyone else told of it.
+      const saying = await get(`${unknownPage}?no=1`);
+      await audited(`${unknownPage}?no=1`, saying.html);
+      const no = await post(unknownPage, {
+        action: "decline",
+        because: "The harbor page has them already.",
+      });
       expect(
-        declined.status === 303 &&
-          (declined.location ?? "").includes("did=declined"),
-        `decline: ${declined.status}`,
+        no.status === 303 && no.location === unknownPage,
+        `decline: ${no.status} ${no.location ?? ""}`,
       );
-      // Answered, its page sends whoever comes back to it to the keys, saying why.
-      const answered = await get(askPage);
+      const declined = await get(unknownPage);
       expect(
-        answered.status === 303 &&
-          (answered.location ?? "").includes("did=ask-gone"),
-        `an answered ask: ${answered.status}`,
+        declined.status === 200 &&
+          text(declined.html).includes("You said no.") &&
+          text(declined.html).includes("The harbor page has them already.") &&
+          !declined.html.includes('id="key-key"'),
+        `a declined ask: ${declined.status}`,
       );
-      const told = await get(answered.location ?? page);
+      await audited(unknownPage, declined.html);
+      await post(askPage, { action: "decline" });
+      const absent = await get(`${list}/asks/999999`);
       expect(
-        text(told.html).includes("That ask isn't waiting anymore."),
-        "an answered ask: the keys page doesn't say why it's there",
+        absent.status === 303 &&
+          (absent.location ?? "").includes("did=ask-gone") &&
+          text((await get(absent.location ?? list)).html).includes(
+            "That ask isn't here anymore.",
+          ),
+        `an ask that isn't there: ${absent.status}`,
       );
+      // The same agent asks its person, for a key to have wherever it works: on their own Keys list, answered there,
+      // and still there to read once it's over.
+      const mine = "/settings/keys";
+      const hers = await api<{ id: number }>("POST", "/api/keys/asks", {
+        auth: `Bearer ${asker.token}`,
+        body: {
+          name: "MOON_KEY",
+          where: {
+            hosts: ["api.moon.example"],
+            headers: [{ header: "authorization", how: "bearer" }],
+            calls: [{ name: "read", method: "GET", path: "/v1/moon" }],
+          },
+          why: "To put the moon on the harbor page.",
+        },
+      });
+      const herList = await get(mine);
+      expect(
+        text(herList.html).includes("asks for MOON_KEY"),
+        `${mine} doesn't show the ask: ${herList.status}`,
+      );
+      await audited(mine, herList.html);
+      const herAsk = `${mine}/asks/${String(hers.id)}`;
+      const herPage = await get(herAsk);
+      expect(
+        herPage.status === 200 &&
+          text(herPage.html).includes("asked for api.moon.example") &&
+          text(herPage.html).includes("can use the key until you take it away"),
+        `${herAsk}: ${herPage.status}`,
+      );
+      await audited(herAsk, herPage.html);
+      const answered = {
+        action: "answer",
+        key: secret,
+        hosts: "api.moon.example",
+        how: "bearer",
+        use: "named",
+        requests: "GET https://api.moon.example/v1/moon",
+      };
+      const unpasted = await post(herAsk, { ...answered, key: "" });
+      expect(
+        unpasted.status === 422 && unpasted.html.includes('id="key-key-why"'),
+        `answering without the key: ${unpasted.status}`,
+      );
+      // The second press finds it answered, and sends nothing.
+      for (const time of ["first", "second"]) {
+        const gave = await post(herAsk, answered);
+        expect(
+          gave.status === 303 && gave.location === herAsk,
+          `answering the ${time} time: ${gave.status} ${text(gave.html).slice(0, 300)}`,
+        );
+      }
+      const over = await get(herAsk);
+      expect(
+        over.status === 200 &&
+          /You let \S+ use the key\./.test(text(over.html)),
+        `an answered ask: ${over.status}`,
+      );
+      await audited(herAsk, over.html);
       await audited(page, one.html);
 
       // Someone who can open the repository but not manage it: told so, and shown nothing of its
@@ -12538,7 +12627,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Remove ada</button>"),
+        ).html.includes("Remove from reviewers</button>"),
         "no team-member confirmation",
       );
       ok(
@@ -13348,6 +13437,7 @@ jobs:
       );
       await git(tmp, "init", "-q", "-b", "main", pw);
       writeFileSync(join(pw, "README.md"), "# plaza\n\nOpen to all.\n");
+      writeFileSync(join(pw, "hours.html"), "<h1>Open at nine</h1>\n");
       await git(pw, "add", ".");
       await git(pw, "commit", "-qm", "Plaza begins");
       await git(pw, "push", "-q", pr, "main");
@@ -13453,8 +13543,23 @@ jobs:
           anon <= signed,
           `${path}: ${anon} signed out > ${signed} signed in`,
         );
+        expect(anon > 0, `${path}: signed out, no count of its calls`);
         await b.get(path);
       }
+
+      // A web page runs for a stranger too: its frame is served by how the browser asks for it (githost#773).
+      const hours = await fetch(`${BASE}${R}/frame?path=hours.html`, {
+        headers: {
+          "sec-fetch-dest": "iframe",
+          "sec-fetch-site": "same-origin",
+        },
+        redirect: "manual",
+      });
+      const ran = await hours.text();
+      expect(
+        hours.status === 200 && ran.includes("Open at nine"),
+        `a web page's frame, signed out: ${hours.status} ${hours.headers.get("location") ?? ""}`,
+      );
 
       // Signed in but outside the repository (reading it only because it's public): its owner on
       // People, not who else has access (githost-product, 2026-12-12); no Access panel on the code page.
@@ -13536,6 +13641,7 @@ jobs:
         sAnon <= sSigned,
         `${found}: ${sAnon} signed out > ${sSigned} signed in`,
       );
+      expect(sAnon > 0, `${found}: signed out, no count of its calls`);
       const via = await out.get(
         `/search?q=plaza&repo=${encodeURIComponent("ada/plaza")}`,
       );
@@ -14360,6 +14466,9 @@ jobs:
           fresh.html.includes(start.words) &&
           fresh.html.includes("ada/valley-birds") &&
           fresh.html.includes("Tell your lead") &&
+          fresh.html.includes(
+            "What you write goes on your issue as a comment",
+          ) &&
           v.length === 0,
         `${minute}: ${fresh.status} ${v.join("\n    ")}`,
       );
@@ -14370,9 +14479,25 @@ jobs:
       );
       const told = await b.post(minute, { body: "Only the ones that nest." });
       expect(
-        told.status === 303 && (told.location ?? "").includes("done="),
+        told.status === 303 &&
+          told.location === minute &&
+          (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );
+      // Who can read it there goes by the repository as it is now, not as it was when it started.
+      const open = "ada/valley-birds is public, so anyone can read it there.";
+      const birds = "/ada/valley-birds/settings";
+      for (const now of ["public", "private"]) {
+        const turned = await b.post(birds, { action: "visibility" });
+        const says = (await b.get(minute)).html;
+        expect(
+          turned.status === 303 &&
+            says.includes(open) === (now === "public") &&
+            says.includes("for everyone who can read ada/valley-birds.") ===
+              (now === "private"),
+          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        );
+      }
       await b.post("/agents/ada/birds-lead", {
         action: "suspend",
         why: "a web check",
@@ -18093,6 +18218,7 @@ jobs:
       await asked(`${atlas}/tree/main`, 302);
       await asked(`${atlas}/commits/main`, 302);
       await asked(`${atlas}/blame/main/README.md`, 302);
+      await asked(`${atlas}/pull/1/checks`, 302);
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);

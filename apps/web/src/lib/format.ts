@@ -947,13 +947,26 @@ export function middleRef(name: string, max = 28): string {
 export function blamePath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/blame?${fileQuery(ref, path)}`;
 }
-/** Target: `/<owner>/<repo>/compare/<base>...<head>`. */
+/** A pull request, and the branch it goes into (once it's merged, the commit that was at). */
+export interface PullInto {
+  number: number;
+  onto: string;
+}
+/**
+ * Target: `/<owner>/<repo>/compare/<base>...<head>`. With `pull`, base and head are
+ * two heads a pull request has had, and the page shows what changed in it between them, rebased or not.
+ */
 export function comparePath(
   repo: string,
   base?: string | null,
   head?: string | null,
+  pull?: PullInto,
 ): string {
   const q = new URLSearchParams();
+  if (pull !== undefined) {
+    q.set("pull", String(pull.number));
+    q.set("onto", pull.onto);
+  }
   if (base !== undefined && base !== null && base !== "") q.set("base", base);
   if (head !== undefined && head !== null && head !== "") q.set("head", head);
   const s = q.toString();
@@ -967,9 +980,19 @@ export function archivePath(
 ): string {
   return `${repoPath(repo)}/archive/${ref.split("/").map(encodeURIComponent).join("/")}.${format}`;
 }
-/** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
-export function rawPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
+/**
+ * The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). `pull`:
+ * the pull request whose fork the commit may be in.
+ */
+export function rawPath(
+  repo: string,
+  ref: string,
+  path: string,
+  pull?: number,
+): string {
+  const q = fileQuery(ref, path);
+  if (pull !== undefined) q.set("pull", String(pull));
+  return `${repoPath(repo)}/raw?${q}`;
 }
 
 /** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */

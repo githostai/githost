@@ -419,6 +419,8 @@ interface RepoContextAccess {
   readonly claims: Claims | undefined;
   /** The issuer of `claims`, which service-claim routes check. */
   readonly iss: IssuerName | undefined;
+  /** The run the caller says it writes from (run.ts), for an agent whose credential is no session's. */
+  readonly run?: string | undefined;
   /** A push's start and commit only: the SHA-256 (hex) of the claim token, which the commit may present late. */
   readonly sealHash?: string;
 }

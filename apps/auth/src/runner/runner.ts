@@ -4,6 +4,7 @@
 // that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
 // and it speaks the same protocol, signed for by the engine Worker.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
@@ -360,6 +361,12 @@ interface RunnerAllowedList {
   readonly allowed: readonly RunnerAllowed[];
 }
 
+/** GET /runners/:id/takes/:accountId: whether they may start agents on the runner (mayStartOn), and its name. */
+interface RunnerTakes {
+  readonly takes: boolean;
+  readonly name: string;
+}
+
 /** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
@@ -424,6 +431,11 @@ interface RunnerPickBody {
    * its person stopped that codespace (githost/program#474): refused as `live` otherwise. Absent: not.
    */
   readonly leaves?: boolean;
+  /**
+   * `runner` is where its session sleeps, and the start named nowhere: it goes on there only while the place chosen
+   * for the agent still allows it, and is refused as `live` otherwise (githost#821). Absent: not.
+   */
+  readonly stays?: boolean;
 }
 
 /**
@@ -504,13 +516,23 @@ type RunnerPick =
       readonly stoppedIn?: string;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
-  /** `leaves`, and the codespace its session is asleep in wasn't stopped by its person. */
+  /**
+   * `leaves`, and the codespace its session is asleep in wasn't stopped by its person; or `stays`, and the place
+   * chosen for the agent is another.
+   */
   | { readonly picked: false; readonly why: "live" }
   | {
       /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */
       readonly picked: false;
       readonly why: "no-computer";
       readonly chosen: boolean;
+    }
+  | {
+      readonly picked: false;
+      /** Their own codespace, named or chosen, which is shut to them: said to them alone. */
+      readonly why: "shut";
+      readonly name: string;
+      readonly shut: CodespaceShut;
     }
   | {
       /** It runs in its owner's codespaces, and agents may work in none of them, or there are none. */
@@ -552,6 +574,8 @@ type RunnerPick =
       | { readonly because: "off" | "no-key" }
       /** The owner's secret that isn't for this agent. */
       | { readonly because: "not-chosen"; readonly secret: string }
+      /** The owner's secret, limited to other hosts or calls than messages to Claude. */
+      | { readonly because: "elsewhere"; readonly secret: string }
     ))
   | {
       readonly picked: false;
@@ -667,6 +691,7 @@ export type {
   RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
+  RunnerTakes as Takes,
   RunnerAllowedChange as AllowedChange,
 };
 export {

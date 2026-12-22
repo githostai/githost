@@ -2,6 +2,9 @@
 // each repository's Container; JobDomain, each CI job's Container; ContainerDomain, each agent's;
 // EngineEgress, JobEgress, ContainerEgress and KeyDoor, what those Containers' calls out reach; and the default entry,
 // EngineService, which repo calls for streams and storage. It binds nothing in the platform.
+//
+// Unasked calls: after an agent's answer from Claude ends, what it used is told to the container's object, twice at
+// most; after it's given its sign-in, Claude's API is asked whose that is, and the answer kept (agent-login.ts learn).
 import { checkedBody } from "@githost/lib/checked-body";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import {
@@ -32,6 +35,7 @@ import {
   logRangeRoute,
 } from "./logs.ts";
 import { planRoute } from "./plan-route.ts";
+import { MAKER } from "./machine-tools.ts";
 import { mintReportClaims } from "./report-claims.ts";
 import { type EgressJob, jobEgress } from "./runner-egress.ts";
 import { egressSend, keyEgress } from "./key-egress.ts";
@@ -132,6 +136,8 @@ export class ContainerEgress extends WorkerEntrypoint<
         of,
         boot,
         githost: githostOf(this.env),
+        holdsLoginOf: (person) =>
+          this.env.ContainerDomain.getByName(of.runnerId).holdsLoginOf(person),
         folders: this.env.folders,
         afterwards: (work) => {
           this.ctx.waitUntil(work);
@@ -139,6 +145,8 @@ export class ContainerEgress extends WorkerEntrypoint<
         owe: async (used) => {
           await this.env.ContainerDomain.getByName(of.runnerId).owe(of, used);
         },
+        launch: () =>
+          this.env.ContainerDomain.getByName(of.runnerId).launch(of),
         give: (session, key) =>
           this.env.ContainerDomain.getByName(of.runnerId).give(session, key),
       });
@@ -248,6 +256,12 @@ export class KeyDoor extends WorkerEntrypoint<
 
 /** EngineService: planning for repo (plan-route.ts), and streams and storage (service.ts: concat, tmp, delete, list, put; logs.ts: a CI log's put, range and get, and expired logs' delete. Imports' uploads are repo's, read back through EngineEgress). */
 export default class EngineService extends WorkerEntrypoint<EngineEnv> {
+  // resources.ts `crons`: a deploy may land with no machine running, and the first codespace woken after it should
+  // find githost's new programs ready (machine-tools.ts). So nobody has to ask for them.
+  override async scheduled(): Promise<void> {
+    await this.env.ContainerDomain.getByName(MAKER).readyTools();
+  }
+
   override async fetch(req: Request): Promise<Response> {
     try {
       const url = new URL(req.url);

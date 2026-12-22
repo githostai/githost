@@ -1,9 +1,16 @@
 // Issues and pull requests in GitHub's v3 shapes (docs/api/pulls.md, "Issues and pull requests"), as
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
-import type { ReachMark } from "./reach";
+import type { ReachMark } from "./reach.ts";
 import type { AgentWaits } from "@githost/lib/causes";
-import type { Kind, Me, RepoDetail } from "./api";
-import { agentNamed } from "./format";
+import {
+  authorCant,
+  theirs,
+  type CantAct,
+  type Takers,
+  type Todo,
+} from "./cant-act.ts";
+import type { Kind, Me, RepoDetail } from "./api.ts";
+import { agentNamed } from "./format.ts";
 import type * as Issues from "@githost/repo/issues";
 
 export interface User {
@@ -389,6 +396,8 @@ export interface IssueEvent {
 export type WaitingOn = {
   kind: "author" | "reviewers" | "merger" | "nobody";
   logins: string[];
+  /** The agents among them that can't act now; absent where all can. */
+  cant?: readonly CantAct[] | undefined;
 } | null;
 /** Another branch or pull request changing some of a pull request's files (V3 overlap; …/pulls/:n/page). */
 export interface PullOverlap {
@@ -577,6 +586,27 @@ export interface PendingReview {
   review: { id: number; body: string | null; commit_id: string | null };
   comments: ReviewComment[];
 }
+/** What the review form says of the viewer's pending review (ReviewForm.astro). */
+export interface PendingSummary {
+  id: number;
+  /** How many comments it holds. */
+  comments: number;
+  /** The commit it was begun on, where the pull request has changed since. */
+  begun: string | undefined;
+}
+/** `pending` as the review form says it, on a page showing `head`. */
+export function summaryOf(
+  pending: PendingReview | null,
+  head: string,
+): PendingSummary | null {
+  if (pending === null) return null;
+  const on = pending.review.commit_id;
+  return {
+    id: pending.review.id,
+    comments: pending.comments.length,
+    begun: on === null || on === "" || on === head ? undefined : on,
+  };
+}
 export interface ReviewComment {
   id: number;
   pull_request_review_id: number | null;
@@ -688,15 +718,58 @@ export function blockerChecks(b: Blocker): string[] {
     : [];
 }
 
+/** What there is for an author to do. */
+export const authorTodo = (base: string, conflict: boolean): Todo =>
+  conflict
+    ? {
+        does: `update the branch with ${base}`,
+        is: "the branch is",
+        to: `to update with ${base}`,
+      }
+    : {
+        does: "address the review comments",
+        is: "the review comments are",
+        to: "to address",
+      };
+export const DRAFT_TODO: Todo = {
+  does: "finish this draft",
+  is: "this draft is",
+  to: "to finish",
+};
+export const CHECKS_TODO: Todo = {
+  does: "fix the failing checks",
+  is: "the failing checks are",
+  to: "to fix",
+};
+
+/** With a capital, to start a sentence. */
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
  * The author's move, said as what stands in the way: conflicts with the base first (nothing else can
  * be settled until the branch is updated), else review comments to address. Failing required checks
- * name themselves where they're shown.
+ * name themselves where they're shown. Whose it is, never that they're at it: not every page knows (githost#842).
  */
-export const authorMove = (author: string, base: string, conflict: boolean) =>
-  conflict
+export const authorMove = (
+  author: string,
+  base: string,
+  conflict: boolean,
+  why?: AgentWaits["why"],
+  takers?: Takers,
+): string =>
+  authorCant(author, why, authorTodo(base, conflict), takers) ??
+  (conflict
     ? `${author} needs to update the branch with ${base}`
-    : `${author} is addressing review comments`;
+    : capital(theirs(authorTodo(base, conflict), [author])));
+
+/** A draft, to anyone but its author: `author` as the sentence names them. */
+export const draftMove = (
+  author: string,
+  why?: AgentWaits["why"],
+  takers?: Takers,
+): string =>
+  authorCant(author, why, DRAFT_TODO, takers) ??
+  capital(theirs(DRAFT_TODO, [author]));
 
 /**
  * The branch a pull request comes from, or undefined when it has none: one opened by a push to

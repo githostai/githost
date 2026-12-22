@@ -17,7 +17,7 @@ import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
-import { folderLines, mayLoseWork, moreFolders } from "../../lib/folder-words";
+import { folderLines, mayLoseWork, moreFolders, workLeftBy } from "../../lib/folder-words";
 import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
@@ -60,9 +60,13 @@ const past = moreFolders(r.looked?.more ?? 0);
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
 const affected = onIt(live.length, working);
 const one = live.length === 1;
+/** A session has ended whose folder githost-runner hasn't reported on since: that comes seconds later. */
+const reporting = looked.some((f) => f.session && !f.retired && !live.some((s) => s.agent === f.agent));
 /** What "Stop … first" would stop: those not stopping already (githost#245). Only while it's online. */
 const stoppable = on ? live.filter((s) => s.state !== "stopping").length : 0;
 const allStopping = on && live.length > 0 && stoppable === 0;
+/** Once no session is live: whose work is still only there, where githost-runner has looked since the last one ended. */
+const left = reporting || r.unsaved.length > 0 ? undefined : workLeftBy(r.looked);
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 /** What it runs, and what to do when that's out of date. */
 const versions = versionRows(r);
@@ -132,7 +136,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm neutral id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
+                  <Confirm neutral id="take-off" title={`Remove ${who} from ${r.name}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
                     {who} can't start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
                   </Confirm>
@@ -222,7 +226,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   </section>
 
   {/* What stopping its sessions changes: the page follows it to the end. */}
-  <Follow on={on && live.some((s) => s.state === "stopping")} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
+  <Follow on={on && (reporting || live.some((s) => s.state === "stopping"))} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
   {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
     <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
@@ -314,7 +318,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {allStopping ? (
                     <>{one ? "It's" : "They're"} stopping now, pushing {one ? "its" : "their"} work. Removing the computer before {one ? "it has" : "they have"} ended leaves what {one ? "it hasn't" : "they haven't"} pushed only on its disk.</>
                   ) : on ? (
-                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. Stopping {stoppable === live.length ? (one ? "it" : "them") : "the rest"} first pushes {one ? "its" : "their"} work, and Remove stays here for after. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. Stopping {stoppable === live.length ? (one ? "it" : "them") : "the rest"} first pushes {one ? "its" : "their"} work, and Remove stays here for after. Or, on the computer, run <code>githost-runner leave</code>: it saves {one ? "its work, ends its session" : "their work, ends their sessions"} and removes the computer.</>
                   ) : (
                     <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can't save {one ? "its" : "their"} work from here: what {one ? "it hasn't" : "they haven't"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
                   )}
@@ -322,9 +326,9 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   <span class="rv-left">{one ? "The agent keeps its goal and budget, and can be started on another computer, where it begins" : "The agents keep their goals and budgets, and can be started on another computer, where each begins"} a new conversation.</span>
                 </>
               )}
-              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
+              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && <> The agents' folders stay on its disk{left === undefined ? ", and any work they haven't pushed is only there." : left.length === 0 ? ". No work was found in them that's saved nowhere else, but githost doesn't look for files git ignores." : <>. {names(left)} may have left work there that's saved nowhere else: see <a href="#rv-fold-h">Folders</a>, above.</>}</>}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
-              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it first saves what the agents hadn't pushed from their repositories, then takes the computer off here too. Files they left anywhere else in their folders aren't saved.</>}</span>
+              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && left?.length !== 0 && <> If you can get to the computer, run it instead of removing it here: it first saves what the agents hadn't pushed from their repositories, then takes the computer off here too. Files they left anywhere else in their folders aren't saved.</>}</span>
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}

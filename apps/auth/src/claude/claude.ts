@@ -49,7 +49,8 @@ interface ClaudeHere {
   /** null: no agent was named, or this instance runs no containers. */
   readonly credential:
     | { readonly state: "kept"; readonly secret?: string | undefined }
-    | { readonly state: "none" }
+    /** `elsewhere`: a secret kept under a credential's name, limited to other hosts or calls than messages to Claude. */
+    | { readonly state: "none"; readonly elsewhere?: string | undefined }
     | { readonly state: "not-chosen"; readonly secret: string }
     | null;
 }
@@ -72,10 +73,18 @@ type ClaudeSpend =
     }
   | { readonly may: false; readonly why: string; readonly message: string };
 
+/** A container's start, which calls no Claude: POST /claude/spend?start=1, with no body. */
+interface ClaudeStart {
+  readonly start: true;
+}
+
 /**
- * POST /claude/spend's body, for a message call: the id its use is counted under. Without one (a
- * container's start, a token count) nothing will be spent.
+ * What the engine asks POST /claude/spend for: a message call, a container's start, or null (no body) for a call that
+ * spends nothing, such as a token count.
  */
+type ClaudeAsk = ClaudeCall | ClaudeStart | null;
+
+/** POST /claude/spend's body, for a message call: the id its use is counted under. */
 interface ClaudeCall {
   readonly call: string;
   /** The model and effort the message asks for, as the engine read its body; null: it named none. */
@@ -87,6 +96,7 @@ export type {
   ClaudeLoginHolding as LoginHolding,
   ClaudeHere as Here,
   ClaudeSpend as Spend,
+  ClaudeAsk as Ask,
   ClaudeCall as Call,
   ClaudeLoginStanding as LoginStanding,
 };

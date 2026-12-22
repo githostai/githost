@@ -62,6 +62,9 @@ class World {
   now = 1_000_000;
   alarm: number | null = null;
   record: Life.Record | undefined;
+  /** How long what it starts with takes to get ready, and the platform to take it, ms. */
+  prepares = 0;
+  takes = 0;
   /** Why the platform won't start it. */
   refusal: string | null = null;
   /** What its start's options throw, in place of `refusal`. */
@@ -120,10 +123,13 @@ class World {
         "running",
         { get: () => this.running },
       ),
-      start: (what) => {
+      start: (what, handed) => {
         if (this.thrown !== null) return Promise.reject(this.thrown);
         if (this.refusal !== null)
           return Promise.reject(new Error(this.refusal));
+        this.now += this.prepares;
+        handed();
+        this.now += this.takes;
         this.starts++;
         this.started.push(what);
         this.running = true;
@@ -335,6 +341,29 @@ void describe("an agent's container", () => {
     assert.equal((await w.life.boot(OF)).kind, "retry");
   });
 
+  void it("logs how long each part of a start took, once a start", async (t) => {
+    const logged = t.mock.method(console, "log", () => undefined);
+    const w = new World();
+    w.prepares = 1_200;
+    w.takes = 30;
+    await w.life.boot(OF);
+    await w.life.boot(OF);
+    assert.deepEqual(
+      logged.mock.calls.map(
+        (c) => JSON.parse(String(c.arguments[0])) as unknown,
+      ),
+      [
+        {
+          event: "container-started",
+          agent: OF.agentId,
+          checked: 0,
+          prepared: 1_200,
+          taken: 30,
+        },
+      ],
+    );
+  });
+
   void it("gives up starting for an account githost refuses three times in a row, and not for one", async () => {
     const w = new World();
     w.closed = true;
@@ -361,6 +390,21 @@ void describe("an agent's container", () => {
     assert.equal(w.starts, 0);
     w.keyRefused = false;
     assert.equal((await w.life.boot(OF)).kind, "up");
+  });
+
+  void it("doesn't ask Anthropic about a key its owner limited to messages, and starts", async () => {
+    const w = new World();
+    w.keyRefused = true;
+    w.spend = {
+      ...Object(w.spend),
+      place: {
+        hosts: ["api.anthropic.com"],
+        headers: [{ header: "x-api-key", how: "bare" }],
+        calls: [{ name: "message", method: "POST", path: "/v1/messages" }],
+      },
+    };
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    assert.ok(!w.calls.includes("GET /v1/models"));
   });
 
   void it("says why it couldn't start, and starts when asked again", async () => {
@@ -756,6 +800,27 @@ void describe("an agent's container", () => {
     assert.deepEqual([w.signals, w.destroyed], [[15], 0]);
     for (let i = 0; i < Life.REVOKED_STOP_CHECKS; i++) await w.tick();
     assert.equal(w.destroyed, 1);
+  });
+
+  void it("gives one started since its agent was revoked, and retired too, a retired one's time", async () => {
+    const w = new World();
+    // It's there to make downloads of what the agent left (githost#846).
+    w.ends = { revoked_at: w.now - 2, retired_at: w.now - 1 };
+    await working(w);
+    for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await w.tick();
+    assert.deepEqual(w.signals, []);
+    await w.tick();
+    assert.deepEqual([w.signals, w.destroyed], [[15], 0]);
+    for (let i = 0; i < Life.REVOKED_STOP_CHECKS; i++) await w.tick();
+    assert.equal(w.destroyed, 0);
+
+    // One that was up as its agent was revoked has nothing to finish, retired or not.
+    const up = new World();
+    await working(up);
+    await up.tick();
+    up.ends = { revoked_at: up.now, retired_at: up.now - 1 };
+    await up.tick();
+    assert.deepEqual(up.signals, [15]);
   });
 
   void it("ends one whose owner's account is closed, once githost has refused it three times in a row", async () => {

@@ -5,9 +5,11 @@
 //   node --test plugins/githost/test/*.test.ts
 
 import assert from "node:assert/strict";
+import { doneWords } from "../../../apps/auth/src/goal/goal.ts";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
+  RUN_TOOLS,
   typedHere,
   withRun,
   type Budget,
@@ -766,6 +768,33 @@ void describe("the message", () => {
     assert.ok(line.startsWith(`- "${title}": `), line);
   });
 
+  void test("what githost says to the agent itself is given whole, with why somebody said no (githost#757)", () => {
+    const title =
+      "You won't be given SUN_KEY, which you asked for: mona said no: “I don't use a sunrise service. Please work it out from the date and place.”";
+    const d = parseDelivery({
+      delivery: {
+        id: "k",
+        lines: [
+          {
+            thread: "13",
+            reason: "delegated",
+            subject: {
+              type: "session",
+              repo: "",
+              title,
+              url: "https://g.example/agents/mona/scout",
+            },
+            change: "",
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    const line = render(d).split("\n")[1] ?? "";
+    assert.ok(line.startsWith(`- "${title}": `), line);
+  });
+
   void test("an issue by its number; a reason or type this version doesn't know, in githost's word", () => {
     const d = parseDelivery({
       delivery: {
@@ -1369,10 +1398,23 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined);
     answer = { delivery: null, moved: true };
     await c.tick();
-    assert.equal(logged.length, 2, "said again for a second move, once");
+    const gone =
+      "githost: builder-7 isn't live in this window any more. Type here to bring it back.";
+    assert.deepEqual(
+      logged,
+      [gone, "githost: builder-7 is live in this window again.", gone],
+      "said again for a second move, once",
+    );
   });
 
-  void test("a branch change names the run of the window it came from, and only one this window began (githost#315)", () => {
+  void test("a branch change and an agent's words name the run of the window they came from, and only one this window began (githost#315, #127)", () => {
+    assert.deepEqual(RUN_TOOLS, [
+      "mcp__githost__commit_files",
+      "mcp__githost__comment",
+      "mcp__githost__open_issue",
+      "mcp__githost__open_pull_request",
+      "mcp__githost__review_pull_request",
+    ]);
     const input = { repo: "o/r", message: "m", edits: [] };
     const run = "0123456789abcdef0123";
     assert.deepEqual(withRun(input, run), { ...input, session: run });
@@ -1899,6 +1941,55 @@ void describe("the goal", () => {
     assert.equal(goalSection(null), undefined);
     assert.equal(parseSession({ session: null }), null);
     assert.equal(parseSession({}), undefined);
+  });
+
+  void test("a long paragraph is said to its end, spaced as it was written (githost/githost#831)", () => {
+    const paragraph = `${"The tide tables are off by a day. ".repeat(290)}Start with the harbor.`;
+    const code = "    if (tide === undefined)  return;";
+    const s = parseSession({
+      session: sessionAt("2026-12-14T10:00:00Z", `${paragraph}\n${code}`),
+    });
+    assert.ok(s !== null && s !== undefined);
+    assert.ok(paragraph.length > 9_800);
+    assert.deepEqual(renderGoal(s).split("\n").slice(1), [
+      "From maya:",
+      `> ${paragraph}`,
+      `> ${code}`,
+    ]);
+  });
+
+  void test("why a goal was called done is said whole, and where the rest is", () => {
+    // auth's own words, so rewording them there can't have the plugin cut them again.
+    const why = doneWords("The tide tables hold. ".repeat(40), "maya/scout");
+    assert.match(
+      why,
+      / \(cut here: `gh api .*maya%2Fscout\/goal --jq \S+` has it whole\)$/,
+    );
+    const line = (change: string): string =>
+      renderLine({
+        thread: "9",
+        reason: "state_change",
+        subject: {
+          type: "session",
+          repo: "",
+          number: undefined,
+          title: "Goal called done",
+          url: "https://g.example/maya/scout",
+        },
+        change,
+        range: undefined,
+        message: undefined,
+        reach: undefined,
+        meantFor: undefined,
+        writtenAt: undefined,
+        tier: "in_it",
+        said: [],
+        at: undefined,
+        endedFirst: undefined,
+        givenBefore: undefined,
+      });
+    assert.ok(line(`goal: ${why}`).includes(why));
+    assert.ok(!line(`labels: ${why}`).includes(why));
   });
 
   void test("a goal in words is the goal itself, quoted; an issue's words come after it", () => {
@@ -4018,7 +4109,11 @@ void describe("asking again about the status", () => {
       more: false,
     }));
     assert.equal(await quiet.turn(ASK_EVERY_MS), true);
-    assert.match(quiet.said[0] ?? "", /haven't said what you're on/);
+    // The work may be another window's of the agent's: it never says that this one did it.
+    assert.match(
+      quiet.said[0] ?? "",
+      /^githost: there's work under your name on githost, and no status says what you're on\./,
+    );
     assert.equal(
       parseSince({ agent: true, status: SAID, since: [] })?.worked.length,
       0,
@@ -4030,7 +4125,7 @@ void describe("asking again about the status", () => {
       fresh,
       /^githost: your goal changed, and you haven't said what you're on/,
     );
-    assert.doesNotMatch(fresh, /done work/);
+    assert.doesNotMatch(fresh, /work under your name/);
     assert.match(fresh, /the `status` tool/);
   });
 

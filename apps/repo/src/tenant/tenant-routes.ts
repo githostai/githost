@@ -49,6 +49,12 @@ const MAX_RECEIVE_ITEMS = 100;
  * repositories: theirs counted, then the order walked), and a fifth (#489, #359).
  */
 const REVIEWS_PAGE_READ = 8_400;
+/**
+ * A page of one actor's events (GET /feed/events, GET /feed/pull): its measured worst, 12,510 R
+ * (feed-actor.test.ts: the reader ranked on MAX_ACTED (500) repositories, a deepest agent given each,
+ * and MAX_SCAN (1,000) events walked turn by turn, every one about a deleted issue), and a fifth.
+ */
+const ACTOR_EVENTS_READ = 15_000;
 
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
@@ -1603,6 +1609,56 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys/asks",
+    accepts: [principal, service(["mcp"], "keys")],
+    subrequests: 6,
+    summary:
+      "At an agent's home, by that agent on its own token: ask for a key of its person's, or its organization's, it lacks: {name, where, why, repoId?}. 201 Keys.AskMade, with who heard. The keys object (1), the directory (1), a delivery to at most 3 (3), and who was told kept (1).",
+    // What it now waits for is a row and its index: 2 written.
+    rows: { read: 60, written: 3 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/asks",
+    accepts: [principal],
+    subrequests: 1,
+    summary: "What agents have asked for here, oldest first: Keys.AsksAnswer.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/asks/:id",
+    accepts: [principal],
+    subrequests: 6,
+    summary:
+      "One ask, waiting or over, and the key of its name now with who has it: AccountKeys.AskAnswer. The keys object (1), and what agents homed elsewhere have (at most 5).",
+    // Rows: one key's view, as GET /account-keys/:key.
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "PUT",
+    path: "/account-keys/asks/:id",
+    accepts: [principal],
+    subrequests: 6,
+    summary:
+      "Give the agent the key it asked for: {value?, where?, until?, sure?}, saved first at `where` when there's none of the name. AccountKeys.View.",
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "DELETE",
+    path: "/account-keys/asks/:id",
+    accepts: [principal],
+    subrequests: 1,
+    summary: "Say no to an ask: {because?}, which the agent hears. 204.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "account-keys",
     method: "GET",
     path: "/account-keys/:key",
     accepts: [principal],
@@ -1876,10 +1932,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
-    // Its costliest kind is reviews (and waiting), the same ReviewsOps.list as GET /reviews, so the
-    // same ceiling, measured there at two sizes. Events read as GET /feed/events does (1,500), and
-    // repositories as the directory's own routes do.
-    rows: { read: REVIEWS_PAGE_READ, written: 0 },
+    // Its costliest kind is one actor's events, read as GET /feed/events does. Reviews (and waiting) are
+    // the same ReviewsOps.list as GET /reviews, at most REVIEWS_PAGE_READ, and repositories read as the
+    // directory's own routes do.
+    rows: { read: ACTOR_EVENTS_READ, written: 0 },
   },
   {
     aspect: "feed",
@@ -1914,11 +1970,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
-    // A page of 100 measured 111 R, by itself or one actor's, beside 1,200 events and 3,000. A reader
+    // Its costliest is one actor's, who acted in many repositories; one who acted in one measures a few
+    // rows over the plain feed's. Of that, a page of 100 measured 111 R, beside 1,200 events and 3,000. A reader
     // who sees none scans at most MAX_SCAN (1,000) rows and ranks at most MAX_RANKED (50) repositories:
     // 1,009 R in one repository, 354 R across 100 and 600, and 1,254 R at both caps at once (1,000
-    // events over 50 repositories, the same with 60 more), declared with a fifth over it.
-    rows: { read: 1_500, written: 0 },
+    // events over 50 repositories, the same with 60 more).
+    rows: { read: ACTOR_EVENTS_READ, written: 0 },
   },
   {
     aspect: "listing",
@@ -1944,13 +2001,10 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/incidents and GET /agents/spend together: 63 read with 300 agents, each a lead
-    // spending on all nine days (listing.test, "keeps Home's reads"), and up to 20 more where every
-    // incident stopped a single agent, which it names: 90. Then what a merge got done (githost#218):
-    // OutcomesOps.READ_ROWS, 44.
-    rows: { read: 134, written: 0 },
+    // GET /agents/spend's 25, and what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44.
+    rows: { read: 69, written: 0 },
     summary:
-      "Home's reads 1 and 2 in one call, and what a merge got done since: {incidents, spend, done}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. The Tenant's owners.",
+      "Home's read 2 and what a merge got done since, in one call: {spend, done}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2199,7 +2253,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The Inbox's outbox: messages its owner's agents sent or received, whole, at most 20, each kept once for its agent (by message, agent and direction), and at most 20 it heard (`heard`: its session acknowledged it). One for an account that isn't an agent homed here is left out.",
-    rows: { read: 30, written: 15 },
+    // A message received reads its agent's row, to say it has been written to (listing-sql.ts wroteTo).
+    rows: { read: 50, written: 15 },
   },
   {
     aspect: "timeline",
@@ -2365,6 +2420,16 @@ const TENANT_ROUTES: readonly Route[] = [
     // At its home, 32 at most. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
+  },
+  {
+    aspect: "waiting",
+    method: "PUT",
+    path: "/waiting/key",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "At an agent's home, from where it asked for a key, on a seal for that agent: Waiting.Key without its agentId, the ask and the first person told who answers for the agent, or `on` null once it's over. 204, and again the same.",
+    rows: { read: 4, written: 3 },
   },
   {
     aspect: "status",

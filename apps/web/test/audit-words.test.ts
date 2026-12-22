@@ -21,6 +21,7 @@ const listed = (
     { id: 101, name: "mona" },
     { id: AGENT, name: "geo/atlas" },
   ],
+  deleted: [],
   teams: [{ id: 8_000_001, name: "core" }],
   projects: [],
   repository: null,
@@ -84,6 +85,52 @@ void test("an agent or a team nothing has a name for any more is still a sentenc
       ),
     ).sentence,
     "mona added account 55 to geo as read",
+  );
+});
+
+void test("an account deleted since is said to be, by its id, as its name went with it (githost#435)", () => {
+  const gone = {
+    names: [{ id: 101, name: "mona" }],
+    deleted: [55],
+    repository: "orbit",
+  };
+  const said = (entry: Partial<Audit.Entry>) =>
+    rowOf("geo", listed(entry, gone)).sentence;
+  const member = (id: number) =>
+    said({ what: "member", who: { kind: "account", id }, after: read });
+  strictEqual(
+    member(55),
+    "mona added account 55 (since deleted) to geo as read",
+  );
+  strictEqual(member(56), "mona added account 56 to geo as read");
+  // A Tenant still on the version before, mid-deploy, doesn't say.
+  strictEqual(
+    rowOf(
+      "geo",
+      listed(
+        { what: "member", who: { kind: "account", id: 55 }, after: read },
+        { names: gone.names, deleted: undefined },
+      ),
+    ).sentence,
+    "mona added account 55 to geo as read",
+  );
+  strictEqual(
+    said({ ...ORBIT, who: { kind: "account", id: 55 }, before: read }),
+    "mona took account 55's (since deleted) Read on geo/orbit away",
+  );
+  strictEqual(
+    said({
+      by: { kind: "user", id: 55, owner: null, chain: [] },
+      ...ORBIT,
+      who: { kind: "account", id: 101 },
+      after: read,
+    }),
+    "Account 55 (since deleted) gave mona Read on geo/orbit",
+  );
+  // The entry of the deletion itself says it once.
+  strictEqual(
+    said({ what: "account", on: { kind: "account", id: 55 }, before: {} }),
+    "Account 55 was removed",
   );
 });
 
@@ -248,7 +295,7 @@ void test("an agent suspended, retired, restored or moved is a sentence with no 
   strictEqual(
     row({ what: "creator", before: { creator: 5 }, after: { creator: 101 } })
       .sentence,
-    "mona adopted geo/atlas",
+    "mona took over geo/atlas",
   );
   // Moved under someone else, it's a move, not an adoption.
   ok(

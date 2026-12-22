@@ -7,7 +7,9 @@
 // Worker binds nothing of the platform's.
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
+import * as KeyPlace from "@githost/lib/key-place";
 import { openBox } from "@githost/lib/sealed-box";
+import { mayCallClaude } from "@githost/lib/secret-names";
 import type * as ClaudeUsage from "./claude-usage.ts";
 
 /** Whose container it is. From repo's seal and row at boot, never from anything the container says. */
@@ -68,6 +70,8 @@ type AgentSpend =
       readonly may: true;
       readonly kind: "key" | "token";
       readonly key: string;
+      /** Where its owner lets it go: each call to Claude is held to it. Null: any. */
+      readonly place: KeyPlace.Place | null;
       /** The agent whose budget let the call go, and takes what it used; undefined: githost said none. */
       readonly budgetId?: number | undefined;
     }
@@ -198,6 +202,9 @@ const MADE_UP = /^(?:sk-ant-(?:oat01-)?)?stand-in-/;
  */
 const SUBSCRIPTION_TOKEN = /^sk-ant-o[ar]t/;
 
+/** How every key of Anthropic's begins (platform.claude.com, "Get an API key"). */
+const ANTHROPICS = /^sk-ant-/;
+
 /** Whether this key or token may go to CLAUDE_API: to Anthropic any, and to a stand-in only a made-up one. */
 const maySend = (githost: AgentGithost, key: string): boolean =>
   githost.claudeApi === ANTHROPIC || MADE_UP.test(key);
@@ -226,27 +233,24 @@ function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
 }
 
 /**
- * May this agent call Claude now, and with what key: asked before every call (`call`: a message's id,
- * which its budget is asked for) and every start, and
+ * May this agent call Claude now, and with what key: asked before every call (`ask`: a message's id,
+ * which its budget is asked for, or undefined for one that spends nothing) and every start, and
  * kept by nobody, so a key removed or an agent revoked stops at the next. Throws when githost doesn't
  * answer, which is no answer about the key.
  */
 async function spendOf(
   githost: AgentGithost,
   of: AgentOf,
-  call?: {
-    readonly call: string;
-    readonly model: string | null;
-    readonly effort: string | null;
-  },
+  ask:
+    | {
+        readonly call: string;
+        readonly model: string | null;
+        readonly effort: string | null;
+      }
+    | { readonly start: true }
+    | undefined,
 ): Promise<AgentSpend> {
-  const response = await callAs(
-    githost,
-    of,
-    "POST",
-    "/api/runner/claude",
-    call,
-  );
+  const response = await callAs(githost, of, "POST", "/api/runner/claude", ask);
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error("githost answered " + String(response.status));
@@ -289,6 +293,20 @@ async function spendOf(
         " codespace secret: set it again",
       why: "no-key",
     };
+  const place = placeIn(part("place"));
+  // Kept with no limits, only its form says whose it is: another service's isn't sent to Claude.
+  if (
+    name === "ANTHROPIC_API_KEY" &&
+    place === null &&
+    !ANTHROPICS.test(key) &&
+    !MADE_UP.test(key)
+  )
+    return {
+      may: false,
+      message:
+        "ANTHROPIC_API_KEY isn't in the form of Anthropic's keys, which begin with sk-ant-, so agents can't run on it. To run them on githost, save a Claude API key under that name. A key for another service can be kept under Settings › Keys",
+      why: "no-key",
+    };
   return from(
     onlyToAnthropic(githost, {
       may: true,
@@ -297,21 +315,37 @@ async function spendOf(
           ? "token"
           : "key",
       key,
+      place,
     }),
   );
+}
+
+/** The place githost answered with a credential; none from an api deployed before it said one. */
+function placeIn(value: unknown): KeyPlace.Place | null {
+  if (value === null || value === undefined) return null;
+  const place = KeyPlace.readPlace(value);
+  if (typeof place === "string")
+    throw new Error("githost answered a Claude credential's place: " + place);
+  return place;
 }
 
 /**
  * Whether Anthropic still takes the key (GET /v1/models, which costs nothing), asked as a container
  * starts: a key withdrawn since it was given refuses the start in Anthropic's words, rather than
  * starting a container whose every call fails. undefined when it takes the key, or doesn't answer
- * well, which is no word about the key. Only for an API key, sent only where spendOf allowed it.
+ * well, which is no word about the key. Only for an API key, sent only where spendOf allowed it, and not for one
+ * whose owner left this call out: the agent's first message finds a bad one.
  */
 async function keyRefused(
   githost: AgentGithost,
   spend: AgentSpend,
 ): Promise<string | undefined> {
-  if (!spend.may || spend.kind !== "key") return undefined;
+  if (
+    !spend.may ||
+    spend.kind !== "key" ||
+    !mayCallClaude(spend.place, "GET", "/v1/models")
+  )
+    return undefined;
   let response: Response;
   try {
     response = await githost.send(

@@ -2,7 +2,7 @@
 // understood, in the lead's own comment on their issue, and what it's doing. Nothing here is guessed for it: until the
 // lead has written, the page says only that it's starting or reading.
 //
-// Bounds, in subrequests, the shell's 2 apart: startedPage 8 (the proposal; the issue, the session, the budget and the goal together;
+// Bounds, in subrequests, the shell's 2 apart: startedPage 9 (the proposal; the issue, the session, the budget, the goal and who can read the repository together;
 // the comments' HTML 3), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
@@ -25,14 +25,25 @@ import {
   standsOf,
   toldSince,
   waitsOn,
+  wrapsUp,
   type LeadIs,
   type Stands,
 } from "../program-stands";
-import { leadNameWrong, repoNameWrong, shownOf } from "../start-program";
+import {
+  answerWords,
+  leadNameWrong,
+  repoNameWrong,
+  shownOf,
+} from "../start-program";
 import { endedWords, shownState } from "../sessions";
-import { questionOf, questionWords, restingSince } from "./agent-state";
+import {
+  questionOf,
+  questionWords,
+  restingSince,
+  workingSince,
+} from "./agent-state";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
-import { pressStart, readProposal } from "./start-program";
+import { pressStart, readIsPublic, readProposal } from "./start-program";
 
 /** What's been said on the issue, by the person or the lead, oldest first. */
 export interface Remark {
@@ -82,6 +93,8 @@ export interface StartedPage {
     readonly full: string;
     readonly lead: string;
     readonly issue: number;
+    /** Whether anyone can read the issue, as the repository is now; null when that can't be read. */
+    readonly isPublic: boolean | null;
     readonly session: string;
     readonly agentId: number;
     readonly is: LeadIs;
@@ -102,7 +115,7 @@ export interface StartedPage {
     /** How it ended, for one that did. */
     readonly ended: string | null;
     readonly remarks: readonly Remark[];
-    /** More on the issue than this page shows. */
+    /** They or the lead said more on the issue than this page shows. */
     readonly more: boolean;
   } | null;
 }
@@ -254,7 +267,7 @@ export async function startedPage(
   const full = `${plan.repository.owner}/${plan.repository.name}`;
   const login = `${plan.repository.owner}/${plan.lead}`;
   const ref = { accountId: agentId };
-  const [page, detail, budget, goal] = await Promise.all([
+  const [page, detail, budget, goal, isPublic] = await Promise.all([
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
@@ -267,6 +280,7 @@ export async function startedPage(
     onAccount(s, "auth goal", (a) => GoalClient.getGoal(a, ref)).catch(
       unreadable,
     ),
+    readIsPublic(s, plan.repository).catch(unreadable),
   ]);
   const said = (
     page === null ? [] : [...page.timeline.head, ...page.timeline.tail]
@@ -342,6 +356,7 @@ export async function startedPage(
       full,
       lead: login,
       issue,
+      isPublic,
       session: sessionId,
       agentId,
       is,
@@ -355,6 +370,11 @@ export async function startedPage(
           remarks.at(-1),
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
+        ),
+        wraps: wrapsUp(
+          session === null ? null : workingSince(session),
+          goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
+          remarks,
         ),
       }),
       question:
@@ -370,7 +390,7 @@ export async function startedPage(
           ? endedWords(session, null, me.login)
           : null,
       remarks,
-      more: (page?.issue.comments ?? 0) > kept.length,
+      more: said.length > kept.length,
     },
   };
 }
@@ -385,6 +405,31 @@ export async function tellLead(
   await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
     `@${now.lead} ${text}`,
   );
+}
+
+/**
+ * What its person wrote with Done or Not yet, as their comment on the issue, where the page says their answers stay
+ * (2 calls). It names nobody: the lead hears the answer itself, and a mention would wake one that's done. False where
+ * the issue didn't take it.
+ */
+export async function keepAnswer(
+  s: Services,
+  now: NonNullable<StartedPage["now"]>,
+  repoId: number,
+  verdict: "done" | "not_yet",
+  why: string,
+): Promise<boolean> {
+  try {
+    await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
+      answerWords(verdict, why),
+      // A second press of one answer adds no second comment: whatever was said last tells one answer from the next.
+      `answer-${String(now.agentId)}-${String(now.remarks.at(-1)?.id ?? 0)}`,
+    );
+    return true;
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return false;
+  }
 }
 
 /** `plan` with the name typed where a taken one stopped it; or what's wrong with that name. */

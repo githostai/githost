@@ -21,6 +21,7 @@
 import * as AgentLogin from "./agent-login.ts";
 import type { R2Bucket, R2Object } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import { mayCallClaude } from "@githost/lib/secret-names";
 import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
@@ -115,12 +116,18 @@ interface AgentEgress {
    */
   readonly boot: string | undefined;
   readonly githost: AgentGithost.Githost;
+  /** AgentLogin.login's. */
+  readonly holdsLoginOf: (person: number) => Promise<boolean>;
   /** Agents' saved folders. */
   readonly folders: R2Bucket;
   /** Work that goes on after the answer: what a call to Claude used, handed over. */
   readonly afterwards: (work: Promise<unknown>) => void;
   /** What a call to Claude used, kept by the container's object until githost has counted it. */
   readonly owe: (used: AgentGithost.Used) => Promise<void>;
+  /** Its secrets and keys as its session is launched, in place of those it had (ContainerDomain's launch). */
+  readonly launch: () => Promise<
+    CodespaceSecrets.AgentsSecrets | CodespaceSecrets.Unread
+  >;
   readonly give: Give;
 }
 
@@ -172,29 +179,25 @@ type Give = (
 /** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
 const SAVED_DISK = "/saved-disk";
 
-/** Where githostd in a codespace asks for the secrets of the agent whose session it's launching there. */
+/** Where githostd asks for the secrets of the agent whose session it's launching. */
 const AGENT_SECRETS = /^\/agent-secrets\/([\w-]{1,200})$/;
 
-/** What that agent is given (codespace-secrets.ts). One call to githost, and one to the codespace's object. */
+/** What that agent is given (codespace-secrets.ts), by `ask`: one call to githost, and one to the machine's object. */
 async function agentSecrets(
   request: Request,
-  session: string,
-  egress: CodespaceEgress,
+  ask: () => Promise<CodespaceSecrets.AgentsSecrets | CodespaceSecrets.Unread>,
 ): Promise<Response> {
   if (request.method !== "POST")
     throw new HttpError({ status: 405, type: "method", message: "POST" });
   await request.body?.cancel();
-  return Response.json(
-    await CodespaceSecrets.forAgent(
-      egress.githost,
-      egress.of,
-      session,
-      egress.githost.keys.open,
-      egress.elsewhere,
-      (held, plain, repoId) => egress.hold(session, held, plain, repoId),
-    ),
-    { headers: { "cache-control": "no-store" } },
-  );
+  const secrets = await ask();
+  if ("unread" in secrets)
+    throw new HttpError({
+      status: secrets.unread.final ? 409 : 503,
+      type: "secrets-unread",
+      message: secrets.unread.message,
+    });
+  return Response.json(secrets, { headers: { "cache-control": "no-store" } });
 }
 
 /** Where githostd asks for a saved key its agent was just given, while its session is there: {id, name}. */
@@ -392,6 +395,14 @@ async function claude(
       default:
         return claudeError(400, "invalid_request_error", spend.message);
     }
+  }
+  if (!mayCallClaude(spend.place, request.method, path)) {
+    if (!request.bodyUsed) await request.body?.cancel();
+    return claudeError(
+      404,
+      "not_found_error",
+      "This agent's Claude key is limited to other calls than this one",
+    );
   }
   const answer = await Door.passOn(
     place,
@@ -821,6 +832,9 @@ async function agentEgress(
     if (url.hostname !== GATEWAY_HOST) throw notServed();
     const given = AGENT_KEY.exec(url.pathname)?.[1];
     if (given !== undefined) return await agentKey(request, given, egress.give);
+    // Whichever session it names: the machine is one agent's, and so are its secrets.
+    if (AGENT_SECRETS.test(url.pathname))
+      return await agentSecrets(request, egress.launch);
     if (url.pathname.startsWith("/claude/"))
       return await claude(request, url, egress);
     const upload = DISK_UPLOAD.exec(url.pathname);
@@ -855,7 +869,16 @@ async function codespaceEgress(
     if (given !== undefined) return await agentKey(request, given, egress.give);
     const session = AGENT_SECRETS.exec(url.pathname)?.[1];
     if (session !== undefined)
-      return await agentSecrets(request, session, egress);
+      return await agentSecrets(request, () =>
+        CodespaceSecrets.forAgent(
+          egress.githost,
+          egress.of,
+          session,
+          egress.githost.keys.open,
+          egress.elsewhere,
+          (held, plain, repoId) => egress.hold(session, held, plain, repoId),
+        ),
+      );
     if (
       KEEP_CALLS.some(
         ([method, path]) =>

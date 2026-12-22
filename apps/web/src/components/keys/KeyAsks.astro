@@ -1,0 +1,46 @@
+---
+/**
+ * The asks for keys waiting to be answered, above the keys themselves: which agent, for what and why, in its words.
+ * Nothing when there are none.
+ *
+ * @example <KeyAsks list="/settings/keys" asks={asks} />
+ */
+import { agentPath } from "../../lib/format";
+import type { KeyAsk } from "../../lib/keys-asked";
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  /** The Keys list's page. */
+  list: string;
+  asks: readonly KeyAsk[];
+}
+const { list, asks } = Astro.props;
+---
+{asks.length > 0 && (
+  <section class="set-sec" aria-labelledby="asks-h">
+    <h2 id="asks-h">Asked for</h2>
+    <p class="set-sub">Agents that need a key they don't have. Nothing is sent until you answer.</p>
+    <div class="set-sheet">
+      <ul class="set-rows">
+        {asks.map((a) => (
+          <li class="set-row">
+            <div class="set-row-main ka-row">
+              <p class="ka-h">{a.agent === undefined ? "An agent that's gone" : <a href={agentPath(a.agent)}>{a.agent}</a>} asks for <code>{a.name}</code></p>
+              {a.why !== "" && <p class="key-about">“{a.why}”</p>}
+              <p class="key-meta">For {a.place.hosts.map((h, i) => <>{i > 0 && ", "}<code>{h}</code></>)}{a.usual !== null && !a.usualHosts && <> <span class="ka-off"><Icon name="alert" />Not {a.usual.service}'s address</span></>}{a.in?.kind === "repository" && <> · Working in {a.in.name}</>} · <Time at={a.askedAt} /></p>
+            </div>
+            <div class="set-row-side"><Button size="sm" href={`${list}/asks/${String(a.id)}`} aria-label={`Answer ${a.agent ?? "the agent"}'s ask for ${a.name}`}>Answer…</Button></div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+)}
+<style>
+  .ka-row { gap: var(--space-pair); }
+  .ka-h { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .ka-off { margin-inline-start: 0.25em; color: var(--fg-attention); font-weight: 600; white-space: nowrap; } /* spacing: scales with its text */
+  .ka-off :global(.octicon) { margin-inline-end: 0.25em; vertical-align: -0.125em; } /* spacing: scales with its text */
+</style>

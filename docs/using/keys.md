@@ -42,11 +42,8 @@ or an API key, billed by use.
   back with a problem never has the key in it: paste it again.
 - **Address:** the service's host. A pasted URL stands for its host; a port, a path or a
   wildcard is refused.
-- **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
-  choose basic sign-in (as the user name or the password) or another header, with the key and
-  nothing else in it.
 - **What it may be used for there:** only the requests you list, one on a line as a method and a
-  path, or any request. In a path, `*` stands for one part and `**` at the end for everything
+  path, or any request. A whole URL at that address stands for its path. In a path, `*` stands for one part and `**` at the end for everything
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
   `/v1/deliveries/42/attempts`. With a list, githost stops any other request that uses the key and says
   why, and whoever uses it never has the key. A request that names another method than its own (in a
@@ -56,14 +53,16 @@ or an API key, billed by use.
   service that can do only what's needed.
   For a service githost knows, such as npm or Cloudflare, naming its address fills in the requests its usual
   program makes and how it sends the key, for you to check and change.
+- **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
+  choose basic sign-in (as the user name or the password) or another header, with the key and
+  nothing else in it.
 - **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like. With
   none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
 - **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
 - **What it's for,** so whoever finds it here later knows.
 
-The key is sealed to its address and how it's sent. Changing either needs the key again, and so
-does allowing more requests, unless you allowed any request when you saved it. Taking requests
-away doesn't.
+The key is sealed to its address and how it's sent. Changing either needs the key again. So does
+allowing more requests, for anyone but whoever saved the key. Taking requests away doesn't.
 
 ## Let an agent use it
 
@@ -72,12 +71,13 @@ agent use it** asks which agent and, if you like, a date its use ends.
 For a repository's key, the agent must have access to the repository first; the page links to
 [giving it access](access.md). The agent finds the stand-in in its environment by the key's name:
 in the commands it runs from then on if it's working, and otherwise from its next start. A
-[server in its `.mcp.json`](../api/runners.md) can name it as `${NAME}` in its headers, from the
-agent's next start in a container of its own. In a codespace, only the commands it runs have it.
+[server in its `.mcp.json`](../api/runners.md) has it from the agent's next start, and can name it as
+`${NAME}`.
 
-Whoever tells an agent what to do can have it use its keys. **See who can have it use the key** lists them for
+Whoever tells an agent what to do can have it use its keys. **See who could use the key** lists them for
 the agent you've chosen: the people and agents above it, with each one's full-access tokens, who made each, and
 **End it…** beside any that shouldn't be there. You see the tokens that are yours and your agents' to manage.
+With a repository of an organization's chosen instead, it says which agents have the key there, and links to who can write in it.
 
 Agents can use keys while they [run on githost](agents.md#give-it-work), in githost's containers, or in a codespace.
 In a codespace, an agent has only the keys of the codespace's person and of its repository's owner. On a computer of yours, nothing stands between the agent and the network, so there's
@@ -92,11 +92,17 @@ An agent that needs a key it hasn't got can say so, with what it's for and where
 ready for you in Notifications, as "<agent> would like <NAME> in <repository>", when you're one of the
 people it answers to, or you saved a key of that name, and you may give it. It also shows on the Keys page under **Asked for**. No key is sent until
 you answer. If you give it, the agent hears once it can use the key, and wakes to carry on if it was asleep. It hears if you
-decline, too.
-**Answer…** lets you paste the key and choose where it goes: the place the agent asked for is only
+decline, too. An agent can also ask you, or its organization, for a key to use wherever it works: that one says "from you",
+or the organization's name.
+**Answer…** opens the ask's own page. Paste the key there and say where it goes: the place the agent asked for is only
 its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
-the address the agent asked for, and you type the one the key is for. The requests it asked for are filled in for you
-to read and cut down. Or decline.
+the address the agent asked for, and you type the one the key is for. The requests
+githost will hold the agent to are in a sentence you can accept, with **Change…** to cut them down or set an end date. Where
+it asked for any request, you choose. The page also names who else can direct the agent, since what they ask of it can
+use the key too. The agent may let agents below it use the key, and loses that when you take the key away from it. **Don't give it…** says no, with a reason if you like, and the agent hears it.
+
+Once it's answered, the same page says by whom, and whether the agent has the key now. Asks for a repository's key are
+under its Settings › Keys; asks for a key to have anywhere are under yours, or your organization's.
 
 ## Workflows
 
@@ -108,6 +114,9 @@ workflow that uses the key. A fork's pull request can't use it, except through t
 
 ## Take it away
 
+An agent may let agents below it use a key it was given. The key's page lists each of them, and you can take the key from one alone.
+Taken from an agent, it goes from every agent that one passed it on to.
+
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
 **Remove it…**, under **The key itself**, deletes the key, and every use of it fails from then on.
@@ -117,7 +126,7 @@ themselves are deleted, since they were saved for the last owner's use. An agent
 goes back to its person when the agent retires keeps them.
 
 A person or an agent who leaves doesn't take a use with them: an agent they gave a key to goes on using it.
-So when you remove somebody from the repository's **Settings › Access**, or from the organization's **People**, the
+So when you remove somebody from the repository's **Settings › Collaborators**, or from the organization's **People**, the
 question lists the keys they let others use, each with a box to untick, and the keys they saved, which may be to an
 account of their own. What you untick is taken away before they're removed.
 An agent you remove can't use the repository's keys while it has no access. The key's page still lists it,

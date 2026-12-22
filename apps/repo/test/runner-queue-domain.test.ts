@@ -12,6 +12,7 @@ import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
+import * as KeyPlace from "@githost/lib/key-place";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
@@ -64,6 +65,8 @@ interface Fakes {
   readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly keys: Inbound.RunnerKeyMessage[];
+  /** What a keys object was told of a key given: `a5.7 901 set`. */
+  readonly there: string[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly helds: Inbound.RunnerHeldMessage[];
   /** Whom its person's Stop holds in a codespace, each time that was said. */
@@ -118,6 +121,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     said: [],
     removed: [],
     keys: [],
+    there: [],
     backs: [],
     helds: [],
     machines: [],
@@ -270,6 +274,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         if (f.failSends) throw new Error("queue unavailable");
         if (message.kind === "runner/key") f.keys.push(message);
         else f.removed.push(message);
+      },
+      async keyThere(key, agentId, notSet) {
+        if (f.failSends) throw new Error("keys object unavailable");
+        f.there.push(
+          [KeyPlace.formatKeyId(key), agentId, notSet ?? "set"].join(" "),
+        );
       },
       async sendBacks(messages) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -712,8 +722,8 @@ describe("jobs", () => {
     });
     // a-1 running fills the place.
     expect(await take()).toBeNull();
-    // Queuing ann's stop has a-1 stopping, which frees its place: the stop goes first, though bob's
-    // start was queued earlier, and his start after it.
+    // Ann's stop goes first, though bob's start was queued earlier, and his start only once a-1 has ended: until
+    // then it runs there, and its runner would refuse another (githost/program#474).
     await ok(RN1, "POST", "/jobs", session("session"), {
       spec: {
         kind: "stop",
@@ -730,10 +740,11 @@ describe("jobs", () => {
     });
     const stop = await take();
     expect(stop?.kind).toBe("stop");
-    expect((await take())?.session).toBe("b-1");
+    expect(await take()).toBeNull();
     await ok(RN1, "POST", "/jobs/" + (stop?.id ?? "") + "/ack", runnerSeal, {
       ok: true,
     });
+    expect((await take())?.session).toBe("b-1");
     expect(await take()).toBeNull();
     await drain();
     expect(f.sent.map((m) => [m.session, m.state])).toEqual([
@@ -3767,6 +3778,35 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
   });
 
+  it("holds a start at once for a computer its person stopped, and only past the grace for one that dropped (githost#200)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 4);
+    const queue = (id: string, agentId: number, login: string) =>
+      ok(RN1, "POST", "/jobs", session("session"), start(id, agentId, login));
+    await ok(RN1, "POST", "/report", runnerSeal, { sessions: [], folders: [] });
+    const first = await connect();
+    first.ws.close(4000, "network changed");
+    await settle();
+    await queue("a-1", 901, "ann");
+    await pass(0);
+    // It may be back in a moment, as a laptop that changed its network is.
+    expect(f.helds).toEqual([]);
+    const second = await connect();
+    second.ws.close(1000, "shutdown");
+    await settle();
+    await queue("b-1", 902, "bob");
+    await pass(0);
+    expect(f.helds.filter((h) => h.agentId === 902)).toMatchObject([
+      { ask: { on: "computer", reason: "offline" } },
+    ]);
+    // githost-runner runs there again.
+    await connect();
+    await pass(0);
+    expect(f.helds.filter((h) => h.agentId === 902).slice(1)).toMatchObject([
+      { ask: null },
+    ]);
+  });
+
   it("tells it offline at once on a shutdown, and only past the grace on a drop", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
@@ -5416,6 +5456,37 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
   });
 
+  it("says a start in a codespace that's shut to its person waits for that, and why, before anything they'd do there (githost#851)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "limit" } });
+    const last = async (): Promise<unknown> => {
+      await later(0);
+      return Reflect.get(Object(f.helds.at(-1)), "ask");
+    };
+    await putOk({ locked: true, shut: "locked", press: false });
+    expect(await last()).toMatchObject({ reason: "locked" });
+    // Shut for another reason since.
+    await putOk({ locked: true, shut: "access-ended" });
+    expect(await last()).toMatchObject({ reason: "access-ended" });
+    // Its Account says that it's locked, and not why.
+    await putOk({ locked: true });
+    expect(await last()).toMatchObject({ reason: "locked" });
+    const boots = f.boots.length;
+    await enqueue("b-1", 902);
+    expect(await last()).toMatchObject({ reason: "locked" });
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 902 });
+    expect(f.boots).toHaveLength(boots);
+    // Open again: what holds it is what did before.
+    await putOk({ locked: false });
+    expect(await last()).toMatchObject({ reason: "limit" });
+    expect((await put({ locked: false, shut: "locked" })).status).toBe(400);
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
@@ -6143,13 +6214,14 @@ describe("a person's own codespace", () => {
       });
     }
 
-    // Ended, what was held of it goes with it, and nothing is started for that.
+    // Ended, what was held of it goes with it, and nothing is started for that: the machine is up, and ends it.
     const ended = await opened();
     await ok(CS, "POST", "/jobs", session("session"), {
       ...job("a-1", 901),
       spec: { ...job("a-1", 901).spec, kind: "stop" },
     });
     expect(await held()).toEqual(["b-1"]);
+    expect(await takeOne()).toMatchObject({ kind: "stop", session: "a-1" });
     await later(1000);
     expect(ended.boots).toHaveLength(1);
   });
@@ -6362,6 +6434,20 @@ describe("a person's own codespace", () => {
       expect(f.boots).toHaveLength(boots);
     });
 
+    it("says a wake asked of an agent asleep there waits for that, and why (githost#851)", async () => {
+      const f = await running();
+      await putOk({ locked: true, shut: "access-ended", press: false });
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      await ask(wake("a-1", 901));
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({
+        agentId: 901,
+        ask: { on: "codespace", reason: "access-ended" },
+      });
+    });
+
     it("comes up for what githost keeps of it", async () => {
       const f = await lockedAndDown();
       const boots = f.boots.length;
@@ -6374,6 +6460,33 @@ describe("a person's own codespace", () => {
       await later(0);
       expect(f.boots).toHaveLength(boots + 1);
       expect(await takeOne()).toMatchObject({ kind: "keep" });
+    });
+
+    it("hands its keep to the machine that's up with an agent at work, and then no wake, start or end brings one up until it's unlocked", async () => {
+      const f = await running();
+      await putOk({ locked: true });
+      await ok(CS, "PUT", "/codespace/keep", acting("codespace", A.person), {
+        id: "k-1",
+        ref: "refs/heads/ended/harbor-3",
+        token: "t",
+        author: { name: "a", email: "a@example.com" },
+      });
+      await ask(job("b-1", 902));
+      await later(0);
+      expect(await takeOne()).toMatchObject({ kind: "keep" });
+      expect(await takeOne()).toBeNull();
+      // Until it's taken, the keep asks for its machine, up or not.
+      const boots = f.boots.length;
+      await gone();
+      await ask(wake("a-1", 901));
+      await ask(end("retire", "b-1", 902));
+      await later(0);
+      await putOk({ locked: true, start: true });
+      await later(60 * 60_000);
+      expect(f.boots).toHaveLength(boots);
+      await putOk({ locked: false });
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
     });
 
     it("has a stop done once its machine is off, and not before", async () => {
@@ -8552,6 +8665,41 @@ describe("a container runner", () => {
     });
   });
 
+  it("a session asleep in a container that's up ends once githostd has ended it, and its agent starts after that", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await answered();
+    await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "asleep" });
+    await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
+    await later(0);
+    const job = firstJob("c-1");
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...job,
+      spec: { kind: "stop", agent: job.spec.agent, session: "c-1" },
+    });
+    await later(0);
+    const ends = (): unknown[] =>
+      f.sent.filter((m) => m.session === "c-1" && m.state === "ended");
+    expect(ends()).toEqual([]);
+    // githostd holds the session still, and would refuse this start for good.
+    const soon = await call(
+      CN,
+      "POST",
+      "/jobs",
+      session("session"),
+      firstJob("c-2"),
+    );
+    expect(soon.status).toBe(409);
+    const stop = await takeAs();
+    expect(stop).toMatchObject({ kind: "stop", session: "c-1" });
+    await ok(CN, "POST", "/jobs/" + idOf(stop) + "/ack", seal, { ok: true });
+    await later(0);
+    expect(ends()).toMatchObject([{ why: "stopped", cause: "stopped" }]);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-2"));
+    await later(0);
+    expect(await takeAs()).toMatchObject({ kind: "start", session: "c-2" });
+  });
+
   it("stopped asleep and then retired, boots to save its work, and says what became of it (githost#780)", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
@@ -8714,6 +8862,13 @@ describe("a container runner", () => {
     expect(f.keys.map((k) => [k.agentId, k.name, k.notSet])).toEqual([
       [901, "ONE", null],
       [901, "TWO", "name-taken"],
+    ]);
+    // Whoever gave them sees each.
+    expect(f.there).toEqual([
+      "a5.7 901 set",
+      "a5.7 901 name-taken",
+      "a5.7 901 set",
+      "a5.7 901 next-start",
     ]);
     // One a githostd from before these jobs refuses, and those the machine stopped before.
     expect((await give("OLD")).status).toBe(201);
@@ -9359,10 +9514,14 @@ describe("the queue's other messages, within their declared rows", () => {
       native_id: "n",
     });
     await agree("the start answered");
-    // Every lease run out: each is offered again, and taken and answered in turn.
+    // Every lease run out: each is offered again, and taken and answered in turn. The retire goes back in line first:
+    // it's never taken before what its agent has waiting, and taken it would keep the one place that waits for.
     await runInDurableObject(
       stub,
       (_i: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE jobs SET state = 'queued', lease_until = NULL WHERE job_id = 'm-4'",
+        );
         state.storage.sql.exec(
           "UPDATE jobs SET lease_until = ? WHERE state = 'leased'",
           Date.now() - 1_000,

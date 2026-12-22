@@ -13,7 +13,6 @@ import * as IssuesOps from "../issues/issues-ops.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
-import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -140,19 +139,11 @@ function moveProposal(
           )
         : acting.act,
       pastPaths: move.pastPaths,
-      changedPaths: [],
       keepApprovals:
         MergeOps.ruleFor(sql, row.baseRef)?.rule.reviews?.dismissStale !== true,
     },
     now,
   );
-  PullsActor.enqueueOutdate(context, {
-    numbers: [number],
-    before: row.headOid,
-    after: head,
-    forced: false,
-    at: now,
-  });
 }
 
 export type { Proposal, Proposed };

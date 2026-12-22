@@ -240,7 +240,10 @@ async function settled(path: string): Promise<Page> {
   for (;;) {
     const p = await page(path);
     strictEqual(p.status, 200, path);
-    if (p.html.includes("Tell your lead") || p.html.includes("It stopped ")) {
+    if (
+      p.html.includes("Tell your lead") ||
+      p.html.includes("The start stopped ")
+    ) {
       say(
         `  settled in ${String(Date.now() - from)} ms, ${String(p.spent)} subrequests: ${said(p.html)}`,
       );
@@ -627,11 +630,19 @@ try {
     ok(claimed.status < 300, JSON.stringify(claimed));
     await stands(/says it's done/);
     const asks = await page(started);
-    ok(asks.html.includes("Open what it made"), "what it made opens first");
-    ok(asks.html.includes("It also points to"), "the rest is linked");
+    ok(
+      asks.html.includes("Open what your lead made"),
+      "what it made opens first",
+    );
+    ok(asks.html.includes("Your lead also points to"), "the rest is linked");
     ok(
       !asks.html.includes("Tell your lead"),
       "Done and Not yet are all it asks",
+    );
+    strictEqual(
+      asks.html.split("What you write goes on your issue as a comment").length,
+      3,
+      "beside each answer's box, who will read it",
     );
     ok(/\$\d+\.\d\d of \$\d+ spent/.test(asks.html), "what it spent");
     await shoot("5-says-done", started);
@@ -660,10 +671,24 @@ try {
     await stands(/says it's done/);
     const done = await answer("done", "I found my grandmother's street.");
     strictEqual(done.status, 303, said(done.html));
-    await stands(/Finished/);
+    ok(
+      (await page(started)).html.includes(">Finished<"),
+      "finished as soon as they say so",
+    );
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
-    ok(finished.includes("Open what it made"), "what it made still opens");
+    for (const [what, kept] of [
+      ["Not yet", "Names since 1900 are missing."],
+      ["Done", "I found my grandmother's street."],
+    ] as const)
+      ok(
+        unescape(finished).includes(`<strong>${what}:</strong> ${kept}`),
+        `what they wrote with ${what} stays`,
+      );
+    ok(
+      finished.includes("Open what your lead made"),
+      "what it made still opens",
+    );
     ok(
       /What('|&#39;)s next/.test(finished),
       "one more thing is said right there",
@@ -738,7 +763,7 @@ try {
   };
   await watched(partway, () => turned("closed"), [
     "without being merged",
-    "To start it after all, reopen",
+    "To start your program after all, reopen",
     "Nothing more happens until you go on",
     "Give up this program",
   ]);
@@ -814,7 +839,7 @@ try {
   ok(one !== undefined && two !== undefined);
   await shoot("9-setting-up", one);
   const ends = [await settled(one), await settled(two)];
-  const lost = ends.findIndex((p) => p.html.includes("It stopped "));
+  const lost = ends.findIndex((p) => p.html.includes("The start stopped "));
   strictEqual(
     ends.filter((p) => p.html.includes("Tell your lead")).length,
     1,

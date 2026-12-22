@@ -75,21 +75,36 @@ export function understoodAt(
 }
 
 /**
- * Which of what's been said the page shows, by place: from the lead's understanding on, with the last thing its
- * person said and what that answered, however far back. Where that's more than `most`, those and the newest.
+ * Which of what's been said the page shows, by place: all of it where that's at most `most`. Past that the lead's older
+ * words go first, and what its person said goes last: a lead that writes what it understood anew does so because of
+ * what they said, so that never hides it.
  */
 export function shownOf(
   said: readonly { readonly byLead: boolean; readonly text: string }[],
   most: number,
 ): readonly number[] {
+  const places = said.map((_, i) => i);
+  const newestFirst = places.toReversed();
   const answer = said.findLastIndex((r) => !r.byLead);
   const asked = said.findLastIndex((r, i) => r.byLead && i < answer);
-  const held = [understoodAt(said), asked, answer].filter((i) => i !== -1);
-  const from = Math.min(said.length, ...held);
-  const all = said.map((_, i) => i).slice(from);
-  if (all.length <= most) return all;
-  const newest = all
-    .filter((i) => !held.includes(i))
-    .slice(-(most - new Set(held).size));
-  return all.filter((i) => held.includes(i) || newest.includes(i));
+  const first = [
+    said.length - 1,
+    understoodAt(said),
+    answer,
+    asked,
+    ...newestFirst.filter((i) => said[i]?.byLead === false),
+    ...newestFirst,
+  ].filter((i) => i !== -1);
+  const kept = new Set([...new Set(first)].slice(0, most));
+  return places.filter((i) => kept.has(i));
 }
+
+/** An answer to a lead that says it's done, as its person's comment says it. */
+export const answerWords = (verdict: "done" | "not_yet", why: string): string =>
+  `**${verdict === "done" ? "Done" : "Not yet"}:** ${why.trim()}`;
+
+/** Said beside a box whose words go on the issue, before they're sent: who can read them there. */
+export const whoReads = (full: string, isPublic: boolean | null): string =>
+  isPublic === true
+    ? `What you write goes on your issue as a comment. ${full} is public, so anyone can read it there.`
+    : `What you write goes on your issue as a comment, for everyone who can read ${full}.`;

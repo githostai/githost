@@ -23,6 +23,7 @@ import {
 import type { Meter } from "@githost/lib/ratelimit";
 import { createRepo } from "@githost/repo/repo-service-client";
 import type { RepoCreate } from "@githost/rest/repos";
+import type { HttpError } from "@githost/lib/http-error";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { newestStatusAccess } from "../rest/statuses-ops.ts";
@@ -34,8 +35,13 @@ import {
   type RestCall,
   type RestCaller,
 } from "../rest/rest-ops.ts";
+import { isUnanswered } from "@githost/lib/domain-fetch";
+import { byRepo, silentError } from "@githost/rest/silent";
+import { openUnlessSilent } from "../rest/silent-http.ts";
+import { noteGraphql } from "../rest/unserved.ts";
 import { GqlFail, GraphqlData } from "./graphql-data.ts";
 import { planOf } from "./graphql-plan.ts";
+import { autoCloseHeader } from "../rest/rest-http.ts";
 import { ProjectData } from "./graphql-projects.ts";
 import {
   itemRepository,
@@ -87,6 +93,16 @@ function ghErrorJson(e: GraphQLError): Record<string, unknown> {
 const RULES = specifiedRules.filter(
   (r) => r !== OverlappingFieldsCanBeMergedRule,
 );
+
+/** The call nobody answered that `errors` came of, if one did. */
+function unansweredIn(errors: readonly GraphQLError[]): HttpError | undefined {
+  for (const { originalError } of errors) {
+    const from =
+      originalError instanceof GqlFail ? originalError.cause : originalError;
+    if (isUnanswered(from)) return from;
+  }
+  return undefined;
+}
 
 /** Errors before execution: no call was made (the plan header says what it would have cost, or 0). */
 const errorsOnly = (errs: readonly GraphQLError[], planned = 0): Response =>
@@ -143,6 +159,11 @@ function creatorOf(
  */
 async function postGraphql(call: RestCall): Promise<Response> {
   const { request } = call;
+  /** Refused before execution, and noted for the request's log line. */
+  const refused = (errs: readonly GraphQLError[], planned = 0): Response => {
+    noteGraphql(request, errs);
+    return errorsOnly(errs, planned);
+  };
   if (request.method !== "POST")
     return json({ message: "Not Found", documentation_url: DOCS }, 404);
   const text = await bodyText(request);
@@ -182,14 +203,14 @@ async function postGraphql(call: RestCall): Promise<Response> {
   try {
     doc = parse(query, { maxTokens: MAX_TOKENS });
   } catch (e) {
-    if (e instanceof GraphQLError) return errorsOnly([e]);
+    if (e instanceof GraphQLError) return refused([e]);
     throw e;
   }
   const invalid = validate(schema, doc, RULES);
-  if (invalid.length > 0) return errorsOnly(invalid);
+  if (invalid.length > 0) return refused(invalid);
   const op = getOperationAST(doc, operationName) ?? undefined;
   if (op === undefined)
-    return errorsOnly([
+    return refused([
       new GraphQLError(
         operationName !== undefined
           ? `No operation named "${operationName}"`
@@ -199,7 +220,7 @@ async function postGraphql(call: RestCall): Promise<Response> {
 
   // 2–3. The plan, from the query alone; GitHub's GraphQL always needs a credential.
   const plan = planOf(schema, doc, op, variables);
-  if (plan.errors.length > 0) return errorsOnly(plan.errors, plan.subrequests);
+  if (plan.errors.length > 0) return refused(plan.errors, plan.subrequests);
   if (bearerOf(request.headers.get("authorization")) === undefined)
     return json(
       {
@@ -223,7 +244,9 @@ async function postGraphql(call: RestCall): Promise<Response> {
     throw new Error("graphql: a credential authenticated without a seal");
   const deps = await depsFor(call, caller);
   const data = new GraphqlData(deps);
-  const scopes = await data.open(plan.repos, plan.logins);
+  const scopes = await data.open(plan.repos, plan.logins, (repo, read) =>
+    openUnlessSilent(call, caller, repo, read),
+  );
 
   // 5. Execute the one operation.
   const ctx: GraphqlContext = {
@@ -263,11 +286,30 @@ async function postGraphql(call: RestCall): Promise<Response> {
     contextValue: ctx,
     variableValues: variables,
   });
+  // Part of it went unanswered: the whole is a 503, which `gh` prints and a script knows to try again (githost#787).
+  const unanswered = unansweredIn(result.errors ?? []);
+  if (unanswered !== undefined) {
+    const [only, ...more] = [...scopes.byId.values()];
+    const silent = silentError(
+      // Whoever opened it reads it.
+      only !== undefined && more.length === 0 && byRepo(unanswered)
+        ? only.dir.owner + "/" + only.dir.name
+        : undefined,
+      op.operation === "mutation",
+    );
+    silent.cause = unanswered;
+    throw silent;
+  }
   const out: Record<string, unknown> = {};
   if (result.data !== undefined) out["data"] = result.data;
-  if (result.errors !== undefined && result.errors.length > 0)
+  if (result.errors !== undefined && result.errors.length > 0) {
+    noteGraphql(request, result.errors);
     out["errors"] = result.errors.map(ghErrorJson);
-  return json(out, 200, { [PLAN_HEADER]: String(plan.subrequests) });
+  }
+  return json(out, 200, {
+    [PLAN_HEADER]: String(plan.subrequests),
+    ...autoCloseHeader(ctx.projects.autoClosed),
+  });
 }
 
 export { MAX_QUERY_BYTES, PLAN_HEADER, ghErrorJson, postGraphql };

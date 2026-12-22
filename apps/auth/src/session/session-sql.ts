@@ -47,6 +47,7 @@ import activityStarted0002 from "../../migrations/session-activity-waits/0002-st
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import past0001 from "../../migrations/session-past/0001-past.sql";
+import wakeAgain0001 from "../../migrations/session-wake-again/0001-wake-again.sql";
 import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
 import * as Ending from "./ending.ts";
 import * as Session from "./session.ts";
@@ -169,6 +170,13 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-pruned", version: 1, name: "gone", sql: pruned0001 },
   // What somebody has to put right about it (githost#821): a column of SessionState, after session-pruned.
   { aspect: "session-owed", version: 1, name: "owed", sql: owed0001 },
+  // When its Inbox wakes it again (githost#815): a column of Session, after session-past.
+  {
+    aspect: "session-wake-again",
+    version: 1,
+    name: "wake-again",
+    sql: wakeAgain0001,
+  },
 ];
 
 /**
@@ -205,7 +213,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -300,6 +308,28 @@ function selectOpen(
     )
     .toArray()[0];
   return row === undefined ? undefined : Session.fromRow(row);
+}
+
+/**
+ * Whether the renewal of `ref` was asked to stop, rather than ending by itself: the last of its line, where that one was
+ * renewed too, since each before the last is in stopping for its own renewal. False where nothing renewed it.
+ */
+function isRenewalStopped(sql: SqlStorage, ref: Session.Ref): boolean {
+  let last: { id: string; stoppingAt: number | null } | undefined;
+  for (;;) {
+    // `+startedAt`: as selectRenewedBy, found by SessionRenews.
+    const next = sql
+      .exec<{ id: string; stoppingAt: number | null }>(
+        "SELECT id, stoppingAt FROM Session WHERE accountId = ? AND renews = ? " +
+          "ORDER BY +startedAt DESC LIMIT 1",
+        ref.accountId,
+        last?.id ?? ref.id,
+      )
+      .toArray()[0];
+    if (next === undefined)
+      return last !== undefined && last.stoppingAt !== null;
+    last = next;
+  }
 }
 
 /** When someone asked this ended session to stop; when it ended, for one stopped before that was kept. */
@@ -753,7 +783,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1384,6 +1414,22 @@ function setWakeRefused(
     .toArray();
 }
 
+/** When its Inbox wakes it again if nothing takes what waits; null: it won't, or needn't. */
+function setWakeAgainAt(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  at: number | null,
+): void {
+  sql
+    .exec(
+      "UPDATE Session SET wakeAgainAt = ? WHERE accountId = ? AND id = ? RETURNING id",
+      at,
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+}
+
 /** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
 function setWaitsUntil(
   sql: SqlStorage,
@@ -1844,28 +1890,6 @@ function forgetTurnMarks(
       JSON.stringify(sessions),
     )
     .toArray();
-}
-
-/**
- * A start that never reached its runner goes as if it hadn't been made, its guide with it: whatever
- * moved it meanwhile (a stop), no job of its was ever queued.
- */
-function deleteUnstarted(sql: SqlStorage, ref: Session.Ref): void {
-  sql.exec(
-    "DELETE FROM Session WHERE accountId = ? AND id = ?",
-    ref.accountId,
-    ref.id,
-  );
-  sql.exec(
-    "DELETE FROM SessionGuide WHERE accountId = ? AND session = ?",
-    ref.accountId,
-    ref.id,
-  );
-  sql.exec(
-    "DELETE FROM SessionFrom WHERE accountId = ? AND session = ?",
-    ref.accountId,
-    ref.id,
-  );
 }
 
 /**
@@ -2460,11 +2484,11 @@ export {
   forgetTurnMarks,
   raiseTurnMarks,
   selectTurnMarks,
-  deleteUnstarted,
   revertSession as revert,
   selectLastEnded,
   selectNewest,
   selectStoppedAt,
+  isRenewalStopped,
   selectNewestOnRunner,
   selectLeft,
   selectLastRanOn,
@@ -2487,6 +2511,7 @@ export {
   setWakeRefused,
   compactOf,
   setWaitsUntil,
+  setWakeAgainAt,
   upsertGuide,
   writeState,
   selectMachine,

@@ -82,6 +82,13 @@ pub struct State {
     pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// Whether every session's token is refused (`refuse_tokens`).
+    pub no_tokens: bool,
+    /// Whether githost is away to whoever asks for a session's token (a 503).
+    pub tokens_away: bool,
+    /// Whether a session's token waits until its agent's secrets have been asked for, 10 seconds at most: `LATE` in
+    /// the calls where they weren't.
+    pub tokens_wait: bool,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
     /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
     /// 200 whose report refuses it).
@@ -240,6 +247,15 @@ impl Fake {
                 login.into(),
                 names.iter().map(|n| format!("{n}.git")).collect(),
             );
+    }
+
+    /// Give no session a token from now on, as for an agent that was revoked.
+    pub fn refuse_tokens(&self) {
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .no_tokens = true;
     }
 
     /// Answer every push to `name` 413, after advertising its refs as usual.
@@ -523,6 +539,7 @@ fn handle(
             .cloned()
             .unwrap_or_else(|| (200, serde_json::json!({ "secrets": {}, "left": [] })));
         g.calls.push((method, path, serde_json::Value::Null));
+        st.1.notify_all();
         drop(g);
         return json(rq, status, answer);
     }
@@ -680,6 +697,31 @@ fn handle(
         }
         if let Some(s) = rest.strip_prefix("sessions/") {
             if let Some(sid) = s.strip_suffix("/token") {
+                if g.no_tokens {
+                    drop(g);
+                    return json(
+                        rq,
+                        409,
+                        serde_json::json!({"error": "This session has ended"}),
+                    );
+                }
+                if g.tokens_away {
+                    drop(g);
+                    return json(rq, 503, serde_json::json!({"error": "Try again shortly"}));
+                }
+                let secrets = format!("/agent-secrets/{sid}");
+                if g.tokens_wait {
+                    let (now, waited) = cv
+                        .wait_timeout_while(g, std::time::Duration::from_secs(10), |g| {
+                            !g.calls.iter().any(|(_, path, _)| *path == secrets)
+                        })
+                        .unwrap_or_else(PoisonError::into_inner);
+                    g = now;
+                    if waited.timed_out() {
+                        g.calls
+                            .push(("LATE".into(), secrets, serde_json::Value::Null));
+                    }
+                }
                 g.minted += 1;
                 let token = format!("tok-{sid}-{}", g.minted);
                 // The agent is whoever the test registered for this session's agent; accept the new token for it.

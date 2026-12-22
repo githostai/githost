@@ -493,6 +493,85 @@ describe("a start in its person's codespaces (program#474)", () => {
     ).toMatchObject({ picked: true, id: "harbor" });
   });
 
+  it("goes on where it sleeps whoever starts it, a lead on another machine too, while what's chosen allows that (githost#821)", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ harbor: ready });
+    const back = {
+      runner: "harbor",
+      resumes: "harbor",
+      stays: true,
+      by: CHILD,
+    };
+    const there = { picked: true, id: "harbor" };
+    expect(await pick(back)).toMatchObject(there);
+    await choose(on("codespaces"));
+    expect(await pick(back)).toMatchObject(there);
+    await choose(on("computer", "harbor"));
+    expect(await pick(back)).toMatchObject(there);
+    // Another place chosen since rules it out: a person may still name where it is for one start, and an agent may not.
+    const live = { picked: false, why: "live" };
+    for (const chosen of [on("githost"), on("computer", "r1")]) {
+      await choose(chosen);
+      expect(await pick(back)).toEqual(live);
+      const named = { ...back, stays: false };
+      expect(await pick(named)).toMatchObject({ why: "not-there" });
+      expect(await pick({ ...named, by: ACCOUNTS.person })).toMatchObject(
+        there,
+      );
+    }
+    // Shut, it's nowhere to go on in.
+    await choose(on("codespaces"));
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = 5 WHERE id = 'harbor'",
+      );
+    });
+    expect(await pick(back)).toEqual(live);
+  });
+
+  it("says why one that's shut takes no start, to its person alone (githost#851)", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ harbor: ready });
+    const shutBy = (set: string) =>
+      runInDurableObject(stubOf("person"), (_i, state) => {
+        state.storage.sql.exec(
+          `UPDATE Codespace SET ${set} WHERE id = 'harbor'`,
+        );
+      });
+    await shutBy("accessEndedAt = 5");
+    const shut = {
+      picked: false,
+      why: "shut",
+      name: "harbor",
+      shut: "access-ended",
+    };
+    expect(await pick({ runner: "harbor", asked: true })).toEqual(shut);
+    expect(await pick({ runner: "harbor", by: CHILD })).toMatchObject({
+      why: "unknown",
+    });
+    // Chosen for the agent before it was shut.
+    await shutBy("accessEndedAt = NULL");
+    await choose(on("computer", "harbor"));
+    await shutBy("accessEndedAt = 5");
+    expect(await pick({ asked: true })).toEqual(shut);
+    expect(await pick({ by: CHILD })).toMatchObject({ why: "no-computer" });
+    // Started in their name by githost or a mod, whose answer others may read: nothing of it.
+    expect(await pick()).toMatchObject({ why: "no-computer" });
+    expect(await pick({ runner: "harbor" })).toMatchObject({ why: "unknown" });
+    // That one, or githost: it goes to githost.
+    await shutBy("accessEndedAt = NULL");
+    await choose(on("computer-or-githost", "harbor"));
+    await shutBy("accessEndedAt = 5");
+    expect(await pick({ asked: true })).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    await keep(false);
+    expect(await pick({ asked: true })).toEqual(shut);
+  });
+
   it("is refused with none where agents may work, naming one to its person alone, and brings none up", async () => {
     await world();
     await keep(true);
@@ -770,6 +849,36 @@ describe("a start that names somewhere else, its agent asleep in a codespace (pr
         asked: { by: ACCOUNTS.person },
       },
     ]);
+  });
+
+  it("on a computer, something stopped, is woken there by its person naming it, though their codespaces are chosen (githost#821)", async () => {
+    const id = await asleepIn(false);
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Session SET runner = 'r1', place = 'computer', stopCause = 'turn-refused', wakeRefused = 'failed: x' WHERE id = ?",
+        id,
+      );
+    });
+    await choose(on("codespaces"));
+    expect(await start()).toMatchObject({ status: 409 });
+    const { status, body } = await start("r1");
+    expect(status, JSON.stringify(body)).toBe(202);
+    expect(body).toMatchObject({ id });
+  });
+
+  it("something stopped, is woken there by a start that names codespaces, or nowhere (githost#821)", async () => {
+    for (const runner of ["codespaces", null]) {
+      const id = await asleepIn(false);
+      await runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE Session SET stopCause = 'turn-refused', wakeRefused = 'failed: x' WHERE id = ?",
+          id,
+        );
+      });
+      const { status, body } = await start(runner);
+      expect(status, JSON.stringify(body)).toBe(202);
+      expect(body).toMatchObject({ id });
+    }
   });
 
   it("stays when the start names nowhere", async () => {

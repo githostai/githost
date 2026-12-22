@@ -73,17 +73,17 @@ async function ownCodespace({ base, token }: MachineWalk): Promise<string> {
 }
 
 async function walkIn(
-  { cs, env, ran, step, fail }: MachineWalk,
+  { base, session, cs, env, ran, step, fail }: MachineWalk,
   codespace: string,
 ): Promise<void> {
   step("In", codespace);
   const inside = (script: string): ReturnType<typeof cs> =>
     cs("ssh", "-c", codespace, "--", script);
   const gh = `${ghPath()} codespace ssh -c ${codespace}`;
-  const open = (): Terminal => {
+  const open = (as: Record<string, string> = {}): Terminal => {
     // util-linux's script gives it a terminal, 80 by 24 as none is said.
     const p = spawn("script", ["-qec", gh, "/dev/null"], {
-      env: { ...env, TERM: "xterm-256color", SHELL: "/bin/bash" },
+      env: { ...env, ...as, TERM: "xterm-256color", SHELL: "/bin/bash" },
       stdio: ["pipe", "pipe", "inherit"],
     });
     let out = "";
@@ -176,4 +176,71 @@ async function walkIn(
   );
   third.types("exit\r");
   check("and it ends", (await third.ended) === 0, third.text());
+
+  // The token it was opened with is revoked (githost/githost#845). An agent's machine is asked about once a minute.
+  const lent = await lendToken(base, session);
+  const fourth = open({ GH_ENTERPRISE_TOKEN: lent.token });
+  fourth.types("echo lent-$((6*7))\r");
+  await fourth.shows("lent-42");
+  fourth.types(
+    "while :; do date +%s%N > /tmp/walk-still; echo still-$((n+=1)); sleep 0.2; done\r",
+  );
+  await fourth.shows("still-3");
+  const revoked = Date.now();
+  await lent.revoke();
+  const why = "The sign-in or token that opened this has ended.";
+  const said = await fourth.shows(why, 120);
+  const took = Date.now() - revoked;
+  const left = await Promise.race([
+    fourth.ended,
+    new Promise<string>((r) => setTimeout(r, 10_000, "still open")),
+  ]);
+  const [, after = ""] = fourth.text().split(why);
+  check(
+    `a connection githost ends says why, after ${String(took)} ms, and gh ends by itself (${String(left)})`,
+    said && left !== "still open" && !after.includes("still-"),
+    fourth.text(),
+  );
+  const wrote = (await inside("cat /tmp/walk-still; date +%s%N")).out;
+  const [last = 0, now = 0] = wrote.split("\n").map(Number);
+  check("and what ran goes on", now - last < 5e9, wrote);
+  fourth.cut();
+}
+
+/** A second token of the person's own, and the tokens page's way to revoke it. */
+async function lendToken(
+  base: string,
+  session: string,
+): Promise<{ token: string; revoke: () => Promise<void> }> {
+  const me = await fetch(`${base}/api/v3/user`, {
+    headers: { Authorization: `Bearer ${session}` },
+  });
+  const login = String(field(await me.json(), "login"));
+  const r = await fetch(`${base}/api/v3/admin/users/${login}/authorizations`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${session}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ scopes: ["repo"], note: "lent" }),
+  });
+  const made: unknown = await r.json();
+  if (r.status !== 201) throw new Error(`a second token: ${String(r.status)}`);
+  return {
+    token: String(field(made, "token")),
+    revoke: async () => {
+      const gone = await fetch(`${base}/settings/tokens`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { Cookie: `githost_session=${session}`, Origin: base },
+        body: new URLSearchParams({
+          action: "revoke",
+          id: String(field(made, "id")),
+        }),
+      });
+      const to = gone.headers.get("location") ?? "";
+      if (gone.status !== 303 || !to.includes("done="))
+        throw new Error(`revoking it: ${String(gone.status)} ${to}`);
+    },
+  };
 }

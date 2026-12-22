@@ -1,6 +1,7 @@
 // The keys routes' bodies, checked: people's at Repo's edge, and again in the object they're passed to. A
 // refusal never repeats a key's value.
 import * as Audit from "@githost/lib/audit";
+import * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import * as KeyPlace from "@githost/lib/key-place";
 import { refusedName } from "@githost/lib/key-names";
@@ -8,6 +9,8 @@ import { contract, isInt, isObject, isStr } from "../tenant/tenant-parse.ts";
 import * as Keys from "./keys.ts";
 
 type Body = Readonly<Record<string, unknown>>;
+
+const VISIBILITIES = ["public", "private", "internal"] as const;
 
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
@@ -61,9 +64,34 @@ function aboutOf(value: unknown): string {
       );
 }
 
-/** PUT /asks/:id/told's body, from Repo: {told: [{id, login, chain}]}, at most Keys.MAX_TOLD. */
-function parseTold(body: Body): readonly Keys.Told[] {
-  const told: unknown = body.told;
+/** PUT /asks/:id/told's body: {told: [{id, login, chain}], line: {repo, id, url}}, at most Keys.MAX_TOLD told. */
+const parseTold = (body: Body): Keys.ToldBody => ({
+  told: toldOf(body.told),
+  line: lineOf(body.line),
+});
+
+function lineOf(line: unknown): Keys.AskLine {
+  if (!isObject(line) || !isStr(line.id) || !isStr(line.url))
+    return contract("line: {repo, id, url}");
+  const { id, url, repo } = line;
+  if (repo === null) return { repo, id, url };
+  const visibility = isObject(repo)
+    ? VISIBILITIES.find((v) => v === repo.visibility)
+    : undefined;
+  if (!isObject(repo) || visibility === undefined)
+    return contract("line.repo: {repoId, tenantId, visibility}, or null");
+  return {
+    repo: {
+      repoId: idOf(repo.repoId, "line.repo.repoId"),
+      tenantId: idOf(repo.tenantId, "line.repo.tenantId"),
+      visibility,
+    },
+    id,
+    url,
+  };
+}
+
+function toldOf(told: unknown): readonly Keys.Told[] {
   if (!Array.isArray(told) || told.length > Keys.MAX_TOLD)
     return contract("told: at most " + String(Keys.MAX_TOLD) + " people");
   return told.map((t: unknown): Keys.Told => {
@@ -306,15 +334,66 @@ const parseChange = (body: Body): Keys.ChangeBody => ({
   admin: adminOf(body),
 });
 /** What an agent sends to ask for a key: {name, where, why}. */
-const readAsk = (body: Body): Omit<Keys.AskBody, "ownerId"> => ({
+/** DELETE /asks/:id: {because?}, one line for the agent, in the words of whoever says no. */
+function readDecline(body: Body): Keys.DeclineBody {
+  const because = body.because ?? "";
+  const said = isStr(because) ? because.trim() : null;
+  return said !== null &&
+    said.length <= Keys.MAX_BECAUSE &&
+    !/\p{C}/u.test(said)
+    ? { because: said === "" ? null : said }
+    : invalid(
+        "because: why not, on one line of at most " +
+          String(Keys.MAX_BECAUSE) +
+          " characters",
+      );
+}
+
+/** PUT /keys/:number/users/:agentId/there: {notSet}, as the agent's machine answered; null: it's set. */
+function parseThere(body: Body): Keys.There["notSet"] {
+  if (body.notSet === null) return null;
+  return Inbound.keyNotSetOf(body.notSet) ?? contract("notSet: why, or null");
+}
+
+function parseNearer(body: Body): Keys.NearerBody {
+  const { keys } = body;
+  if (!Array.isArray(keys) || keys.length > Keys.MAX_HELD)
+    return contract("keys: at most " + String(Keys.MAX_HELD));
+  return {
+    keys: keys.map((given: unknown) => {
+      const number: unknown = Reflect.get(Object(given), "number");
+      const nearer: unknown = Reflect.get(Object(given), "nearer");
+      if (!isInt(number) || number < 1) return contract("number: a key's");
+      if (
+        nearer !== null &&
+        (typeof nearer !== "string" ||
+          KeyPlace.parseKeyId(nearer) === undefined)
+      )
+        return contract("nearer: a key's id, or null");
+      return { number, nearer };
+    }),
+  };
+}
+
+const readAsk = (body: Body): Pick<Keys.AskBody, "name" | "where" | "why"> => ({
   name: nameOf(body.name),
   where: whereOf(body.where),
   why: aboutOf(body.why ?? ""),
 });
 
+/** `repoId`: where an agent asking for an account's key was working; its own word, shown only to who may open it. */
+const readWorkRepo = (body: Body): number | null => {
+  const id = body.repoId ?? null;
+  return id === null || (isInt(id) && id > 0)
+    ? id
+    : invalid("repoId: a repository's id, or null");
+};
+
 const parseAsk = (body: Body): Keys.AskBody & Keys.Owner => ({
   ...readAsk(body),
   ownerId: idOf(body.ownerId, "ownerId"),
+  workRepoId:
+    body.workRepoId === null ? null : idOf(body.workRepoId, "workRepoId"),
   ...parseOwner(body),
 });
 
@@ -433,6 +512,10 @@ export {
   parseTold,
   readAnswer,
   readAsk,
+  readDecline,
+  readWorkRepo,
+  parseNearer,
+  parseThere,
   parseMoved,
   parseOwner,
   parsePurge,

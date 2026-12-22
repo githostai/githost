@@ -12,7 +12,7 @@
 //
 // Bounds, in subrequests: orgsWithoutOwner and ownsAlone 2 (auth, the directory), and while some haven't
 // told, 2 + ASKED more (which they are, those few, the list again); nameOwner 3 (auth, the directory, the
-// Tenant); agentsStopped 1 (the directory), beside ownsAlone, which asks auth; agentsMadeBy 3 (auth, the directory twice); revokePerson 4 (the directory twice, the caller's seal, the person's Account).
+// Tenant); agentsStopped and madeAgentsFor 1 (the directory), the first beside ownsAlone, which asks auth; agentsMadeBy 3 (auth, the directory twice); revokePerson 4 (the directory twice, the caller's seal, the person's Account).
 import * as ServiceClient from "@githost/auth/service-client";
 import {
   agentsBelow,
@@ -107,7 +107,7 @@ export async function ownsAlone(
 
 /**
  * The agents revoking the person `personId` would stop, counted by whose they are. For a page that
- * has asked ownsAlone, whose word from auth says the viewer is a site administrator.
+ * has asked ownsAlone, whose word from auth says the viewer is a site administrator, or through madeAgentsFor.
  */
 export async function agentsStopped(
   s: Services,
@@ -116,6 +116,20 @@ export async function agentsStopped(
   s.budget.spend("directory agents below a person");
   return agentsBelow(await s.directory(), personId);
 }
+
+/**
+ * Whether the person `personId` made agents of the organization `org`'s, or their agents did: those stop
+ * when that person leaves. True where that couldn't be read. For the viewer, or an owner of the organization.
+ */
+export const madeAgentsFor = (
+  s: Services,
+  personId: number,
+  org: string,
+): Promise<boolean> =>
+  agentsStopped(s, personId).then(
+    (of) => of.some((a) => a.owner.toLowerCase() === org.toLowerCase()),
+    () => true,
+  );
 
 /** A page of the agents one person made, with theirs: whose, and the next page's key (madeKey). */
 export interface AgentsMade {

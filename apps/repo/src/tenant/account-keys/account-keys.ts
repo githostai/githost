@@ -12,7 +12,7 @@ interface OtherKey {
 interface User extends Keys.UserView {
   /** Whether it can use no key now: stopped, cut off or retired. Null when its home wasn't asked. */
   readonly stopped: boolean | null;
-  /** The nearer keys of this name it was given, which it uses in place of this one where each is its key. */
+  /** The nearer keys of this name it was given, or last started with, which it uses in place of this one where each is its key. */
   readonly instead: readonly OtherKey[];
 }
 
@@ -36,6 +36,11 @@ interface Row extends Omit<Keys.Row, "users" | "repositories"> {
 interface View extends Omit<Keys.View, "users" | "repositories"> {
   readonly users: readonly User[];
   readonly repositories: readonly Repository[];
+}
+
+/** An ask for a key here, waiting or over (Keys.AskAnswer), with who has the key. */
+interface AskAnswer extends Omit<Keys.AskAnswer, "key"> {
+  readonly key: View | null;
 }
 
 interface Answer {
@@ -65,6 +70,7 @@ const MAX_COUNTED = 100;
 
 export type {
   Answer,
+  AskAnswer,
   NamesAnswer,
   NamesAsk,
   OtherKey,

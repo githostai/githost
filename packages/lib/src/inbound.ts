@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
@@ -152,6 +153,8 @@ interface InboundWakeMessage {
    * on it wakes nothing (causes.ts needsNews). Absent: judged as new.
    */
   readonly newest?: number | undefined;
+  /** When the Inbox says it again, on its clock, if nothing takes what waits by then. Absent: this is the last. */
+  readonly again?: number | undefined;
   /** The Inbox's clock when it found nothing taking. */
   readonly at: number;
 }
@@ -513,6 +516,19 @@ interface InboundKeyGivenMessage {
   readonly asked: boolean;
 }
 
+/** An agent's ask for a key was answered with a no (repo's keys-asks-tell.ts): it hears, and goes on without. */
+interface InboundKeyDeclinedMessage {
+  readonly kind: "key/declined";
+  readonly agentId: number;
+  /** The ask's own id (`r12.3`, `a5.3`): a message told twice is one answer. */
+  readonly ask: string;
+  readonly name: string;
+  /** Who said no, by login; null when nobody did, and `because` is githost's to say. */
+  readonly by: string | null;
+  /** Why, in their words; null when they didn't say. */
+  readonly because: string | null;
+}
+
 /** Why a key given to an agent at work isn't set in its machine; "next-start": its next start sets it. */
 const KEY_NOT_SET = [
   "next-start",
@@ -585,7 +601,8 @@ interface InboundRunnerHeldAsk {
   readonly on: "codespace" | "computer";
   /**
    * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
-   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there. Nor can it
+   * where it's shut to them (CodespaceShut).
    */
   readonly reason:
     | "runner"
@@ -595,6 +612,7 @@ interface InboundRunnerHeldAsk {
     | "offline"
     | "stopped"
     | "full"
+    | CodespaceShut
     | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
@@ -773,6 +791,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
     (v["wrote"] === undefined || isWakeWrote(v["wrote"])) &&
     (v["newest"] === undefined || isTime(v["newest"])) &&
+    (v["again"] === undefined || isTime(v["again"])) &&
     isStrings(v["reasons"])
   );
 }
@@ -1197,6 +1216,19 @@ function isKeyGivenMessage(v: unknown): v is InboundKeyGivenMessage {
   );
 }
 
+/** Is `v` a no to an agent's ask for a key, which auth's `githost-session-moved` consumer accepts too? */
+function isKeyDeclinedMessage(v: unknown): v is InboundKeyDeclinedMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "key/declined" &&
+    isId(v["agentId"]) &&
+    typeof v["ask"] === "string" &&
+    typeof v["name"] === "string" &&
+    (v["by"] === null || typeof v["by"] === "string") &&
+    (v["because"] === null || typeof v["because"] === "string")
+  );
+}
+
 /** Is `v` what became of a key given to an agent at work, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerKeyMessage(v: unknown): v is InboundRunnerKeyMessage {
   return (
@@ -1256,6 +1288,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
           reason === "limit" ||
           reason === "setup" ||
           reason === "stopped" ||
+          isCodespaceShut(reason) ||
           reason === "full")))
   );
 }
@@ -1391,6 +1424,7 @@ export type {
   InboundClaudeSavedMessage as ClaudeSavedMessage,
   InboundRepoStandsMessage as RepoStandsMessage,
   InboundKeyGivenMessage as KeyGivenMessage,
+  InboundKeyDeclinedMessage as KeyDeclinedMessage,
   InboundKeyNotSet as KeyNotSet,
   InboundRunnerKeyMessage as RunnerKeyMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
@@ -1447,6 +1481,7 @@ export {
   isRunnerBackMessage,
   isClaudeSavedMessage,
   isKeyGivenMessage,
+  isKeyDeclinedMessage,
   isRunnerKeyMessage,
   keyHostsOf,
   keyNotSetOf,

@@ -13,10 +13,12 @@
 //   an account, the second only at a person's own. Who the caller is stays the caller's to decide (auth).
 // - The model login (access.md §5): ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN, used by all of a person's
 //   own agents, held back to Anthropic's API, unless the person says otherwise.
+// - Only Claude's credentials (STANDARD_NAMES) are held back. Anything else an agent uses without seeing it is a
+//   saved key (githost#757): two ways to do one thing left people choosing by where each could be kept.
 //
 // Every refusal is a line a person reads, and never repeats a value.
 import { refusedName } from "./key-names.ts";
-import type * as KeyPlace from "./key-place.ts";
+import * as KeyPlace from "./key-place.ts";
 import { knownKeyFor } from "./known-keys.ts";
 
 /** GitHub's longest secret name. */
@@ -47,6 +49,25 @@ const MODEL_LOGIN_NAMES: ReadonlySet<string> = new Set([
 
 /** Where the model login is sent when it's held back by default: Anthropic's API. */
 const MODEL_LOGIN_HOSTS: readonly string[] = ["api.anthropic.com"];
+
+/**
+ * Whether a credential kept for `place` may go with this request to Claude's API; one kept for no place may go with
+ * any. githost puts the credential in the header Claude reads it from, so only the hosts and calls are asked of the place.
+ */
+const mayCallClaude = (
+  place: KeyPlace.Place | null,
+  method: string,
+  path: string,
+): boolean =>
+  place === null ||
+  MODEL_LOGIN_HOSTS.some(
+    (host) =>
+      KeyPlace.judge(place, { host, method, path, headers: place.headers }).may,
+  );
+
+/** Whether an agent can run on a credential kept for `place`: every turn is messages to Claude. */
+const mayRunAgents = (place: KeyPlace.Place | null): boolean =>
+  mayCallClaude(place, "POST", "/v1/messages");
 
 /** The login a person's Remote Control sessions hold (`.credentials.json`'s text). githost's own name. */
 const LOGIN_NAME = "REMOTE_CONTROL_CREDENTIALS_JSON";
@@ -174,9 +195,17 @@ function newSecretDefaults(
       };
 }
 
+/** Why a secret of this name can't be held back, or null when it can: only Claude's credentials are. */
+const notHeldBack = (name: string): string | null =>
+  STANDARD_NAMES.has(name)
+    ? null
+    : "Only Claude's credentials can be held back as a secret. To let an agent use " +
+      name +
+      " without seeing it, save it under Settings › Keys and give it to the agent";
+
 /**
  * The headers a held-back secret goes in when its setter names only hosts: the model login's own, else
- * `authorization` as a bearer token, which most APIs read.
+ * `authorization` as a bearer token, as ANTHROPIC_AUTH_TOKEN is sent.
  */
 const heldBackHeaders = (name: string): readonly KeyPlace.Header[] =>
   MODEL_LOGIN_HEADERS[name] ?? [{ header: "authorization", how: "bearer" }];
@@ -191,6 +220,11 @@ const notForAgent = (name: string): string =>
   name +
   " isn't for this agent. Its person can choose it under “Which of your agents”, on that secret in Settings › Codespaces";
 
+/** Why no agent runs on a secret its account keeps for other hosts or calls: a start's refusal and a model call's. */
+const notForClaude = (name: string): string =>
+  name +
+  " is limited to hosts or calls that leave out messages to Claude, so agents can't run on it. To run them on githost, save a Claude credential under that name. A key for another service can be kept under Settings › Keys";
+
 export type { NameNeeds, SecretApp, SecretLevel };
 export {
   LOGIN_NAME,
@@ -200,9 +234,13 @@ export {
   STANDARD_NAMES,
   SUBSCRIPTION_NAMES,
   heldBackHeaders,
+  mayCallClaude,
+  mayRunAgents,
   nameAt,
   newSecretDefaults,
   notForAgent,
+  notForClaude,
+  notHeldBack,
   refusedInMachine,
   secretName,
   siteAdminOnly,

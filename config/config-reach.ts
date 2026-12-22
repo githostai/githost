@@ -12,6 +12,8 @@ import { dirname, join, relative, resolve } from "node:path";
 export const CONFIG_SAFE: readonly string[] = [
   // Sign-in's provider pairs, from which auth's resources.ts builds its secret choice.
   "apps/auth/src/signin/providers.ts",
+  // How long auth's queues try what ends somebody's access, which its resources set their retries by.
+  "apps/auth/src/queue-retry.ts",
   // web's page Budget, which its route table bounds every page by.
   "apps/web/src/lib/budget.ts",
   // The service claim repo's pack-job routes accept, which their table names.
@@ -25,6 +27,13 @@ export const CONFIG_SAFE: readonly string[] = [
   "apps/engine/src/flight-bounds.ts",
   // How many calls one run of a hook may make, which the hooks Worker's resources bound it by.
   "apps/hooks/src/contract.ts",
+  // What bounds an engine alarm's calls: how often it waits on a busy Container, and the pages it takes of uploads
+  // and of forgotten disks. Each imports types alone.
+  "apps/engine/src/restart.ts",
+  "apps/engine/src/saved-disk.ts",
+  "apps/engine/src/uploads.ts",
+  // How many people one ask for a key tells, which bounds the keys object's alarm. It imports types alone.
+  "apps/repo/src/keys/keys.ts",
 ];
 
 /**

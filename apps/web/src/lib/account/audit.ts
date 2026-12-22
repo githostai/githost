@@ -148,7 +148,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "maker-token-revoked": "as the token or app it was made with was revoked",
   "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
-  "adopted-above": "as an agent above it was adopted",
+  "adopted-above": "as somebody took over an agent above it",
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
@@ -487,6 +487,9 @@ const SAID = new Set([
 ]);
 
 /** The dates an agent's own entry gets as it ends, and loses as it's restored. */
+/** After the id of an account deleted since the entry: its name went with it (githost#435). */
+const SINCE_DELETED = " (since deleted)";
+
 const ENDINGS = [
   { field: "retiredAt", ended: "retired" },
   { field: "revokedAt", ended: "revoked" },
@@ -606,7 +609,11 @@ function sentenceOf(
   const who = me(whom) ? (me(r.by) ? "yourself" : "you") : whom;
   /** Whose access, leading a sentence. */
   const they = me(whom) ? "you" : whom;
-  const whose = me(whom) ? "your" : `${whom}'s`;
+  const whose = me(whom)
+    ? "your"
+    : whom.endsWith(SINCE_DELETED)
+      ? `${whom.slice(0, -SINCE_DELETED.length)}'s${SINCE_DELETED}`
+      : `${whom}'s`;
   const role = (st: Audit.State | null): string | undefined =>
     roleWord(st?.["role"] ?? st?.["base"]);
   const lower = (st: Audit.State | null, or: string): string =>
@@ -837,7 +844,7 @@ function sentenceOf(
         : `${by} suspended ${r.on}`;
     case "creator": {
       const to = after?.["creator"];
-      if (r.why === null && to === byId) return `${by} adopted ${r.on}`;
+      if (r.why === null && to === byId) return `${by} took over ${r.on}`;
       return typeof to === "number"
         ? `${by} moved ${r.on} under ${named(to)}`
         : `${by} changed who ${r.on} works for`;
@@ -863,7 +870,7 @@ function sentenceOf(
     case "account": {
       // Made (by itself, as it signed up, or by whoever made it), removed, an organization deleted or
       // brought back, or suspended, retired or restored.
-      // A removed account's name is free again, so the log names it by its id ("account 8"), which
+      // A deleted account's name is free again, so the log names it by its id ("account 8"), which
       // is already an account's: "Account 8 was removed", not "account 8's account".
       const its = me(r.on)
         ? "your account"
@@ -876,7 +883,9 @@ function sentenceOf(
         typeof deleted === "boolean" &&
         before["deleted"] !== deleted
       )
-        return deleted ? `${by} deleted ${r.on}` : `${by} restored ${r.on}`;
+        return deleted
+          ? `${by} deleted ${r.on.replace(SINCE_DELETED, "")}`
+          : `${by} restored ${r.on}`;
       const end = ENDINGS.find(
         (e) => !made && !gone && before[e.field] !== after[e.field],
       );
@@ -889,7 +898,7 @@ function sentenceOf(
           ? `${me(r.on) ? "You" : r.on} signed up`
           : `${by} made ${its}`;
       return gone
-        ? `${its[0]?.toUpperCase()}${its.slice(1)} was removed`
+        ? `${its[0]?.toUpperCase()}${its.slice(1).replace(SINCE_DELETED, "")} was removed`
         : `${by} changed ${its}`;
     }
     case "team-member":
@@ -952,9 +961,11 @@ function placeOf(
     : null;
 }
 
-/** A sentence that starts with "you" or "your" starts with a capital. */
+/** A sentence that starts with "you", "your" or "account 8" starts with a capital; a login keeps its own. */
 const capitalized = (t: string): string =>
-  /^you\b|^your\b/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  /^(?:you|your|account \d+)\b/.test(t)
+    ? t.charAt(0).toUpperCase() + t.slice(1)
+    : t;
 
 /** A Project by its title, quoted since a title has spaces; by its number only when it's gone. */
 function projectNamed(l: Audit.Listed, id: number | string): string {
@@ -976,7 +987,8 @@ export function rowOf(
 ): AuditRow {
   const { entry: e } = l;
   const named = (id: number | string): string =>
-    l.names.find((n) => n.id === Number(id))?.name ?? `account ${String(id)}`;
+    l.names.find((n) => n.id === Number(id))?.name ??
+    `account ${String(id)}${l.deleted?.includes(Number(id)) === true ? SINCE_DELETED : ""}`;
   const team = (id: number | string): string =>
     `team ${l.teams.find((n) => n.id === Number(id))?.name ?? String(id)}`;
   const why = e.from?.why ?? null;

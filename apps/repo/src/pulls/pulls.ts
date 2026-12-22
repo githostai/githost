@@ -4,6 +4,7 @@
 // pull_sessions, pull_outgoing, pulls_versions (migrations/pulls). A pull's title, body, labels,
 // state and conversation are its issue part (the issues aspect, same number); its auto-merge and
 // queue entry are the merge aspect's.
+import type * as Acts from "../acts/acts.ts";
 import type * as Ci from "../ci/ci.ts";
 import type * as Issues from "../issues/issues.ts";
 import type * as Merge from "../merge/merge.ts";
@@ -436,6 +437,8 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly submittedAt: Repo.Millis | null;
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
+  /** The act that wrote it (acts.ts), which keeps its session; absent for one from before they were kept. */
+  readonly act?: Acts.Id;
   /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
   readonly session?: string;
 }
@@ -528,6 +531,8 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly threadResolved: boolean;
   /** The commit its suggestion went in as, the latest where it did twice; absent where it hasn't. */
   readonly applied?: Repo.Oid;
+  /** The act that wrote it (acts.ts), which keeps its session; absent for one from before they were kept. */
+  readonly act?: Acts.Id;
   /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
   readonly session?: string;
 }
@@ -561,12 +566,25 @@ type ReviewThreadsPage = Repo.Page<ReviewThreadVal> & ReviewThreadsCan;
 /** GET /pulls/:n/threads/:id. */
 type ReviewThreadRead = ReviewThreadVal & ReviewThreadsCan;
 
-/** A pending review as its author sees it: the review and its draft comments. */
-/** A draft comment in a pending review: what was asked, and its id (kept when the review is submitted). */
-interface PendingCommentVal extends ReviewCommentCreate {
+/** A draft comment as it was written: what was asked, its id (kept when submitted), and the commit it's on. */
+interface DraftComment extends ReviewCommentCreate {
   readonly commentId: number;
+  readonly commitOid: Repo.Oid;
 }
 
+/** A draft comment in a pending review, and where its lines are now. */
+interface PendingCommentVal extends DraftComment {
+  /**
+   * Its lines at the pull's head. Null where they changed since, or haven't been looked for
+   * (pulls-lines.ts, `placeDrafts`), and for a whole file, which has none.
+   */
+  readonly at: {
+    readonly line: number;
+    readonly startLine: number | null;
+  } | null;
+}
+
+/** A pending review as its author sees it: the review and its draft comments. */
 interface PendingReviewVal {
   readonly review: ReviewVal;
   readonly comments: readonly PendingCommentVal[];
@@ -699,6 +717,7 @@ export type {
   ReviewThreadRead,
   ReviewThreadsPage,
   PendingReviewVal,
+  DraftComment,
   PendingCommentVal,
   PullViewerAction as ViewerAction,
   PullViewer as Viewer,

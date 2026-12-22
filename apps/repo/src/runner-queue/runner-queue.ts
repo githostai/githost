@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type * as Inbound from "@githost/lib/inbound";
 import type { CannotStart } from "@githost/lib/cannot-start";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -57,6 +58,8 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly letGo?: boolean | undefined;
   /** Whether it's locked: until it isn't, nothing brings its machine up but what githost keeps of it. */
   readonly locked: boolean;
+  /** Why it's locked; left out while it isn't. */
+  readonly shut?: CodespaceShut | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;
   /** What they just pressed about that; left out, nothing. */
@@ -377,6 +380,12 @@ interface JobMovedFrom {
   readonly saves?: "now" | "next-start" | undefined;
 }
 
+/** Who the agent answers to now, by login, and since when, an ISO time. */
+interface JobTakenOver {
+  readonly by: string;
+  readonly at: string;
+}
+
 /** A saved key given to an agent whose machine runs: its id (`r12.7`), and the variable it's set as. */
 interface JobKey {
   readonly id: string;
@@ -402,6 +411,8 @@ interface Job {
   readonly moved_from?: JobMovedFrom | undefined;
   /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
   readonly stopped_on?: JobMovedFrom | undefined;
+  /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
+  readonly taken_over?: JobTakenOver | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;

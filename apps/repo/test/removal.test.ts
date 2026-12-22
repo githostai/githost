@@ -679,8 +679,9 @@ describe("removing a commit for good: confirming", () => {
     const comments = started.at(-1);
     if (comments?.job.kind !== "reaches" || comments === second)
       throw new Error("no clearing step");
+    // By where each was written, which its hunk is of: 6 is only where the second one's line is now (#849).
     expect(stored.get(comments.job.rootsKey)?.sort()).toEqual(
-      [oid(5), oid(6), oid(7)].sort(),
+      [oid(5), oid(7)].sort(),
     );
     // More commits reach it than one answer names: another step, which cleared hunks drop out of.
     await answer(9406, comments, {

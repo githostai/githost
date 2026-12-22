@@ -109,7 +109,7 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import * as StreamSql from "../stream/stream-sql.ts";
 import * as UsageDomain from "../usage/usage-domain.ts";
 import { matchRoute, readCaller, requireAccepted } from "../route-guard.ts";
-import { ACCOUNT_ROUTES, maxSubrequests, type Route } from "../routes.ts";
+import { ACCOUNT_ROUTES, ALARM_BUDGETS, type Route } from "../routes.ts";
 import * as Account from "./account.ts";
 import * as AccountActor from "./account-actor.ts";
 import * as AccountOps from "./account-ops.ts";
@@ -166,19 +166,6 @@ const OWN_PRESS = {
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
-
-/**
- * The subrequests one alarm's drain may make: the larger of its routes' and its messages' fixed
- * costs, so its costliest message runs. A step of a whole transcript's assembly
- * (Transcript.WHOLE_COST) reads more parts than any request does (program#390). Fixed either way.
- * Each message is its own unit, so its cost includes its Reads' one found() retry (d1.ts).
- */
-function alarmSubrequests(): number {
-  return Math.max(
-    maxSubrequests(),
-    QueueOps.maxCost(AccountActor.policies, FOUND_RETRIES),
-  );
-}
 
 /** A route the port hasn't reached yet: its contract stands, its body comes. */
 const notPorted = (route: Route): HttpError =>
@@ -243,7 +230,7 @@ class AccountDomain extends DurableObject<Env> {
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const context = this.kept();
     if (context === undefined) return;
-    let left = alarmSubrequests();
+    let left: number = ALARM_BUDGETS.AccountDomain;
     try {
       await QueueOps.drain<Account.Kept, AccountActor.Message>(context, {
         retrying: alarmInfo?.isRetry,
@@ -624,6 +611,12 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
         return await RunnerDomain.getAllowed(access, params["id"] ?? "");
+      case "GET /runners/:id/takes/:accountId":
+        return RunnerDomain.getTakes(
+          access,
+          params["id"] ?? "",
+          params["accountId"] ?? "",
+        );
       case "PUT /runners/:id/allowed/:accountId":
         AccountOps.refuseNarrowPerson(access, OWN_PRESS.allow);
         return await RunnerDomain.changeAllowed(
@@ -802,7 +795,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /claude":
         return await ClaudeDomain.getHere(access, url.searchParams);
       case "POST /claude/spend":
-        return await ClaudeDomain.postSpend(access, request);
+        return await ClaudeDomain.postSpend(access, request, url.searchParams);
       case "GET /claude-login":
         return await ClaudeDomain.getLogin(access);
       case "POST /claude-login/standing":
@@ -922,6 +915,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postClaudeSaved(access, request);
       case "POST /session/key-given":
         return await SessionDomain.postKeyGiven(access, request);
+      case "POST /session/key-declined":
+        return await SessionDomain.postKeyDeclined(access, request);
       case "POST /session/runner-key":
         return await SessionDomain.postRunnerKey(access, request);
       case "POST /session/repo-stands":
@@ -1418,4 +1413,4 @@ const exists = (): HttpError =>
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
 meterRows(AccountDomain);
 
-export { AccountDomain, alarmSubrequests, MIGRATIONS };
+export { AccountDomain, MIGRATIONS };

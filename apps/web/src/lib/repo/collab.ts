@@ -247,8 +247,20 @@ export function issueIds(i: Issues.Val): number[] {
   return [i.author.accountId, ...i.assignees];
 }
 
-function waitingOf(w: Pulls.Stored["waitingOn"], who: People): WaitingOn {
-  return { kind: w.kind, logins: w.accounts.map((id) => who(id).login) };
+/** Whose move a pull request is, by login, with the agents among them that can't act. */
+export function waitingOf(
+  w: Pulls.Stored["waitingOn"],
+  who: People,
+): WaitingOn {
+  const on = w.accounts.map(who);
+  const cant = on.flatMap((u) =>
+    u.waits === undefined ? [] : [{ login: u.login, why: u.waits.why }],
+  );
+  return {
+    kind: w.kind,
+    logins: on.map((u) => u.login),
+    ...(cant.length === 0 ? {} : { cant }),
+  };
 }
 
 /** A pull's review state as the pages say it, from repo's reviews and the pull's state. */
@@ -1411,15 +1423,11 @@ export function pendingOf(
   p: Pulls.PendingReviewVal,
   who: People,
   now: number,
-  head: string,
 ): PendingReview {
   const r = p.review;
   // Repo keeps no time on a draft, so the page shows none (ReviewThread); `now` only orders the
   // drafts after the posted comments.
   const at = iso(now);
-  // Nor does it look at a draft's line again after a push, so one written against an earlier head isn't
-  // placed on a line. A draft on a whole file has no line to lose.
-  const earlier = r.commitOid !== "" && r.commitOid !== head;
   return {
     review: {
       id: r.reviewId,
@@ -1431,18 +1439,19 @@ export function pendingOf(
       pull_request_review_id: r.reviewId,
       diff_hunk: c.diffHunk ?? "",
       path: c.path,
-      commit_id: r.commitOid,
-      original_commit_id: r.commitOid,
+      commit_id: c.commitOid,
+      original_commit_id: c.commitOid,
       user: who(r.author.accountId),
       body: c.body,
       created_at: at,
       updated_at: at,
-      start_line: c.startLine ?? null,
-      line: c.line,
+      start_line: c.at?.startLine ?? null,
+      line: c.at?.line ?? null,
       original_line: c.line,
       side: c.side ?? "RIGHT",
       subject_type: c.line === null ? "file" : "line",
-      outdated: earlier && c.line !== null,
+      // Its lines changed since it was written. A draft on a whole file has none to lose.
+      outdated: c.line !== null && c.at === null,
       reactions: NO_REACTIONS,
     })),
   };

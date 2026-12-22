@@ -21,6 +21,7 @@ import * as Issues from "../src/issues/issues.ts";
 import type * as Merge from "../src/merge/merge.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import { RUN_HEADER } from "../src/repo/run.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import migrationWhenSaid from "../migrations/said/0007-when-said.sql";
@@ -2979,7 +2980,10 @@ describe("collab caps", () => {
 
 describe("the collab fixtures, replayed against the Domain", () => {
   const W = ACCOUNTS;
-  const sealOf = async (caller: Caller): Promise<Record<string, string>> => {
+  const sealOf = async (
+    caller: Caller,
+    session: string | null = null,
+  ): Promise<Record<string, string>> => {
     if (caller.kind !== "seal") return {};
     const owner = caller.as === "agent" ? W.person : null;
     const sub: Principal = {
@@ -2990,8 +2994,8 @@ describe("the collab fixtures, replayed against the Domain", () => {
       chain: [],
       token: null,
       grantVersion: owner === null ? null : 0,
-      credential: { kind: "signed-in" },
-      session: null,
+      credential: { kind: session === null ? "signed-in" : "session" },
+      session,
     };
     return {
       Authorization:
@@ -3142,6 +3146,60 @@ describe("the collab fixtures, replayed against the Domain", () => {
       );
     });
   }
+
+  it("a write keeps the run an agent says it's from, unless its credential is a session's own (githost#127)", async () => {
+    const stub = await world();
+    const RUN = "0123456789abcdef0123";
+    const OWN = "fedcba9876543210fedc";
+    const say = async (
+      as: "agent" | "person",
+      session: string | null,
+      run: string,
+    ): Promise<number> => {
+      const res = await stub.fetch("https://repo/issues/1/comments", {
+        method: "POST",
+        headers: {
+          ...(await sealOf({ kind: "seal", as }, session)),
+          "Content-Type": "application/json",
+          [RUN_HEADER]: run,
+        },
+        body: JSON.stringify({ body: "I chose the slower way because…" }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json<Issues.CommentVal>()).commentId;
+    };
+    const named = await say("agent", null, RUN);
+    const both = await say("agent", OWN, RUN);
+    const persons = await say("person", null, RUN);
+    // Not a run's id: the words are taken, with no link.
+    const odd = await say("agent", null, "../../settings");
+    const shown = async (caller: Caller): Promise<unknown[]> =>
+      Promise.all(
+        [named, both, persons, odd].map(async (id) => {
+          const res = await send(
+            stub,
+            caller,
+            "GET",
+            `/issues/comments/${String(id)}`,
+            null,
+          );
+          return (await res.json<Issues.CommentVal>()).session;
+        }),
+      );
+    // Its person, who may open its sessions.
+    expect(await shown({ kind: "seal", as: "person" })).toEqual([
+      RUN,
+      OWN,
+      undefined,
+      undefined,
+    ]);
+    expect(await shown({ kind: "anonymous" })).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
 });
 
 describe("mods' runs over HTTP", () => {
@@ -5147,6 +5205,115 @@ describe("a send with its box's id (githost#787)", () => {
         }) as unknown,
       });
     }
+  });
+
+  it("drafts one comment of two and submits one review of two, whatever has become of the review since", async () => {
+    const f = fakes(new Map([[MEMBER, "write"]]));
+    const { stub, repoId } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const pending = "/pulls/1/reviews/pending";
+    const line = { body: "Here", path: "a.ts", line: 1, side: "RIGHT" };
+    const drafts = async () => {
+      const r = await call(stub, MEMBER, "GET", pending);
+      return r.status === 404
+        ? null
+        : (r.body as { comments: { body: string }[] }).comments.map(
+            (c) => c.body,
+          );
+    };
+    // The first starts the review; sent again, there's still the one, and its author is told of it.
+    const [first, again] = await twice(
+      stub,
+      MEMBER,
+      pending + "/comments",
+      line,
+    );
+    expect([first?.status, again?.status]).toEqual([201, 201]);
+    expect(again?.body).toEqual({
+      ...(first?.body as object),
+      sentBefore: { same: true },
+    });
+    expect(await drafts()).toEqual(["Here"]);
+    if (first === undefined) throw new Error("nothing was drafted");
+    const { commentId } = first.body as { commentId: number };
+    expect((await settle(stub, MEMBER)).body).toMatchObject({
+      sent: { kind: "draft", number: 1, made: commentId },
+    });
+    // The same box posting it on its own instead isn't told that a draft is posted.
+    const alone = await call(stub, MEMBER, "POST", "/pulls/1/comments", {
+      ...line,
+      sentId: ID,
+    });
+    expect([alone.status, alone.body]).toEqual([
+      422,
+      expect.objectContaining({ type: "used" }),
+    ]);
+    // One more joins it, as from a tab that didn't know the review had started.
+    const next = "1f1c0f0e-7f0e-4b52-9d59-0c9a1c0d1787";
+    const second = await call(stub, MEMBER, "POST", pending + "/comments", {
+      ...line,
+      body: "And here",
+      sentId: next,
+    });
+    expect(second.status).toBe(201);
+    expect(await drafts()).toEqual(["Here", "And here"]);
+    // Deleted since, it isn't drafted again.
+    const gone = (second.body as { commentId: number }).commentId;
+    await call(stub, MEMBER, "DELETE", pending + "/comments/" + String(gone));
+    expect(
+      (
+        await call(stub, MEMBER, "POST", pending + "/comments", {
+          ...line,
+          body: "And here",
+          sentId: next,
+        })
+      ).status,
+    ).toBe(410);
+
+    f.told.length = 0;
+    const submit = {
+      event: "COMMENT",
+      body: "Two things",
+      mentions: [OTHER],
+      sentId: "2f1c0f0e-7f0e-4b52-9d59-0c9a1c0d1787",
+    };
+    const sent = await call(stub, MEMBER, "POST", pending + "/events", submit);
+    expect(sent.status).toBe(200);
+    // A review begun since is left as it is: the second answers with the first's.
+    await call(stub, MEMBER, "POST", pending + "/comments", {
+      ...line,
+      body: "Later",
+    });
+    const resent = await call(
+      stub,
+      MEMBER,
+      "POST",
+      pending + "/events",
+      submit,
+    );
+    expect(resent.body).toEqual({
+      ...(sent.body as object),
+      sentBefore: { same: true },
+    });
+    expect(await drafts()).toEqual(["Later"]);
+    // From a page opened since, with no pending review on it, the same box says the same.
+    const plain = await call(stub, MEMBER, "POST", "/pulls/1/reviews", submit);
+    expect(plain.body).toEqual(resent.body);
+    await drained(stub);
+    expect(f.told.filter((t) => t.startsWith(String(OTHER) + " ")).length).toBe(
+      1,
+    );
+    // The drafted comment, submitted by now, is still what its id made.
+    const late = await call(stub, MEMBER, "POST", pending + "/comments", {
+      ...line,
+      sentId: ID,
+    });
+    expect(late.body).toEqual({ commentId, sentBefore: { same: true } });
+    expect(await drafts()).toEqual(["Later"]);
   });
 
   it("answers other words with the first's and says they differ, and an edit since doesn't make them", async () => {

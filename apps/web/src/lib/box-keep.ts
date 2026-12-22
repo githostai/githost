@@ -22,6 +22,23 @@ function justDone(): boolean {
   );
 }
 
+/**
+ * What was begun about one commit is now about another, since the page was opened again: said beside its button
+ * (`data-keep-moved`), with a link to what came between (`data-keep-since`, an address that ends where the older goes).
+ * Where the page says it already, of comments begun earlier, its own link stands.
+ */
+function sayMoved(form: HTMLFormElement | null, on: string): void {
+  for (const line of form?.querySelectorAll<HTMLElement>("[data-keep-moved]") ??
+    []) {
+    if (line.hidden === false) continue;
+    for (const a of line.querySelectorAll<HTMLAnchorElement>(
+      "a[data-keep-since]",
+    ))
+      a.href = `${a.dataset["keepSince"] ?? ""}${encodeURIComponent(on)}`;
+    line.hidden = false;
+  }
+}
+
 export function keepBoxes(store: Storage, login: string): void {
   // A save that didn't happen answers with a page that holds the words itself (pages/-/kept.astro,
   // pages/-/edit-conflict.astro): what was sent is still being sent, until it's let go there.
@@ -46,16 +63,24 @@ export function keepBoxes(store: Storage, login: string): void {
     const id = box.form?.querySelector<HTMLInputElement>(
       `input[type="hidden"][name="${SEND_ID}"]`,
     );
+    const now = box.form?.querySelector<HTMLInputElement>(
+      "input[data-keep-on]",
+    )?.value;
+    let on = now;
     let from = lf(box.defaultValue);
     const save = (sent = false): void => {
+      const choice = answers(box).find((a) => a.checked)?.value ?? "";
       try {
-        if (lf(box.value) === from) Box.drop(store, at);
+        // An answer chosen with nothing typed is kept too, for what it was an answer to.
+        if (lf(box.value) === from && (choice === "" || on === undefined))
+          Box.drop(store, at);
         else
           Box.keep(store, at, {
             login,
             text: box.value,
             from,
-            choice: answers(box).find((a) => a.checked)?.value ?? "",
+            choice,
+            on,
             id: id?.value,
             sent,
           });
@@ -64,6 +89,10 @@ export function keepBoxes(store: Storage, login: string): void {
       }
     };
     const left = Box.kept(store, at, login);
+    if (left?.on !== undefined && now !== undefined && left.on !== now) {
+      on = left.on;
+      sayMoved(box.form, left.on);
+    }
     // Nothing typed here yet: a browser that filled the box itself (Back) has it already.
     if (left !== undefined && lf(box.value) === from) {
       // An edit begun from an older text still says so, and the save is compared with that.

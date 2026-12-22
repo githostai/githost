@@ -49,6 +49,27 @@ function mayOpenHolding(holds: unknown, by: string | null): boolean {
     return false;
   return Number(by) === holds;
 }
+
+/**
+ * Who has been inside a machine since it started: a person's id, or "several". Undefined, never kept: nobody. One
+ * value however many there are, since it only answers whether anybody but one person has.
+ */
+type Inside = number | "several";
+
+/** `inside` once whoever `by` names (BY_HEADER's value) is in too. */
+function entered(inside: unknown, by: string | null): Inside {
+  if (by === null || !/^[1-9]\d*$/.test(by)) return "several";
+  const who = Number(by);
+  return inside === undefined || inside === who ? who : "several";
+}
+
+/**
+ * Whether `person`'s own secrets may come into a machine that's up, holding `holds`'s (as mayOpenHolding has it):
+ * it holds nobody else's, and nobody else has been `inside`, where what they left running could read them.
+ */
+const mayBring = (holds: unknown, inside: unknown, person: number): boolean =>
+  (holds === undefined || holds === person) &&
+  (inside === undefined || inside === person);
 /** A visit with nothing done for this long is over (the design's "10 minutes with nothing done"). */
 const VISIT_IDLE_MS = 10 * 60_000;
 
@@ -527,6 +548,9 @@ export {
   BY_HEADER,
   isFor,
   mayOpenHolding,
+  type Inside,
+  entered,
+  mayBring,
   DOOR_HEADER,
   DOOR_PORT,
   VISIT_IDLE_MS,

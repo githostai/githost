@@ -85,6 +85,7 @@ const answered = (
   Response.json({
     secrets,
     keys: saved,
+    left: [],
     repoId: 12,
     more: false,
     remoteControl,
@@ -336,9 +337,21 @@ void describe("CodespaceSecrets.forAgent", () => {
     }
   });
 
-  void it("refuses the person's own list, which an answer without `left` is", async () => {
+  void it("refuses an answer that doesn't say what the agent isn't given, at a session and at a start", async () => {
     const mine = await entry("MINE", "a101", "persons-own", "user");
-    const { githost } = githostWith(() => answered([mine]));
+    const { githost } = githostWith(() =>
+      Response.json({
+        secrets: [mine],
+        keys: [],
+        repoId: 12,
+        more: false,
+        remoteControl: false,
+      }),
+    );
+    await assert.rejects(
+      CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE),
+      /couldn't be read/,
+    );
     await assert.rejects(
       CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS, ELSEWHERE, none),
       { status: 503, type: "secrets-unread" },
@@ -626,31 +639,22 @@ void describe("what an agent is told it isn't given", () => {
       }),
     );
     const got = await CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE);
-    const env = CodespaceSecrets.leftEnv(got);
-    assert.deepEqual(JSON.parse(env.GITHOST_SECRETS_LEFT ?? ""), [
+    assert.deepEqual(CodespaceSecrets.atLaunch(got, {}).left, [
       goal,
       { name: "OLD", why: "unreadable" },
     ]);
     assert.deepEqual(got.env, {});
   });
 
-  void it("adds nothing when there's none, and an api that says nothing of it is no failure", async () => {
+  void it("adds nothing when there's none", async () => {
     const { githost } = githostWith(() => answered([]));
     const got = await CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE);
-    assert.deepEqual(CodespaceSecrets.leftEnv(got), {});
-  });
-
-  void it("stays small, however many there are", () => {
-    const env = CodespaceSecrets.leftEnv({
-      ...CodespaceSecrets.NONE,
-      left: Array.from({ length: 2000 }, () => goal),
-    });
-    assert.ok((env.GITHOST_SECRETS_LEFT ?? "").length <= 16_000);
+    assert.deepEqual(CodespaceSecrets.atLaunch(got, {}).left, []);
   });
 });
 
 void describe("a start with codespace secrets", () => {
-  void it("names them in GITHOST_SECRET_ENV, never in GITHOST_PASS_ENV, and a saved key's stand-in keeps its name", async () => {
+  void it("names them and its keys' stand-ins in GITHOST_SECRET_ENV, never in GITHOST_PASS_ENV, and gives the same at a launch", async () => {
     const secrets = [
       await entry("API_TOKEN", "r12", "made-up-repo-value"),
       await entry("NPM_TOKEN", "r12", "made-up-real-npm"),
@@ -661,20 +665,28 @@ void describe("a start with codespace secrets", () => {
       OPENS,
       ELSEWHERE,
     );
-    const standIns = { NPM_TOKEN: "npm_stand-in" };
+    const made = { NPM_TOKEN: "npm_stand-in", SSL_CERT_FILE: "/ca" };
     const start = agentStart(
       undefined,
       ORIGIN,
       "key",
-      standIns,
+      { SSL_CERT_FILE: "/ca" },
       undefined,
-      CodespaceSecrets.besides(got, standIns),
+      CodespaceSecrets.ofAgent(got, made),
     );
     const env = start.env ?? {};
     assert.equal(env["API_TOKEN"], "made-up-repo-value");
     assert.equal(env["NPM_TOKEN"], "npm_stand-in");
-    assert.equal(env["GITHOST_SECRET_ENV"], "API_TOKEN");
-    assert.equal(env["GITHOST_PASS_ENV"], "NPM_TOKEN");
+    assert.equal(env["GITHOST_SECRET_ENV"], "API_TOKEN NPM_TOKEN");
+    assert.equal(env["GITHOST_PASS_ENV"], "SSL_CERT_FILE");
+    assert.deepEqual(CodespaceSecrets.atLaunch(got, made), {
+      secrets: {
+        API_TOKEN: "made-up-repo-value",
+        NPM_TOKEN: "npm_stand-in",
+      },
+      left: [],
+      standIns: [],
+    });
   });
 
   void it("are named as its person's in a codespace, stand-ins too, and never where an agent's are", () => {
@@ -683,6 +695,7 @@ void describe("a start with codespace secrets", () => {
         env: { MINE: "v", GITHOST_SECRET_ENV: "MINE" },
         secretNames: ["MINE"],
         userOf: 101,
+        persons: ["MINE"],
         held: [],
         left: [],
         repoId: null,
@@ -701,6 +714,27 @@ void describe("a start with codespace secrets", () => {
       }),
       {},
     );
+  });
+
+  void it("leaves its person's own out of a machine that can't take them in, and names them", async () => {
+    const secrets = [
+      await entry("API_TOKEN", "r12", "made-up-repo-value"),
+      await entry("MINE", "a101", "made-up-own-value", "user"),
+    ];
+    const got = await CodespaceSecrets.forStart(
+      githostWith(() => answered(secrets)).githost,
+      OF,
+      OPENS,
+      ELSEWHERE,
+    );
+    assert.equal(got.userOf, 101);
+    const without = CodespaceSecrets.withoutPersons(got);
+    assert.equal(without.userOf, null);
+    assert.deepEqual(CodespaceSecrets.atLaunch(without, {}), {
+      secrets: { API_TOKEN: "made-up-repo-value" },
+      left: [{ name: "MINE", why: "opened" }],
+      standIns: [],
+    });
   });
 
   void it("adds nothing when there are none", () => {

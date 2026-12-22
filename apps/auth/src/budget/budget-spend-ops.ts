@@ -34,12 +34,6 @@ import * as Budget from "./budget.ts";
 import * as Ledger from "./ledger.ts";
 import * as LedgerSql from "./ledger-sql.ts";
 
-/**
- * The most accounts one question is passed on to: each is one that has changed whose budget it spends
- * from since the last time it was asked, so it's nearly always one, and two just after a change.
- */
-const MAX_PASSES = 6;
-
 const unreachable = (): HttpError =>
   new HttpError({
     status: 503,
@@ -63,7 +57,7 @@ async function follow<A extends object>(
   ) => Promise<A | Budget.Ask>,
   {
     self = context.entity.accountId,
-    most = MAX_PASSES,
+    most = Budget.MAX_PASSES,
   }: {
     readonly self?: number | undefined;
     readonly most?: number | undefined;
@@ -88,7 +82,7 @@ async function askBudget<A extends object>(
   context: Account.Context,
   rid: string,
   ask: Parameters<typeof follow<A>>[3],
-  most = MAX_PASSES,
+  most = Budget.MAX_PASSES,
 ): Promise<{ readonly at: number; readonly answer: A } | undefined> {
   const from = LedgerSql.from(context);
   const self = context.entity.accountId;
@@ -340,11 +334,6 @@ function spendBelow(
   const { agentId, chain } = body;
   const on =
     passesOn(context) ?? (body.letGo ? undefined : nearer(context, body));
-  if ("entries" in body) {
-    if (on !== undefined) return { ...on, had: [] };
-    spendCalls(context, body.entries, chain, now);
-    return standingHere(context, agentId);
-  }
   const had = body.runs.map((run) => hadOf(context, agentId, run));
   if (on !== undefined)
     return {
@@ -448,30 +437,6 @@ function spentMore(
     );
   if (wasSpent === (books.exhaustedAt !== null)) BudgetToldOps.spent(context);
   else BudgetToldOps.moved(context);
-}
-
-/**
- * Calls an entry each, once by its id: what an Account on the last release still sends while a deploy goes
- * round. It goes with the release after.
- */
-function spendCalls(
-  context: Account.Context,
-  entries: readonly Ledger.Entry[],
-  chain: readonly number[],
-  now: number,
-): void {
-  context.storage.transactionSync(() => {
-    const wasSpent = LedgerSql.booksOf(context).exhaustedAt !== null;
-    const written = entries.filter((e) =>
-      LedgerSql.append(context, { ...e, at: countsAt(e.at, now) }),
-    );
-    LedgerSql.addOwn(
-      context.sql,
-      context.entity.accountId,
-      -sumOf(written.filter((e) => e.agentId === context.entity.accountId)),
-    );
-    spentMore(context, wasSpent, written, chain, now);
-  });
 }
 
 /** Whether these `spends`, in `books` already, are the first its agent spent on `e`'s goal or rule. */
@@ -605,18 +570,16 @@ const isMarked = (marks: LedgerSql.Marks, { stream, seq }: Budget.Mark) =>
 function spendLater(
   context: Account.Context,
   message: Omit<Budget.SpendMessage, "type">,
-  mark: Budget.Mark | undefined,
+  mark: Budget.Mark,
 ): void {
   const self = context.entity.accountId;
   context.storage.transactionSync(() => {
-    if (mark !== undefined) {
-      const { marks } = LedgerSql.selectCounting(context.sql, self);
-      if (isMarked(marks, mark)) return;
-      LedgerSql.setMarks(context.sql, self, {
-        ...marks,
-        [mark.stream]: mark.seq,
-      });
-    }
+    const { marks } = LedgerSql.selectCounting(context.sql, self);
+    if (isMarked(marks, mark)) return;
+    LedgerSql.setMarks(context.sql, self, {
+      ...marks,
+      [mark.stream]: mark.seq,
+    });
     queueSpend(context, message);
   });
 }
@@ -786,7 +749,7 @@ async function sendRuns(
 }
 
 /**
- * Send every budget above what it hasn't taken (at most MAX_PASSES calls): with budget/told, so a total
+ * Send every budget above what it hasn't taken (at most Budget.MAX_PASSES calls): with budget/told, so a total
  * that didn't get there is never more than that behind. Throws when one is left.
  */
 async function settleAll(context: Account.Context, rid: string): Promise<void> {
@@ -796,7 +759,7 @@ async function settleAll(context: Account.Context, rid: string): Promise<void> {
     LedgerSql.selectCounting(sql, self).runs.find((r) => !isTaken(context, r));
   if (due() === undefined) return;
   const access = await BudgetOps.budgetAccess(context, self, rid);
-  for (let calls = 0; calls < MAX_PASSES; calls++) {
+  for (let calls = 0; calls < Budget.MAX_PASSES; calls++) {
     const run = due();
     if (run === undefined) break;
     await sendRuns(context, access, run.budgetId, run.letGo);
@@ -874,10 +837,10 @@ async function spend(
   try {
     const access = await BudgetOps.budgetAccess(context, self, rid);
     let at = to;
-    for (let passes = 0; passes < MAX_PASSES; passes++) {
+    for (let passes = 0; passes < Budget.MAX_PASSES; passes++) {
       const sent = await sendRuns(context, access, at, letGo);
       if (sent === undefined)
-        return await standing(context, rid, MAX_PASSES - passes);
+        return await standing(context, rid, Budget.MAX_PASSES - passes);
       if (typeof sent !== "number") return sent;
       if (sent === self) return standingHere(context, self);
       at = sent;
@@ -1334,7 +1297,6 @@ export {
   endRuns,
   settleAll,
   MAX_USED_BUDGETS,
-  MAX_PASSES,
   again,
   ask,
   askBelow,
@@ -1354,6 +1316,7 @@ export {
   spendBelow,
   standing,
   standingHere,
+  unreachable,
   closesBefore,
   tellRaised,
   usedOf,

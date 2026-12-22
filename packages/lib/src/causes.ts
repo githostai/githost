@@ -48,6 +48,11 @@ interface CauseRow {
    * (githost#744); ended, someone starts it again.
    */
   readonly onceGiven?: true;
+  /**
+   * It may pass, and trying again is all it takes. While githost is going to (Session.wakeAgainAt), the agent
+   * is waiting: nobody is asked to do anything until githost has given up.
+   */
+  readonly passes?: true;
 }
 
 const asked: CauseRow = {
@@ -98,7 +103,7 @@ const CAUSE_TABLE = {
   /** Its provider's usage or rate limit: asleep until it resets (`until`). */
   limit: { ...waits, move: "nobody" },
   /** Its machine stopped answering, or lost its session (a replaced machine). */
-  "machine-lost": failed,
+  "machine-lost": { ...failed, passes: true },
   /** The computer it was on was taken off githost: its folder and conversation stay there. */
   "computer-removed": failed,
   /**
@@ -109,9 +114,9 @@ const CAUSE_TABLE = {
   /** It couldn't fetch a repository it works from. */
   "fetch-failed": failed,
   /** Its role's guide couldn't be read. */
-  "role-unread": failed,
+  "role-unread": { ...failed, passes: true },
   /** No machine was free to run it. */
-  "no-machine": failed,
+  "no-machine": { ...failed, passes: true },
   /** Its owner's machine minutes for the month are used up: the month turned, or a plan with more, it goes on. */
   "machine-minutes": { ...waits, move: "person" },
   /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
@@ -135,9 +140,9 @@ const CAUSE_TABLE = {
   /** Its machine's disk is full. */
   "disk-full": { ...failed, move: "person" },
   /** The secrets chosen for it couldn't be read as its machine started, so it didn't start without them. */
-  "secrets-unread": failed,
+  "secrets-unread": { ...failed, passes: true },
   /** Its saved memory couldn't be restored or saved. */
-  "memory-failed": failed,
+  "memory-failed": { ...failed, passes: true },
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
@@ -160,6 +165,11 @@ const CAUSE_TABLE = {
    * woke it to say so (COMMAND_STOPPED). It was waiting for that command to end, so nothing else would wake it.
    */
   "command-stopped": { ...waits, messageWakes: true },
+  /**
+   * Somebody took it over while it slept, and may not start agents on the machine it sleeps on: its session is
+   * stopped, then it's started where they may (githost#835).
+   */
+  "not-theirs": { ...waits, move: "person" },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -221,6 +231,9 @@ const HELD_ON_PERSON = {
     `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
   "codespace-setup": (on: string) =>
     `is in ${on}, which is still being set up: it reads this once that's done`,
+  // Why it's shut is its person's to know, and this is said to whoever writes.
+  "codespace-shut": (on: string) =>
+    `is in ${on}, which is shut: it reads this if it opens again`,
   "codespace-full": (on: string) =>
     `is waiting for room in ${on}: it reads this when an agent there finishes or goes to sleep`,
   "computer-full": (on: string) =>

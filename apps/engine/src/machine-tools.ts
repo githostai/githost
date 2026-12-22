@@ -3,14 +3,14 @@
 // run the githostd of the day it was made, for ever. So the engine starts it with a command of its own (START),
 // given at each start and kept nowhere on the disk, which puts the current ones in place before it runs them.
 //
-// Where they come from: the machine image this deploy starts. The first machine to run after a deploy has a
-// container started from that image, with no internet and nothing of anyone's in it, and what TOOLS names
-// is read out of it once and kept in the folders bucket under the image's digest. No other container can write
-// there, as each reaches its own runner's folder alone (agent-egress.ts prefixOf), and no runner's id can be
-// MAKER: auth makes each from 16 hex digits (runner-ops.ts). So what's put in place is what the image holds,
-// and no deploy has a step for this. The swap itself runs on the disk's own shell, curl, tar and sudo, so
-// someone who has been root on the disk could change what really runs; the disk is its person's, and an
-// agent kept from root (the walls) can't.
+// Where they come from: the machine image this deploy starts. A cron (index.ts `scheduled`) sees, every other
+// minute, whether this image's have been read out. Where they haven't, a container is started from the image, with
+// no internet and nothing of anyone's in it, and what TOOLS names is read out of it once and kept in the folders
+// bucket under the image's digest. No other container can write there, as each reaches its own runner's folder
+// alone (agent-egress.ts prefixOf), and no runner's id can be MAKER: auth makes each from 16 hex digits
+// (runner-ops.ts). So what's put in place is what the image holds, and no deploy has a step for this. The swap
+// itself runs on the disk's own shell, curl, tar and sudo: whoever has root there can change what runs, and the
+// disk is its person's.
 //
 // The set goes in together, since each part talks to the others, and only once its hash is right and its
 // githost-runner runs there. When any of it can't be done, the codespace runs what it has. Claude Code and
@@ -94,6 +94,13 @@ interface MakerContainer {
 /** How long the image has to come up: a cold pull takes tens of seconds. */
 const MAKE_MS = 3 * 60_000;
 
+/**
+ * How long between asks of an image that isn't up, and how many: a fixed number, since each may count toward the
+ * Worker's limit. Half a second apart, as they were, a slow pull took 360, over twice what the engine may make.
+ */
+const MAKE_ASK_MS = 2_000;
+const MAKE_ASKS = MAKE_MS / MAKE_ASK_MS;
+
 /** Read the set out of `image` and keep it. */
 async function makeTools(
   container: MakerContainer,
@@ -123,8 +130,7 @@ async function read(
   container: MakerContainer,
   wait: (ms: number) => Promise<void>,
 ): Promise<ArrayBuffer> {
-  const until = Date.now() + MAKE_MS;
-  for (;;) {
+  for (let ask = 1; ; ask++) {
     let ran: { readonly stdout: ArrayBuffer; readonly exitCode: number };
     try {
       const tar = await container.exec(["tar", "-czC", "/", ...TOOLS], {
@@ -134,8 +140,8 @@ async function read(
       ran = await tar.output();
     } catch (error) {
       // Not up yet.
-      if (Date.now() > until) throw error;
-      await wait(500);
+      if (ask >= MAKE_ASKS) throw error;
+      await wait(MAKE_ASK_MS);
       continue;
     }
     if (ran.exitCode !== 0)
@@ -208,6 +214,7 @@ export {
   TOOLS_PATH,
   digestOf,
   keyOf,
+  MAKE_ASKS,
   makeTools,
   startCommand,
   toolsOf,

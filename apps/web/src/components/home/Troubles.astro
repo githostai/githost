@@ -9,9 +9,9 @@
  * A repository's default branch failing comes first, with the check that failed and whatever open
  * issue or pull request names it (lib/home/failing.ts), since that's what a person opens next.
  *
- * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} more={0} said={saidBy} />
+ * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
-import type { Trouble } from "../../lib/home/answer";
+import { moreWords, type Trouble } from "../../lib/home/answer";
 import { FAILING_SHOWN, failingTitle, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, pullPath, repoActionsPath, runPath, sessionsPath } from "../../lib/format";
 import Icon from "../Icon.astro";
@@ -21,12 +21,10 @@ interface Props {
   troubles: readonly Trouble[];
   /** The repositories the work is in whose default branch is failing, the longest first. */
   failing?: readonly Failing[];
-  /** How many causes there are past these. */
-  more: number;
   /** What each agent last said, by login: its words alone (lib/status-html.ts statusWords). */
   said: ReadonlyMap<string, string>;
 }
-const { troubles, more, said } = Astro.props;
+const { troubles, said } = Astro.props;
 const failing = Astro.props.failing ?? [];
 /** Where the failed check is: its run here, else its own page where that's a web address, else the repository's runs. */
 const checkHref = (f: Failing) =>
@@ -36,13 +34,16 @@ const checkHref = (f: Failing) =>
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
-const DAY = 86_400_000;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
 /** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
 const actOf = (t: Trouble) =>
   t.act === null ? null
   : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, verb: "Fund", href: sessionsPath(t.act.agent, { fund: "1" }) }
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
+  // Running, with nothing taking its messages: a fresh session takes over. Not "Restart", which goes on from the last conversation.
+  : t.act.kind === "renew" ? { text: `Renew ${nameOf(t.act.agent)}`, verb: "Renew", href: `${sessionsPath(t.act.agent, { confirm: "renew" })}#renew` }
+  // Its page, at the box to write in.
+  : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
@@ -52,9 +53,9 @@ const actOf = (t: Trouble) =>
  * on its own and a screen reader moving by entry hears what it is. Its act is the page's one loud button. Where several are wrong none is loud, since
  * making one loud would rank them and the opening line doesn't.
  */
-const alone = troubles.length + failing.length === 1 && more === 0;
-/** Nothing to put right: it goes on by itself, though its page may say how to have it sooner. */
-const quiet = (t: Trouble) => t.act === null || t.incident.next.by_itself;
+const alone = troubles.length + failing.length === 1;
+/** Nothing to put right, as far as anybody knows: it goes on by itself, or just isn't getting messages. */
+const quiet = (t: Trouble) => t.act === null || (t.kind !== "wrong" && t.kind !== "idle");
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">
@@ -88,7 +89,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
             <span class:list={["tr-tile", quiet(t) && "quiet"]}><Icon name={quiet(t) ? "clock" : "alert"} /></span>
             <div class="tr-main">
               <h3>{t.title}</h3>
-              <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}{t.until !== null && <>{" "}That's <Time at={t.until} format={t.until - Date.now() < DAY ? "clock" : "moment"} />.</>}</p>
+              <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}</p>
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
               )}
@@ -98,9 +99,8 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
         ); })}
       </ul>
     );
-    return g === 0 ? entries : <details class="tr-more"><summary>{list.length} more</summary>{entries}</details>;
+    return g === 0 ? entries : <details class="tr-more"><summary>{moreWords(list)}</summary>{entries}</details>;
   })}
-  {more > 0 && <p class="hint ink-links">And {more} more, on <a href="/agents">Agents</a>.</p>}
 </section>
 <style>
   .tr { display: flex; flex-direction: column; gap: var(--space-parts); }

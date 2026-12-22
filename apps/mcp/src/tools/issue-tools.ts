@@ -71,9 +71,11 @@ import {
   resolve,
   strings,
   viaField,
+  type Resolved,
 } from "./collab-kit.ts";
 import {
   READ,
+  RUN,
   badArguments,
   int,
   object,
@@ -1109,6 +1111,7 @@ const openIssue: Tool = {
           "With project: field name → value there (an option's or iteration's name, option names for a multi-select, a date YYYY-MM-DD, text or a number).",
       },
       sent_id: SENT_ID,
+      session: RUN,
     },
     ["repo", "title"],
   ),
@@ -1229,8 +1232,11 @@ const openIssue: Tool = {
           PROJECTS_PURPOSE,
         );
         projectItem = got.added[0]?.itemId;
+        // Its auto-add workflow can have been first, and so can an earlier try of this same send.
         if (projectItem === undefined)
-          projectRefused = "the Project couldn't read the issue";
+          projectRefused = got.already.includes(opened.number)
+            ? "it was there already, so project_values weren't set now: project_view shows it, and project_set_item sets them"
+            : "the Project couldn't read the issue";
       } catch (error) {
         projectRefused = refusalOf(error);
       }
@@ -1590,7 +1596,7 @@ async function answerLine(
   a: ToolArgs,
   full: string,
   ctx: ToolContext,
-  repoId: number,
+  names: Resolved,
   number: number,
   answer: {
     readonly inReplyTo: number;
@@ -1600,6 +1606,7 @@ async function answerLine(
   } & ReturnType<typeof mentionsAmong>,
 ): Promise<ToolResult> {
   const { resolve: settle, body, pictured, ...said } = answer;
+  const repoId = names.repo.id;
   const settled = () =>
     ctx.call("repo", (token) =>
       PullsClient.resolveThread(
@@ -1653,6 +1660,7 @@ async function answerLine(
       path: made.path,
       line: made.line,
       created_at: iso(made.createdAt),
+      url: `${pageOf(ctx, names, number, true)}#discussion_r${String(made.commentId)}`,
       ...again.fields,
       ...(settle ? { resolved: refused === undefined } : {}),
       ...(refused === undefined ? {} : { not_resolved: refused }),
@@ -1687,6 +1695,7 @@ const comment: Tool = {
           "With in_reply_to: settle the thread too. Without text, only settle it.",
       },
       sent_id: SENT_ID,
+      session: RUN,
       images: IMAGES_SCHEMA,
       asks: {
         type: "boolean",
@@ -1741,7 +1750,7 @@ const comment: Tool = {
         ? said
         : await withImages(ctx, repoId, full, said ?? "", images);
     if (inReplyTo !== undefined)
-      return await answerLine(a, full, ctx, repoId, number, {
+      return await answerLine(a, full, ctx, names, number, {
         inReplyTo,
         resolve: a["resolve"] === true,
         body,
@@ -1774,6 +1783,8 @@ const comment: Tool = {
         id: made.commentId,
         number,
         created_at: iso(made.createdAt),
+        // Under /issues for a pull request too, as REST's html_url: the page sends its reader on.
+        url: `${pageOf(ctx, names, number, false)}#issuecomment-${String(made.commentId)}`,
         ...again.fields,
         ...gone.fields,
         ...waiting.fields,

@@ -832,6 +832,9 @@ const checks: Record<string, () => Promise<Wrong>> = {
     if (!(await until(async () => (await live()) !== undefined, 20_000)))
       wrong.push("the window works on, and githost shows no session");
     const own = await live();
+    // Its person reads nothing false: it came straight back, so nothing says it was gone.
+    if (w.record().includes("isn't live in this window"))
+      wrong.push("its person was told it had left as it came back");
     if (own !== undefined) {
       await api(pia.token, `${at}/${own}/cancel`, {});
       await w.say("Reply with the one word PLOVER.");
@@ -842,7 +845,52 @@ const checks: Record<string, () => Promise<Wrong>> = {
       const told = w.record() + (model?.asked.join("\n") ?? "");
       if (!told.includes(`${pia.login} ended `))
         wrong.push("the session was never told who ended it");
+      if (!w.record().includes("Type here to begin it again"))
+        wrong.push("its person was never told who ended it");
     }
+    await w.end();
+    return wrong;
+  },
+
+  // What a person says to an agent as one long paragraph, as much as githost takes, reaches the model to its
+  // end: why its goal isn't done, and a new goal's brief (githost/githost#831).
+  async whole() {
+    const wrong: Wrong = [];
+    if (model === undefined)
+      return ["only a made-up model shows what a model was given: --made-up"];
+    const agent = await system.agentOf(pia, "whole");
+    const at = `${system.base}/api/v3/users/${encodeURIComponent(agent.login)}/goal`;
+    const say = async (method: string, path: string, body: object) => {
+      const r = await fetch(at + path, {
+        method,
+        headers: { authorization: `Bearer ${pia.token}` },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok)
+        throw new Error(`${path}: ${String(r.status)} ${await r.text()}`);
+    };
+    const paragraph = (first: string, last: string): string =>
+      `${first} ${"and the tide table is off by a day ".repeat(300)}`.slice(
+        0,
+        10_000 - last.length,
+      ) + last;
+    const w = open("whole", system.base, agent);
+    await w.say("Reply with the one word HERON.");
+    const heard = async (what: string, words: string): Promise<void> => {
+      const given = JSON.stringify(words).slice(1, -1);
+      if (
+        !(await until(() => model.asked.some((b) => b.includes(given)), 60_000))
+      )
+        wrong.push(
+          `${what} of ${String(words.length)} characters never reached the model whole${model.asked.some((b) => b.includes(given.slice(0, 1_000))) ? ": its start did" : ""}`,
+        );
+    };
+    const brief = paragraph("Start with the harbor,", " then the dunlin.");
+    await say("PUT", "", { sentence: "The tide table is right", body: brief });
+    await heard("a goal's brief", brief);
+    const why = paragraph("The harbor is right,", " not the plover.");
+    await say("POST", "/calls", { verdict: "not_yet", reason: why });
+    await heard("why it isn't done", why);
     await w.end();
     return wrong;
   },

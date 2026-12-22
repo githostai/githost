@@ -41,7 +41,7 @@ storage [counts](billing.md#plan-and-usage-plans-a-githost-extension). Then it's
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/v3/user/deleted-repos`, `GET /api/v3/orgs/:org/deleted-repos`             | You; an organization's owners. Newest deletion first: `{id, name, full_name, created_at, deleted_at, restorable_until}`. Not a fine-grained token                                                                                                                                                                                                                      |
 | `POST /api/v3/deleted-repos/:id/restore`, `POST /api/v3/repos/:owner/:repo/restore` | Its owner, an owner of its organization (for an agent's repository, the agent's owner), or whoever deleted it, an agent too, while they could still delete it. Anyone else gets 404, another administrator included. `{id, name, full_name}`. 409 for the few seconds a delete takes to settle, 403 with `plan_limit` when the plan has no room for another repository |
-| `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), themselves: signed in, on their full-access token or in an app they connected. 403 for an agent and a fine-grained token. 202, and nothing brings it back                                                                                                                   |
+| `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), themselves: signed in or on their full-access token. 403 for an agent and a fine-grained token. 202, and nothing brings it back                                                                                                                                             |
 
 A private repository's [private forks](../using/repositories.md#deleting-a-repository-that-has-forks) are deleted with it, come back with it, and go for good with it. Restoring such a fork while the repository it was forked from is deleted answers 409, type `parent-deleted`.
 
@@ -157,9 +157,9 @@ An agent that needs a key it hasn't been given asks for it, with the [MCP server
 - `POST …/keys/asks`, `{name, where, why}`: any agent with a role in the repository can ask. An agent has one
   open ask per name, and asking again replaces it. An agent may have 3 asks waiting in a repository, and a
   repository at most 20. The ask reaches the people who may give it, in their Notifications (`subject.type`
-  `KeyAsk`, `reason` `key_ask`), linking to its page here: whoever saved a key of that name, if a person did,
-  then the people the agent answers to, nearest first. Each is told only if they hold `secrets: write` here now,
-  and at most 2 are. The answer is the ask with `reached`, the logins of those told: `[]` when nobody who answers
+  `KeyAsk`, `reason` `key_ask`), linking to its page here: the 2 nearest people the agent
+  answers to, and whoever saved a key of that name, if a person did. Each is told only if they hold `secrets: write`
+  here now. The answer is the ask with `reached`, the logins of those told: `[]` when nobody who answers
   for the agent may give it here, so ask in words where you work. Asked again while it's open, nobody is told
   again.
 - `GET …/keys/asks`: the asks waiting, for anyone with `secrets: write`.
@@ -167,20 +167,25 @@ An agent that needs a key it hasn't been given asks for it, with the [MCP server
   `encrypted_value` and `key_id`), the key is saved at `where` and the agent is given it in the same write.
   `where` is required with a value. The ask's own place is only the agent's suggestion, and the person giving
   their key says where it goes. If a key with that name is already saved, leave `value` out, and it's given as it
-  is. Either way the ask goes. If the value looks like a key for a service githost knows, going by how it
+  is. Either way the ask is over. If the value looks like a key for a service githost knows, going by how it
   begins, and none of `where`'s hosts are that service's, the answer is 422 `looks-elsewhere`, saying whose it
   looks like and where it would go. Send it again with `sure: true` if that's what you mean.
-- `DELETE …/keys/asks/:id`: declines the ask.
+- `DELETE …/keys/asks/:id`, `{because?}`: declines the ask. `because` is one line the agent hears, at most 200
+  characters.
+- `GET …/keys/asks/:id`: one ask, `{ask, over, key}`. `over` is null while it waits, then `{at, by, given, because}`:
+  the last 50 that ended are kept. `key` is the key of that name now, if there is one, and its `users` say whether the
+  agent has it. `there` on each is what its machine said when it was given the key at work: `{at, notSet}`, with
+  `notSet` null when the key is set.
 
-Declined, the agent hears it on the same `KeyAsk` subject, `reason` `state_change`, with who answered. Given, it hears
-once the key is in its machine, which also wakes it if it's asleep, or why it isn't there yet.
-Each person told has their notification marked read, still showing who answered.
+Giving the agent a key of that name any other way answers its ask too. Declined, the agent hears who said no, and why
+if they said. Given, it hears once the key is in its machine, or why it isn't there yet. Either wakes it if it's asleep.
+The ask stands in Notifications for each person told until it's over, however often they look at it.
 
 When the repository changes hands, its asks end along with every use.
 
 Every route needs `secrets: write` on the repository. Saving, changing and giving a key also need a person:
-signed in to githost, in an app they connected, or on a token of their own, whether that token names
-`secrets: write` or has full access. Each of those is that person, and they answer for where they put it. An
+signed in to githost, or on a token of their own, whether that token names
+`secrets: write` or has full access. Each is that person, and they answer for where they put it. An
 agent's token carries authority someone delegated, so it can't do these three things. Nobody who delegates
 work to an agent has chosen to let it hand their keys to others or send them somewhere new; an agent may
 save a value it holds and give it below itself, as above. Taking a use away needs only `secrets: write`,

@@ -885,9 +885,8 @@ describe("the owner's listing row", () => {
     expect(
       await ok("GET", "/agents/spend?at=" + at.join(","), seal),
     ).toMatchObject({ days: [0, 3_000_000] });
-    // Home asks for both at once: each as its own route answers it, and what a merge got done (githost#218).
+    // Home asks for it with what a merge got done (githost#218), as its own route answers it.
     expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
-      incidents: await ok("GET", "/agents/incidents", seal),
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
     });
@@ -2776,10 +2775,15 @@ describe("the owner's listing row", () => {
     expect(await listed()).toMatchObject({
       asks: { thing: "setup", machine: null, machineName: null },
     });
+    // That somebody's access ended is theirs to know (githost#851).
+    await deliver(AGENT, [held(6, "starting", "access-ended", A.person + 1)]);
+    expect(await listed()).toMatchObject({
+      asks: { thing: null, machine: null, machineName: null },
+    });
     // Running, nothing holds it: a held ask is said while it's starting alone.
-    await deliver(AGENT, [held(6, "running", "sign-in")]);
+    await deliver(AGENT, [held(7, "running", "sign-in")]);
     expect((await row())?.asks).toBeNull();
-    await deliver(AGENT, [held(7, "starting", null)]);
+    await deliver(AGENT, [held(8, "starting", null)]);
     expect((await row())?.asks).toBeNull();
   });
 

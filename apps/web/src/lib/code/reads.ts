@@ -169,11 +169,14 @@ async function stream<A extends keyof CodeStreams>(
   repo: string,
   action: A,
   params: CodeStreams[A],
+  /** The pull request the read is for: its commits may be in a fork, whose packs the grant borrows. */
+  pull?: number,
 ): Promise<CodeStreamed> {
   const r = await d.client.stream<A>(d.access, {
     repo: repoName(repo),
     action,
     params,
+    ...(pull === undefined ? {} : { pull }),
   });
   if (isRefused(r)) refusal(r);
   if (!r.ok) failed(r);
@@ -397,9 +400,20 @@ export function codeReads(d: CodeReadDeps) {
      */
     raw: async (
       r: string,
-      q: { ref?: string | undefined; path: string },
+      q: {
+        ref?: string | undefined;
+        path: string;
+        /** The pull request `ref` is a commit of, when it may be in a fork. */
+        pull?: number | undefined;
+      },
     ): Promise<Response> => {
-      const s = await stream(d, r, "blob", given({ ref: q.ref, path: q.path }));
+      const s = await stream(
+        d,
+        r,
+        "blob",
+        given({ ref: q.ref, path: q.path }),
+        q.pull,
+      );
       if (s.body === null)
         throw new ApiError(502, "code blob answered no body");
       return rawResponse(s.body, q.path, s.oid, d.session);
@@ -437,6 +451,8 @@ export function codeReads(d: CodeReadDeps) {
         w?: boolean;
         /** Commits only: no file is diffed. */
         files?: false;
+        /** The branch a pull request goes into, `base` and `head` being two heads it has had. */
+        onto?: string | undefined;
         /** `head` is a branch of this repository (`owner/name`), in the same fork network. */
         headRepo?: string | null;
       },
@@ -448,6 +464,7 @@ export function codeReads(d: CodeReadDeps) {
         given({
           base: q.base,
           head: q.head,
+          onto: q.onto,
           page: q.page,
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
@@ -534,6 +551,8 @@ export function codeReads(d: CodeReadDeps) {
       );
       return {
         files: out.files,
+        /** What the files are compared with; null when the two have no history in common. */
+        mergeBase: out.mergeBase,
         total: out.totalFiles,
         page: q.page,
         last: Math.max(1, Math.ceil(out.totalFiles / PULL_FILES_PAGE)),

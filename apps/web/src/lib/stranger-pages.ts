@@ -5,8 +5,8 @@
 // - `Pages`, cache-enabled (config/workers.ts `cached`): Astro again, for a clean signed-out GET
 //   of a public repository's page, forwarded with no headers at all, so the render depends on the
 //   URL alone, which is the whole cache key.
-// Only after repo's visibility beacon says "public" is a page forwarded, so a repository made
-// private stops reaching kept pages as soon as its beacon is purged: the pages themselves carry no
+// A page from there is shown only once repo's visibility beacon says "public", so a repository made
+// private stops showing kept pages as soon as its beacon is purged: the pages themselves carry no
 // tag and are never purged; their max-age only bounds how fresh a public page is.
 
 /**
@@ -32,8 +32,8 @@ export const RENDER_HEADER = "x-githost-cached-render";
 
 /** What a forward needs: repo's beacon, the cached entrypoint, and the page's Budget. */
 export interface StrangerPorts {
-  /** Whether repo's visibility beacon says `owner/name` is public (through RepoService). */
-  beacon(owner: string, name: string): Promise<boolean>;
+  /** Whether repo's visibility beacon says `owner/name` is public (through RepoService); undefined: no answer. */
+  beacon(owner: string, name: string): Promise<boolean | undefined>;
   /** The page rendered by `Pages`, from Workers Caching when kept. */
   pages(url: string): Promise<Response>;
   spend(what: string): void;
@@ -49,10 +49,20 @@ export function repositoryOf(
   return owner === "" || name === "" ? null : { owner, name };
 }
 
+/** A web page's file, running in its frame. It's served by how it's asked for (page-frame.ts asksAsFrame), and a
+ * forward has no headers to say that. */
+const FRAME = /^\/[^/]+\/[^/]+\/frame$/;
+
 /**
- * A stranger's page of a public repository, from `Pages`: the beacon (one call), then the forward
- * (one). Null when the beacon doesn't say public (private, missing, failing): the caller renders
- * here, uncached, and the page's own read decides (a private repository is a 404).
+ * A stranger's page of a repository, from `Pages`: the beacon (one call) and the page (one), asked
+ * together, since both wait for a repository nobody has opened for a while to wake (githost#796). An
+ * answer that isn't kept (`isKept`), such as a 404 or a redirect, is passed on as soon as it's there: it
+ * was made for this request, and is all anyone signed out would get. A page that may be a kept copy is
+ * passed on only once the beacon says public.
+ *
+ * Null for a frame, when the beacon says it isn't public and the page is something else, or when the beacon has no
+ * answer: what `Pages` made is dropped, and the caller renders here, uncached, where the page's own read
+ * decides.
  */
 export async function viaPages(
   path: string,
@@ -60,20 +70,31 @@ export async function viaPages(
   ports: StrangerPorts,
 ): Promise<Response | null> {
   const repo = repositoryOf(path);
-  if (repo === null) return null;
+  if (repo === null || FRAME.test(path)) return null;
   ports.spend("beacon");
-  const shown = await ports.beacon(repo.owner, repo.name).catch(() => false);
-  if (!shown) return null;
+  const said = ports.beacon(repo.owner, repo.name).catch(() => undefined);
   ports.spend("pages");
-  return await ports.pages(url);
+  const page = ports.pages(url);
+  const fresh = page.then(
+    (res) => (res.status < 500 && !isKept(res) ? res : null),
+    () => null,
+  );
+  const shown = said.then((is) => {
+    if (is === true) return page;
+    return is === false ? fresh : null;
+  });
+  const out = await Promise.race([fresh.then((res) => res ?? shown), shown]);
+  if (out === null)
+    void page.then((res) => res.body?.cancel()).catch(() => undefined);
+  return out;
 }
 
-/** The beacon's JSON, read as "public" only when it says so exactly. */
+/** The beacon's JSON, read as "public" only when it says so exactly; undefined when it failed. */
 export async function beaconSays(res: {
   readonly ok: boolean;
   json(): Promise<unknown>;
-}): Promise<boolean> {
-  if (!res.ok) return false;
+}): Promise<boolean | undefined> {
+  if (!res.ok) return undefined;
   const body: unknown = await res.json();
   return (
     typeof body === "object" &&
@@ -95,6 +116,14 @@ export function keptControl(res: Response): string {
     (res.headers.get("content-type") ?? "").startsWith("text/html")
     ? `public, max-age=${String(STRANGER_TTL_S)}`
     : "private, no-store";
+}
+
+/** Whether an answer from `Pages` may be a kept copy: a 200 that doesn't say no-store (keptControl). */
+export function isKept(res: Response): boolean {
+  return (
+    res.status === 200 &&
+    !(res.headers.get("cache-control") ?? "").includes("no-store")
+  );
 }
 
 /** A fetch as the cached entrypoint answers it. */

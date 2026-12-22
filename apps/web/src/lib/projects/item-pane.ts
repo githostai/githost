@@ -37,6 +37,8 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import { bodies, onRepo, people } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import { titleAndBody } from "../edit-conflict";
+import { ApiError } from "../api-error";
+import { sendIdOf } from "../sent";
 import type { Services } from "../services/request";
 import {
   listed,
@@ -471,6 +473,7 @@ export async function paneWrite(
   });
   const op = get("op");
   let saved = false;
+  let opening = false;
   // Said of a convert whose draft was saved first.
   const kept = () =>
     saved ? "Your draft is saved, but not converted." : "Nothing was changed.";
@@ -520,8 +523,10 @@ export async function paneWrite(
           s,
           { repoId: facts.repoId, full: `${facts.owner}/${facts.repo}` },
           facts.number,
-        ).comment(typed.body);
+        ).comment(typed.body, sendIdOf(form));
       } catch (e) {
+        // Its id had posted something before, or can't anymore (lib/repo/send-once.ts): said in full there.
+        if (e instanceof ApiError) return refused(e.status, e.message);
         if (!(e instanceof HttpError) || e.status >= 500) throw e;
         return refused(
           e.status,
@@ -666,6 +671,7 @@ export async function paneWrite(
         422,
         `There's no repository ${name} you can read. ${kept()}`,
       );
+    opening = true;
     const done = await onProject(s, "project draft convert", (a) =>
       ProjectsClient.convertDraft(a, found.id, itemId, {
         repoId: target.id,
@@ -680,6 +686,12 @@ export async function paneWrite(
         : "";
     return { to: said(back, "done", `Converted to an issue${n}.`) };
   } catch (e) {
+    // Its issue is opened once however often it's asked for (projects-ops.ts openDraft).
+    if (opening && e instanceof HttpError && e.status >= 500)
+      return refused(
+        e.status,
+        `${saved ? "Your draft is saved. " : ""}We can't tell yet whether it became an issue. Convert it again without changing it: that won't open a second one.`,
+      );
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     const converting = op === "convert" && (saved || typed.repo !== "");
     if (e.status === 404 && !converting) return undefined;

@@ -36,17 +36,24 @@ rule keeps them.
 
 ## Read it
 
-The top of the page says who opened it, for whom, and from which session. **Next** says what the
-pull request needs now, in one sentence. Below it:
+The top of the page says who opened it, for whom, and from which session. **Next** says what the pull request needs
+now, in one sentence. Where that's the move of an agent that was retired or revoked, it says that somebody else has
+to go on with it: the branch and the conversation stay for whoever does, and **Assign somebody…** hands it to
+another agent or person. Where the agent is stopped, out of budget, waiting on a Claude usage limit, or waiting for
+its codespace or computer, **Next** says what gets it going again, to the people who may know. Asked for your
+review, you're told so until you give it, even if you've left a comment meanwhile. Below it:
 
 - **Conversation:** the description, comments, reviews and line threads, in order.
 - **Commits** and **Files changed**, with comments on lines. **Hide whitespace** stops marking lines
   that changed only in their spacing, so when a block is re-indented the one line that really
   changed stands out. **Split** sets the old file beside the new, each removed line next to the line
   that replaced it; **Unified** puts them one under the other. On a phone, split reads as unified.
+  Either way, the words that changed on an edited line are marked.
   Line comments stay on their lines either way. githost remembers both choices for you, on a commit
   and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
   does, so a link you share shows the same thing.
+  A changed picture is drawn before and after, side by side, or one above the other on a phone, wherever githost
+  shows a diff. An SVG shows its changed lines, and **Show before and after** above those lines draws the SVG.
   From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
   to the first and the last.
 - **Other branches changing these files:** other branches changing the same paths (see below).
@@ -58,19 +65,25 @@ Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
   githost says so and links to what's new.
-- **Request changes:** changes for the author to make. Merging waits for their next push.
+- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
+
+Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
+the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
+and the page says so when nothing in the pull request itself changed.
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 
 On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
 to comment on the whole of it: that it belongs in another folder, say, or what's wrong with a picture.
+A comment on a line follows it when a push moves it. It's marked **outdated** once a push changes the lines it's on.
+The comments in a review you haven't sent yet follow their lines too, and you can go on adding to it after a push.
 Later pushes to the file leave a comment on the whole of it in place. It's marked **outdated** once the pull
 request no longer changes that file.
 
 Comments on lines can carry a ` ```suggestion ` block, which anyone who can push to the pull request's branch can
-apply as a commit. The comment then says which commit it went in as.
+apply as a commit. The comment then says which commit it went in as, and the others on the file can still be applied.
 Once a conversation on a line or a file is settled, the pull request's author, or anyone who can write to the
 repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
 and **Unresolve** brings it back.
@@ -141,7 +154,7 @@ push to its branch, so they can fix a small thing or update it without waiting f
   them again.
 - **You can stop it at any time,** and so can the fork's owner or anyone who can write to the base.
   It's also off after the base repository is recovered to an earlier moment, until you allow it again.
-- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Access**.
+- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Collaborators**.
   The fork's **Activity** page says which pull request each such push came through.
 - **It isn't offered** for the fork's default branch, or for a fork an organization owns.
 

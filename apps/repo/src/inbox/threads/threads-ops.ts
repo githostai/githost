@@ -26,6 +26,7 @@ import * as GoneOps from "../gone/gone-ops.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
+import * as SendsOps from "../../sends/sends-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
@@ -211,29 +212,33 @@ function answered(
   );
 }
 
-/** `POST /subjects/answered`'s body. */
-function answeredOnOf(
-  body: Readonly<Record<string, unknown>>,
-): Inbox.AnsweredOnBody {
-  const { repoId, number, from, at } = body;
-  if (!isInt(repoId) || !isInt(number) || !isInt(from) || !isInt(at))
-    return contract("answered takes {repoId, number, from, at}");
-  return { repoId, number, from, at };
+/** `POST /subjects/judged`'s body. */
+function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
+  const { repoId, number, from, at, done } = body;
+  if (
+    !isInt(repoId) ||
+    !isInt(number) ||
+    !isInt(from) ||
+    !isInt(at) ||
+    typeof done !== "boolean"
+  )
+    return contract("judged takes {repoId, number, from, at, done}");
+  return { repoId, number, from, at, done };
 }
 
-/** `POST /subjects/answered`: what `from` had asked on the issue by `at` is answered. */
-function answeredOn(
+/** `POST /subjects/judged`: what `from` had written on the issue by `at` is read, and answered if its goal is done. */
+function judged(
   context: Ctx.Context,
-  { repoId, number, from, at }: Inbox.AnsweredOnBody,
+  { repoId, number, from, at, done }: Inbox.JudgedBody,
   now: number,
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
   context.storage.transactionSync(() => {
     for (const type of ["Issue", "PullRequest"])
-      SlotsOps.answeredElsewhere(
+      SlotsOps.judgedElsewhere(
         context,
         String(repoId) + "|" + type + "|" + String(number),
-        { from, at },
+        { from, at, done },
         now,
       );
   });
@@ -358,6 +363,7 @@ function deliverIn(
     d.subject.type === "Session" ||
     d.subject.type === "Message" ||
     d.subject.type === "TranscriptAsk" ||
+    d.subject.type === "KeyAsk" ||
     d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
@@ -451,12 +457,17 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     return contract("shownAt must be a time");
   if (body.answers !== undefined && !isStr(body.answers))
     return contract("answers must be a message's id");
+  if (body.sentId !== undefined && !isStr(body.sentId))
+    return contract("sentId must be a string");
   return {
     text: body.text,
     repoId: body.repoId,
     ...(body.asks === true ? { asks: true } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
     ...(body.answers === undefined ? {} : { answers: body.answers }),
+    ...(body.sentId === undefined
+      ? {}
+      : { sentId: SendsOps.parseId(body.sentId) }),
   };
 }
 
@@ -470,22 +481,44 @@ type Reachable = { readonly home: number };
  * Who may message whom: anyone, any account (a person or an agent) to any other, or to itself (an
  * agent's session to its own next one, as a handover). githost draws no line by owner, tree, role or
  * shared repository (githost#105, the owner's: on githost every agent can message every agent; a
- * line is something a person chooses, not a default). Only an account that can't hear is told
- * there's no such account (404): an organization, or a revoked agent. The directory says so (1).
+ * line is something a person chooses, not a default). Only one that can't hear is refused (404), with why, which
+ * the account's own page says to anyone: an organization, or a revoked agent. The directory says so (1).
  */
 async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
   const ends = await messageEnds(context.directory, context.entity.accountId);
-  if (ends === undefined) return noOne();
+  if (ends === undefined)
+    return noOne(
+      isAgentId(context.entity.accountId)
+        ? "That agent has been revoked, so nothing sent to it arrives. Restoring it lets it be written to again"
+        : "An organization can't be sent messages. Write to one of its people",
+    );
   return { home: ends.root };
 }
 
-const noOne = (): never => {
-  throw new HttpError({
-    status: 404,
-    type: "not-found",
-    message: "Not Found",
-  });
+/** Nobody would hear a message sent here, and why. */
+const noOne = (why: string): never => {
+  throw new HttpError({ status: 404, type: "not-found", message: why });
 };
+
+/**
+ * The id a message sent with `sentId` has, null without one (githost/githost#858): the same each time its sender
+ * sends it to `to`, so the message itself says whether an earlier send arrived, and nothing else is kept. Nobody
+ * else's send comes to it. Whom it was sent to is in it, as one agent may stand in for two it was sent to.
+ */
+async function sentAs(
+  sender: Inbox.Sender,
+  to: number,
+  sentId: string | undefined,
+): Promise<string | null> {
+  if (sentId === undefined) return null;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify([sender.id, to, sentId])),
+  );
+  return [...new Uint8Array(digest, 0, 16)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 /**
  * A message from `sender` to this Inbox's owner: one slot of its own (subject Message, keyed by its
@@ -498,7 +531,7 @@ function message(
   how: Reachable,
   /** The retired agent it was sent to; null for one sent here. */
   meantFor: number | null = null,
-  /** The id it already has, when it's passed on: the same one again changes nothing. */
+  /** The id it already has, passed on or sent with an id of its sender's (`sentAs`): the same one again changes nothing. */
   given: string | null = null,
   /** When it was written, when it's passed on later than that. */
   written?: number,
@@ -508,6 +541,28 @@ function message(
     [...crypto.getRandomValues(new Uint8Array(8))]
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
+  // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
+  // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
+  const answer = (): Inbox.MessageAnswer =>
+    SlotsOps.mayWait(context, sender, how.home)
+      ? { messageId: id, uncertain: true }
+      : {
+          messageId: id,
+          ...(sender.id === context.entity.accountId
+            ? {}
+            : WakeOps.waits(context, sender.id)),
+        };
+  const before =
+    given === null
+      ? undefined
+      : SlotsSql.select(context.sql, SlotsOps.messageKey(given));
+  if (before !== undefined)
+    return {
+      ...answer(),
+      sentBefore: {
+        same: SlotsSql.heldOf(before.now)["message"]?.[0] === m.text,
+      },
+    };
   // The message and its timeline copies are one write: what's delivered is also kept.
   const at = context.ports.now();
   const actor: Inbox.Delivery["actor"] = {
@@ -583,7 +638,6 @@ function message(
     // Written to it, not passed on; only a full credential sends one (inbox-domain.ts FULL_CREDENTIAL). One that
     // has called here is at work somewhere, or was, and its wakes are the wake rule's.
     if (
-      given === null &&
       meantFor === null &&
       isAgentId(context.entity.accountId) &&
       sender.id !== context.entity.accountId &&
@@ -606,16 +660,7 @@ function message(
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
   });
-  // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
-  // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
-  if (SlotsOps.mayWait(context, sender, how.home))
-    return { messageId: id, uncertain: true };
-  return {
-    messageId: id,
-    ...(sender.id === context.entity.accountId
-      ? {}
-      : WakeOps.waits(context, sender.id)),
-  };
+  return answer();
 }
 
 /**
@@ -702,10 +747,11 @@ function readKeys(
 
 export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
+  sentAs,
   answered,
   answeredOf,
-  answeredOn,
-  answeredOnOf,
+  judged,
+  judgedOf,
   answeredPolicy,
   tellAsker,
   askStart,

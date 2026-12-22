@@ -13,10 +13,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, inject, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import {
-  AccountDomain,
-  alarmSubrequests,
-} from "../../src/account/account-domain.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as BudgetOps from "../../src/budget/budget-ops.ts";
@@ -25,12 +22,16 @@ import * as BudgetSpendOps from "../../src/budget/budget-spend-ops.ts";
 import * as BudgetToldOps from "../../src/budget/budget-told-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import type * as Budget from "../../src/budget/budget.ts";
+import * as Budget from "../../src/budget/budget.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
 import type { Caller } from "../../src/route-guard.ts";
-import { ACCOUNT_ROUTES, maxSubrequests } from "../../src/routes.ts";
+import {
+  ACCOUNT_ROUTES,
+  ALARM_BUDGETS,
+  maxSubrequests,
+} from "../../src/routes.ts";
 import * as AccountActor from "../../src/account/account-actor.ts";
 import { maxCost } from "@githost/lib/queue-ops";
 import type * as Session from "../../src/session/session.ts";
@@ -39,7 +40,8 @@ import * as UsageCauseOps from "../../src/usage/usage-cause-ops.ts";
 import * as UsageGoalOps from "../../src/usage/usage-goal-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as UsageOps from "../../src/usage/usage-ops.ts";
-import { expectWithin, spentBy } from "./rows-spent.ts";
+import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
+import * as Money from "./money.ts";
 import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -1361,10 +1363,13 @@ describe("the engine's count, for an agent in githost's container", () => {
   const container = (agentId: number = ACCOUNTS.agent): Promise<string> =>
     serviceSeal("engine", "container", { for: agentId });
 
-  /** One call to claude-opus-5-5 that wrote `output` tokens, as the engine read Claude's answer. */
+  let reports = 0;
+  /** One call to claude-opus-5-5 that wrote `output` tokens, as the engine read Claude's answer: its next report. */
   const used = (id: string, output: number, at = 5) => ({
     call: id,
     at,
+    stream: "0b0e7c1a-1111-4222-8333-000000000000",
+    seq: ++reports,
     usage: {
       model: "claude-opus-5-5",
       input: 0,
@@ -1406,7 +1411,7 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect((await door(used("c1", 10))).status).toBe(200);
     expect(await spentNow()).toBe(200);
     // One Claude refused used nothing.
-    expect((await door({ call: "c0", at: 6, usage: null })).status).toBe(200);
+    expect((await door({ ...used("c0", 0, 6), usage: null })).status).toBe(200);
 
     // The plugin says the turn cost far more, and is idle now: only the second is taken.
     const plugin = await report([{ ...turn("t1", 50, 1000), state: "idle" }]);
@@ -1507,6 +1512,8 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect((await door({ over: stream })).status).toBe(200);
     expect(await marks()).toEqual({});
     expect((await door({ ...nth(1), stream: "x" })).status).toBe(422);
+    const { stream: _, seq: __, ...unnumbered } = nth(1);
+    expect((await door(unnumbered)).status).toBe(422);
     expect((await door({ ...nth(1), seq: 0 })).status).toBe(422);
   });
 
@@ -1538,11 +1545,10 @@ describe("the engine's count, for an agent in githost's container", () => {
     const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     // The first call of a day makes its entry; those after it add to it.
     await rows(used("r0", 1));
-    const plain = await rows(used("r1", 1));
     const first = await rows({ ...used("r2", 1), stream, seq: 1 });
     const later = await rows({ ...used("r3", 1), stream, seq: 2 });
-    expect([first, later]).toEqual([plain, plain]);
-    expect(plain[1]).toBeLessThanOrEqual(2);
+    expect(later).toEqual(first);
+    expect(first[1]).toBeLessThanOrEqual(2);
     // Told again, its number says so: nothing is written.
     expect((await rows({ ...used("r3", 1), stream, seq: 2 }))[1]).toBe(0);
     // Counted before by its id alone, it still moves the mark.
@@ -1553,7 +1559,7 @@ describe("the engine's count, for an agent in githost's container", () => {
         (context) =>
           LedgerSql.selectCounting(context.sql, ACCOUNTS.agent).marks,
       ),
-    ).toEqual({ [stream]: 3 });
+    ).toMatchObject({ [stream]: 3 });
   });
 
   it("counts a numbered report charged to a budget above in the rows it writes anyway", async () => {
@@ -1581,13 +1587,8 @@ describe("the engine's count, for an agent in githost's container", () => {
       );
     });
     type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
-    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     /** What one call's report writes at the agent: `queued`, with its home's telling due already. */
-    const written = async (
-      name: string,
-      queued: boolean,
-      numbered: object,
-    ): Promise<number> => {
+    const written = async (name: string, queued: boolean): Promise<number> => {
       const cursors: Cursor[] = [];
       await inAgent(MID, ({ sql }) => {
         LedgerSql.setToldDue(sql, MID, queued ? 1 : null);
@@ -1607,7 +1608,7 @@ describe("the engine's count, for an agent in githost's container", () => {
         await container(MID),
         "POST",
         "/usage/claude",
-        { ...used(name, 1), budgetId: ACCOUNTS.agent, ...numbered },
+        { ...used(name, 1), budgetId: ACCOUNTS.agent },
       );
       expect(answer.status).toBe(200);
       await inAgent(MID, ({ sql }) => {
@@ -1615,14 +1616,11 @@ describe("the engine's count, for an agent in githost's container", () => {
       });
       return cursors.reduce((n, c) => n + c.rowsWritten, 0);
     };
-    // The number adds nothing. The telling, when it isn't queued yet, adds 3: when it's due, and its message.
-    await written("b0", true, {});
-    expect([
-      await written("b1", true, {}),
-      await written("b2", true, { stream, seq: 1 }),
-      await written("b3", false, {}),
-      await written("b4", false, { stream, seq: 2 }),
-    ]).toEqual([1, 1, 4, 4]);
+    // The telling, when it isn't queued yet, adds 3: when it's due, and its message.
+    await written("b0", true);
+    expect([await written("b1", true), await written("b2", false)]).toEqual([
+      1, 4,
+    ]);
   });
 
   it("keeps what a call cost until the budget that let it go can be told", async () => {
@@ -2030,14 +2028,16 @@ describe("a budget running low", () => {
 
 describe("an Account's alarm", () => {
   it("has enough calls for its costliest message, which would otherwise never run", () => {
-    expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBeLessThanOrEqual(
-      alarmSubrequests(),
+    expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBe(
+      ALARM_BUDGETS.AccountDomain,
     );
-    // Fixed, and well within Cloudflare's limit: the routes' most, or a whole transcript's step and
-    // its message's found() retry.
-    expect(alarmSubrequests()).toBe(
-      Math.max(maxSubrequests(), Transcript.WHOLE_COST + FOUND_RETRIES),
+    expect(ALARM_BUDGETS.AccountDomain).toBe(
+      Transcript.WHOLE_COST + FOUND_RETRIES,
     );
+  });
+
+  it("may make no more calls than the Worker's own number, which its limit in production is set from", () => {
+    expect(ALARM_BUDGETS.AccountDomain).toBeLessThanOrEqual(maxSubrequests());
   });
 });
 
@@ -2290,23 +2290,28 @@ describe("a team spending one budget", () => {
   it("takes only auth's own word for an agent below, and only for that agent", async () => {
     await world();
     await funded(10e6);
+    const at = Date.now();
     const asked = async (as: string, agentId: number): Promise<number> =>
       (
         await call(ACCOUNTS.agent, as, "POST", "/budget/below/spend", {
           agentId,
           chain: [ACCOUNTS.agent, ACCOUNTS.person],
           letGo: false,
-          entries: [
+          runs: [
             {
-              ...Ledger.moneyEntry({
-                id: "call:once",
-                kind: "open",
-                at: Date.now(),
-                microUsd: -1e6,
-                agentId,
-              }),
-              kind: "spend",
+              id: "once",
+              budgetId: ACCOUNTS.agent,
+              letGo: false,
+              at,
+              lastAt: at,
+              session: null,
+              goal: null,
+              rule: null,
               model: "claude-opus-5-5",
+              microUsd: 1e6,
+              uncached: 0,
+              cached: 0,
+              output: 0,
             },
           ],
         })
@@ -4101,5 +4106,42 @@ describe("a point-in-time recovery's request (POST /pitr)", () => {
     );
     // workerd keeps no history, so the moment is refused, after everything a recovery reads.
     expect(await ask()).toBe(422);
+  });
+});
+
+it("money two budgets each say is the other's is asked about a fixed number of times, and kept for later (githost#855)", async () => {
+  await world();
+  const [here, there] = [1_099_511_790_001, 1_099_511_790_002];
+  await Money.holder(here, 0);
+  await Money.holder(there, 0);
+  await Money.inAccount(there, (c) => {
+    Money.spendsFrom(c, here);
+  });
+  await Money.inAccount(here, async (c) => {
+    Money.spendsFrom(c, there);
+    const entry = Ledger.moneyEntry({
+      id: "close:" + crypto.randomUUID(),
+      kind: "transfer",
+      at: Date.now(),
+      microUsd: 1_000_000,
+      agentId: ACCOUNTS.agent,
+    });
+    const calls = await callsWithin("budget/land", c, (counted) =>
+      BudgetMoneyOps.receiveLand(counted, {
+        type: "budget/land",
+        to: there,
+        entry,
+      }),
+    );
+    expect(calls).toBe(Budget.MAX_PASSES);
+    // The money is in neither, so it's tried again.
+    expect(
+      c.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'budget/land'",
+        )
+        .toArray()
+        .map((m): unknown => JSON.parse(m.payload)),
+    ).toContainEqual(expect.objectContaining({ entry, tries: 1 }));
   });
 });

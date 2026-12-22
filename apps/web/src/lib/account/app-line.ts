@@ -4,13 +4,15 @@ import type * as SessionApps from "@githost/auth/session-apps";
 
 export interface AppLine {
   readonly line: string;
-  /** The link's words, to its machine's page, which opens the app or starts it again; null: githost can't open it. */
+  /** The link's words: to its machine's page, which opens the app, or to `ask` in the box. Null: githost can't open it. */
   readonly act:
     | "See it"
     | "See them"
     | "Start it again"
     | "Start them again"
     | null;
+  /** What asks the agent for it again, for the message box on its page: only its agent can start it. */
+  readonly ask: string | null;
 }
 
 const and = (xs: readonly string[]): string =>
@@ -36,6 +38,7 @@ export function appLine(
     return {
       line: `It has ${one ? "an app" : `${ports.length} apps`} running on ${at.computer}. In a browser there, open ${and(ports.map((p) => `localhost:${p}`))}.`,
       act: null,
+      ask: null,
     };
   if (!at.opens) return null;
   return held.running
@@ -44,9 +47,11 @@ export function appLine(
           ? `It has an app running on port ${and(ports)}.`
           : `It has ${ports.length} apps running, on ports ${and(ports)}.`,
         act: one ? "See it" : "See them",
+        ask: null,
       }
     : {
         line: `Its ${one ? "app" : "apps"} stopped when it went to sleep.`,
         act: one ? "Start it again" : "Start them again",
+        ask: `Please start your ${one ? "app on port" : "apps on ports"} ${and(held.apps.map((a) => (a.program === null ? String(a.port) : `${String(a.port)} (${a.program})`)))} again. ${one ? "It" : "They"} stopped when you went to sleep.`,
       };
 }

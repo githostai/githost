@@ -48,6 +48,7 @@ const start = {
     unheardAt: null,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
@@ -154,6 +155,7 @@ const sessionById = {
     unheardAt: null,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
@@ -382,6 +384,31 @@ const keyGiven = {
   answer: null,
   match: [],
 } satisfies Fixture<Inbound.KeyGivenMessage, null>;
+
+const keyDeclined = {
+  name: "the session-moved consumer tells an agent its ask for a key was answered with a no",
+  method: "POST",
+  route: "/session/key-declined",
+  path: "/session/key-declined",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "key/declined",
+    agentId: ACCOUNTS.agent,
+    ask: "a101.3",
+    name: "SHIP_KEY",
+    by: "mona",
+    because: "Use the staging one",
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.KeyDeclinedMessage, null>;
 
 const runnerKey = {
   name: "the session-moved consumer tells an agent what became of a key given while it worked",
@@ -1158,6 +1185,7 @@ const reach = {
     session: null,
     halted: false,
     held: null,
+    limitedUntil: null,
     exhausted: false,
     manage: true,
     sees: true,
@@ -1187,6 +1215,7 @@ const reachStranger = {
     session: null,
     halted: false,
     held: null,
+    limitedUntil: null,
     exhausted: false,
     manage: false,
     sees: false,
@@ -1209,6 +1238,8 @@ const claudeUsed = {
   body: {
     call: "c1",
     at: 0,
+    stream: "0b0e7c1a-1111-4222-8333-000000000000",
+    seq: 1,
     usage: {
       model: "claude-opus-5-5",
       input: 10,
@@ -1237,6 +1268,7 @@ const SESSION_FIXTURES = {
   removed,
   back,
   claudeSaved,
+  keyDeclined,
   keyGiven,
   runnerKey,
   repoStands,

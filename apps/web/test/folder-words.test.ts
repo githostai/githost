@@ -5,7 +5,9 @@ import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import {
   folderLines,
   leftThere,
+  looseThere,
   mayLoseWork,
+  workLeftBy,
 } from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
@@ -170,6 +172,20 @@ void describe("what's only in an ended agent's folder", () => {
     assert.equal(mayLoseWork({ ...FOLDER, loose: one, retired: false }), false);
   });
 
+  void it("names whose work would be left on a removed computer, and says nothing where it isn't known", () => {
+    const stopped = { ...FOLDER, retired: false };
+    const one = { files: 1, named: ["a.md"], whole: true };
+    const of = (...folders: AgentFolder[]) => workLeftBy({ folders, more: 0 });
+    assert.deepEqual(of(stopped), []);
+    assert.deepEqual(of(stopped, { ...stopped, agent: "ada/b", loose: one }), [
+      "ada/b",
+    ]);
+    assert.deepEqual(of({ ...stopped, unpushed: null }), ["ada/scout"]);
+    assert.equal(of({ ...stopped, session: true }), undefined);
+    assert.equal(workLeftBy({ folders: [stopped], more: 1 }), undefined);
+    assert.equal(workLeftBy(undefined), undefined);
+  });
+
   void it("says when nobody has looked, and when githost will", () => {
     const none = { ...FOLDER, loose: null, unpushed: null };
     assert.deepEqual(folderLines(none, "computer"), [
@@ -195,5 +211,31 @@ void describe("what's only in an ended agent's folder", () => {
     assert.deepEqual(folderLines({ ...there, retired: false }, "computer"), [
       "scout still has a session there, so githost hasn't looked.",
     ]);
+  });
+});
+
+void describe("the question before a whole codespace is deleted", () => {
+  void it("names files in no repository by whose folder they're in, and only those found", () => {
+    const at = (agent: string, loose: AgentFolder["loose"]) => ({
+      ...FOLDER,
+      agent,
+      loose,
+    });
+    assert.deepEqual(looseThere(null), []);
+    assert.deepEqual(
+      looseThere({
+        folders: [
+          at("ada/scout", { files: 1, named: ["plan.md"], whole: true }),
+          at("ada/wren", { files: 5, named: ["a", "b", "c"], whole: false }),
+          at("ada/idle", null),
+          FOLDER,
+        ],
+        more: 0,
+      }),
+      [
+        "In scout's folder, 1 file: plan.md.",
+        "In wren's folder, at least 5 files: a, b, c and 2 more.",
+      ],
+    );
   });
 });

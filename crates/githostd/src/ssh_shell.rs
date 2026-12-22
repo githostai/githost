@@ -77,6 +77,10 @@ impl Connection {
         c
     }
 
+    pub fn id(&self) -> u64 {
+        self.0
+    }
+
     /// Something came over it.
     pub fn heard(&self) {
         heard().insert(self.0, Instant::now());
@@ -486,13 +490,20 @@ fn open() -> std::io::Result<i32> {
         out.write_all("\r\n".repeat(rows.into()).as_bytes())?;
         out.flush()?;
     }
-    let code = carry(r, s, back_to.is_some());
+    let (code, ending) = carry(r, s, back_to.is_some());
     drop(raw);
+    if let Some(why) = ending {
+        let why: String = why.chars().filter(|c| !c.is_control()).collect();
+        println!("\n{why}");
+    }
     Ok(code)
 }
 
-/// Carry what's typed and printed until the shell ends: how it did.
-fn carry(mut r: BufReader<UnixStream>, s: UnixStream, resize: bool) -> i32 {
+/// How ssh itself ends when its connection does.
+const CONNECTION_ENDED: i32 = 255;
+
+/// Carry what's typed and printed until the shell ends: how it did. Or until githost ends the connection: why.
+fn carry(mut r: BufReader<UnixStream>, s: UnixStream, resize: bool) -> (i32, Option<String>) {
     let to = Arc::new(Mutex::new(s));
     let send = |to: &Mutex<UnixStream>, f: Vec<u8>| {
         to.lock()
@@ -579,6 +590,9 @@ fn carry(mut r: BufReader<UnixStream>, s: UnixStream, resize: bool) -> i32 {
                 if let Some(c) = v["code"].as_i64() {
                     code = c as i32;
                 }
+                if let Some(why) = v["ending"].as_str() {
+                    return (CONNECTION_ENDED, Some(why.to_string()));
+                }
             }
             2 => {
                 if out.write_all(&payload).is_err() {
@@ -592,7 +606,7 @@ fn carry(mut r: BufReader<UnixStream>, s: UnixStream, resize: bool) -> i32 {
             _ => {}
         }
     }
-    code
+    (code, None)
 }
 
 #[cfg(test)]

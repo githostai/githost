@@ -142,6 +142,51 @@ const isPlace = (v: unknown): v is Place => PLACES.some((place) => place === v);
 const placeNoun = (place: Place | null): string =>
   place === "githost" ? "container" : (place ?? "machine");
 
+/** The causes that are what an agent calls Claude with, which its person saves or gives. */
+const LACKS = ["key-refused", "sign-in-refused", "no-key"] as const;
+type Lack = (typeof LACKS)[number];
+
+const isLack = (cause: string): cause is Lack =>
+  LACKS.some((lack) => lack === cause);
+
+/**
+ * What it lacks to call Claude, and what puts that right: `asleep` as in `sentence`. `who`: the agent by name, for
+ * a line that says the two as sentences of their own.
+ */
+function lacks(
+  cause: Lack,
+  asleep?: boolean,
+  who?: string,
+): { readonly why: string; readonly remedy: string } {
+  const it = who ?? (cause === "sign-in-refused" ? "the agent" : "it");
+  const then =
+    asleep === true
+      ? `, and ${it} goes on${who === undefined ? " by itself" : ""}`
+      : asleep === false
+        ? `, then start ${it} again`
+        : "";
+  switch (cause) {
+    case "key-refused":
+      return {
+        why:
+          asleep === false
+            ? "Claude refused its key"
+            : "Claude refused its key or sign-in",
+        remedy: "save a new one" + then,
+      };
+    case "sign-in-refused":
+      return {
+        why: "the Claude sign-in saved for its Remote Control isn't working",
+        remedy: "save a new one" + then,
+      };
+    case "no-key":
+      return {
+        why: "there's no Claude secret for it to use",
+        remedy: `give ${who ?? "it"} one` + then,
+      };
+  }
+}
+
 /**
  * The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. `asleep`:
  * its session is kept, so what it lacked wakes it once it's there (githost#744), where an ended one is started
@@ -188,11 +233,14 @@ function sentence(
     case "fetch-failed":
       return "couldn't fetch its repository";
     case "role-unread":
+      if (waking) return "waiting for its role, which githost couldn't read";
       return /didn't answer/i.test(text)
         ? "couldn't read its role: githost didn't answer"
         : "couldn't read its role";
     case "no-machine":
-      return "no machine was free to run it";
+      return waking
+        ? "waiting for a machine: none was free to run it"
+        : "no machine was free to run it";
     case "machine-minutes":
       return "its owner's machine minutes are used up";
     case "machine-limit":
@@ -204,41 +252,28 @@ function sentence(
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
-      // Asleep, it had run on it: an API key, or a saved sign-in, which its start doesn't check.
-      return asleep === false
-        ? "Claude refused its key: save a new one, then start it again"
-        : "Claude refused its key or sign-in: save a new one" +
-            (asleep === true ? ", and it goes on by itself" : "");
+    // Asleep, it had run on it: an API key, or a saved sign-in, which its start doesn't check.
     case "sign-in-refused":
-      return (
-        "the Claude sign-in saved for its Remote Control isn't working: save a new one" +
-        (asleep === true
-          ? ", and it goes on by itself"
-          : asleep === false
-            ? ", then start it again"
-            : "")
-      );
+    case "no-key": {
+      const { why, remedy } = lacks(cause, asleep);
+      return why + ": " + remedy;
+    }
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
-      return "couldn't restore or save its memory";
+      return waking
+        ? "waiting for its memory, which githost couldn't restore"
+        : "couldn't restore or save its memory";
     case "secrets-unread":
-      return "couldn't start: the secrets chosen for it couldn't be read";
+      return waking
+        ? "waiting for its secrets, which githost couldn't read"
+        : "couldn't start: the secrets chosen for it couldn't be read";
     case "turn-refused":
       return "Claude refused its last turn";
     case "unanswered":
       return "didn't answer after its last start";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
-    case "no-key":
-      return (
-        "there's no Claude secret for it to use: give it one" +
-        (asleep === true
-          ? ", and it goes on by itself"
-          : asleep === false
-            ? ", then start it again"
-            : "")
-      );
     case "provider-away":
       return "its model provider wasn't answering";
     case "goal-unasked":
@@ -251,6 +286,8 @@ function sentence(
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
         : "Claude Code kept crashing in the middle of its turn";
+    case "not-theirs":
+      return "whoever answers for it now can't start agents on the machine it was on";
     case "wake-refused":
       return its + " wouldn't wake it";
     case "start-failed":
@@ -356,7 +393,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "sign-in-refused": {
     words:
-      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, then start it again",
+      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, then start the agent again",
     act: "saved-login",
   },
   "disk-full": { words: "ran out of disk space", act: "start" },
@@ -404,6 +441,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "stopped: Claude Code kept crashing in the middle of its turn",
     act: "start",
   },
+  "not-theirs": {
+    words:
+      "couldn't start: you can't start agents on the machine it was on. Stop its session, then start it somewhere else",
+    act: "look",
+  },
   "wake-refused": { words: null, act: "start" },
   "start-failed": { words: null, act: "start" },
   ended: { words: null, act: "start" },
@@ -413,7 +455,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
   "sign-in-refused": {
     words:
-      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and it goes on by itself",
+      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
     act: "saved-login",
   },
   "key-refused": {
@@ -474,7 +516,7 @@ function endingAt(
   return {
     cause,
     why: sentence(cause, who, text, waking, place, asleep),
-    until: waking && (cause === "limit" || isMonthly(cause)) ? until : null,
+    until,
     detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
     next: nextOf(cause, waking),
   };
@@ -486,6 +528,8 @@ interface EndingFacts {
   readonly endedWhy: string | null;
   readonly wakeRefused: string | null;
   readonly waitsUntil: number | null;
+  /** When githost wakes it again by itself (Session.Val.wakeAgainAt). */
+  readonly wakeAgainAt: number | null;
   /** Its budget is spent. */
   readonly exhausted: boolean;
   /** It waits for a place among its owner's agents running at once (Session.View.queued). */
@@ -573,7 +617,7 @@ function refusalInWords(text: string): Cause {
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
  * against it). Ended: by its cause. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
  * `waitsUntil`, held by its account's limit for the month, which `now` is in, or refused a wake
- * (`wakeRefused`).
+ * (`wakeRefused`), which githost may be going to try again (`wakeAgainAt`).
  */
 function endingOf(f: EndingFacts, now = Date.now()): Ending | null {
   const ending = endingAt.bind(undefined, f.place ?? null);
@@ -599,10 +643,33 @@ function endingOf(f: EndingFacts, now = Date.now()): Ending | null {
   if (f.wakeRefused === null) return null;
   const cause = isCause(f.cause) ? f.cause : "wake-refused";
   const text = f.wakeRefused.replace(/^failed: /, "").replace(LAST_TURN, "");
-  return isMonthly(cause)
-    ? ending(cause, null, text, monthEnd(now), true, true)
-    : ending(cause, null, text, null, false, true);
+  if (isMonthly(cause))
+    return ending(cause, null, text, monthEnd(now), true, true);
+  const again = triesAgainAt(cause, f.wakeAgainAt, now);
+  return ending(cause, null, text, again, again !== null, true);
 }
+
+/**
+ * How long past the time its Inbox gave for the next try an agent still counts as waiting for it: the try
+ * reaches it within seconds, and says the next. Past this none is coming: what waited was read, say.
+ */
+const AGAIN_LATE_MS = 60_000;
+
+/** Whether an ending is one githost is about to try again by itself, for a cause that may pass. */
+const isTrying = (e: Pick<Ending, "cause" | "next">): boolean =>
+  e.next === "wait" && causeRow(e.cause).passes === true;
+
+/** When githost next tries by itself to wake an agent refused for `cause`; null: it won't, or that wouldn't help. */
+const triesAgainAt = (
+  cause: Cause,
+  wakeAgainAt: number | null,
+  now: number,
+): number | null =>
+  causeRow(cause).passes === true &&
+  wakeAgainAt !== null &&
+  now < wakeAgainAt + AGAIN_LATE_MS
+    ? wakeAgainAt
+    : null;
 
 /**
  * An ended session's ending, by its `endedWhy`, who ended it, and who started the session that
@@ -622,6 +689,7 @@ function endedOf(
     endedWhy,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     exhausted: false,
     by: cause === "renewed" ? (renewedBy ?? endedBy) : endedBy,
     cause,
@@ -647,9 +715,14 @@ export {
   causeWords,
   endedOf,
   endingOf,
+  AGAIN_LATE_MS,
+  isTrying,
+  triesAgainAt,
   folds,
   isCause,
+  isLack,
   isPlace,
+  lacks,
   nextOf,
   placeNoun,
   sentence,

@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import {
   type SessionAsking,
   sessionAskingOfRow,
@@ -258,6 +259,11 @@ interface SessionView {
    */
   readonly waitsUntil: number | null;
   /**
+   * When its Inbox wakes it again if nothing takes what waits (ms), as its last wake said. Null once something
+   * did, or where that was the last try. Read beside `wakeRefused`: past, or with nothing refused, it says nothing.
+   */
+  readonly wakeAgainAt: number | null;
+  /**
    * Starting, or asleep and asked awake, while as many of its owner's agents run as may at once: it goes
    * on when one finishes. Absent otherwise.
    */
@@ -380,6 +386,21 @@ function keptCrashing(
     session.state === "asleep" &&
     session.wakeRefused !== null &&
     session.stopCause === "harness-failed"
+  );
+}
+
+/**
+ * Whether a live session is asleep because something stopped it, or refused to wake it, and nothing but a start, a
+ * wake or a message brings it back: a start by hand goes on with it (githost#821). Not one that sleeps because its
+ * turn is over, or on its owner's Claude limit.
+ */
+function stoppedAsleep(
+  session: Pick<SessionVal, "state" | "wakeRefused" | "waitsUntil">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    session.waitsUntil === null
   );
 }
 
@@ -586,6 +607,11 @@ interface SessionReach {
   readonly halted: boolean;
   /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
   readonly held: SessionListHeld | null;
+  /**
+   * When the Claude usage limit it sleeps on resets (ms), and it goes on by itself; null: it isn't waiting on one, or
+   * the viewer may not read its sessions.
+   */
+  readonly limitedUntil: number | null;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */
@@ -744,6 +770,11 @@ interface SessionList {
    * own credential has been used. While it hasn't, a message from someone who may start it does (githost#813).
    */
   readonly begun: boolean;
+  /**
+   * Its next start begins a new conversation where it would have gone on with its last: somebody has taken the agent
+   * over since that one began, and can't read it (githost#835).
+   */
+  readonly afresh: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
@@ -833,6 +864,8 @@ interface SessionWakeCheckBody {
   readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
+  /** When its Inbox asks again if nothing takes what waits; absent: it won't. */
+  readonly again?: number | undefined;
   readonly at: number;
 }
 
@@ -1312,6 +1345,7 @@ type SessionRow = {
   readonly wakeRefused: string | null;
   readonly cause: string | null;
   readonly waitsUntil: number | null;
+  readonly wakeAgainAt: number | null;
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
@@ -1551,6 +1585,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     unheardAt: row.unheardAt,
     wakeRefused: row.wakeRefused,
     waitsUntil: row.waitsUntil,
+    wakeAgainAt: row.wakeAgainAt,
     remoteControl: row.remoteControlUrl !== null,
     remoteControlUrl: null,
     remoteControlLink:
@@ -1656,6 +1691,7 @@ function viewOfSession(session: SessionVal): SessionView {
     unheardAt: session.unheardAt,
     wakeRefused: session.wakeRefused,
     waitsUntil: session.waitsUntil,
+    wakeAgainAt: session.wakeAgainAt,
     remoteControl: session.remoteControl,
     remoteControlUrl: session.remoteControlUrl,
     remoteControlLink: session.remoteControlLink,
@@ -1702,7 +1738,7 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
  * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
- * their cloud machines that keeps it asleep (githost#163). Or it's
+ * their cloud machines that keeps it asleep (githost#163), or that it's shut to them (githost#851). Or it's
  * full, or still being set up, which nobody is asked to do anything about.
  */
 type MachineAskReason =
@@ -1713,6 +1749,7 @@ type MachineAskReason =
   | "offline"
   | "stopped"
   | "full"
+  | CodespaceShut
   | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
@@ -1723,6 +1760,8 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "offline",
   "stopped",
   "full",
+  "access-ended",
+  "locked",
   ...CANNOT_START,
 ];
 
@@ -1827,6 +1866,18 @@ interface SessionFold {
   readonly many?: string;
   /** The same without how many, for a phone, where the number can't go on counting. */
   readonly uncounted?: string;
+}
+
+/** A line about the agent that didn't arrive, as it was said at `at` (SessionOps.tellAbout). */
+interface SessionAbout {
+  readonly to: number;
+  readonly title: string;
+  readonly url: string;
+  readonly kind: string;
+  readonly at: number;
+  readonly fold?: SessionFold | undefined;
+  /** Failures before this try. */
+  readonly attempt: number;
 }
 
 /** What went wrong that somebody has to put right, as the line's event says it (owed-ops.ts). */
@@ -2049,6 +2100,7 @@ export type {
   SessionModelBody as ModelBody,
   SessionModelLimit as ModelLimit,
   SessionRoleBody as RoleBody,
+  SessionAbout as About,
   SessionLine as Line,
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
@@ -2116,7 +2168,14 @@ export type {
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,
 };
-export { keptCrashing, machineAskOf, waitsOnBudget, waitsOnKey, wordsOf };
+export {
+  keptCrashing,
+  machineAskOf,
+  stoppedAsleep,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
 export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,

@@ -66,8 +66,9 @@ pub struct Ctx<'a> {
     /// The agent's commit identity, as githost gives it.
     pub name: &'a str,
     pub email: &'a str,
-    /// The session token the agent's pushes use.
-    pub token: &'a str,
+    /// The session token the agent's pushes use. None: githost gives it none any more, as for a revoked agent's, so
+    /// what it hadn't pushed is bundled.
+    pub token: Option<&'a str>,
     /// The branch, without `refs/heads/`: `ended/<login>/<yyyymmddThhmmssZ>`.
     pub branch: &'a str,
     /// One line for the commit message: which session, and why it ended.
@@ -87,6 +88,9 @@ pub struct Ctx<'a> {
     /// The branches already pushed to in each repository, one for all of it: a second clone of the
     /// same repository gets a branch of its own, named for its folder, and doesn't replace the first.
     pub taken: &'a std::sync::Mutex<HashSet<String>>,
+    /// Where the folder stays and is looked at again (agent_folders.rs): when to stop noting what its clones hold.
+    /// One time for all of them, since what it takes comes out of the time to push.
+    pub digests_until: Option<Instant>,
 }
 
 /// What happened to one repository.
@@ -121,6 +125,9 @@ pub struct Kept {
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+    /// What the clone held as this save began (clone_state.rs), where its answer is looked at again. Never sent.
+    #[serde(skip)]
+    pub holds: Option<String>,
 }
 
 /// What became of a retired agent's work, as githost hears it (inbound.ts RetiredWork): `saved`, `left` where all that
@@ -157,6 +164,7 @@ impl Kept {
             bundle_bytes: None,
             elsewhere: false,
             remote: None,
+            holds: None,
         }
     }
 }
@@ -208,7 +216,7 @@ const MADE_AGAIN: &[&str] = &[
     "venv",
 ];
 
-fn made_again(name: &str) -> bool {
+pub(crate) fn made_again(name: &str) -> bool {
     MADE_AGAIN.contains(&name)
         || [".log", ".o", ".pyc", ".tsbuildinfo"]
             .iter()
@@ -314,6 +322,8 @@ pub fn not_taken(workdir: &Path, kept: bool) -> Option<String> {
         (true, false) => Some(format!(
             "work from its repositories that githost didn't take, as git bundles: {named}"
         )),
+        // An end that couldn't push at all said so of a folder with nothing to push, too.
+        (false, true) if no_repos(workdir) => None,
         (false, true) => Some("work in its repositories that wasn't all saved".into()),
         (false, false) => Some(format!(
             "work in its repositories that wasn't all saved. What githost didn't take is also there as git \
@@ -371,6 +381,15 @@ impl Reach {
 pub struct Found {
     pub repos: Vec<PathBuf>,
     pub whole: bool,
+    /// Whether there was one it couldn't open.
+    pub closed: bool,
+}
+
+/// Whether an agent's folder has no git repository in it. Not so where a folder in it couldn't be opened or the
+/// search stopped short: work may be there.
+pub fn no_repos(workdir: &Path) -> bool {
+    let found = search(workdir, &[], Reach::FAR);
+    found.whole && !found.closed && found.repos.is_empty()
 }
 
 /// Every git repository in an agent's folder: the folder itself or directories up to three deep
@@ -384,7 +403,7 @@ pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
 pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
     let until = Instant::now() + reach.time;
     let mut out = Vec::new();
-    let mut whole = true;
+    let (mut whole, mut closed) = (true, false);
     let mut opened = 0;
     let mut next = VecDeque::from([(workdir.to_path_buf(), 0)]);
     while let Some((d, depth)) = next.pop_front() {
@@ -405,8 +424,12 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
             break;
         }
         opened += 1;
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
+        let rd = match std::fs::read_dir(&d) {
+            Ok(rd) => rd,
+            Err(e) => {
+                closed |= e.kind() != std::io::ErrorKind::NotFound;
+                continue;
+            }
         };
         let mut dirs: Vec<PathBuf> = rd
             .filter_map(|x| x.ok())
@@ -457,7 +480,11 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
     }
     out.extend(linked);
     out.sort();
-    Found { repos: out, whole }
+    Found {
+        repos: out,
+        whole,
+        closed,
+    }
 }
 
 /// How a note says files of a repository weren't saved with the rest of its work.
@@ -613,6 +640,10 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         bundle_bytes: None,
         elsewhere: false,
         remote: None,
+        // Before anything is read to save: what changes meanwhile then differs from it.
+        holds: ctx
+            .digests_until
+            .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until)),
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {}
@@ -824,6 +855,14 @@ fn keep_inner(
             }
             refused = Some(why);
             fetched
+        }
+        // The agent's access ended with its tokens, as a revoked one's does. On its own machine nobody else gets at
+        // its work until it's bundled (githost#846).
+        Some(Err(Refused {
+            status: Some(401), ..
+        })) if ctx.agents_own && ctx.bundle => {
+            refused = Some(format!("{} {NO_ACCESS}", ctx.login));
+            fetched(&repo)
         }
         Some(Err(r)) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
     };
@@ -1161,12 +1200,23 @@ fn hash(kind: Kind, data: &[u8]) -> Res<ObjectId> {
     gix::objs::compute_hash(gix::hash::Kind::Sha1, kind, data).map_err(e)
 }
 
-fn basic(ctx: &Ctx) -> String {
-    format!(
+/// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
+fn basic(ctx: &Ctx) -> Result<String, Refused> {
+    let Some(token) = ctx.token else {
+        return Err(Refused {
+            status: Some(401),
+            why: NO_ACCESS.into(),
+            again_in: None,
+        });
+    };
+    Ok(format!(
         "Basic {}",
-        b64(format!("{}:{}", ctx.login, ctx.token).as_bytes())
-    )
+        b64(format!("{}:{token}", ctx.login).as_bytes())
+    ))
 }
+
+/// Why githost takes nothing from an agent whose tokens have ended.
+const NO_ACCESS: &str = "can't push anything any more";
 
 pub fn b64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1300,7 +1350,7 @@ fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
 
 fn advertise(http: &ureq::Agent, url: &str, ctx: &Ctx) -> Result<Vec<(String, ObjectId)>, Refused> {
     let u = format!("{url}/info/refs?service=git-receive-pack");
-    let mut r = answered(http.get(&u).header("Authorization", basic(ctx)).call())?;
+    let mut r = answered(http.get(&u).header("Authorization", basic(ctx)?).call())?;
     let mut body = Vec::new();
     r.body_mut()
         .as_reader()
@@ -1343,7 +1393,7 @@ fn push(
     body.extend_from_slice(pack);
     let mut r = answered(
         http.post(format!("{url}/git-receive-pack"))
-            .header("Authorization", basic(ctx))
+            .header("Authorization", basic(ctx)?)
             .header("Content-Type", "application/x-git-receive-pack-request")
             .send(&body[..]),
     )
@@ -1573,21 +1623,7 @@ fn snapshot(
             };
             #[cfg(windows)]
             let mode = 0o100644;
-            // Not through a link put there since it was looked at.
-            let mut o = std::fs::OpenOptions::new();
-            o.read(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                o.custom_flags(libc::O_NOFOLLOW);
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::OpenOptionsExt;
-                use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-                o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-            }
-            let mut f = o.open(&path).map_err(e)?;
+            let mut f = open_itself(&path).map_err(e)?;
             let mut data = Vec::new();
             f.read_to_end(&mut data).map_err(e)?;
             (mode, data)
@@ -1692,6 +1728,24 @@ fn snapshot(
         ));
     }
     Ok(snap)
+}
+
+/// Open a file to read, and not through a link put there since it was looked at.
+pub(crate) fn open_itself(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    o.open(path)
 }
 
 /// Build the tree for directory `prefix` (`""` for the root) from the snapshot, pushing the new

@@ -82,7 +82,8 @@ the page's other primary and merge buttons as default ones until it's answered, 
 loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
-what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". What's only taken out of something says
+what it leaves, in the title at least ("Remove books from Crew?"), since "Remove books" sounds like the repository itself going. Where an act changes several kinds of
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
@@ -148,6 +149,9 @@ Plain labels beat clever ones.
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
 - **A button says what it does.**
+- **Say the noun again where "it", "its" or "they" could mean two things,** or where the noun is a sentence or more back: the
+  reader stops to work out which is meant. A pronoun is fine right beside its noun. A sentence with two agents and a key in
+  it names all three.
 - **An empty list says what would be there,** and offers the one act that starts it to somebody who can, there and not at the
   top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
   (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
@@ -167,14 +171,15 @@ Plain labels beat clever ones.
 
 API errors follow the same voice.
 
-| Not                                                           | But                                                    |
-| ------------------------------------------------------------- | ------------------------------------------------------ |
-| Waiting on builder-7, the author: required checks are failing | Required checks are failing                            |
-| Ready for you to merge (on a pull request)                    | Ready to merge                                         |
-| The author needs to rebase onto main and push                 | Has conflicts with main in x                           |
-| You're all caught up                                          | No unread notifications                                |
-| It's yours. builder-7 is on it in #12                         | Assigned to you. Linked pull request: #12 by builder-7 |
-| Nothing at this address                                       | Page not found                                         |
+| Not                                                                 | But                                                                                             |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Waiting on builder-7, the author: required checks are failing       | Required checks are failing                                                                     |
+| Ready for you to merge (on a pull request)                          | Ready to merge                                                                                  |
+| The author needs to rebase onto main and push                       | Has conflicts with main in x                                                                    |
+| You're all caught up                                                | No unread notifications                                                                         |
+| It's yours. builder-7 is on it in #12                               | Assigned to you. Linked pull request: #12 by builder-7                                          |
+| Nothing at this address                                             | Page not found                                                                                  |
+| It asked for only this request there, and githost refuses any other | harbor/lead asked to make only this request at api.tides.example, and githost refuses any other |
 
 ### Names
 
@@ -309,7 +314,11 @@ have to reload to learn what became of it, or meet a page still saying what was 
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
   pushes, the page stops there and `data-live-gone` says why. A form further down says it again beside its button, in a line
-  that's hidden until then (`data-live-gone-too`), with a link to what came since (`data-live-from`) and Reload. The box then reads as past (`data-live-past`) with its buttons
+  that's hidden until then (`data-live-gone-too`), with a link to what came since (`data-live-from`) and Reload. That link goes on
+  following what's pushed next. What they wrote is kept with the commit they began on, so when they open the page again, by
+  Back or Reload, the form says it's of a newer commit now (`data-keep-on`, `data-keep-moved`). What's new is
+  what changed in the pull request, without what `main` gained, so after a rebase that changed nothing it says so
+  (`comparePath`'s `onto`, `lib/pull-since.ts`). The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
 
 ### Fields most people leave alone
@@ -438,7 +447,9 @@ JavaScript, or a diagram that doesn't parse, the code stays.
 see:
 
 - **Contrast:** 4.5:1 for text, 3:1 for controls, focus and the current tab, in both themes. The tokens hold it, so use them.
-- **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined.
+- **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined. What
+  changed within an edited line of a diff has a stronger shade and an edge around it (`Hl.astro`), never a line under it, which
+  hides an underscore and reads as a link.
 - **Forms work without JavaScript.** Every act is a `<form method="post">`. Scripts only add to it.
 - **Never remove the focus outline.**
 - **Every control is at least 24 by 24,** or has room around it. A link that stands alone in a row (a title, a name in

@@ -72,7 +72,9 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   output and installed dependencies (a folder tagged as a cache, like cargo's `target`, or
   `node_modules`): the agent makes them again. Its clones are saved whole, history and all.
 - **Retiring the agent deletes its saved folder,** its conversation included, once its unpushed work is in
-  `ended/…` branches. If that work couldn't be pushed, the folder is kept for 30 days first.
+  `ended/…` branches. Its person can download what couldn't be pushed within an hour of the retire, and the
+  folder is kept for 30 days first. An agent revoked before it was retired pushes nothing, so all it left is
+  downloaded.
 - **If it stops while the agent is working,** githost starts it again and the agent goes on from its last
   save, told what happened. After three times in a row it stays asleep, and the next message wakes it.
   That includes a container that still looks up but whose githost-runner has gone silent: after 10 minutes
@@ -123,7 +125,7 @@ works once, and is shown only on the page that made it. Five may wait at once.
 ### From a script, with your own token
 
 Your own full-access token makes the code and says yes through the API, for a computer you set up from
-a script. A browser your full-access token opened may too, and so may an app you connected. A fine-grained token and an agent's are refused (403).
+a script. A browser your full-access token opened may too. A fine-grained token and an agent's are refused (403).
 `…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
 organization's, whose owners may.
 
@@ -380,10 +382,26 @@ offline: `overflowed` is `offline`, and it begins a new conversation. One back o
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
 answers for it is told.
 
+`on` says more of that place, to whoever starts it just now (null where the same start was asked again): `{"name", "codespace", "others"}`.
+`name` is what the computer or the codespace is called, null in githost's own container. `codespace` is
+`{"name", "asleep", "signed_in"}`: its name in REST's paths, whether it was asleep, and whether somebody was signed in to Claude there
+when it last said, null if it hasn't. Only its person hears which codespace it is; anyone else gets null for both. **A start that names no `runner` can go to a
+codespace of yours that's asleep and wake it,** on your machine time. Canceling the session then doesn't put the codespace back
+to sleep: it sleeps once it has been idle for its own time, or when you stop it. To have the start go to githost's own container, say
+`"runner": "githost"`. While the start waits, `others` is where else you could start it now, each `{"name", "place"}`.
+
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
 session hears whose words its first message is.
+
+**An agent something stopped, asleep.** When a turn was refused, its Claude Code kept crashing or its disk filled, the
+agent sleeps and keeps its conversation. A start wakes that same session, and it hears the `message` and `goal` the
+start gives. Words alone leave its goal as it was. A start that names another model, effort, role,
+repositories, size or place is a 409: stop the session first, then start the agent with the change. There are two
+exceptions. On `no-model`, a start that names a `model` renews it. In a codespace its person stopped, a start that names
+another place moves the agent there. A start that names no place gets the same 409 once a place that rules out the one it's in is chosen for the agent. The rule about places also holds for an agent
+asleep for want of budget or of a Claude secret, once it has one.
 
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
 continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless
@@ -434,7 +452,7 @@ of your agents runs, from its next start. An organization's owners use
   other, the start is refused: 422 `no-codespace`. One the person stopped comes up only for a start they make; anyone
   else's goes to another with room, or waits there until the person lets it go on. An organization's agents can't be kept there. For a single
   codespace, use `computer` with its id as `runner`. One start can go there too, with `"runner": "codespaces"`.
-- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. Removing that computer ends the choice
+- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. A start of yours in a codespace that's shut to you, because your access to its repository ended or it's locked, is refused with why: 422 `codespace-shut`. Removing that computer ends the choice
   of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
   `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
@@ -486,7 +504,7 @@ list of sessions has them in `chosen`. `GET` on the same path reads them, for wh
 
 Each session says what it runs on in `model` and `effort`, and where each came from in `model_from`
 and `effort_from`: `chosen`, `role`, `creator` or `default`. They're null until its start has been
-prepared, and for a session from before githost kept them. A role's file whose `model` or `effort`
+prepared, and on an old session whose start didn't record them. A role's file whose `model` or `effort`
 isn't a word a harness could take ends the start `failed`, naming the file.
 
 An agent can be limited in what it starts agents on, beside [whether it may start any](accounts.md#agents-that-make-agents): `models`, a list of full model names
@@ -602,7 +620,7 @@ message, a mention, a review request or anything else addressed to it, when it c
 and from its owner, or a person or agent above it. (An assignment starts it as any agent that isn't
 running, [above](#what-started-it): as the assigner, on the issue.) Anything else waits until it runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
 cancel. It starts as
-whoever started the canceled session, and only if they could still start it. What holds back a
+whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. What holds back a
 wake, below, holds this back too, and so does a suspension.
 
 When an agent has such a line waiting and nothing has taken its deliveries for a minute, githost
@@ -650,7 +668,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `sign-in-refused` (the provider refused the sign-in its person saved for Remote Control, in githost's own container: they save another, and an asleep one goes on by itself), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: give it one, and an asleep one goes on by itself,
-  while one that never started is started again), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it from being cut off: send it a message), `wake-refused`, `start-failed` or `ended`. When one
+  while one that never started is started again), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it from being cut off: send it a message), `not-theirs` (somebody took it over while it slept, and can't start agents on the machine it sleeps on, or that machine is gone: they're let start agents there, or its session is stopped and it's started somewhere else), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `repo-deleted`, `retired`, `revoked`, `closed`, `moved`, `renewed`) are
   never grouped.
@@ -720,7 +738,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/jobs/take` `{"wait": s}`                                                                                                                                  | `{"job": …}`, leased for two minutes, or `{"job": null}` after waiting up to `wait` seconds (≤ 50) for one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/runner/jobs/<id>/ack` `{"ok", …}`                                                                                                                                | `{"job": {"id", "kind", "state"}}`: the job done. A repeated ack changes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST /api/runner/sessions/<id>/state` `{"state", "why"?, "until"?, "cause"?, "goal_unasked"?}`                                                                             | The session went to sleep (`asleep`), with `why` when its last turn failed for good or githost refused its model call at its [budget](#budgets), or is running again (`running`). Asleep with `until` (ms) and no `why`: its turn met its owner's Claude usage limit, which resets then. githost doesn't wake it before `until`, wakes it then to carry on, and tells whoever made it once. Asleep with `cause` `machine-stopped`: its machine stopped in the middle of its turn, as githost-runner finds when it starts again; with `cause` `harness-failed`: Claude Code crashed in the middle of its turn, its process gone with nobody stopping it. githost wakes either to carry on, telling it to check its work first; the third such stop in a row, of either kind, leaves it asleep, failed, until someone starts it. Asleep with `cause` `command-stopped`: its turn was over, and a command it had left running was stopped for having had as long as one may. githost wakes it once to say so; if another is stopped before it has gone to sleep by itself, it stays asleep and whoever it answers to hears so, and the count starts over. Asleep with `goal_unasked` `true`, and no `why` or `cause`: its last turn ended while githost couldn't be asked whether it should go on toward its goal. githost wakes it, if it's still working on one, for its plugin to ask; that counts in the same row. |
-| `POST /api/runner/report` `{"sessions", "folders", "disk_free", "budgets", "conditions", "versions"?, "capacity"?, "claude_signed_in"?, "cannot_start"?, "agent_folders"?}` | `{"stop", "unknown"}`: the reconcile, below. Each session is `{"session", "agent", "state", "native_id"?, "why"?, "remote_control_url"?, "remote_control_link"?: {"live", "since", "cause"?}, "ran"?: {"model", "effort"}, "asking"?: {"for", "since"}}`. `asking` is the question Claude Code has open there, such as `permission prompt`, and since when (ms); left out, none. `capacity` is how many sessions it runs at once, from its config file, and becomes the runner's; `claude_signed_in` is whether Claude Code says somebody is signed in there; `cannot_start` is what stops every agent from starting there now: `claude-missing` (or too old), `not-trusted` (Claude Code doesn't trust the agents' folder) or `signing-in` (Claude Code's sign-in is open at its terminal). Null or left out: nothing it knows of.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `POST /api/runner/report` `{"sessions", "folders", "disk_free", "budgets", "conditions", "versions"?, "capacity"?, "claude_signed_in"?, "cannot_start"?, "agent_folders"?}` | `{"stop", "unknown"}`: the reconcile, below. Each session is `{"session", "agent", "state", "native_id"?, "why"?, "remote_control_url"?, "remote_control_link"?: {"live", "since", "cause"?}, "ran"?: {"model", "effort"}, "asking"?: {"for", "since"}}`. `asking` is the question Claude Code has open there, such as `permission prompt`, and since when (ms); left out, none. On a person's computer, `sign-in` says Claude refused its last turn and nobody is signed in there: it's up, and can do nothing until somebody is. `capacity` is how many sessions it runs at once, from its config file, and becomes the runner's; `claude_signed_in` is whether Claude Code says somebody is signed in there; `cannot_start` is what stops every agent from starting there now: `claude-missing` (or too old), `not-trusted` (Claude Code doesn't trust the agents' folder) or `signing-in` (Claude Code's sign-in is open at its terminal). Null or left out: nothing it knows of.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `POST /api/runner/devcontainer` `{"path", "text"}`                                                                                                                          | `{"devcontainer"}`: a `devcontainer.json` as it is on the runner's machine, read as githost reads one at a start. One that can't be applied has `recovery: true` and says why in `notes`. githost keeps nothing of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `POST /api/runner/sessions/<id>/token`                                                                                                                                      | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                                                                                                   | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -828,6 +846,8 @@ goes to sleep. Left out, nothing was looked at since the last one.
   whether every folder was looked in. The git bundles of work githost didn't take count too, and are named first.
 - `unpushed` is `{"at", "clones", "more", "unread", "cut"}`, with at most three clones. A clone's `saved` is the
   `ended/…` branch githost took its work on, or `null` once anything in the clone has changed since.
+  New times on the files alone, as after a codespace has slept, change nothing, and nor does what a build or an install
+  makes again where git ignores it. `null` also when it can't be told, as in a clone with more than 512 MB to compare.
 - What git ignores is never counted, so an empty answer isn't proof that a folder holds nothing.
 - githost keeps what a computer said last until it says again, or is removed.
 - All of it is for the person who added the computer or whose codespace it is, and nobody else, an organization's
@@ -1318,7 +1338,8 @@ started, funded, or opened again on its machine.
 
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
- "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null}
+ "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null,
+ "limited_until": null}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1337,8 +1358,11 @@ started, funded, or opened again on its machine.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
-  for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
+  for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its
+  person starts it; `access-ended`, to that person alone: their access to its repository ended, and anyone else reads `locked`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
+- **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
+  by itself then, and nothing wakes it before. Null when it isn't waiting on one.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
   request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent
   took it itself. With `&review=1` as well, it's the newest request for its review. The issue's or pull

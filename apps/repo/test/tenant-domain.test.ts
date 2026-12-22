@@ -4413,7 +4413,7 @@ describe("lists", () => {
         {
           accountId: A.person,
           role: "admin",
-          sources: [{ kind: "org", role: "admin" }],
+          sources: [{ kind: "org", owns: true, role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,
@@ -4460,7 +4460,7 @@ describe("lists", () => {
           { kind: "org", role: "read" },
         ],
       ],
-      ["person", [{ kind: "org", role: "admin" }]],
+      ["person", [{ kind: "org", owns: true, role: "admin" }]],
       ["stranger", [{ kind: "direct", role: "read" }]],
     ] as const)
       expect(await people(who, "&affiliation=direct"), who).toMatchObject({
@@ -5051,6 +5051,21 @@ describe("lists", () => {
       sources: [{ kind: "direct", role: "write" }],
       limitedBy: { accountId: A.stranger, role: null },
     });
+    // On a public one too, which its owner may read as anybody may: that's no role, and the agent's own is refused.
+    const show = (is: "public" | "private") =>
+      runInDurableObject(env.TenantDomain.getByName(o), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE repos SET visibility = ? WHERE repo_id = ?",
+          is,
+          REPOS.orgRepo,
+        );
+      });
+    await show("public");
+    expect(await agentRow()).toMatchObject({
+      role: null,
+      limitedBy: { accountId: A.stranger, role: null },
+    });
+    await show("private");
     await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "read" });
     expect(await agentRow()).toMatchObject({
       role: "read",
@@ -8723,6 +8738,22 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
         return of === undefined ? "not listed" : of.personRole;
       };
       expect(await roleTold("stranger")).toBeNull();
+      // Nor on a public one, which anybody may read: an agent works only where its person was given a role.
+      const seenBy = async (visibility: "public" | "private") => {
+        await runInDurableObject(
+          env.TenantDomain.getByName(home()),
+          (_: TenantDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(
+              "UPDATE repos SET visibility = ? WHERE repo_id = ?",
+              visibility,
+              lab,
+            );
+          },
+        );
+        return await roleTold("stranger");
+      };
+      expect(await seenBy("public")).toBeNull();
+      expect(await seenBy("private")).toBeNull();
       // The person answers for it and sees the invitation, and isn't told what only an admin reads.
       expect(await roleTold("person")).toBeUndefined();
       const mine = await inviteId(A.person);
@@ -11259,20 +11290,31 @@ describe("the feed and reviews, as a reader sees them", () => {
           });
       });
     };
-    const page = () =>
-      rowsOf(stub, () =>
+    const uses = async () => ({
+      page: await rowsOf(stub, () =>
         ok(t, "GET", "/feed/events?limit=100", as("stranger")),
-      );
-    // The newest 1,000 are all in the last 50 repositories delivered.
+      ),
+      tail: await rowsOf(stub, () =>
+        ok(
+          t,
+          "GET",
+          "/feed/pull?kind=events&after=0&limit=100",
+          as("stranger"),
+        ),
+      ),
+    });
+    // The newest 1,000 are all in the last 50 repositories delivered, and the oldest in the first.
     await more(0, 50, 20);
-    const fifty = await page();
+    const fifty = await uses();
     await more(50, 110, 20);
-    const more60 = await page();
+    const more60 = await uses();
     console.info(JSON.stringify({ fifty, more60 }));
-    expect(more60.read).toBeLessThanOrEqual(fifty.read + 2);
-    expect(fifty.read).toBeLessThanOrEqual(
-      declared(TENANT_ROUTES, "GET", "/feed/events").read,
-    );
+    // The feed that's followed all day is held here: its routes declare what one actor's events
+    // read (feed-actor.test.ts), ten times as much.
+    for (const way of ["page", "tail"] as const) {
+      expect(more60[way].read, way).toBeLessThanOrEqual(fifty[way].read + 2);
+      expect(fifty[way].read, way).toBeLessThanOrEqual(1_500);
+    }
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
@@ -12770,6 +12812,57 @@ describe("the feed and reviews, as a reader sees them", () => {
       lapsed: null,
       elsewhere: [],
     });
+  });
+
+  it("says an agent waits for a key it asked for, at its home, until the ask is over or a week has gone", async () => {
+    const home = tenantName("person");
+    const agent: Caller = {
+      kind: "service",
+      iss: "mcp",
+      purpose: "status",
+      for: null,
+      on: "agent",
+    };
+    const keys = async (): Promise<unknown> =>
+      (
+        (await ok(home, "GET", "/waiting", agent)) as Waiting.Waiting
+      ).waiting.filter((w) => w.on === "key");
+    const tell = (on: Waiting.Key["on"]) =>
+      ok(
+        home,
+        "PUT",
+        "/waiting/key",
+        { kind: "service", iss: "repo", purpose: "authorize", for: "agent" },
+        { ask: "r7.3", on },
+      );
+    const at = Date.now();
+    const on = { account: A.person, repoId: 7, at };
+    await tell(on);
+    await tell(on);
+    expect(await keys()).toEqual([
+      {
+        on: "key",
+        person: true,
+        until: at + 7 * 24 * 3600_000 + 1,
+        what: { account: A.person, repoId: 7, thing: "key/r7.3" },
+        asks: true,
+      },
+    ]);
+    await tell({ ...on, at: at - 8 * 24 * 3600_000 });
+    expect(await keys()).toEqual([]);
+    await tell(on);
+    await tell(null);
+    await tell(null);
+    expect(await keys()).toEqual([]);
+    // One for no agent says nothing of any.
+    const nobody = await call(
+      home,
+      "PUT",
+      "/waiting/key",
+      { kind: "service", iss: "repo", purpose: "authorize", for: null },
+      { ask: "r7.3", on },
+    );
+    expect(nobody.status).toBe(401);
   });
 
   it("says what an agent is waiting on, from its pull requests, mentions and messages, until each is answered", async () => {
@@ -22513,11 +22606,39 @@ describe("the record of who was given access", () => {
     expect(await name(A.orgAgent, before)).toBe("octo-bot");
     expect(await name(A.orgAgent, Date.now() + 1000)).toBe("octo-two");
     const entries = await log(t());
+    // A page of the log says who it can name, and who was deleted: never neither (githost#435).
+    // The directory still has it here, as a copy of it may for a moment: its name stays gone all the same.
+    await env.directory
+      .prepare(
+        "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'octo-bot', 'octo-bot')",
+      )
+      .bind(A.orgAgent, A.person)
+      .run();
+    const listed = async (): Promise<readonly Audit.Listed[]> => {
+      const page = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
+      return page.entries.filter(
+        (l) =>
+          l.entry.who?.kind === "account" &&
+          Number(l.entry.who.id) === A.orgAgent,
+      );
+    };
+    const named = await listed();
+    expect(named.length).toBeGreaterThan(0);
+    for (const l of named) {
+      expect(l.names.map((n) => n.id)).toContain(A.orgAgent);
+      expect(l.deleted).toEqual([]);
+    }
     await deliver(t(), { kind: "account", id: A.orgAgent }, [
       { type: "account/deleted", seq: 4, at: 0, accountId: A.orgAgent },
     ]);
     expect(await name(A.orgAgent, before)).toBeNull();
     expect(await log(t())).toEqual(entries);
+    const gone = await listed();
+    expect(gone.map((l) => l.seq)).toEqual(named.map((l) => l.seq));
+    for (const l of gone) {
+      expect(l.names.map((n) => n.id)).not.toContain(A.orgAgent);
+      expect(l.deleted).toEqual([A.orgAgent]);
+    }
     // Both names left a mark, and a login heard late doesn't bring one back.
     await runInDurableObject(
       env.TenantDomain.getByName(t()),

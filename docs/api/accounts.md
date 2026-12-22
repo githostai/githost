@@ -60,9 +60,9 @@ If one owner is revoked in the same instant another leaves, neither may be told 
 is left without one. The list shows it all the same. A revoked owner keeps their place among the
 owners, so if their account works again, they own the organization beside whoever was named.
 
-**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in, on
-their full-access token or in an app they connected, answered `202`, or the end of the organization's General settings. A fine-grained
-token and an agent's are refused `403 sign-in-required`. From then on:
+**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in or on
+their full-access token, answered `202`, or the end of the organization's General settings. A fine-grained
+token is refused `403`, and so is an agent's, `403 sign-in-required`. From then on:
 
 - its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
   still see on its page who deleted it and until when it can be restored;
@@ -84,8 +84,9 @@ its grant, a base role. A repository keeps its owner's answer about a reader for
 a change has it forget. The repository a change names has forgotten by the time the change is
 answered. A change across many repositories (a member, a team, a base role) reaches the first few
 by then and the rest in the moments after. A write always asks the owner. If a repository can't be
-reached, githost keeps trying, and what it kept lapses within the minute. Revoking a token or an
-account takes effect at once.
+reached, githost keeps trying, and what it kept lapses within the minute. A revoked token can still work for up to
+60 seconds, the time a verified credential is trusted before it's checked again. An agent revoked is refused from its
+next request.
 
 ### Events an account's home refused
 
@@ -149,7 +150,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   Its `cause` is `no-place` while it waits for a place (as many of its owner's agents are running as may at once),
   an asleep one's refused wake's cause, or `null`.
   Each such row also has `held_goal`, the goal it was set, or `null`:
-  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
+  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version", "idle_since"}`.
   - `set_by` and `last_call.by` are logins.
   - `claim` is `{"at", "evidence"}`, the agent's word that it's done.
   - `last_call` is `{"verdict", "by", "at", "reason"}`.
@@ -158,6 +159,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses.
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
+  - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
+    once whoever set the goal, or the person the agent answers to, writes to it.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "repositories"?, "role"?, "budget_usd"?, "models"?, "max_effort"?, "may_start"?, "secrets"?, "token"?}`
   → `201 Agent` with its first `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is
@@ -510,23 +513,34 @@ stops. Owning the org again doesn't bring the ended tokens back.
 owner of the org that owns it. Its chain becomes `[caller]`; the chains of the agents below it
 follow within seconds. Its roles stay, and a revoke of its old creator no longer reaches it.
 Adopting a revoked agent doesn't restore it: restoring is separate (`POST …/agents/:login/restore`). This
-is the way back for an org's agent whose creator left the org.
+is the way back for an org's agent whose creator left the org, and what **Take over…** on its page does.
+Adopting starts nothing: the agent works again once the adopter starts it, or writes to it after adopting it.
 
 Whoever comes to be above an agent this way, or is [handed](#handing-an-agent-to-another) it, reads its
 messages, and the transcripts and briefs of its sessions, from then on. A session started before that is
 answered as if it had no transcript to read, even for what it does afterward, and so is one that goes on
-with a conversation from before, since its transcript may hold that conversation or a summary of it. To
-have one they can read, they [renew](runners.md#start-an-agent-on-a-runner) the session, which starts afresh. That
+with a conversation from before, since its transcript may hold that conversation or a summary of it. So
+once the person at the top of the chain is somebody else, a start that would have gone on with the last
+conversation begins a new one, with the agent's goal and role, and with its folder if it starts where it last ran. While a session is
+still open, to have one they can read, they [renew](runners.md#start-an-agent-on-a-runner) the session, which starts afresh. That
 keeps the old sessions shut, and not everything that was in them: the agent may still know or look up what it
 was told before, and say it again in a new one. A message or a brief from before is left out, except the ones they
 wrote. Someone who was above it already keeps what they read. Its old creator, and the person at the top
 of the chain it had, are told, and one no longer above it reads no more of its transcripts. The adoption
 is in the audit log (`creator`).
 
-The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
-(a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
-one, and whoever made a token may hold it still: to end them all, the agent's owner
-replaces its token (`POST /api/v3/agents/<owner>/<name>/token`). Again, nothing changes. `403` for anyone else, an agent included:
+Adopting an agent also turns off a Remote Control that runs on another person's Claude sign-in, and stops a session running that way in
+githost's own machine, with its work saved. The same happens to the agents below the adopted one, within seconds. When the person at the top of the old chain is the one whose
+sign-in the agent ran on, the notice of the adoption says so.
+
+When the person at the top of the agent's chain changes, every personal token of the agent's ends unless the adopter made
+it: whoever made a token may hold it still, and could go on acting as the agent. A token that the agent made itself, or an agent above
+it made, ends too. So do those of the agents below, within seconds. Handing an agent on among one person's agents ends none.
+A session that a runner has uses its own credential, and goes on.
+
+The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and `ended_tokens`, its tokens that ended with
+this, newest first: each one's `name`, `made_by` (a login, or null when nobody is named) and `last_used_at` (null: never).
+Again, nothing changes, and `ended_tokens` is empty. `403` for anyone else, an agent included:
 no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another). `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another

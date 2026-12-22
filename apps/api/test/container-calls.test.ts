@@ -15,11 +15,12 @@ function account(s: Sent): Answer | undefined {
     return s.authorization === CLAIM
       ? { status: 200, body: { reports: 1, budget: null } }
       : { status: 401, body: { type: "claims-invalid", message: "No" } };
-  if (s.path !== "/runner/container" && s.path !== "/claude/spend")
+  const path = s.path.split("?")[0];
+  if (path !== "/runner/container" && path !== "/claude/spend")
     return undefined;
   if (s.authorization !== CLAIM)
     return { status: 401, body: { type: "claims-invalid", message: "No" } };
-  return s.path === "/claude/spend"
+  return path === "/claude/spend"
     ? {
         status: 200,
         body: {
@@ -33,16 +34,18 @@ function account(s: Sent): Answer | undefined {
 }
 
 /** The owner's keys object: its codespace secret, when a test gives it one. */
-let runtime: { name: string; box: string } | null = null;
+let runtime: { name: string; box: string; place: unknown } | null = null;
 /** One it keeps that isn't for this agent. */
 let notChosen: string | undefined;
+/** One it keeps for other hosts. */
+let elsewhere: string | undefined;
 
 const world = () =>
   fakeWorld({
     account,
     keys: (s) =>
       s.path === "/codespaces/claude/runtime"
-        ? { status: 200, body: { runtime, notChosen } }
+        ? { status: 200, body: { runtime, notChosen, elsewhere } }
         : undefined,
     runnerQueue: (s) =>
       s.path === "/report"
@@ -93,8 +96,30 @@ describe("the engine's call for a container", () => {
       );
   });
 
+  it("says to auth which ask is a start, with no body, and which call is a message", async () => {
+    for (const [body, path, passed] of [
+      [{ start: true }, "/claude/spend?start=1", null],
+      [undefined, "/claude/spend", null],
+      [
+        { call: "c1", model: "m", effort: "high" },
+        "/claude/spend",
+        { call: "c1", model: "m", effort: "high" },
+      ],
+    ] as const) {
+      const w = world();
+      await call(w, "POST", "/api/runner/claude", {
+        auth: CLAIM,
+        headers: { "x-githost-owner": String(OWNER) },
+        ...(body === undefined ? {} : { body }),
+      });
+      const sent = w.sent.find((s) => s.to === "account");
+      expect([sent?.path, sent?.body ?? null]).toEqual([path, passed]);
+    }
+  });
+
   it("is answered the owner's own codespace secret, read at the owner's keys object", async () => {
-    runtime = { name: "CLAUDE_CODE_OAUTH_TOKEN", box: "b1.secret" };
+    const place = { hosts: ["api.anthropic.com"], headers: [], calls: null };
+    runtime = { name: "CLAUDE_CODE_OAUTH_TOKEN", box: "b1.secret", place };
     try {
       const w = world();
       const r = await call(w, "POST", "/api/runner/claude", {
@@ -106,6 +131,7 @@ describe("the engine's call for a container", () => {
         ownerId: OWNER,
         box: "b1.secret",
         name: "CLAUDE_CODE_OAUTH_TOKEN",
+        place,
       });
       expect(
         w.sent
@@ -129,6 +155,22 @@ describe("the engine's call for a container", () => {
       expect(JSON.stringify(r.body)).toContain("ANTHROPIC_API_KEY");
     } finally {
       notChosen = undefined;
+    }
+  });
+
+  it("is refused a secret kept for other hosts, saying so", async () => {
+    elsewhere = "ANTHROPIC_API_KEY";
+    try {
+      const r = await call(world(), "POST", "/api/runner/claude", {
+        auth: CLAIM,
+        headers: { "x-githost-owner": String(OWNER) },
+      });
+      expect(r.body).toMatchObject({ may: false, why: "no-key" });
+      expect(JSON.stringify(r.body)).toContain(
+        "ANTHROPIC_API_KEY is limited to hosts or calls",
+      );
+    } finally {
+      elsewhere = undefined;
     }
   });
 

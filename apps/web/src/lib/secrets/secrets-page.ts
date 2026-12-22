@@ -144,7 +144,7 @@ function nameRefused(p: Place, name: string): string | undefined {
 export function notYours(p: Place): string {
   const l = p.level;
   return l.kind === "user"
-    ? "Only you can change your secrets, signed in yourself."
+    ? "Only you can change your secrets."
     : l.kind === "organization"
       ? `Only ${l.login}'s owners can change its secrets.`
       : p.kind === "codespaces"
@@ -160,11 +160,13 @@ const refused403 = (p: Place, e: HttpError): string =>
 const choosesRepos = (p: Place) => p.level.kind !== "repository";
 export const choosesAgents = (p: Place) => p.level.kind === "user";
 /**
- * Where a form offers holding a secret back: a person's and an organization's Codespaces secrets. In a repository a
- * saved key does the same and more, so its form points there, and each place has one way (githost/githost#272, #757).
+ * Which secrets a form offers to hold back: Claude's own credentials, among a person's or an organization's Codespaces
+ * secrets. For anything else a saved key does the same and more, so the form points there (githost/githost#757).
  */
-export const holdsBack = (p: Place) =>
-  p.kind === "codespaces" && p.level.kind !== "repository";
+export const holdsBack = (p: Place, name: string) =>
+  p.kind === "codespaces" &&
+  p.level.kind !== "repository" &&
+  STANDARD_NAMES.has(name);
 
 /** A conversation's address as a link gives it: `owner/repo#N`. */
 const THREAD = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/;
@@ -208,7 +210,7 @@ function fresh(p: Place, q: URLSearchParams): Typed {
   const { name, hosts, held, thread, repoNames } = askedBy(q);
   // A model login starts as githost keeps a new one (secret-names.ts newSecretDefaults): held back to Anthropic's
   // API and, a person's own, for all their agents. Shown so, since a save sends what's shown.
-  const startsHeld = MODEL_LOGIN_NAMES.has(name) && holdsBack(p) && !held;
+  const startsHeld = MODEL_LOGIN_NAMES.has(name) && holdsBack(p, name) && !held;
   const login = p.level.kind === "user" && MODEL_LOGIN_NAMES.has(name);
   return {
     was: undefined,
@@ -220,8 +222,8 @@ function fresh(p: Place, q: URLSearchParams): Typed {
           : "private"
         : "selected",
     repoIds: [],
-    held: holdsBack(p) && (held || startsHeld),
-    asksHeld: held && !holdsBack(p),
+    held: holdsBack(p, name) && (held || startsHeld),
+    asksHeld: held && !holdsBack(p, name),
     hosts: startsHeld ? MODEL_LOGIN_HOSTS.join("\n") : hosts,
     agents: login ? "all" : "selected",
     agentIds: [],
@@ -299,8 +301,10 @@ async function editView(
       visibility: secret.visibility ?? "selected",
       repoIds: chosen.repos.items.map((r) => r.id),
       // Asked for by a link, it's filled in for the person to save, as a new one's is.
-      held: secret.heldBack !== null || (asked.held && holdsBack(p)),
-      asksHeld: asked.held && secret.heldBack === null && !holdsBack(p),
+      held:
+        secret.heldBack !== null || (asked.held && holdsBack(p, secret.name)),
+      asksHeld:
+        asked.held && secret.heldBack === null && !holdsBack(p, secret.name),
       hosts: secret.heldBack?.hosts.join("\n") ?? asked.hosts,
       agents: secret.agents ?? "selected",
       agentIds: chosen.agents.items.map((a) => a.id),
@@ -365,23 +369,18 @@ async function save(
     )
     .filter((h) => h !== "");
   // Remote Control's login goes whole to the agents Remote Control is on for, which each agent's page says:
-  // choosing agents or holding it back here would change nothing.
+  // choosing agents here would change nothing.
   const remoteLogin = p.kind === "codespaces" && name === LOGIN_NAME;
-  if (
-    remoteLogin &&
-    ((holdsBack(p) && typed.held) ||
-      typed.agents === "all" ||
-      typed.agentIds.length > 0)
-  )
+  if (remoteLogin && (typed.agents === "all" || typed.agentIds.length > 0))
     problems.name =
-      "This one goes to the agents Remote Control is on for, so it can't be held back or given to agents here. Turn Remote Control on or off on each agent's page.";
-  if (holdsBack(p) && typed.held && !remoteLogin) {
+      "This one goes to the agents Remote Control is on for, so it can't be given to agents here. Turn Remote Control on or off on each agent's page.";
+  if (holdsBack(p, name) && typed.held) {
     const bad = hosts.filter((h) => !HOST.test(h));
     if (hosts.length === 0)
       problems.hosts =
-        "Name at least one host it goes to, such as api.cloudflare.com.";
+        "Name at least one host it goes to, such as api.anthropic.com.";
     else if (bad.length > 0)
-      problems.hosts = `${bad.join(", ")} ${bad.length === 1 ? "isn't a host name" : "aren't host names"}. Give each as a name, such as api.cloudflare.com.`;
+      problems.hosts = `${bad.join(", ")} ${bad.length === 1 ? "isn't a host name" : "aren't host names"}. Give each as a name, such as api.anthropic.com.`;
   }
   if (
     p.level.kind === "organization" &&
@@ -418,11 +417,11 @@ async function save(
 
   // A held-back secret's headers and calls are kept when its hosts change; unchanged, it isn't sent.
   const had =
-    was !== undefined && holdsBack(p)
+    was !== undefined && holdsBack(p, name)
       ? ((await getSecret(astro.locals.services, p, was))?.heldBack ?? null)
       : null;
   const heldBack = heldToSend({
-    offered: holdsBack(p) && !remoteLogin,
+    offered: holdsBack(p, name),
     held: typed.held,
     hosts,
     had,

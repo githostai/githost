@@ -1,54 +1,80 @@
-// Home's opening line (lib/home/answer.ts): what's wrong first, one entry a cause, and never "all is
-// well" from something that couldn't be read.
+// Home's opening line (lib/home/answer.ts): what's the reader's to put right first, one entry a cause, in every
+// organization, and never "none is stuck" from something that couldn't be read or wasn't heard from.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   answerOf,
-  troubleOf,
+  askersOf,
+  moreWords,
   troublesOf,
   usualOf,
-  type Incident,
+  waitsHref,
 } from "../src/lib/home/answer.ts";
-import type { Spend, Stops } from "@githost/rest/home";
+import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
   failingTitle,
   type Failing,
 } from "../src/lib/home/failing.ts";
 
-const incident = (
-  cause: string,
+const when = (): string => "at 5:00 AM";
+type Agent = Needs["agents"][number];
+type Group = Needs["groups"][number];
+const SINCE = "2026-12-18T06:00:00Z";
+const bot = (login: string | null): Agent["agent"] => ({
+  login,
+  id: login === null ? 0 : Buffer.from(login).reduce((n, c) => n * 31 + c, 7),
+  type: "Bot",
+  html_url: null,
+});
+const group = (
+  why: string | null,
   n: number,
-  about: Partial<Incident["about"]> = {},
-  by_itself = false,
-): Incident => ({
-  owner: "harbor",
-  cause,
-  about: {
-    type: "Bot",
-    login: "harbor/launch-lead",
-    id: "7",
-    html_url: null,
-    ...about,
-  },
-  since: "2026-12-18T06:00:00Z",
-  until: by_itself ? "2026-12-18T22:00:00Z" : null,
-  next: { act: by_itself ? "wait" : "restart", by_itself },
-  asleep: true,
+  over: Partial<Group> = {},
+): Group => ({
+  need: "stuck",
+  why,
   agents_count: n,
-  agent: null,
-  agents_url: "",
+  since: SINCE,
+  until: null,
+  yours: false,
+  about: null,
+  lead: null,
+  owner: "harbor",
+  ...over,
 });
-const stops = (
-  incidents: Incident[],
-  left_out: Stops["left_out"] = [],
-): Stops => ({
-  as_of: "2026-12-18T17:00:00Z",
-  incidents_count: incidents.length,
-  agents_count: incidents.reduce((n, i) => n + i.agents_count, 0),
-  incidents,
-  left_out,
+/** What the reader is told: `groups`, and the agents that are named. */
+const needs = (groups: Group[], agents: Agent[] = [], more = false): Needs => {
+  const count = (need: Group["need"]) =>
+    groups.reduce((n, g) => (g.need === need ? n + g.agents_count : n), 0);
+  return {
+    as_of: "2026-12-18T17:00:00Z",
+    stuck_count: count("stuck"),
+    asks_count: count("asks"),
+    idle_count: count("idle"),
+    waits_count: count("waits"),
+    unheard_count: count("unheard"),
+    more,
+    groups,
+    agents,
+  };
+};
+const agent = (
+  login: string,
+  why: string | null,
+  over: Partial<Agent> = {},
+): Agent => ({
+  agent: bot(login),
+  need: "stuck",
+  why,
+  since: SINCE,
+  until: null,
+  lead: null,
+  ...over,
 });
+/** One agent with one thing wrong, named. */
+const one = (login: string, why: string, over: Partial<Group> = {}): Needs =>
+  needs([group(why, 1, over)], [agent(login, why)]);
 const spend = (
   before: number[],
   today: number,
@@ -71,148 +97,289 @@ const spend = (
 });
 const WEEK = [4, 5, 4.6, 4.8, 4.2, 4.6, 14];
 const say = (
-  s: Stops | null,
+  n: Needs | null,
   sp: Spend | null = spend(WEEK, 2),
-  anyAgents = true,
+  over: Partial<Parameters<typeof answerOf>[0]> = {},
 ) => {
   const a = answerOf({
-    stops: s,
+    needs: n,
     spend: sp,
-    troubles: s === null ? [] : troublesOf(s, "mara"),
-    anyAgents,
+    troubles: n === null ? [] : troublesOf(n, "mara", when),
+    anyAgents: true,
+    ...over,
   });
   return `${a.lead}|${a.rest}`;
 };
+const waiting = (
+  names: string[],
+  over: { yours?: boolean; others?: boolean; whole?: boolean } = {},
+) => ({
+  waiting: { names, yours: true, others: true, whole: true, ...over },
+});
 
-void test("a spent budget is one thing, however many agents it stopped, and says only what the read knows", () => {
-  const s = stops([incident("budget", 21)]);
-  assert.equal(say(s), "21 agents are out of budget.|");
-  const [t] = troublesOf(s, "mara");
+void test("a spent budget is one thing, however many agents it stopped, with who can fund it", () => {
+  const lead = needs([
+    group("budget", 100, { about: bot("harbor/launch-lead") }),
+  ]);
+  assert.equal(say(lead), "100 agents are out of budget.|");
+  const [t] = troublesOf(lead, "mara", when);
   assert.match(t!.detail!, /^The money comes from launch-lead\. They go on/);
   assert.deepEqual(t!.act, { kind: "fund", agent: "harbor/launch-lead" });
   const [own] = troublesOf(
-    stops([incident("budget", 1, { type: "User", login: "mara" })]),
+    one("mara/scout", "budget", { yours: true }),
     "mara",
+    when,
   );
-  assert.equal(own!.title, "An agent is out of budget");
-  assert.match(own!.detail!, /^The money comes from you\. It goes on/);
-  const [org] = troublesOf(
-    stops([incident("budget", 1, { type: "Organization", login: "harbor" })]),
-    "mara",
-  );
-  assert.match(org!.detail!, /^The money comes from harbor\. It goes on/);
-});
-
-void test("one agent out of the reader's own budget is named, with Fund beside it", () => {
-  const one = {
-    ...incident("budget", 1, { type: "User", login: "mara" }),
-    agent: { login: "mara/scout" },
-  };
-  const [t] = troublesOf(stops([one]), "mara");
-  assert.equal(t!.title, "scout is out of budget");
-  assert.equal(t!.agent, "mara/scout");
-  assert.deepEqual(t!.act, { kind: "fund", agent: "mara/scout" });
-  assert.equal(say(stops([one])), "scout is out of budget.|");
-  // Someone else's money: named, and only they can fund it, so no Fund here.
-  const [theirs] = troublesOf(
-    stops([{ ...one, about: { ...one.about, login: "ines" } }]),
-    "mara",
-  );
-  assert.equal(theirs!.title, "scout is out of budget");
+  assert.equal(own!.title, "scout is out of budget");
+  assert.match(own!.detail!, /^The money comes from you\. scout goes on/);
+  assert.deepEqual(own!.act, { kind: "fund", agent: "mara/scout" });
+  // Somebody else's money, whom the reader isn't told of: no name, and no Fund.
+  const [theirs] = troublesOf(one("mara/scout", "budget"), "mara", when);
+  assert.match(theirs!.detail!, /^scout goes on from where it stopped/);
   assert.deepEqual(theirs!.act, { kind: "agents" });
 });
 
-void test("the cause leads, spend far past usual joins it, and the rest is one clause", () => {
-  const fixer = { login: "jun/fixer" };
+void test("a lead that stopped with its goal not done is said to whoever set the goal, with a way to write to it", () => {
+  const idle = { need: "idle" as const };
+  const quiet = needs(
+    [group(null, 1, idle)],
+    [agent("harbor/shop-lead", null, idle)],
+  );
+  assert.equal(say(quiet), "shop-lead stopped with its goal not done.|");
+  const [t] = troublesOf(quiet, "mara", when);
   assert.equal(
-    say(stops([incident("turn-refused", 1, fixer)]), spend(WEEK, 14.1)),
+    t!.detail,
+    "githost sees nothing in the way. Write to shop-lead, or change the goal.",
+  );
+  assert.deepEqual(t!.act, { kind: "write", agent: "harbor/shop-lead" });
+  assert.equal(
+    say(needs([group(null, 3, idle)])),
+    "3 agents stopped with their goals not done.|",
+  );
+  // Several are one entry, which says who, after whatever is wrong with fewer.
+  const many = Array.from({ length: 15 }, (_, i) =>
+    agent(`harbor/a${String(i)}`, null, idle),
+  );
+  const both = troublesOf(
+    needs(
+      [group(null, 15, idle), group("no-key", 1)],
+      [agent("harbor/scout", "no-key"), ...many],
+    ),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    both.map((x) => x.title),
+    [
+      "scout stopped: there's no Claude secret for it to use",
+      "15 agents stopped with their goals not done",
+    ],
+  );
+  assert.equal(
+    both[1]!.detail,
+    "a0, a1, a2 and 12 more. githost sees nothing in their way. Write to each of them, or change their goals.",
+  );
+  // Its goal was set by a lead somebody stopped: that lead is the one to put right.
+  const lead = bot("harbor/launch-lead");
+  assert.equal(
+    say(
+      needs(
+        [group(null, 1, { ...idle, lead })],
+        [agent("harbor/shop-lead", null, { ...idle, lead })],
+      ),
+    ),
+    "launch-lead is stopped, and shop-lead is waiting for launch-lead.|",
+  );
+});
+
+void test("the cause leads, spend far past usual joins it, and several causes are counted", () => {
+  assert.equal(
+    say(one("jun/fixer", "turn-refused"), spend(WEEK, 14.1)),
     "fixer stopped: Claude refused its last turn. Spend is three times the usual.|",
   );
   assert.equal(
-    say(stops([incident("unanswered", 1, fixer)])),
-    "fixer didn't answer after its last start.|",
+    say(needs([group("turn-refused", 3)])),
+    "3 agents stopped: Claude refused their last turns.|",
   );
   assert.equal(
     say(
-      stops([
-        incident("limit", 9, {}, true),
-        incident("budget", 5),
-        incident("start-failed", 1, fixer),
-        incident("wake-refused", 1, fixer),
+      needs([
+        group("budget", 5),
+        group("disk-full", 2),
+        group("no-key", 1),
+        group("unanswered", 1),
       ]),
     ),
-    "5 agents are out of budget, fixer couldn't start, and 2 more things are wrong.|",
+    "4 things have gone wrong.|",
   );
-  // Those past the entries the read returned are counted with the rest, one each.
-  const past = stops([incident("budget", 5), incident("disk-full", 2)]);
-  assert.equal(
-    say({ ...past, incidents_count: 3 }),
-    "5 agents are out of budget, 2 stopped on a full disk, and 1 more thing is wrong.|",
-  );
-  assert.equal(
-    say(past),
-    "5 agents are out of budget, and 2 stopped on a full disk.|",
-  );
+  // A cause this version doesn't know is said without one, never left out.
+  assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
 });
 
-void test("a full disk names the one agent it stopped, and counts more", () => {
-  const one = {
-    ...incident("disk-full", 1),
-    agent: { login: "harbor/importer" },
+void test("a stopped lead is one line with the agents that wait for it (githost#157)", () => {
+  const lead = { lead: bot("harbor/shop-lead") };
+  const three = needs(
+    [
+      group("harness-failed", 2, lead),
+      group("turn-refused", 1, lead),
+      group("budget", 1),
+    ],
+    [
+      agent("harbor/a", "harness-failed", lead),
+      agent("harbor/b", "harness-failed", lead),
+      agent("harbor/c", "turn-refused", lead),
+      agent("harbor/d", "budget"),
+    ],
+  );
+  assert.deepEqual(
+    troublesOf(three, "mara", when).map((t) => t.title),
+    [
+      "shop-lead is stopped, and 3 agents are waiting for shop-lead",
+      "d is out of budget",
+    ],
+  );
+  // The lead has something wrong itself: one line, with what's wrong with it and what puts that right.
+  const under = [group("turn-refused", 1, lead)];
+  const c = agent("harbor/c", "turn-refused", lead);
+  const says = (g: Group, l: Agent) => {
+    const all = troublesOf(needs([g, ...under], [l, c]), "mara", when);
+    assert.equal(all.length, 1);
+    return all[0]!;
   };
-  const [t] = troublesOf(stops([one]), "mara");
-  assert.equal(t!.title, "importer stopped on a full disk");
-  assert.equal(t!.agent, "harbor/importer");
-  const [two] = troublesOf(stops([incident("disk-full", 2)]), "mara");
-  assert.equal(two!.title, "2 agents stopped on a full disk");
-});
-
-void test("what githost puts right by itself asks nothing and says when", () => {
-  const [t] = troublesOf(stops([incident("limit", 9, {}, true)]), "mara");
-  assert.equal(t!.act, null);
-  assert.equal(t!.until, Date.parse("2026-12-18T22:00:00Z"));
-  assert.match(t!.detail!, /carry on by themselves/);
-});
-
-void test("with nothing wrong it says what it knows and stops there", () => {
+  const broke = says(
+    group("budget", 1, { yours: true }),
+    agent("harbor/shop-lead", "budget"),
+  );
   assert.equal(
-    say(stops([])),
+    broke.title,
+    "shop-lead is out of budget, and c is waiting for shop-lead",
+  );
+  assert.deepEqual(broke.act, { kind: "fund", agent: "harbor/shop-lead" });
+  const limited = says(
+    group("limit", 1, { need: "waits", until: SINCE }),
+    agent("harbor/shop-lead", "limit", { need: "waits" }),
+  );
+  assert.equal(
+    limited.title,
+    "shop-lead waits until its Claude limit lifts at 5:00 AM, and c is waiting for shop-lead",
+  );
+  assert.equal(limited.act, null);
+  const silent = needs(
+    [group(null, 1, { need: "unheard" }), ...under],
+    [agent("harbor/shop-lead", null, { need: "unheard" }), c],
+  );
+  assert.equal(
+    say(silent, null),
+    "shop-lead isn't getting messages, and c is waiting for shop-lead.|",
+  );
+  // One that asked its stopped lead waits for it too, and isn't said to wait for the reader.
+  const asked = needs(
+    [group(null, 1, { need: "asks", ...lead })],
+    [agent("harbor/a", "issue", { need: "asks", ...lead })],
+  );
+  assert.equal(
+    say(asked),
+    "shop-lead is stopped, and a is waiting for shop-lead.|",
+  );
+  assert.deepEqual(askersOf(asked), []);
+  // Too many to name them all: who waits for whom isn't known, so it's said only that the lead can't act.
+  assert.equal(
+    say(
+      needs(
+        [group("harness-failed", 30, lead)],
+        [agent("harbor/a", "harness-failed", lead)],
+      ),
+    ),
+    "shop-lead can't go on, and 30 agents are waiting for shop-lead.|",
+  );
+});
+
+void test("what goes on by itself is news with its end, asks nothing, and comes after what's the reader's (githost#157)", () => {
+  const limit = group("limit", 4, {
+    need: "waits",
+    until: "2026-12-18T22:00:00Z",
+    yours: true,
+  });
+  const [t] = troublesOf(needs([limit]), "mara", when);
+  assert.equal(t!.act, null);
+  const news =
+    "4 agents wait until your Claude limit lifts at 5:00 AM. They go on by themselves.";
+  assert.equal(say(needs([limit]), null), `${news}|`);
+  // With something to put right, its entry says it and the heading doesn't: what needs somebody stays short.
+  assert.equal(
+    say(needs([limit, group("budget", 2)]), null, waiting(["scout"])),
+    "2 agents are out of budget.|scout is waiting for you.",
+  );
+  // Whose limit it is isn't always the reader's to know; past its time, it's theirs to look at.
+  assert.match(
+    say(needs([{ ...limit, yours: false }])),
+    /wait until their Claude limit lifts/,
+  );
+  assert.equal(
+    say(needs([group("limit", 2)]), null),
+    "2 agents are out of Claude usage.|",
+  );
+  assert.match(
+    say(needs([group(null, 2, { need: "waits" })]), null),
+    /^2 agents wait for room on a machine\. They go on by themselves\.\|$/,
+  );
+});
+
+void test("beside agents that wait for a limit, it isn't said that none is stuck (githost#157)", () => {
+  const limit = group("limit", 1, { need: "waits", until: SINCE });
+  assert.doesNotMatch(say(needs([limit]), null, waiting([])), /stuck/);
+});
+
+void test("none is said to be stuck only when all of them were counted and heard from (githost#157)", () => {
+  assert.equal(
+    say(needs([])),
     "None of your agents is stuck.|Spend is within the usual.",
   );
-  assert.equal(say(stops([]), null), "None of your agents is stuck.|");
+  assert.equal(say(needs([]), null), "None of your agents is stuck.|");
   assert.equal(
-    say(stops([]), spend(WEEK, 14.1)),
+    say(needs([]), spend(WEEK, 14.1)),
     "Spend is three times the usual.|None of your agents is stuck.",
   );
-  assert.equal(say(stops([]), null, false), "No agents at work yet.|");
-});
-
-void test("with owners past the last one read, it speaks only for the agents it counted (githost#157)", () => {
-  const out = [{ owner: "harbor", reason: "past-the-last" as const }];
   assert.equal(
-    say(stops([], out)),
-    "None of the agents counted here is stuck.|Spend is within the usual.",
+    say(needs([]), null, { anyAgents: false }),
+    "No agents at work yet.|",
   );
-  const waits = answerOf({
-    stops: stops([], out),
-    spend: null,
-    troubles: [],
-    anyAgents: true,
-    waiting: { names: ["scout"], yours: true, others: true, whole: true },
-  });
-  assert.equal(waits.rest, "None of the others counted here is stuck.");
-});
-
-void test("a read that failed is said, and never counts as nothing wrong", () => {
   assert.match(say(null), /^Home couldn't read how your agents are doing/);
-  const out = [{ owner: "kestrel", reason: "unread" as const }];
   assert.equal(
-    say(stops([], out)),
-    "kestrel's agents couldn't be read just now.|None of the others is stuck.",
+    say(needs([], [], true), null),
+    "None of the agents counted here is stuck.|",
   );
   assert.equal(
-    say(stops([incident("budget", 21)], out)),
-    "21 agents are out of budget.|kestrel's agents couldn't be read just now.",
+    say(needs([]), null, waiting([], { whole: false })),
+    "None of the agents counted here is stuck.|",
+  );
+  const silent = { need: "unheard" as const };
+  assert.equal(
+    say(
+      needs([group(null, 1, silent)], [agent("mara/tide", null, silent)]),
+      null,
+    ),
+    "tide isn't getting messages.|",
+  );
+  assert.deepEqual(
+    troublesOf(
+      needs([
+        group("limit", 9, { need: "waits", until: SINCE }),
+        group(null, 3, silent),
+        group("budget", 1),
+      ]),
+      "mara",
+      when,
+    ).map((t) => t.title),
+    [
+      "An agent is out of budget",
+      "3 agents aren't getting messages",
+      "9 agents wait until their Claude limit lifts at 5:00 AM",
+    ],
+  );
+  assert.equal(
+    say(needs([group(null, 3, silent)]), null, waiting([])),
+    "3 agents aren't getting messages.|None of the others is stuck.",
   );
 });
 
@@ -238,33 +405,24 @@ const failing = (
   checking: false,
 });
 
-void test("a failing default branch leads, before what stopped agents, and the rest is counted", () => {
-  const a = answerOf({
-    stops: stops([incident("budget", 21)]),
-    spend: spend(WEEK, 2),
-    troubles: troublesOf(stops([incident("budget", 21)]), "mara"),
-    failing: [
-      failing("harbor/host", 1),
-      failing("harbor/program", 2),
-      failing("harbor/books", 3),
-    ],
-    anyAgents: true,
-  });
+void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
+  const branches = [
+    failing("harbor/host", 1),
+    failing("harbor/program", 2),
+    failing("harbor/books", 3),
+  ];
   assert.equal(
-    `${a.lead}|${a.rest}`,
-    "3 main branches are failing, and 21 agents are out of budget.|",
+    say(needs([group("budget", 21)]), null, { failing: branches }),
+    "4 things have gone wrong.|",
   );
-  assert.equal(a.bad, true);
-  const alone = answerOf({
-    stops: stops([]),
-    spend: spend(WEEK, 2),
-    troubles: [],
-    failing: [failing("harbor/host", 1)],
-    anyAgents: true,
-  });
   assert.equal(
-    `${alone.lead}|${alone.rest}`,
+    say(needs([]), null, { failing: branches.slice(0, 1) }),
     "harbor/host's main branch is failing.|",
+  );
+  // Only branches: their number says what's wrong, and each entry which.
+  assert.equal(
+    say(needs([]), null, { failing: branches.slice(0, 2) }),
+    "2 main branches are failing.|",
   );
 });
 
@@ -326,143 +484,161 @@ void test("only a failing branch is news: passing and not known yet show nothing
   );
 });
 
-void test("two entries of one cause are one clause, counting every agent, so the line names what the entries show", () => {
-  const s = stops([
-    incident("credential", 2),
-    incident("budget", 1, { type: "Organization", login: "harbor" }),
-    incident("budget", 1, { login: "harbor/runner-cloud" }),
-  ]);
-  assert.equal(
-    say(s),
-    "2 agents can't use their Claude login, and 2 are out of budget.|",
-  );
-});
-
-void test("failing branches are one clause beside what stopped agents, and a later count of agents doesn't say the word again", () => {
-  const s = stops([incident("credential", 2), incident("budget", 1)]);
-  const a = answerOf({
-    stops: s,
-    spend: spend(WEEK, 2),
-    troubles: troublesOf(s, "mara"),
-    failing: [failing("harbor/host", 1), failing("harbor/program", 2)],
-    anyAgents: true,
-  });
-  assert.equal(
-    a.lead,
-    "2 main branches are failing, 2 agents can't use their Claude login, and one is out of budget.",
-  );
-});
-
 void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
-  const said = (n: number, asleep: boolean | null, viewer: string) => {
-    const i = {
-      ...incident("key-refused", n),
-      asleep,
-      agent: n === 1 ? { login: "harbor/scout" } : null,
-    };
-    const [t] = troublesOf(stops([i]), viewer);
-    return [t?.title, t?.detail, t?.act];
-  };
-  const org = { kind: "key", org: "harbor" };
-  // Refused as it worked: it's asleep, and a new one wakes it (githost#470).
-  assert.deepEqual(said(1, true, "mara"), [
-    "Claude refused the key or sign-in of scout",
-    "Save a new one, and it goes on by itself.",
-    org,
-  ]);
-  assert.deepEqual(said(1, false, "mara"), [
-    "Claude refused the key or sign-in of scout",
-    "Save a new one, then start it again.",
-    org,
-  ]);
-  assert.deepEqual(said(3, true, "harbor"), [
-    "Claude refused the key or sign-in of 3 agents",
-    "Save a new one, and they go on by themselves.",
-    { kind: "key", org: null },
-  ]);
-  assert.equal(
-    said(2, null, "mara")[1],
-    "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.",
+  const [t] = troublesOf(one("harbor/scout", "key-refused"), "mara", when);
+  assert.equal(t!.title, "Claude refused the key or sign-in of scout");
+  assert.match(
+    t!.detail!,
+    /^Save a new one\. If the agent was working, it goes on by itself/,
   );
-});
-
-void test("other people's agents that asked aren't called the reader's, and with asks unread none is said to be fine (githost#157)", () => {
-  const says = (names: string[], yours: boolean, whole: boolean) =>
-    answerOf({
-      stops: stops([]),
-      spend: null,
-      troubles: [],
-      anyAgents: true,
-      waiting: { names, yours, others: true, whole },
-    });
-  assert.equal(
-    says(["scout", "tide"], false, true).lead,
-    "2 agents are waiting for you.",
+  assert.deepEqual(t!.act, { kind: "key", org: "harbor" });
+  const [own] = troublesOf(
+    needs([group("key-refused", 3, { owner: "mara" })]),
+    "mara",
+    when,
   );
-  assert.equal(
-    says([], true, false).lead,
-    "None of the agents counted here is stuck.",
+  assert.equal(own!.title, "Claude refused the key or sign-in of 3 agents");
+  assert.deepEqual(own!.act, { kind: "key", org: null });
+  // In two organizations there are two places to save one, so neither is offered as the one.
+  const [both] = troublesOf(
+    needs([group("key-refused", 2, { owner: null })]),
+    "mara",
+    when,
   );
-  assert.equal(
-    says(["scout"], true, false).rest,
-    "None of the others counted here is stuck.",
-  );
-  assert.equal(says([], true, true).lead, "None of your agents is stuck.");
+  assert.deepEqual(both!.act, { kind: "agents" });
 });
 
 void test("one that waits for the reader leads, and none is said to be free of it (githost#388)", () => {
-  const says = (names: string[], others: boolean, wrong: Incident[] = []) => {
-    const a = answerOf({
-      stops: stops(wrong),
-      spend: null,
-      troubles: troublesOf(stops(wrong), "ada"),
-      anyAgents: true,
-      waiting: { names, yours: true, others, whole: true },
-    });
-    return [a.lead, a.rest];
-  };
-  assert.deepEqual(says(["scout"], true), [
-    "scout is waiting for you.",
-    "None of the others is stuck.",
-  ]);
-  assert.deepEqual(says(["scout"], false), ["scout is waiting for you.", ""]);
-  assert.deepEqual(says(["scout", "lead"], false), [
-    "2 of your agents are waiting for you.",
-    "",
-  ]);
-  // What went wrong still comes first.
+  const says = (names: string[], over = {}) =>
+    say(needs([]), null, waiting(names, over));
   assert.equal(
-    says(["scout"], true, [incident("budget", 2)])[1],
-    "scout is waiting for you.",
+    says(["scout"]),
+    "scout is waiting for you.|None of the others is stuck.",
   );
-});
-
-void test("the one agent a cause stopped is named, whatever the cause (githost#470)", () => {
-  const one = {
-    ...incident("limit", 1),
-    agent: { login: "ada/scout" },
-  } as Incident;
-  assert.equal(troubleOf(one, "ada").title, "scout is out of Claude usage");
   assert.equal(
-    troubleOf(incident("limit", 2), "ada").title,
-    "2 agents are out of Claude usage",
+    says(["scout"], { others: false }),
+    "scout is waiting for you.|",
+  );
+  assert.equal(
+    says(["scout", "lead"], { others: false }),
+    "2 of your agents are waiting for you.|",
+  );
+  assert.equal(
+    says(["scout", "tide"], { yours: false, others: false }),
+    "2 agents are waiting for you.|",
+  );
+  assert.equal(
+    says(["scout"], { whole: false }),
+    "scout is waiting for you.|None of the others counted here is stuck.",
+  );
+  assert.equal(
+    say(needs([group("budget", 2)]), null, waiting(["scout"])),
+    "2 agents are out of budget.|scout is waiting for you.",
   );
 });
 
 void test("a sign-in saved for Remote Control is the reader's own to save again, and only for their own agent", () => {
-  const act = (viewer: string) => {
-    const i = {
-      ...incident("sign-in-refused", 1),
-      asleep: true,
-      agent: { login: "harbor/scout" },
-    };
-    const [t] = troublesOf(stops([i]), viewer);
-    return [t?.title, t?.detail, t?.act?.kind];
+  const act = (owner: string) => {
+    const [t] = troublesOf(
+      one("harbor/scout", "sign-in-refused", { owner }),
+      "mara",
+      when,
+    );
+    assert.equal(
+      t!.title,
+      "scout can't use the Claude sign-in saved for Remote Control",
+    );
+    assert.match(t!.detail!, /^Save a new one\./);
+    return t!.act?.kind;
   };
-  const [title, detail] = [
-    "scout can't use the Claude sign-in saved for Remote Control",
-    "Save a new one, and it goes on by itself.",
-  ];
-  assert.deepEqual(act("harbor"), [title, detail, "sign-in"]);
-  assert.deepEqual(act("mara"), [title, detail, "agents"]);
+  assert.equal(act("mara"), "sign-in");
+  assert.equal(act("harbor"), "agents");
+});
+
+void test("one of the reader's own stays theirs to fund beside one that waits for a stopped lead", () => {
+  const lead = bot("cloud");
+  const said = troublesOf(
+    needs(
+      [group("budget", 1, { yours: true }), group("budget", 1, { lead })],
+      [agent("scout", "budget"), agent("pool", "budget", { lead })],
+    ),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    said.map((t) => [t.title, t.act?.kind]),
+    [
+      ["cloud is stopped, and pool is waiting for cloud", "agents"],
+      ["scout is out of budget", "fund"],
+    ],
+  );
+});
+
+void test("a lead that waits for a lead is one line about the one at the top", () => {
+  const [top, mid] = [bot("lead"), bot("cloud")];
+  const said = troublesOf(
+    needs(
+      [
+        group(null, 1, { need: "unheard" }),
+        group("turn-refused", 1, { lead: top }),
+        group("budget", 1, { lead: mid }),
+      ],
+      [
+        agent("cloud", "turn-refused", { lead: top }),
+        agent("pool", "budget", { lead: mid }),
+        agent("lead", null, { need: "unheard" }),
+      ],
+    ),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    said.map((t) => [t.title, t.act?.kind]),
+    [
+      [
+        "lead isn't getting messages, and 2 agents are waiting for lead",
+        "renew",
+      ],
+    ],
+  );
+});
+
+void test("what a press would show is said: the kinds of entry, and how many agents in each", () => {
+  const more = troublesOf(
+    needs([
+      group(null, 5, { need: "unheard" }),
+      group("limit", 2, { need: "waits" }),
+      group("disk-full", 1),
+    ]),
+    "mara",
+    when,
+  );
+  assert.equal(
+    moreWords(more),
+    "Also: 1 more thing wrong, 5 agents not getting messages, 2 waiting for a limit",
+  );
+  assert.equal(
+    moreWords(more.filter((t) => t.kind === "waits")),
+    "Also: 2 agents waiting for a limit",
+  );
+});
+
+void test("who waits is a press away, on the list or where they asked", () => {
+  const at = (listed: string[], asking: string[], more = false): string =>
+    waitsHref({
+      waiting: [...new Set([...listed, ...asking])],
+      listed,
+      asking,
+      more,
+    });
+  // Each has a session that waits, so the list's top has them all.
+  assert.equal(at(["ada/scout"], ["ada/scout"]), "/agents#day-asking");
+  assert.equal(at(["ada/scout"], []), "/agents#day-asking");
+  // One asked with only a token: the list can't mark it, and its question is on this page.
+  assert.equal(at([], ["ada/bell"]), "#ready-h");
+  assert.equal(at(["ada/scout"], ["ada/scout", "ada/bell"]), "#ready-h");
+  // Its question may be past the few Home shows.
+  assert.equal(at([], ["ada/bell"], true), "/notifications#g-ready");
+  // Neither place has both: the list has the one that can't be reached from here.
+  assert.equal(at(["ada/scout"], ["ada/bell"]), "/agents#day-asking");
 });

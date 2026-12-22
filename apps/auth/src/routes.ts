@@ -740,22 +740,24 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tree/rechain",
     accepts: [service(["auth"], "tree")],
-    subrequests: 6,
-    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor.
-    rows: { read: 60, written: 35 },
+    subrequests: 7,
+    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor. Under another
+    // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
+    rows: { read: 60560, written: 45535 },
     summary:
-      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`.",
+      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`. Another person at the top, while it works on somebody's computer: its owner is asked whether that computer takes them (1), and it stops there if not. Its personal tokens end then but those that person made.",
   },
   {
     aspect: "tree",
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 10,
-    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor.
-    rows: { read: 80, written: 54 },
+    subrequests: 12,
+    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor. Under another
+    // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
+    rows: { read: 60580, written: 45554 },
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Where another person headed its chain, its personal tokens end but those the adopter made, each named in the answer, and its home hears before this answers (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",
@@ -1075,6 +1077,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "GET",
+    path: "/runners/:id/takes/:accountId",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    summary:
+      "At its owner: {takes, name}, whether they may start agents on this computer (whoever registered it, or on its list), asked for an agent of the owner's that they're taking over while it works there.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "runner",
     method: "PUT",
     path: "/runners/:id/allowed/:accountId",
     accepts: [principal],
@@ -1190,7 +1202,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["engine"], "container")],
     subrequests: 1,
     summary:
-      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+      "May the agent the engine's claim names call Claude now, or with ?start=1 may its container start: a revoked agent's only once it's retired too. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
     // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
     rows: { read: 10, written: 0 },
   },
@@ -1283,7 +1295,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/relay",
     accepts: [service(FRONTS, "tunnel")],
     subrequests: 1,
-    rows: { read: 10, written: 0 },
+    // Measured, a WebSocket opened: 14 R, and 1 W for the queue's asking (relay/ask).
+    rows: { read: 20, written: 1 },
     summary:
       "?name=: `gh codespace ssh` and `cp` into one of this person's own codespaces, the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls) minted for that codespace and this person, who may still be in it, on a token of theirs that still stands. Carried through its queue to its door's `tunnel` (1) and relayed here; it ends with that token, or once the codespace is deleted, its access ends or the account does. 404 for a token that isn't right.",
   },
@@ -1305,7 +1318,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/:name/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 1,
-    rows: { read: 10, written: 0 },
+    // Measured, a WebSocket opened: 14 R, and 1 W for the queue's asking (relay/ask).
+    rows: { read: 20, written: 1 },
     summary:
       "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A WebSocket (a shell, what follows or watches it) names what it's opened with, the browser's session in `x-githost-session` or the seal's own token, 403 `token-required` without one and `credential-ended` once it has ended; it's relayed here, and ends with that, or once the codespace is deleted, its access ends or their account does. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
@@ -1896,7 +1910,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -1980,7 +1994,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A WebSocket (a shell, what follows or watches it) names what it's opened with, as in a codespace of a person's own, which their Account says still stands (1), and is relayed here. While it's open both are asked again every five minutes, for a week at most.",
+      "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A WebSocket (a shell, what follows or watches it) names what it's opened with, as in a codespace of a person's own, which their Account says still stands (1), and is relayed here. While it's open both are asked again every minute, by the queue (relay/ask).",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 19 },
   },
@@ -2024,9 +2038,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "tunnel")],
     subrequests: 3,
     summary:
-      "`gh codespace ssh` and `cp` into the agent's codespace (program#394): the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls), for this agent. The machine rule is asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and whether the token gh used still stands (their Account, 1), both again every five minutes while it's open, for a week at most; its running session's runner's queue carries it to the door's `tunnel` (1). Recorded as a shell by that person, and its close. 404 for a token that isn't right.",
-    // Measured: 13 R and 12 W, the shell and its close recorded.
-    rows: { read: 14, written: 12 },
+      "`gh codespace ssh` and `cp` into the agent's codespace (program#394): the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls), for this agent. The machine rule is asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and whether the token gh used still stands (their Account, 1), both again every minute while it's open, by the queue (relay/ask); its running session's runner's queue carries it to the door's `tunnel` (1). Recorded as a shell by that person, and its close. 404 for a token that isn't right.",
+    // Measured: 17 R and 14 W, the shell and its close recorded, each open one asked again as they're written, and the
+    // queue's asking (relay/ask).
+    rows: { read: 18, written: 14 },
   },
   {
     aspect: "session",
@@ -2271,6 +2286,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/key-declined",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent's ask for a key was answered with a no (githost-session-moved's key/declined, githost#757): it's told by whom, and why when they said (1), which wakes it. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/runner-key",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 1,
@@ -2335,8 +2360,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // owner's runner pick (1), the gone computer's queue (1), githost's container (1), its person told (1).
     subrequests: 13,
     summary:
-      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
-    // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
+      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may, or else if whoever wrote may.",
+    // Asleep and woken: 12 R, 1 W; where githost tries again, what its home is told and the look after it beside. Canceled, with nothing addressed to it since: none. Canceled and started
     // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to move
     // those past them to SessionPast. Knowing which without the walk takes a count or a number kept for each: something
     // more to keep right, and a row written, which costs what a thousand read do.
@@ -3085,7 +3110,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 10, written: 0 },
     summary:
-      "{session} (a web session's SHA-256) or {token} (an id): {token}, its id while it stands for this person, else null. Asked by an agent's Account when they open a terminal, a tunnel or what follows its machine, and every five minutes while that's open.",
+      "{session} (a web session's SHA-256) or {token} (an id): {token}, its id while it stands for this person, else null. Asked by an agent's Account when they open a terminal, a tunnel or what follows its machine, and every minute while that's open.",
   },
   {
     aspect: "credential",
@@ -3637,19 +3662,36 @@ const SERVICE_ROUTES: readonly Route[] = [
 ];
 
 /**
+ * Each object's alarm: an invocation of its own, held to the same limit as a request, so what one may make is
+ * counted in maxSubrequests. An alarm runs a message only while its declared cost still fits, and leaves the rest
+ * for the next (account-domain.ts).
+ */
+const ALARM_BUDGETS = {
+  /**
+   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 40), and the one
+   * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
+   * would never run.
+   */
+  AccountDomain: 40 + FOUND_RETRIES,
+  /** It only deletes its own storage. */
+  LimitDomain: 0,
+} as const satisfies Readonly<Record<string, number>>;
+
+/**
  * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
  * its route's own, a unit may make found()'s one primary retry for the directory, the one database
- * auth reads through it (d1.ts FOUND_RETRIES).
+ * auth reads through it (d1.ts FOUND_RETRIES). An alarm's budget counts its messages' retries already.
  */
 function maxSubrequests(): number {
-  return (
+  return Math.max(
     FOUND_RETRIES +
-    Math.max(
-      ...ACCOUNT_ROUTES.map((r) => r.subrequests),
-      ...PUBLIC_ROUTES.map((r) => r.subrequests),
-      ...SERVICE_ROUTES.map((r) => r.subrequests),
-      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
-    )
+      Math.max(
+        ...ACCOUNT_ROUTES.map((r) => r.subrequests),
+        ...PUBLIC_ROUTES.map((r) => r.subrequests),
+        ...SERVICE_ROUTES.map((r) => r.subrequests),
+        ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+      ),
+    ...Object.values(ALARM_BUDGETS),
   );
 }
 
@@ -3677,6 +3719,7 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 
 export {
   ACCOUNT_ROUTES,
+  ALARM_BUDGETS,
   CONSUMERS,
   NARROWING,
   OBJECT_ROWS,

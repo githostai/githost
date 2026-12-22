@@ -1,7 +1,7 @@
 //! What githost-runner says to the person at its terminal. A line longer than the terminal is wide is broken
 //! at a space, where the terminal would break it inside a word (githost#639). Written anywhere else, such as a
 //! file or a pipe, each line stays whole.
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 
 /// `println!`, for a person to read.
 #[macro_export]
@@ -15,14 +15,22 @@ macro_rules! warn {
     ($($t:tt)*) => { $crate::say::err(&format!($($t)*)) };
 }
 
+// A terminal that has gone is nothing to stop for, as `println!` would.
 pub fn out(text: &str) {
     let width = std::io::stdout().is_terminal().then(width).flatten();
-    println!("{}", wrapped(text, width));
+    let _ = writeln!(std::io::stdout(), "{}", wrapped(text, width));
 }
 
 pub fn err(text: &str) {
     let width = std::io::stderr().is_terminal().then(width).flatten();
-    eprintln!("{}", wrapped(text, width));
+    let _ = writeln!(std::io::stderr(), "{}", wrapped(text, width));
+}
+
+/// `question` and a space, for the answer to be typed after.
+pub fn ask(question: &str) {
+    let width = std::io::stderr().is_terminal().then(width).flatten();
+    eprint!("{} ", wrapped(question, width));
+    let _ = std::io::stderr().flush();
 }
 
 /// How many columns the terminal has, where one of what's written to is one and says.

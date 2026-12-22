@@ -20,6 +20,8 @@
 // - await the owner check (a Tenant read): after it, initContext re-reads the row.
 // - await the alarm's drain: one message at a time; requests interleave at its send.
 // - Every write runs in one transactionSync.
+//
+// Unasked calls: none. Its sockets hibernate, and what a close leads to is queued.
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
 import type {
@@ -59,6 +61,7 @@ import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
+import * as KeyThereActor from "./jobs/key-there-actor.ts";
 import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as CodespaceOps from "./codespace/codespace-ops.ts";
@@ -113,6 +116,7 @@ type RunnerQueueMessage =
   | ForgetActor.Message
   | UntakenActor.Message
   | AnswerActor.Message
+  | KeyThereActor.Message
   | MachineOps.Message
   | UnansweredActor.Message
   | LinkActor.Message
@@ -136,6 +140,8 @@ async function receive(
       return UntakenActor.receive(access, message);
     case "jobs/answer":
       return AnswerActor.receive(access, message);
+    case "jobs/key-there":
+      return KeyThereActor.receive(access, message);
     case "machine/tell":
       return MachineOps.receive(access, message);
     case "jobs/unanswered":
@@ -163,6 +169,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...ForgetActor.policies,
   ...UntakenActor.policies,
   ...AnswerActor.policies,
+  ...KeyThereActor.policies,
   ...MachineOps.policies,
   ...UnansweredActor.policies,
   ...LinkActor.policies,
@@ -896,7 +903,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
-    CodespaceOps.setLocked(context, def.locked, Date.now());
+    CodespaceOps.setLocked(context, def.locked, def.shut ?? null, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,

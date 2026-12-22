@@ -69,6 +69,9 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+//
+// Unasked calls: none. A take holds its queue's socket for at most WAIT_MAX_S, and asks for the job again at most
+// TAKE_RETRIES times, which its route declares.
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
@@ -100,7 +103,7 @@ import {
   isDevcontainerPath,
 } from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
-import { notForAgent } from "@githost/lib/secret-names";
+import { notForAgent, notForClaude } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
@@ -205,10 +208,10 @@ const isRefusedCredential = (error: unknown): boolean =>
   error instanceof HttpError && (error.status === 401 || error.status === 403);
 
 /**
- * The message call the engine asks for ({call}), or null with no body: a container's start or a token
- * count.
+ * What the engine asks for: a message call ({call}), a container's start ({start: true}), or null with no body: a call
+ * that spends nothing, such as a token count.
  */
-async function callOf(request: Request): Promise<Claude.Call | null> {
+async function askOf(request: Request): Promise<Claude.Ask> {
   const text = await request.text();
   if (text === "") return null;
   let body: unknown;
@@ -217,6 +220,7 @@ async function callOf(request: Request): Promise<Claude.Call | null> {
   } catch {
     throw refuse(400, "The body isn't JSON");
   }
+  if (Reflect.get(Object(body), "start") === true) return { start: true };
   const call: unknown = Reflect.get(Object(body), "call");
   // A body that names no call asks as an empty one does: the claim is checked at auth before
   // anything else, so a caller whose claim doesn't verify is refused and charged for that.
@@ -260,7 +264,7 @@ async function keysAccess(
 async function claude(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
-  const asked = await callOf(call.request);
+  const asked = await askOf(call.request);
   try {
     const spend = await ClaudeClient.spend(
       container.access,
@@ -281,12 +285,18 @@ async function claude(call: ProtocolCall): Promise<Response> {
         ...may,
         box: secret.runtime.box,
         name: secret.runtime.name,
+        place: secret.runtime.place,
       });
+    const { notChosen, elsewhere } = secret;
     return answer({
       may: false,
       why: "no-key",
       message:
-        secret.notChosen === undefined ? noKey : notForAgent(secret.notChosen),
+        notChosen !== undefined
+          ? notForAgent(notChosen)
+          : elsewhere !== undefined
+            ? notForClaude(elsewhere)
+            : noKey,
     });
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);

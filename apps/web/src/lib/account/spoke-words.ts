@@ -98,7 +98,24 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
   if (a.asks === null || selfId === null || a.asks.id !== selfId) return false;
   if (isForRoom(a.asks)) return false;
   const inMessage = a.asks.on === null || a.asks.on === "message";
-  return !inMessage || (a.withMe?.asked ?? null) !== null;
+  // A list that doesn't read the viewer's conversations (`withMe` null) still says that it asked.
+  return !inMessage || a.withMe === null || a.withMe.asked !== null;
+}
+
+/**
+ * An agent that needs whoever answers for it: something stopped it, it isn't getting what's sent, it waits for the
+ * viewer's answer, or it says its goal is met and they may answer. As on Home (home/led.ts waitOf), one somebody
+ * stopped was a choice, and one that goes on by itself needs nobody.
+ */
+export function needsYou(a: Spoke, selfId: number | null): boolean {
+  if (a.retired) return false;
+  const t = a.trouble;
+  if (t !== null)
+    return t.kind === "unheard" || (t.kind === "fault" && t.until === null);
+  return (
+    asksYou(a, selfId) ||
+    (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall)
+  );
 }
 
 /** Whether what it waits for is its machine, and no answer: a start held on a codespace or computer. */
@@ -139,6 +156,8 @@ const HELD_FOR = [
   "offline",
   "stopped",
   "full",
+  "access-ended",
+  "locked",
   ...CANNOT_START,
 ] as const;
 
@@ -209,6 +228,18 @@ export function waitsOnYou(a: Spoke, selfId: number | null): number | null {
     : null;
 }
 
+/** Since when it has been stopped with its goal not done, waiting for a word from whoever it answers to (githost#834); null: it isn't. */
+export const idleSince = (a: Spoke): number | null =>
+  a.retired || a.trouble !== null || a.working
+    ? null
+    : (a.goal?.idleSince ?? null);
+
+/** The same where that word is the viewer's first of all: they set the goal. */
+export const idleForYou = (a: Spoke, viewer: string | null): number | null =>
+  viewer !== null && a.goal?.setBy.toLowerCase() === viewer.toLowerCase()
+    ? idleSince(a)
+    : null;
+
 /** How long the viewer's words stay under a line once the agent has said something since. */
 const STAYS_MS = 24 * 3_600_000;
 
@@ -278,6 +309,8 @@ export interface HeldGoal {
   readonly version: number | null;
   /** When the agent said it's done; null where it hasn't. */
   readonly claimedAt: number | null;
+  /** Since when it has been stopped with this goal not done, and nobody it answers to has written to it; null where it isn't. */
+  readonly idleSince: number | null;
   /** The last answer anyone gave it. */
   readonly lastCall: {
     readonly verdict: "done" | "not_yet";

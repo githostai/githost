@@ -675,7 +675,8 @@ function auditMove(context: Account.Context, from: number, to: number): void {
  * the child's own saga. A `move` is written to its audit log in the same transaction, as part of the
  * act that moved it (the reassign's, begun at its creator, which sent it). Moving up
  * to a person, it first asks whether the budget it spends from has a limit (1 call, and 1 for each
- * it's passed on to), since it never goes on without one for having moved.
+ * it's passed on to), since it never goes on without one for having moved. Under another person, at work on
+ * somebody's computer, it first asks whether that computer takes them (1 call, SessionOps.takesPerson).
  */
 async function rechain(
   access: Account.ContextAccess,
@@ -704,7 +705,8 @@ async function rechain(
     from !== body.to && !isAgentId(body.to)
       ? await BudgetMoneyOps.limitedNow(context, access.rid)
       : false;
-  // After the await: as its tree stands now.
+  const there = await SessionOps.takesPerson(access, body.chain);
+  // After the awaits: as its tree stands now.
   if (!moves() || from === undefined) return;
   const { move } = body;
   const before = AgentsSql.selectTree(
@@ -720,6 +722,14 @@ async function rechain(
       now,
     );
     OwedOps.makerMoved(context);
+    // One above it was adopted by another person: whose Claude sign-in and computer it may use, and whose tokens it
+    // goes on with, changed with that.
+    if (before !== undefined) endOthersTokens(context, before, body.chain, now);
+    SessionOps.handOver(
+      context,
+      { was: before?.at(-1), by: undefined, there },
+      now,
+    );
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -746,7 +756,14 @@ async function rechain(
     queueStep(context, now);
   };
   // A retirement's move writes nothing here: the retirement's own entries are at the retired agent.
-  if (move === undefined) context.storage.transactionSync(change);
+  // Taken over with one above it, tokens may end, which the audit log keeps: an act of its own.
+  if (move === undefined && before?.at(-1) !== body.chain.at(-1))
+    AuditActs.act(
+      context,
+      { actor: Audit.NOBODY, now, from: { act: null, why: "adopted-above" } },
+      change,
+    );
+  else if (move === undefined) context.storage.transactionSync(change);
   else AuditActs.following(context, now, "reassigned", change, move.cause);
   // One above it was adopted: a stop its old head's leaving put is lifted with that one's, under an
   // act of its own, since the stop's audit entry needs one. Its home hears from the delivery queued above.
@@ -764,6 +781,22 @@ async function rechain(
     );
 }
 
+/**
+ * This agent's tokens that end as its chain, headed by one person, comes to be headed by another: CredentialOps.
+ * endTakenOver. None where the same person heads both, as when the agent above it retires. In the act that changes it.
+ */
+function endOthersTokens(
+  context: Account.Context,
+  was: readonly number[],
+  chain: readonly number[],
+  now: number,
+): readonly Agents.EndedToken[] {
+  const person = chain.at(-1);
+  return person === undefined || person === was.at(-1)
+    ? []
+    : CredentialOps.endTakenOver(context, person, now);
+}
+
 /** PUT /creator's body: the adopter's id, which must be the caller's. */
 function parseCreator(body: unknown): Agents.CreatorBody {
   const creatorId = AccountOps.isRecord(body) ? body["creatorId"] : undefined;
@@ -778,6 +811,32 @@ function parseCreator(body: unknown): Agents.CreatorBody {
       message: "creatorId: the adopter, who is the caller",
     });
   return { creatorId };
+}
+
+const notAdopter = (): HttpError =>
+  forbidden(
+    "Only its owner, or an owner of the org that owns it, adopts an agent",
+  );
+
+/** The caller, on a credential that may adopt an agent: a full one, not a session's. */
+function adopterOf(
+  access: Account.ContextAccess,
+): NonNullable<ReturnType<typeof AccountOps.principalOf>> {
+  AccountOps.requireNotSession(access);
+  AccountOps.requireFullCredential(access);
+  const principal = AccountOps.principalOf(access);
+  if (principal === undefined) throw notAdopter();
+  return principal;
+}
+
+/** Who may adopt an agent: a person, its person owner or an owner of its organization (its Tenant, 1). */
+async function requireAdopter(access: Account.ContextAccess): Promise<void> {
+  if (
+    adopterOf(access).kind === "agent" ||
+    (!AccountOps.isPersonOwner(access) &&
+      !(await AccountOps.isOrgOwner(access)))
+  )
+    throw notAdopter();
 }
 
 /**
@@ -807,13 +866,7 @@ async function adopt(
       type: "not-found",
       message: "Not an agent",
     });
-  AccountOps.requireNotSession(access);
-  AccountOps.requireFullCredential(access);
-  const principal = AccountOps.principalOf(access);
-  if (principal === undefined)
-    throw forbidden(
-      "Only its owner, or an owner of the org that owns it, adopts an agent",
-    );
+  const principal = adopterOf(access);
   if (body.creatorId !== principal.id)
     throw new HttpError({
       status: 422,
@@ -830,13 +883,7 @@ async function adopt(
       throw forbidden(
         "An agent doesn't adopt agents: its owner, or an owner of the org that owns it, does",
       );
-  } else if (
-    !AccountOps.isPersonOwner(access) &&
-    !(await AccountOps.isOrgOwner(access))
-  )
-    throw forbidden(
-      "Only its owner, or an owner of the org that owns it, adopts an agent",
-    );
+  } else await requireAdopter(access);
   if (agent.retiredAt !== null)
     throw new HttpError({
       status: 409,
@@ -860,18 +907,20 @@ async function adopt(
         String(chain.length) +
         ")",
     );
-  const adopted = (): Agents.Adopted => ({
+  const adopted = (
+    endedTokens: readonly Agents.EndedToken[],
+  ): Agents.Adopted => ({
     accountId: agent.accountId,
     creatorId: principal.id,
     chain,
-    tokens: CredentialOps.workingTokens(context, Date.now()),
+    endedTokens,
   });
   if (
     tree.creatorId === principal.id &&
     tree.chain.length === chain.length &&
     tree.chain.every((id, i) => id === chain[i])
   )
-    return adopted();
+    return adopted([]);
   await AgentsClient.addChild(
     {
       AccountDomain: context.env.AccountDomain,
@@ -884,7 +933,8 @@ async function adopt(
   const limited = byAgent
     ? false
     : await BudgetMoneyOps.limitedNow(context, rid);
-  AuditActs.byCaller(access, now, () => {
+  const there = await SessionOps.takesPerson(access, chain);
+  const ended = AuditActs.byCaller(access, now, () => {
     AgentsSql.rechain(
       context.sql,
       agent.accountId,
@@ -898,6 +948,12 @@ async function adopt(
       AgentsOps.bumpVersion(context, now);
       SessionOps.restop(context);
     }
+    const handed = SessionOps.handOver(
+      context,
+      { was: tree.chain.at(-1), by: enderOf(access).login, there },
+      now,
+    );
+    const endedTokens = endOthersTokens(context, tree.chain, chain, now);
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(
@@ -905,6 +961,9 @@ async function adopt(
         AuditActs.actorOf(access).login ?? "Someone",
         tree.chain,
         chain,
+        handed,
+        endedTokens,
+        tree.chain.at(-1) !== chain.at(-1) && TreeSql.hasChildren(context.sql),
         now,
       ))
         enqueueNotice(context, notice);
@@ -926,6 +985,7 @@ async function adopt(
     TreeSql.markListed(context.sql, now);
     TreeSql.startRechain(context.sql);
     queueStep(context, now);
+    return endedTokens;
   });
   // The owner's list hears before this answers (1), and the directory through it: it says whom an agent
   // answers to, and adopting can change the person. Where that fails, it names the old one until tree/step tells it again.
@@ -943,6 +1003,13 @@ async function adopt(
     } catch (error) {
       console.error("adopt: the old creator kept its child record", was, error);
     }
+  // Its home refuses a seal verified with one of them before, from now (1); from the queue, if this doesn't reach it.
+  if (ended.length > 0)
+    try {
+      await AgentsOps.deliverStanding(access, "The takeover is saved");
+    } catch (error) {
+      console.error("adopt: its home hasn't heard its tokens ended", error);
+    }
   // Its new creator records that it has arrived.
   if (byAgent)
     await AgentsClient.addChild(
@@ -953,7 +1020,7 @@ async function adopt(
       { accountId: principal.id },
       { childId: agent.accountId, tokenId: null, arrived: true },
     );
-  return adopted();
+  return adopted(ended);
 }
 
 /** POST /tree/children/:id/reassign's body: the agent of this account's the child is handed to. */
@@ -1867,6 +1934,12 @@ function adoptedNotices(
   by: string,
   was: readonly number[],
   chain: readonly number[],
+  /** What came of the session it had (SessionOps.handOver). */
+  { loginOf, stoppedOn }: SessionOps.HandedOver,
+  /** Its tokens that ended with it (endOthersTokens). */
+  endedTokens: readonly Agents.EndedToken[],
+  /** It made agents, whose tokens end too. */
+  below: boolean,
   now: number,
 ): TreeNotice[] {
   const told = new Set(
@@ -1874,14 +1947,69 @@ function adoptedNotices(
       (id): id is number => id !== undefined && id !== chain[0],
     ),
   );
+  const { login } = agent;
+  const ended = tokensEndedWords(login, by, endedTokens, below);
   return [...told].map((to) => ({
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
-    title: chain.includes(to)
-      ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
-      : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`,
+    title: [
+      `${by} adopted ${login}: it answers to them now, and ` +
+        (chain.includes(to)
+          ? "you're still above it"
+          : "you can't read its transcripts anymore. Your own messages with it are still yours to read"),
+      to === loginOf
+        ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
+        : undefined,
+      stoppedOn === undefined ? undefined : stoppedWords(login, by, stoppedOn),
+      ended,
+    ]
+      .filter((line) => line !== undefined)
+      .join(". "),
     at: now,
   }));
+}
+
+/** Where an agent somebody took over was stopped, as whoever it answered to is told. */
+function stoppedWords(
+  login: string,
+  by: string,
+  { name, why }: NonNullable<SessionOps.HandedOver["stoppedOn"]>,
+): string {
+  const at = name ?? "a computer";
+  if (why === "window")
+    return `${login}'s session in Claude Code on ${at} has ended. The folder ${login} worked in is still on that computer`;
+  const refused =
+    why === "not-theirs" ? `, which ${by} can't start agents on` : "";
+  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. ${login}'s folder is still on that computer`;
+}
+
+/** How many tokens a notice names. */
+const TOKENS_NAMED = 3;
+
+/** The tokens that ended with a takeover, by name. Those of the agents below end as their chains follow. */
+function tokensEndedWords(
+  login: string,
+  by: string,
+  ended: readonly Agents.EndedToken[],
+  below: boolean,
+): string | undefined {
+  if (ended.length === 0)
+    return below
+      ? `Any token of the agents below ${login} that ${by} didn't make ends too`
+      : undefined;
+  const names = ended.slice(0, TOKENS_NAMED).map(({ name }) => name);
+  const more = ended.length - names.length;
+  const list = new Intl.ListFormat("en").format(
+    more === 0 ? names : [...names, String(more) + " more"],
+  );
+  return (
+    (ended.length === 1
+      ? `This token of ${login}'s has ended: ${list}`
+      : `These tokens of ${login}'s have ended: ${list}`) +
+    (below
+      ? `. Any token of the agents below ${login} that ${by} didn't make ends too`
+      : "")
+  );
 }
 
 /** Call inside the transaction that did what it tells. */
@@ -2267,6 +2395,7 @@ export {
   cancelMaking,
   dropChild,
   adopt,
+  requireAdopter,
   parseMaking,
   startMaking,
   parseCreator,

@@ -42,6 +42,9 @@ interface Env {
 
 /** ada/old-scribe, retired (test/mock/repo-worker.ts has its directory row). */
 const OLD_SCRIBE = 2 ** 40 + 40;
+/** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
+const TIDY = 2 ** 40 + 60;
+let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
 const json = (body: string, status = 200): Response =>
@@ -215,7 +218,8 @@ function ownCodespaces(
           standingBy: true,
           folders,
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
-          // Work in its own repository and in another cloned beside it, and one githost couldn't read.
+          // Work in its own repository, in two agents' clones of it, and in another cloned beside it, and one githost
+          // couldn't read.
           unpushed: {
             ...looked,
             clones: [
@@ -227,6 +231,13 @@ function ownCodespaces(
                 commits: 3,
                 files: 1,
               },
+              ...["old-scribe", "scout"].map((agent) => ({
+                ...clone,
+                path: `/work/.githost-runner/agents/ada/${agent}/week-numbers`,
+                repository: "ada/week-numbers",
+                commits: 1,
+                files: 1,
+              })),
               {
                 ...clone,
                 path: "scratch-notes",
@@ -821,6 +832,7 @@ export class AccountDomain {
             startAsAdmin: false,
             restoreAsAdmin: false,
             retire: true,
+            adopt: true,
             manages: true,
             startSwitch: true,
           },
@@ -1771,6 +1783,9 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     },
   ),
   [`a${String(TERN)}`]: view(TERN, "ada/tern", "Bot", "tern", { ownerId: 101 }),
+  [`a${String(TIDY)}`]: view(TIDY, "acceptance/tidy", "Bot", "tidy", {
+    ownerId: 1,
+  }),
   // Retired: auth still answers its reads (its tree says who retired it).
   [`a${String(OLD_SCRIBE)}`]: view(
     OLD_SCRIBE,
@@ -2046,28 +2061,49 @@ async function sessionRoutes(
     path === "/tree"
   ) {
     const accountId = Number(at.name.slice(1));
-    const ownerId = accountId === 2 ** 40 + 2 ? 1 : 101;
+    const tidy = accountId === TIDY;
+    const ownerId = accountId === 2 ** 40 + 2 || tidy ? 1 : 101;
     // ada's old-scribe, which builder-1 made: ada retired it, and $3.25 went back to builder-1.
     const scribe = accountId === OLD_SCRIBE;
     return json(
       JSON.stringify({
         accountId,
-        creatorId: scribe ? 2 ** 40 + 1 : 101,
-        chain: scribe ? [2 ** 40 + 1, 101] : [101],
+        creatorId: scribe ? 2 ** 40 + 1 : tidy && !tidyTaken ? 103 : 101,
+        chain: scribe ? [2 ** 40 + 1, 101] : [tidy && !tidyTaken ? 103 : 101],
         ownerId,
         retired: scribe
           ? { at: Date.now() - 30 * 3_600_000, by: "ada", returned: 3_250_000 }
           : null,
         cascade: null,
-        stopped: stops.has(accountId)
-          ? {
-              reason: "stopped",
-              stops: [],
-              by: "ada",
-              rank: "person",
-              ...stops.get(accountId),
-            }
-          : null,
+        stopped:
+          tidy && !tidyTaken
+            ? { reason: "creator_left", orgId: 1 }
+            : stops.has(accountId)
+              ? {
+                  reason: "stopped",
+                  stops: [],
+                  by: "ada",
+                  rank: "person",
+                  ...stops.get(accountId),
+                }
+              : null,
+      }),
+    );
+  }
+  if (
+    at.name === `a${String(TIDY)}` &&
+    method === "PUT" &&
+    path === "/creator"
+  ) {
+    tidyTaken = true;
+    return json(
+      JSON.stringify({
+        accountId: TIDY,
+        creatorId: 101,
+        chain: [101],
+        endedTokens: [
+          { name: "deploy-script", madeBy: 103, lastUsedAt: Date.now() },
+        ],
       }),
     );
   }
@@ -2130,6 +2166,7 @@ async function sessionRoutes(
           (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
         ),
         begun: true,
+        afresh: at.name === `a${String(TIDY)}`,
         next: null,
       }),
     );
@@ -2145,6 +2182,7 @@ async function sessionRoutes(
         session: { state: live.state, goal: live.goal },
         halted: false,
         held: null,
+        limitedUntil: null,
         exhausted: false,
         manage: true,
         sees: true,

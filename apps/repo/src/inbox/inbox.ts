@@ -407,6 +407,8 @@ interface Thread {
   readonly asks?: AskKind | undefined;
   /** When that was last asked, as `GET /ready` orders it; there whenever `asks` is. */
   readonly askedAt?: number | undefined;
+  /** Its actor is whoever waits on their answer there; absent where nobody does, or somebody else. */
+  readonly answerAwaited?: true | undefined;
 }
 
 interface ThreadsQuery {
@@ -759,6 +761,8 @@ type WakeMessage =
       readonly reasons: readonly string[];
       /** When the newest of it happened. */
       readonly newest?: number | undefined;
+      /** When it's said again if nothing listens by then; absent: this is the last. */
+      readonly again?: number | undefined;
       readonly at: number;
     }
   | {
@@ -863,10 +867,14 @@ interface MessageBody {
    * (githost#730). Absent elsewhere.
    */
   readonly answers?: string | undefined;
+  /** The sender's own id for this send (githost/githost#858): sent again with it, the message arrives once. */
+  readonly sentId?: string | undefined;
 }
 
 interface MessageAnswer {
   readonly messageId: string;
+  /** An earlier send with the same `sentId` had already arrived, and stands; `same`: with these words. */
+  readonly sentBefore?: { readonly same: boolean };
   /** It may not be read right away: to an agent, from outside its tree. Absent otherwise. */
   readonly uncertain?: true;
   /**
@@ -937,14 +945,16 @@ interface AnsweredBody {
 }
 
 /**
- * `POST /subjects/answered`: this Inbox's owner answered, elsewhere, what `from` had asked them on an issue or
- * a pull request by `at` (they called its goal done). What it asks after that stands, and so does what anyone else asks there.
+ * `POST /subjects/judged`: this Inbox's owner called `from`'s goal done, or not yet, at `at`. What it had
+ * written to them on the goal's issue or pull request by then is read, and done answers what it had asked
+ * there. What it writes after that stands, and so does what anyone else writes there.
  */
-interface AnsweredOnBody {
+interface JudgedBody {
   readonly repoId: number;
   readonly number: number;
   readonly from: number;
   readonly at: number;
+  readonly done: boolean;
 }
 
 /** `PUT /retired`. */
@@ -1086,7 +1096,7 @@ export type {
   Sender,
   ForwardedDeliveries,
   AnsweredBody,
-  AnsweredOnBody,
+  JudgedBody,
   ForwardedMessage,
   RetiredBody,
   InboxDomainAccess as DomainAccess,

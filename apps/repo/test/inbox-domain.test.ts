@@ -890,6 +890,44 @@ describe("the Inbox's edge", () => {
     ]);
   });
 
+  it("takes a message sent again with the same id once, and says it had arrived", async () => {
+    const name = inboxName("person");
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    const send = async (
+      as: Parameters<typeof ok>[3],
+      text: string,
+      sentId?: string,
+    ): Promise<Inbox.MessageAnswer> =>
+      (await ok(name, "POST", "/messages", as, {
+        text,
+        repoId: null,
+        ...(sentId === undefined ? {} : { sentId }),
+      })) as Inbox.MessageAnswer;
+    const first = await send(as("agent"), "The build is green.", "one");
+    expect(first.sentBefore).toBeUndefined();
+    const again = await send(as("agent"), "The build is green.", "one");
+    expect(again).toEqual({ ...first, sentBefore: { same: true } });
+    const reworded = await send(as("agent"), "The build is red.", "one");
+    expect(reworded).toEqual({ ...first, sentBefore: { same: false } });
+    // Somebody else's id is theirs, and without one each send is its own.
+    const theirs = await send(as("stranger"), "The build is green.", "one");
+    expect(theirs.sentBefore).toBeUndefined();
+    expect(theirs.messageId).not.toBe(first.messageId);
+    await send(as("agent"), "The build is green.");
+    await settle(name);
+    const texts = (await threadsOf(name, "person")).threads.flatMap((t) =>
+      t.subject.type === "Message" ? [t.text] : [],
+    );
+    expect(texts).toEqual([
+      "The build is green.",
+      "The build is green.",
+      "The build is green.",
+    ]);
+    // Read since, it's still the one that arrived.
+    const late = await send(as("agent"), "The build is green.", "one");
+    expect(late.sentBefore).toEqual({ same: true });
+  });
+
   it("takes a message from anyone, its own account and a stranger included, as a Message thread", async () => {
     const name = inboxName("person");
     // The directory names person a person: a message reaches them, from their own agents or anyone.
@@ -2357,12 +2395,13 @@ describe("the Inbox's edge", () => {
       .bind(A.orgAgent, A.org)
       .run();
     const bot = await fresh("orgAgent");
+    let said = "";
     const send = async (name: string, from: Account): Promise<number> => {
       const res = await call(name, "POST", "/messages", as(from), {
         text: "hi",
         repoId: null,
       });
-      await res.text();
+      said = await res.text();
       return res.status;
     };
     fake.calls = [];
@@ -2377,12 +2416,14 @@ describe("the Inbox's edge", () => {
     const org = await fresh("org");
     expect(await send(org, "person")).toBe(404);
     expect(await send(org, "orgAgent")).toBe(404);
+    expect(said).toContain("Write to one of its people");
     // Nor does an agent once it's revoked.
     await env.directory
       .prepare("UPDATE agents SET revoked = 1 WHERE id = ?")
       .bind(A.orgAgent)
       .run();
     expect(await send(bot, "person")).toBe(404);
+    expect(said).toContain("That agent has been revoked");
     await env.directory
       .prepare("UPDATE agents SET revoked = 0 WHERE id = ?")
       .bind(A.orgAgent)
@@ -6188,6 +6229,13 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Each says when the next one comes, and the last that none does (githost#815).
+    expect(woke).toHaveLength(6);
+    expect(woke.at(-1)?.again).toBeUndefined();
+    for (const [i, m] of woke.slice(0, -1).entries()) {
+      expect(m.again).toBe(m.at + 60_000 * 2 ** i);
+      expect(at[i + 1] ?? 0).toBeGreaterThanOrEqual(m.again ?? Infinity);
+    }
     // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
     const gaveUp = (): readonly number[] =>
       fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
@@ -8156,6 +8204,29 @@ describe("who's asking", () => {
     ]);
   });
 
+  it("wakes an agent asleep for githost's answer to its ask for a key, a yes and a no (githost#757)", async () => {
+    // As auth's deliverAbout sends them (its session.test.ts holds the same shape): githost speaks, so no actor.
+    for (const title of [
+      "You've been given SHIP_KEY, which you asked for: $SHIP_KEY is set in your machine from its next start",
+      "You won't be given SHIP_KEY, which you asked for: mona said no: “Use the staging one. It's in the wiki.”",
+    ]) {
+      fake.wakes = [];
+      const name = await gone();
+      await deliver(name, {
+        ...delivery(1, { event: "key-asked:" + title, actor: null }),
+        repo: null,
+        subject: { type: "Session", title, url: "https://g.example/agents/a" },
+        reason: "delegated",
+        involved: null,
+        state: { v: 1, now: { wake: "key-asked@1" }, was: { wake: "" } },
+      });
+      await settle(name);
+      expect(said()).toMatchObject([
+        { kind: "wake", authors: [], reasons: ["delegated"] },
+      ]);
+    }
+  });
+
   it("wakes for what's ready for the agent, never for what it's only in, until that's ready too", async () => {
     const name = await gone();
     // A comment on an issue it's in: it waits for the agent's next turn.
@@ -8523,7 +8594,6 @@ describe("what an agent's line says changed", () => {
         base: BASE,
         forced: false,
         pastPaths: false,
-        changedPaths: [],
         keepApprovals: false,
         act: ada.act,
       },
@@ -9484,19 +9554,36 @@ describe("what's ready (GET /ready)", () => {
       [2, false, false],
       [1, false, true],
     ]);
+    // The list says which of the mentions waits on an answer.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person")).threads.map((t) => [
+        t.subject.number,
+        t.asks,
+        t.answerAwaited === true,
+      ]),
+    ).toEqual([
+      [3, "assigned", false],
+      [2, "mention", false],
+      [1, "mention", true],
+    ]);
     await readAll();
     const one = { n: 1, read: true, asks: true, by: A.member, quoted: 1 };
     expect(await all()).toEqual([one]);
     // The Notifications page lists the same, and nothing counts as unread.
     const listed = (await threadsOf(name, "person", "?ready=true")).threads;
     expect(listed).toMatchObject([
-      { subject: { number: 1 }, unread: false, asks: "mention" },
+      {
+        subject: { number: 1 },
+        unread: false,
+        asks: "mention",
+        answerAwaited: true,
+      },
     ]);
     expect((await threadsOf(name, "person")).threads).toEqual([]);
     // What others write there later, read too, leaves the question and its words as they were.
-    await deliver(
-      name,
-      on(
+    await deliver(name, {
+      ...on(
         REPOS.personRepo,
         1,
         20,
@@ -9504,8 +9591,16 @@ describe("what's ready (GET /ready)", () => {
         { comments: "2" },
         { comments: "1" },
       ),
-    );
+      actor: { accountId: A.member, kind: "User", ownerId: null },
+    });
     await readAll();
+    // The line names whoever wrote last, who isn't the one waiting.
+    const [later] = (await threadsOf(name, "person", "?ready=true")).threads;
+    expect([
+      later?.actor?.accountId,
+      later?.asks,
+      later?.answerAwaited,
+    ]).toEqual([A.member, "mention", undefined]);
     expect(await all()).toEqual([one]);
     // An act of theirs that isn't writing there answers nobody; what they write there does.
     const act = (v: number, now: Record<string, string>) =>
@@ -9519,13 +9614,13 @@ describe("what's ready (GET /ready)", () => {
     await act(22, { comments: "3", answer: "" });
     expect(await all()).toEqual([]);
     // Answered elsewhere (they called its goal done), read or not: only what that agent asked, and by then.
-    const calledDone = (from: number, at: number) =>
+    const calledDone = (from: number, at: number, done = true) =>
       ok(
         name,
         "POST",
-        "/subjects/answered",
+        "/subjects/judged",
         { kind: "service", iss: "auth", purpose: "deliver", for: "person" },
-        { repoId: REPOS.personRepo, number: 1, from, at },
+        { repoId: REPOS.personRepo, number: 1, from, at, done },
       );
     const byMember = {
       accountId: A.member,
@@ -9539,9 +9634,20 @@ describe("what's ready (GET /ready)", () => {
     await calledDone(A.stranger, Date.now() + fake.skew);
     await calledDone(A.member, 1);
     expect(await all()).toEqual([asked]);
+    // Not yet: they've read it, and it still waits on them.
+    await calledDone(A.member, Date.now() + fake.skew, false);
+    expect(await all()).toEqual([one]);
+    expect((await threadsOf(name, "person")).threads).toEqual([]);
     await calledDone(A.member, Date.now() + fake.skew);
     expect(await all()).toEqual([]);
-    await calledDone(A.member, Date.now() + fake.skew);
+    // Words for them that ask nothing are read by either, and only that agent's.
+    await deliver(name, { ...comment(1, 25, false), actor: byMember });
+    await settle(name);
+    expect(await all()).toMatchObject([{ n: 1, read: false, asks: false }]);
+    await calledDone(A.stranger, Date.now() + fake.skew, false);
+    expect(await all()).toMatchObject([{ n: 1, read: false, asks: false }]);
+    await calledDone(A.member, Date.now() + fake.skew, false);
+    expect(await all()).toEqual([]);
     expect((await threadsOf(name, "person")).threads).toEqual([]);
     // Assigned by the same event, that still stands.
     const both = comment(1, 26, true);

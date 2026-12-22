@@ -9,7 +9,8 @@
 // person's keys object, sealed to the keys ring (context `codespace-secret a<person> REMOTE_CONTROL_CREDENTIALS_JSON`).
 //
 //   GET    /claude-login        {claudeAiOauth, generation}, once per container start, and the lease; 404 for anything
-//                               later, or when this agent may not hold it; 409 {until} while another start holds it
+//                               later, or when this agent may not hold it; 409 {until} while another start holds it;
+//                               421 when only another start may have it, since somebody else has been in this machine
 //   PUT    /claude-login        {claudeAiOauth, generation}: written back into the secret. 204 kept; 200 {kept: false}
 //                               when not newer; 200 {claudeAiOauth, generation} reseeded (its person set it anew);
 //                               409 lost; 404 may no longer hold it; 410 gone (the secret was deleted)
@@ -79,6 +80,8 @@ interface LoginEgress {
   readonly of: AgentGithost.Of;
   readonly boot: string;
   readonly githost: AgentGithost.Githost;
+  /** Whether `person`'s sign-in may be in its machine, which then opens for them alone (ContainerDomain's). */
+  readonly holdsLoginOf: (person: number) => Promise<boolean>;
   /** Work that goes on after the answer: learning whose pair it gave. */
   readonly afterwards: (work: Promise<unknown>) => void;
 }
@@ -399,13 +402,34 @@ async function learn(
   );
 }
 
+/** The lease given back, for this container start. */
+async function letGo(egress: LoginEgress): Promise<void> {
+  const response = await AgentGithost.callAs(
+    egress.githost,
+    egress.of,
+    "DELETE",
+    "/api/runner/claude-login/lease",
+    { boot: egress.boot },
+  );
+  await response.body?.cancel();
+}
+
 /** A lease call's answer, for the container (runner-box's #116 reads exactly these). */
 async function heldAnswer(
   egress: LoginEgress,
   answer: unknown,
   put: boolean,
 ): Promise<Response> {
-  switch (part(answer, "kind")) {
+  const kind = part(answer, "kind");
+  // Noted at each renewal too, for a machine given it before that was noted.
+  if (
+    (kind === "held" || kind === "reseeded") &&
+    !(await egress.holdsLoginOf(personOf(answer)))
+  ) {
+    await letGo(egress);
+    return json({ lost: true }, 409);
+  }
+  switch (kind) {
     case "held":
       // Kept, or renewed: 204. A PUT that wasn't newer: 200 {kept: false}.
       return put && part(answer, "kept") !== true
@@ -456,6 +480,18 @@ async function login(
       if (kind === "held") return json({ until: part(answer, "until") }, 409);
       if (kind !== "given") return notHere();
       const given = await opened(egress, answer);
+      // Noted before it goes in. Not in a machine somebody else has been in, or that holds somebody else's: githostd
+      // ends this one, and asks again in the next. Nor where that couldn't be noted: a start asks only once.
+      const noted = await egress
+        .holdsLoginOf(personOf(answer))
+        .catch((error: unknown) => {
+          console.error("agent-login: noting whose", of.agentId, error);
+          return false;
+        });
+      if (!noted) {
+        await letGo(egress);
+        return json({ message: "It's given in the next start" }, 421);
+      }
       // After the answer, so a start never waits for Claude's API, nor fails with it.
       egress.afterwards(
         learn(egress, answer, given.generation).catch((error: unknown) => {

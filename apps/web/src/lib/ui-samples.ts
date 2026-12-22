@@ -239,10 +239,30 @@ export const merges = (): {
   },
   {
     title: "Changes requested",
-    note: "danger: a reviewer asked for changes",
-    pull: pull({ waiting_on: { kind: "author", logins: ["builder-7"] } }),
+    note: "danger: a reviewer asked for changes, and the base's rule requires reviews",
+    pull: pull({
+      merge_blockers: [
+        {
+          rule: "required_pull_request_reviews",
+          reason: "changes requested",
+          hint: "1 reviewer requested changes: push a fix and ask them to review again (or a maintainer dismisses the review)",
+          scope: "pull",
+        },
+      ],
+      waiting_on: { kind: "author", logins: ["builder-7"] },
+    }),
     reviews: [review(sam, "CHANGES_REQUESTED")],
     can: no("reviewer-sam requested changes."),
+  },
+  {
+    title: "Changes requested where no rule requires reviews",
+    note: "attention: the heading says what holds the merge, and the review keeps its row",
+    pull: pull({
+      merge_blockers: UNMET,
+      waiting_on: { kind: "author", logins: ["builder-7"] },
+    }),
+    reviews: [review(sam, "CHANGES_REQUESTED")],
+    can: no("waiting for required checks at 7a8b7a8: gate"),
   },
   {
     title: "Conflicts",
@@ -412,7 +432,9 @@ const member = (
   refs?: string[],
 ): Person => ({ login, type, owner, role, sources, refs });
 export const peopleGroups = groupPeople([
-  member("ines", "User", undefined, "admin", [{ kind: "org", role: "admin" }]),
+  member("ines", "User", undefined, "admin", [
+    { kind: "org", owns: true, role: "admin" },
+  ]),
   member("rhea", "User", undefined, "maintain", [
     { kind: "team", team: "core", role: "maintain" },
     { kind: "org", role: "read" },

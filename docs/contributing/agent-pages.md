@@ -53,7 +53,9 @@ stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
-**Waking** for a short while, because a wake can still fail (`agent-header.ts`). One whose session a
+**Waking** for a short while, because a wake can still fail (`agent-header.ts`). While githost is going to try a refused
+wake again by itself, the agent reads **Waiting**, with why and when the next try is, no Wake or Start beside it, and no
+place among the stopped (`isTrying` in auth's `ending.ts`). After the last try it reads as stopped, with Start. One whose session a
 person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
 starting and unreachable are never shown.
 
@@ -140,8 +142,13 @@ all.
   computer is named to them all, as a plain **Waiting**.
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
-  or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
+  or its chain does that (githost#279), and Start it again beside it does the same. Taken over since its last
+  conversation, it says instead that the next one is fresh (auth's `afresh`, #835). Stopped, out of budget or failed
   say their own.
+- **An agent whose person left its organization** is Stopped, with who left and, to an owner, **Take over…**
+  ([#835](https://githost.ai/githost/githost/issues/835), auth's `may.adopt`). Its question says what comes along, that
+  taking it over starts nothing, and what the earlier conversations are to the new person. Anyone else who may know why it
+  stopped gets a link to the organization's owners. Nothing offers to start it before then: started, it could do nothing there.
 - **Buttons stay one line at every width,** the same height as the header's: none takes a phone's 44px minimum on
   its own, which made them taller than everything beside them.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
@@ -195,13 +202,14 @@ all.
     five-minute spend that makes its pace. So it's exact to five minutes.
   - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
     spend from its budget is in the same slots, and their work is theirs.
-- **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
-  it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
-  goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
+- **"Ready for you, below builder-1"** comes first on a lead's overview, and only where there is something: each agent at any depth below
+  it that something stopped, spent its budget, stopped getting messages, waits for the reader's answer, or says its goal
+  is met where the reader may answer (`needsYou`). One somebody stopped was a choice, and one githost starts again by
+  itself needs nobody, as on Home. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
   the same mapping /agents uses), with its one act, so the two lists say the same.
   - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is
     the part of that read it made itself.
-  - With more than 100 below it, the section says what it read ("…the first 100 agents below it"), never a total it
+  - With more than 100 below it, the section says what it read ("…the first 100 agents below builder-1"), never a total it
     doesn't know, and links to its whole team. So does "Agents it started".
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.

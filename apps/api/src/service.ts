@@ -2,6 +2,9 @@
 // acceptance interface's three (acceptance/), an administrator's sign-in links (admin/) and REST v3
 // (rest/), through @githost/rest's compositions, and GraphQL (graphql/) on the same. routes.ts
 // API_ROUTES lists them, with what each accepts and its bound.
+//
+// Unasked calls: one, after the answer: a conditional read that turned out not to be a 304 is charged to its key's
+// limiter (rate-http.ts settleRate).
 import { answeringWithin } from "@githost/lib/answer-within";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { isWikiNamed, reads, type Reads } from "@githost/directory/read";
@@ -87,6 +90,7 @@ import {
   requestLine,
   settleRate,
 } from "./rest/rate-http.ts";
+import { noteNoRoute } from "./rest/unserved.ts";
 import { answerStranger } from "./rest/strangers.ts";
 import * as KeyOps from "./runner/key-ops.ts";
 import * as RunnerOps from "./runner/runner-ops.ts";
@@ -475,6 +479,7 @@ const UNDER_USER = new Set([
   "statuses",
   "timeline",
   "received_events",
+  "events",
   "tokens",
   "retire",
   "repository_invitations",
@@ -852,6 +857,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => StatusesOps.getStatuses(call, login));
     if (what === "received_events" && rest.length === 0)
       return await get(() => ReposOps.getReceivedEvents(call, login));
+    if (what === "events" && rest.length === 0)
+      return await get(() => ReposOps.getUserEvents(call, login, false));
+    if (what === "events" && rest.length === 1 && rest[0] === "public")
+      return await get(() => ReposOps.getUserEvents(call, login, true));
     if (what === "timeline" && rest.length === 0)
       return await get(() => TimelineOps.getTimeline(call, login));
     if (what === "timeline" && rest.length === 1 && rest[0] === "agents")
@@ -976,6 +985,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await ReposOps.postUserRepo(call);
     return await get(() => RestOps.getViewerRepos(call));
   }
+  // Any account by its id, as GitHub has it.
+  if (
+    s.length === 2 &&
+    a === "user" &&
+    b !== undefined &&
+    /^[1-9]\d{0,14}$/.test(b)
+  )
+    return await get(() => RestOps.getUserById(call, Number(b)));
   if (s.length === 1 && a === "user")
     return routing.request.method === "PATCH"
       ? await ReposOps.patchUser(call)
@@ -2763,7 +2780,8 @@ async function routeRunnerJob(
 }
 
 /**
- * An account's keys for its agents, /api/accounts/:login/keys, and a key an agent passes on, /api/keys/:name/agents/:agent.
+ * An account's keys for its agents, /api/accounts/:login/keys, and an agent's own: a key it asks for, /api/keys/asks,
+ * and one it passes on, /api/keys/:name/agents/:agent.
  */
 async function routeKeys(
   at: "accounts" | "keys",
@@ -2793,7 +2811,8 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
         error instanceof HttpError &&
         (error.status === 404 || error.status === 405) &&
         rateOf(routing.request) === undefined
-      )
+      ) {
+        noteNoRoute(routing.request);
         await RestOps.callerOf(
           {
             env: routing.env,
@@ -2803,6 +2822,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
           },
           RestOps.READ_METER,
         );
+      }
       throw error;
     }
   }

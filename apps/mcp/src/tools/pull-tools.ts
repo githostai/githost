@@ -46,6 +46,7 @@ import {
 } from "./collab-kit.ts";
 import {
   READ,
+  RUN,
   badArguments,
   object,
   str,
@@ -442,6 +443,7 @@ const openPullRequest: Tool = {
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
       draft: { type: "boolean" },
+      session: RUN,
     },
     ["repo", "head", "base", "title"],
   ),
@@ -704,15 +706,16 @@ const reviewPullRequest: Tool = {
           "The head commit you reviewed: the head.sha pull_request answered with when you read it. APPROVE needs it, a pending review's too. Otherwise the default is the current head.",
       },
       sent_id: SENT_ID,
+      session: RUN,
     },
     ["repo", "number"],
   ),
   annotations: { title: "Review a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
   // Submitting a pending review: the repository, the draft, the directory batch for its names, the
-  // submission. Adding to one: the repository, its comments in one write. Otherwise the
+  // submission, twice where it isn't answered. Adding to one: the repository, its comments in one write. Otherwise the
   // directory batch and the review, twice where it isn't answered.
-  bound: 4,
+  bound: 5,
   write: true,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -757,6 +760,7 @@ const reviewPullRequest: Tool = {
         event,
         body,
         commit,
+        args: a,
       });
     }
     if (
@@ -921,14 +925,51 @@ async function submitPendingReview(
     readonly body: string | undefined;
     /** The commit an approval says was read. */
     readonly commit: string | undefined;
+    /** The tool's own, for its `sent_id`. */
+    readonly args: ToolArgs;
   },
 ): Promise<ToolResult> {
   const full = r.owner + "/" + r.name;
   const repo = await resolve(ctx, r.owner, r.name, []);
   if (isResult(repo)) return repo;
-  const draft = await ctx.call("repo", (token) =>
-    PullsClient.pendingReview(collab(ctx, token), repo.repo.id, number),
-  );
+  const words = {
+    event: submit.event,
+    ...(submit.body === undefined ? {} : { body: submit.body }),
+  };
+  const send = async (
+    more: Pick<
+      Parameters<typeof PullsClient.submitPending>[3],
+      "mentions" | "mentionedTeams"
+    >,
+  ): Promise<Answered<Pulls.ReviewVal>> =>
+    await sendOnce(submit.args, { full, what: "the review" }, (sentId) =>
+      ctx.call("repo", (token) =>
+        PullsClient.submitPending(collab(ctx, token), repo.repo.id, number, {
+          ...words,
+          ...more,
+          sentId,
+        }),
+      ),
+    );
+  let draft: Pulls.PendingReviewVal;
+  try {
+    draft = await ctx.call("repo", (token) =>
+      PullsClient.pendingReview(collab(ctx, token), repo.repo.id, number),
+    );
+  } catch (error) {
+    // Nothing's pending: sent again with its id, it may have been submitted the first time (githost#787).
+    if (
+      submit.args.sent_id === undefined ||
+      !(error instanceof HttpError && error.status === 404)
+    )
+      throw error;
+    const before = await send({});
+    if (before.reviewId !== reviewId)
+      return badArguments(
+        "that sent_id submitted review " + String(before.reviewId),
+      );
+    return reviewed(ctx, repo, number, before, 0, [], full);
+  }
   if (draft.review.reviewId !== reviewId)
     return badArguments(
       "review " +
@@ -953,14 +994,10 @@ async function submitPendingReview(
   const mentionedTeams = [
     ...new Set(told.flatMap((m) => m.mentionedTeams ?? [])),
   ];
-  const review = await ctx.call("repo", (token) =>
-    PullsClient.submitPending(collab(ctx, token), names.repo.id, number, {
-      event: submit.event,
-      ...(submit.body === undefined ? {} : { body: submit.body }),
-      ...(mentions.length === 0 ? {} : { mentions }),
-      ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
-    }),
-  );
+  const review = await send({
+    ...(mentions.length === 0 ? {} : { mentions }),
+    ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
+  });
   return reviewed(ctx, names, number, review, 0, said, full);
 }
 

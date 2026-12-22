@@ -818,6 +818,11 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     call: (sent) =>
       CALLS["GET /runners/:id/allowed"](RunnerF.allowedList, sent),
   },
+  takes: {
+    f: RunnerF.takes,
+    call: (sent) =>
+      CALLS["GET /runners/:id/takes/:accountId"](RunnerF.takes, sent),
+  },
   disallow: {
     f: RunnerF.disallow,
     call: (sent) =>
@@ -963,6 +968,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   keyGiven: {
     f: SessionF.keyGiven,
     call: (sent) => CALLS["POST /session/key-given"](SessionF.keyGiven, sent),
+  },
+  keyDeclined: {
+    f: SessionF.keyDeclined,
+    call: (sent) =>
+      CALLS["POST /session/key-declined"](SessionF.keyDeclined, sent),
   },
   runnerKey: {
     f: SessionF.runnerKey,

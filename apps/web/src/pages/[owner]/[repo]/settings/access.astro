@@ -42,6 +42,7 @@ const repo = found.detail;
 const name = repo.name;
 if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 const manage = viewerCan(repo, "members:admin");
+const isPublic = repo.visibility === "public";
 const here = repoSettingsPath(name, "access");
 // The direct grants page by login (the Tenant's cursor); where you are is kept through Change…, Remove… and posts.
 const at = keyAt(Astro.url, peopleKey);
@@ -255,7 +256,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                         <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}</p>
                         {/* What it can do here, which for an agent its person's own role may hold below what it was given. */}
                         {may === null ? (
-                          <p class="set-row-d"><Label variant="attention" size="sm">no access</Label></p>
+                          <p class="set-row-d"><Label variant="attention" size="sm">{isPublic ? "only reads" : "no access"}</Label></p>
                         ) : (
                           <p class="set-row-d">
                             <span class="ac-perm">{permissionLabel(may)}</span>
@@ -268,7 +269,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                         )}
                         {/* Who answers for an agent, and what that leaves it, in one sentence. */}
                         {c.limitedBy !== null && may === null ? (
-                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
+                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null, isPublic })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
                         ) : c.limitedBy !== null && may !== null ? (
                           <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has only {permissionLabel(may)} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
                         ) : (c.maker !== null || c.person !== null) && c.broughtBy !== (c.maker ?? c.person)?.login && (
@@ -286,7 +287,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     )}
                   </div>
                   {removing === c && (
-                    <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
+                    <Confirm id="remove" title={`Remove ${c.login} from ${name}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
                       {c.broughtBy !== null && <input slot="fields" type="hidden" name="brought" value="1" />}
                       {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike. What a public repository shows everyone stays.${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
                       <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
@@ -339,7 +340,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="invited-h">
             {invites.map((i) => (
-              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords(i) : undefined} noteLink={i.personRole === null && i.heldTo !== null ? { words: `Add ${i.heldTo}`, href: withQ({ add: "1", login: i.heldTo }) } : undefined} />
+              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords({ ...i, isPublic }) : undefined} noteLink={i.personRole === null && i.heldTo !== null ? { words: `Add ${i.heldTo}`, href: withQ({ add: "1", login: i.heldTo }) } : undefined} />
             ))}
           </ul>
         </div>
@@ -379,7 +380,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     {ownsOrg && removingTeam !== t && <div class="set-row-side"><Button size="sm" href={`${withQ({ confirm: "remove-team", team: t.slug })}#remove-team`} aria-label={`Remove the ${t.name} team`}>Remove…</Button></div>}
                   </div>
                   {removingTeam === t && (
-                    <Confirm neutral id="remove-team" title={`Remove the ${t.name} team?`} action={back} value="remove-team" confirm={`Remove the ${t.name} team`} cancel={back}>
+                    <Confirm neutral id="remove-team" title={`Remove the ${t.name} team from ${name}?`} action={back} value="remove-team" confirm={`Remove from ${name}`} cancel={back}>
                       The people on it lose what the team gave them here at once; their other access stays. Agents on it keep what they were given themselves, and can do no more than the person they act for.
                       <input slot="fields" type="hidden" name="team" value={t.slug} />
                     </Confirm>

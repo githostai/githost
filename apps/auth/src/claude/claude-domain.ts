@@ -17,13 +17,15 @@ async function getHere(
 async function postSpend(
   access: Account.ContextAccess,
   request: Request,
+  query: URLSearchParams,
 ): Promise<Response> {
-  // No body: a container's start or a token count, with nothing to hold.
+  // No body: a start, or a call that spends nothing, such as a token count.
   const text = await request.text();
-  const call = ClaudeOps.parseCall(
+  const ask = ClaudeOps.parseAsk(
+    query,
     text === "" ? null : await AccountOps.readJson(new Response(text)),
   );
-  return AccountOps.json(await ClaudeOps.spend(access, call));
+  return AccountOps.json(await ClaudeOps.spend(access, ask));
 }
 
 /** POST /claude-login/standing: may the container's agent hold its person's login (Claude.LoginStanding). */

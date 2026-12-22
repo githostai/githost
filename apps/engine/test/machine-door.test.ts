@@ -11,6 +11,8 @@ import {
   doorUrl,
   isFor,
   isMachineOp,
+  entered,
+  mayBring,
   mayOpenHolding,
   newDoorKey,
   relay,
@@ -424,6 +426,27 @@ void describe("machine door", () => {
     // A record that isn't a person's id refuses everyone.
     assert.ok(!mayOpenHolding("7", "7"));
     assert.ok(!mayOpenHolding(null, "7"));
+  });
+
+  void it("lets a person's own secrets into a machine that's up only where nobody else has been, or has theirs", () => {
+    // Nobody in, or only them, however often.
+    assert.equal(entered(undefined, "7"), 7);
+    assert.equal(entered(7, "7"), 7);
+    assert.ok(mayBring(undefined, undefined, 7));
+    assert.ok(mayBring(undefined, 7, 7));
+    assert.ok(mayBring(7, 7, 7));
+    // Somebody else, alone, before or after them, or nobody that can be told.
+    for (const inside of [
+      8,
+      entered(8, "7"),
+      entered(7, "8"),
+      entered(7, null),
+    ])
+      assert.ok(!mayBring(undefined, inside, 7), String(inside));
+    assert.equal(entered("several", "7"), "several");
+    // Holding somebody else's, whoever has been in.
+    assert.ok(!mayBring(8, undefined, 7));
+    assert.ok(!mayBring("7", undefined, 7));
   });
 
   void it("opens a person's own codespace to them alone, whoever sealed the call", () => {

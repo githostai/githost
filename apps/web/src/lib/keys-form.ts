@@ -72,7 +72,7 @@ export const EMPTY_KEY: KeyTyped = {
 };
 
 /** Before a repository's name where the form that gives a key offers agents and repositories together. */
-export const IN = "in:";
+export const IN = "Any agent working in ";
 
 const MAX_KEY = 8 * 1024;
 
@@ -148,14 +148,22 @@ const sentence = (why: string): string => {
   return text.charAt(0).toUpperCase() + text.slice(1) + ".";
 };
 
+/** One on a line. A whole URL, as an agent or a service's docs write one, stands for its path at these `hosts`. */
 function readRequests(
   text: string,
+  hosts: readonly string[],
   held: readonly KeyPlace.Call[],
 ): { calls: readonly KeyPlace.Call[] } | { problem: string } {
   const calls: KeyPlace.Call[] = [];
   for (const line of lines(text)) {
-    const [, verb = "", path = ""] = /^([a-z]+)\s+(\S+)$/i.exec(line) ?? [];
+    const [, verb = "", at = ""] = /^([a-z]+)\s+(\S+)$/i.exec(line) ?? [];
     const method = verb.toUpperCase();
+    const [, host, rest = ""] = /^https:\/\/([^/?#]+)(.*)$/i.exec(at) ?? [];
+    if (host !== undefined && !hosts.includes(host.toLowerCase()))
+      return {
+        problem: `“${line}” goes to ${host.toLowerCase()}, which isn't an address the key may go to above.`,
+      };
+    const path = host === undefined ? at : rest === "" ? "/" : rest;
     if (path === "" || !path.startsWith("/"))
       return {
         problem: `“${line}” needs a method and a path, such as GET /v1/deliveries/**.`,
@@ -215,7 +223,7 @@ export function readWhere(
         }
       : typed.any
         ? { calls: null }
-        : readRequests(typed.requests, held?.calls ?? []);
+        : readRequests(typed.requests, hosts, held?.calls ?? []);
   if ("problem" in requests) problems.requests = requests.problem;
   if ("problem" in requests || Object.keys(problems).length > 0)
     return { problems };

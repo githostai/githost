@@ -37,7 +37,7 @@ import SaidToYou from "../../components/agents/SaidToYou.astro";
 import KeepsUp from "../../components/agents/KeepsUp.astro";
 import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
-import { MERGED_SHOWN, PULLS_READ, pullsShown } from "../../lib/account/agent-pulls";
+import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
 import { longer } from "../../lib/account/ending";
 import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
@@ -84,7 +84,8 @@ import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
-import { leftWorkWords } from "../../lib/account/left-work";
+import { leftWorkWords, retiringRevokedWords } from "../../lib/account/left-work";
+import { belowEnd, endedBy, endedWords, namedOf } from "../../lib/account/takeover-words";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
 import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
@@ -169,7 +170,7 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   const action = field("action");
-  // Its own goal comes back to its goal; one below it, to its row in "What needs you below it".
+  // Its own goal comes back to its goal; one below it, to its row in "Ready for you, below".
   const onGoal = await goalAnswer(s, form, Astro.url, goalBack, (agent) => (agent.toLowerCase() === name.toLowerCase() ? "#goal" : `#a-${agentShown(agent, agent.slice(0, agent.indexOf("/")))}`));
   if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
   goalActed = onGoal;
@@ -442,6 +443,20 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
+  // Take over… (githost#835): the viewer answers for it, in place of the person who left its organization. It starts
+  // nothing: that's their next press, or their words to it.
+  if (action === "take" && s.viewerId !== null) {
+    const it = name.slice(name.indexOf("/") + 1);
+    try {
+      const { endedTokens } = await agentAct(s, name, { kind: "take", by: s.viewerId });
+      // The question said whether any agents are below it.
+      const ended = endedWords(it, endedTokens, Number(String(form.get("below") ?? "0")) || 0);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${it} answers to you now. It isn't running: start it, or write to it, when you want it to work.${ended === null ? "" : ` ${ended}`}` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "take", failed: `You haven't taken ${it} over: ${e.message}.` })}#take`, 303);
+    }
+  }
   // Retire… (githost#507): for good. Its open work goes back to its owner, the agents it made to its creator.
   if (action === "retire") {
     const why = field("why");
@@ -642,7 +657,7 @@ const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displa
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
 const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
-const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null);
+const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null);
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.
@@ -653,8 +668,14 @@ const leftBehind = (a?.leftElsewhere ?? []).filter((w) => w.session !== workLeft
   const link = said.more !== null ? { href: sessionPath(login, w.session), text: said.more } : there !== undefined ? { href: ownCodespacePath(there.name), text: `Open ${there.displayName}` } : null;
   return [{ ...said, link }];
 });
+// Revoked, it saves nothing anymore: what it hadn't pushed is only where it ran, which its person may open.
+const revokedThere = a?.leftByRevoked ?? null;
+const revokedIn = revokedThere === null ? undefined : codespaces.find((c) => c.id === revokedThere.runner);
+const revokedOn = revokedThere === null ? undefined : nameOfRunner(revokedThere.runner);
 /** Its session is somewhere it no longer runs: said until it's stopped, or ends (program#474). */
 const stays = place === null || place.holds === null || live === undefined || live.queued || closedThere(live) ? null : stillThere(place.holds, { runner: live.runner, asleep: live.state === "asleep" }, runners, codespaces);
+/** What taking it over brings: its folder too, where it last ran on githost's own machine, which starts it again there. */
+const comes = new Intl.ListFormat("en-US", { style: "long" }).format(["its goal", "its roles", ...(limited ? ["what's left of its budget"] : []), ...(sessions[0]?.place === "githost" ? ["the files in its folder"] : [])]);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true] as const;
@@ -723,7 +744,7 @@ const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
-const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
+const idleNew = tab === "overview" && canAct && a !== null && !gone && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
 const mayCarry = asPerson && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);
@@ -743,6 +764,14 @@ const answersFor = a !== null && me.name !== null && (a.chain.includes(me.name) 
 const who = short;
 // Asked whether to stop it: how many agents are under it, whoever owns them, so it can be stopped with them (1).
 const underIt = confirm === "stop" && canAct && a !== null && retired === null && a.halt === null ? await countUnder(s, a.agent.id) : 0;
+// Its person left the organization: the question whether to take it over says how many agents come with it (1).
+const taking = confirm === "take" && a !== null && retired === null && a.stopped?.mayTake === true;
+const comesWith = taking && a !== null ? await countUnder(s, a.agent.id) : 0;
+/** Its tokens that end as the viewer takes it over; null where they couldn't be read. */
+const ends = !taking || a === null || a.tokens === null ? null : endedBy(a.tokens, s.viewerId);
+const endsNamed = namedOf(ends ?? []);
+/** Who that was; an agent's chain ends in a person. */
+const leftBy = agentPerson ?? "The person it worked for";
 // Someone stopped it: the stop panel, at the top of every tab, with its computer's last call.
 const halt = a?.halt ?? null;
 // Its codespace (program#394): a person who may steer it looks into its folder and opens a shell there,
@@ -756,7 +785,10 @@ const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id ==
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
 // An app it has running, with the way to see it (program#474).
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
-const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsMachine } };
+// To the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and would show its files.
+// One that stopped is asked for in the message box: its machine's page would wake the machine and not the agent.
+const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?${new URLSearchParams({ draft: appSaid.ask }).toString()}#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
+const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsApps } };
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -857,11 +889,41 @@ const haltRunner = live === undefined ? null : (() => {
     </p>
   )}
   {retired !== null && !imported && workSaid !== null && (left === null || left.left.every((l) => l.folder === NO_REPOSITORY)) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
+  {revokedThere?.githosts === true && (
+    <p class="profile-flash retired-line"><span>Anything {short} hadn't pushed is kept in its folder on githost's machine. {head?.mayRestore === true && <> To go on with it, restore {short} and start it there again.</>}{head?.mayRetire === true && <> To get the files without letting {short} run again, <a href={`${here}?confirm=retire#retire`}>retire {short}</a>.</>}</span></p>
+  )}
+  {revokedThere?.githosts !== true && revokedOn !== undefined && (
+    <p class="profile-flash retired-line work-left">
+      <span class="work-mark"><Icon name="alert" /></span>
+      <span>Anything {short} hadn't pushed is only in its folder {revokedIn !== undefined ? <>in the codespace {revokedOn}, and is lost if that codespace is deleted. <a href={placeInCodespace(revokedIn.name, login)}>Open {short}'s folder</a></> : <>on {revokedOn}.</>}</span>
+    </p>
+  )}
   {leftBehind.map((w) => <p class:list={["profile-flash retired-line", { "work-left": w.warn }]}>{w.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{w.line}{w.link !== null && <> <a href={w.link.href}>{w.link.text}</a></>}</span></p>)}
   {retired === null && a?.stopped && (
-    <Flash variant="attention" title="Stopped." class="profile-flash">
-      Its creator left {a.stopped.org}, so {who} can do nothing there. An owner of {a.stopped.org} can adopt it to bring it back by asking Claude to, with githost's tools. They read its messages from then on, and the conversations it starts afresh from then on, not the ones before. Whoever made it is told.
-    </Flash>
+    taking ? (
+      <div class="profile-flash">
+        <Confirm id="take" level={2} neutral title={`Take over ${short}?`} action={here} value="take" confirm={`Take over ${short}`} cancel={here}>
+          {comesWith > 0 && <input slot="fields" type="hidden" name="below" value={comesWith} />}
+          {short} stopped when {leftBy} left {a.stopped.org}. Take {short} over, and {short} answers to you instead. {short} starts working when you start it or write to it, not before.
+          <Fragment slot="facts">
+            <li><strong>Comes with {short}:</strong> {comes}.</li>
+            {comesWith > 0 && <li><strong>{comesWith === 1 ? "The agent" : `The ${comesWith} agents`} below {short}</strong> {comesWith === 1 ? "comes" : "come"} along too. You answer for {comesWith === 1 ? "that agent" : "them"} as well, and for what {comesWith === 1 ? "it spends" : "they spend"}.</li>}
+            <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
+            {ends === null
+              ? <li>Any token {short} has that you didn't make ends. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses one stops until you give it a new token.</li>
+              : ends.length > 0 ? (
+                <li><strong>{ends.length === 1 ? "This token ends:" : "These tokens end:"}</strong>{" "}{endsNamed.named.map((t, i) => <>{i > 0 && ", "}{t.name} ({t.lastUsedAt === null ? "never used" : <>last used <Time at={t.lastUsedAt} format="words" /></>})</>)}{endsNamed.more > 0 && <>, and {endsNamed.more} more</>}. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses {ends.length === 1 && comesWith === 0 ? "that token" : "one"} stops until you give it a new token.</li>
+              ) : comesWith > 0 && <li>{belowEnd(short, comesWith, "any")} Anything that uses one stops until you give it a new token.</li>}
+            <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
+          </Fragment>
+        </Confirm>
+      </div>
+    ) : (
+      <Flash variant="attention" title="Stopped." class="profile-flash">
+        {leftBy} is no longer in {a.stopped.org}, so {short} can do nothing there. {a.stopped.mayTake ? <>Take {short} over to bring it back.</> : <>An <a href={`/orgs/${a.stopped.org}/people`}>owner of {a.stopped.org}</a> can take {short} over to bring it back.</>}
+        {a.stopped.mayTake && <Button slot="actions" href={`${here}?confirm=take#take`}>Take over…</Button>}
+      </Flash>
+    )
   )}
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
@@ -887,7 +949,7 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        <p>Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
+        <p>Until {short} is started again, {short} does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
         <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
@@ -902,7 +964,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {endsHow("retire")}</p>
+        <p>{short} does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;
@@ -959,7 +1021,7 @@ const haltRunner = live === undefined ? null : (() => {
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
+          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
@@ -1000,13 +1062,13 @@ const haltRunner = live === undefined ? null : (() => {
         <section aria-labelledby="below-h" class="pf-sec">
           {/* /agents' own rows (AgentStatus, spoke.ts), so the two lists say the same. Pull requests
               waiting for a review come from elsewhere, and are on Home. */}
-          <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
+          <div class="pf-head"><h2 id="below-h">Ready for you, below {short}</h2><a class="pf-more" href="/#ready-h">Reviews, on Home</a></div>
           {a.needsYou.length > 0 && (
             <ol class="said-list">
-              {a.needsYou.map((b) => <AgentStatus agent={b} viewer={me.name} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
+              {a.needsYou.map((b) => <AgentStatus agent={b} viewer={me.name} selfId={s.viewerId} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
             </ol>
           )}
-          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
+          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing is ready for you among"} the first 100 agents below {short}. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
         </section>
       )}
       </div>
@@ -1035,7 +1097,7 @@ const haltRunner = live === undefined ? null : (() => {
           )}
         </section>
       )}
-      {a.pullsMore && <p class="pf-quiet">This page reads its {PULLS_READ} most recently updated pull requests. Older ones, open ones included, aren't shown here.</p>}
+      {a.pullsMore && pulls !== null && pulls.open.length + pulls.merged.length > 0 && <p class="pf-quiet">These are the pull requests {short} updated most recently. There may be older ones.</p>}
       <section aria-labelledby="work-h" class="pf-sec">
         <div class="pf-head"><h2 id="work-h">What it did</h2></div>
         {work.length === 0 ? (
@@ -1123,7 +1185,7 @@ const haltRunner = live === undefined ? null : (() => {
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
               {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
+              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
             </Confirm>
           ) : (
             <ul class="sheet pf-creds">
@@ -1217,7 +1279,7 @@ const haltRunner = live === undefined ? null : (() => {
       <div class="pf-head">
         <h2 id="sess-h">Sessions</h2>
         {sessions.length > 0 && <span class="pf-sub">newest first</span>}
-        {canAct && sessionForm === null && confirm === null && (live
+        {canAct && a?.stopped == null && sessionForm === null && confirm === null && (live
           ? asPerson && <Button size="sm" href={goalHere ? `${here}?goal=1#goal` : sessionsPath(name, { goal: "1" })} icon="pencil">Change goal…</Button>
           : <Button size="sm" variant="primary" href={sessionsPath(name, { start: "1" })} icon="play">Start a session…</Button>)}
       </div>

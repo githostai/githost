@@ -1776,7 +1776,8 @@ const pullAt = (number: number) =>
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
- * ada stopped before it said anything. Its page reads them as those below it, in tree order.
+ * Claude refused the key of before it said anything; and below that, quill, waiting for ada's answer, and slate, which
+ * she stopped. Its page reads them as those below it, in tree order.
  */
 function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
@@ -1806,6 +1807,49 @@ function builderMade(): Listing.Listed[] {
       },
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
+      run: {
+        state: "asleep",
+        since: at,
+        session: "s31",
+        resting: null,
+        cause: "key-refused",
+        last: null,
+      },
+      incident: {
+        cause: "key-refused",
+        about: `account:${String(BUILDER + 3)}`,
+        since: at,
+        until: null,
+      },
+    }),
+    started(BUILDER + 51, "quill", at - 3_600_000, {
+      creatorId: BUILDER + 3,
+      run: {
+        state: "asleep",
+        since: at,
+        session: "s32",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+      asks: {
+        account: 101,
+        at,
+        on: "message",
+        repoId: null,
+        thing: null,
+        machine: null,
+        machineName: null,
+      },
+      status: {
+        id: 91,
+        text: "The changelog's first draft is written.",
+        issue: null,
+        at,
+      },
+    }),
+    started(BUILDER + 52, "slate", at - 3_600_000, {
+      creatorId: BUILDER + 3,
       stop: { at, by: "ada", why: "" },
     }),
   ];
@@ -1878,6 +1922,8 @@ function listed<T>(
  */
 /** How long ada's fork takes to be compared with atlas; below zero, it fails. */
 let standingMs = 0;
+/** Whether a suggestion on a fork's pull was applied. */
+let wentIntoFork = false;
 
 async function notesRepo(request: Request): Promise<Response> {
   if (request.headers.get("authorization") === null)
@@ -1949,6 +1995,9 @@ async function notesRepo(request: Request): Promise<Response> {
   if (url.pathname === "/" && request.method === "PATCH") {
     // ada has an old-notes already (the directory's, deleted and restorable).
     const { name } = (await request.clone().json()) as { name?: string };
+    // Renamed or not, the answer never came (githost#858).
+    if (name === "lost-notes")
+      return json({ type: "unavailable", message: "Not answering." }, 503);
     return name === "old-notes"
       ? json(
           {
@@ -2678,14 +2727,22 @@ export class RepoDomain {
           was === null
             ? null
             : {
-                kind: "comment",
+                kind: was.path.endsWith("/pending/comments")
+                  ? "draft"
+                  : "comment",
                 number: Number(was.path.split("/")[2]),
                 made: 52,
                 at: now,
               },
       });
     }
-    if (!/^\/(?:issues|pulls)\/\d+\/(?:comments|reviews)$/.test(pathname))
+    const draft = pathname.endsWith("/reviews/pending/comments");
+    if (
+      !draft &&
+      !/^\/(?:issues|pulls)\/\d+\/(?:comments|reviews|reviews\/pending\/events)$/.test(
+        pathname,
+      )
+    )
       return "none";
     const b = (await request.json()) as { sentId?: string; body?: string };
     if (b.sentId === undefined) return "none";
@@ -2693,21 +2750,23 @@ export class RepoDomain {
     const said = b.body ?? "";
     if (was === undefined) {
       this.sends.set(b.sentId, { said, path: pathname });
-      return "made";
+      return draft ? json({ commentId: 52 }, 201) : "made";
     }
     return was === null
       ? json({ type: "withdrawn", message: "This wasn't posted" }, 409)
-      : json(
-          {
-            repoId: 7,
-            commentId: 52,
-            reviewId: 21,
-            body: was.said,
-            reactions: { total: 0, counts: NO_REACTIONS },
-            sentBefore: { same: was.said === said },
-          },
-          201,
-        );
+      : was.path !== pathname
+        ? json({ type: "used", message: "That id was already used" }, 422)
+        : json(
+            {
+              repoId: 7,
+              commentId: 52,
+              reviewId: 21,
+              body: was.said,
+              reactions: { total: 0, counts: NO_REACTIONS },
+              sentBefore: { same: was.said === said },
+            },
+            201,
+          );
   }
   async fetch(request: Request): Promise<Response> {
     // The test's switch: it answers again, as an empty repository.
@@ -3357,7 +3416,10 @@ export class RepoDomain {
           ? b.comments.filter((x): x is number => typeof x === "number")
           : [];
       // A fork's branch is the fork's to move: what to ask it for (ada's notes stands in for the fork).
-      if (forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`)))
+      if (
+        forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`))
+      ) {
+        wentIntoFork = true;
         return json({
           elsewhere: {
             repoId: 10,
@@ -3371,6 +3433,7 @@ export class RepoDomain {
           applied: asked,
           revision: 2,
         });
+      }
       return json({ sha: oid(0x5a), applied: asked, revision: 2 }, 201);
     }
     // A pull's page read: its window's review (ada's comment), one thread with a line comment by
@@ -3416,6 +3479,8 @@ export class RepoDomain {
         ...(p.number === 77
           ? { line: null, outdated: true, applied: oid(0x6b) }
           : {}),
+        // builder-1's, once applied: the pull follows the fork, and the comment isn't outdated yet.
+        ...(p.number === 78 && wentIntoFork ? { applied: p.head.oid } : {}),
       };
       const commented = {
         repoId: 7,
@@ -3543,6 +3608,14 @@ export class RepoDomain {
         restorableUntil: now + 89 * 24 * H,
         purged: false,
       });
+    // One issue alone, as a pull request's page asks when its number isn't one.
+    const alone = /^\/issues\/(\d+)$/.exec(url.pathname)?.[1];
+    if (request.method === "GET" && alone !== undefined) {
+      const it = issues.find((i) => i.number === Number(alone));
+      return it === undefined
+        ? json({ type: "not-found", message: "Not Found" }, 404)
+        : json(it);
+    }
     // An issue's page read: issue 5 with one comment and a label event; a pull's number says isPull.
     const paged = /^\/issues\/(\d+)\/page$/.exec(url.pathname)?.[1];
     if (paged !== undefined) {
@@ -4537,6 +4610,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       claim: { at: now - H, evidence: [] },
       lastCall: null,
       version: 3,
+      idleSince: null,
     },
     run: {
       state: "running",
@@ -4572,6 +4646,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         evidence: [],
       },
       version: 2,
+      idleSince: null,
     },
 
     creatorId: BUILDER,
@@ -4690,6 +4765,49 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 96 * H,
     },
   }),
+  // Asleep with their goals not done and nothing in their way (githost#834): one ada's to answer, one its lead's.
+  ...(
+    [
+      [
+        44,
+        "lamp-keeper",
+        ADA,
+        "Every lamp on the quay has its hours listed",
+        5,
+      ],
+      [45, "bell-ringer", BUILDER, "The bells' history has a page", 6],
+    ] as const
+  ).map(([n, login, setBy, sentence, hours]) =>
+    teamRow(2 ** 40 + n, login, 0, {
+      saidAt: now - 97 * H,
+      creatorId: setBy,
+      goal: null,
+      held: {
+        state: "idle",
+        sentence,
+        setBy,
+        setAt: now - 98 * H,
+        claim: null,
+        lastCall: null,
+        version: 1,
+        idleSince: now - hours * H,
+      },
+      run: {
+        state: "asleep",
+        since: now - hours * H,
+        session: `s${String(n)}`,
+        resting: null,
+        cause: null,
+        last: null,
+      },
+      status: {
+        id: n + 100,
+        text: "The first half is on its page. The rest needs a longer look.",
+        issue: null,
+        at: now - 97 * H,
+      },
+    }),
+  ),
 ];
 
 /**
@@ -4853,6 +4971,20 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 60)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
@@ -5236,7 +5368,7 @@ const TENANTS: Record<
           {
             accountId: 101,
             role: "admin",
-            sources: [{ kind: "org", role: "admin" }],
+            sources: [{ kind: "org", owns: true, role: "admin" }],
             refs: null,
             paths: null,
           },
@@ -5334,7 +5466,7 @@ const TENANTS: Record<
                       { kind: "team", team: "core", role: "write" },
                       { kind: "org", role: "read" },
                     ]
-                  : [{ kind: "org", role: "admin" }],
+                  : [{ kind: "org", owns: true, role: "admin" }],
               }
             : answer,
         );
@@ -5720,6 +5852,9 @@ const TENANTS: Record<
           },
         ],
       });
+    // Which of the person's agents need somebody (githost#157): two of the org's on scout's spent budget, for ada.
+    if (method === "GET" && url.pathname === "/views/needs")
+      return agentsNeeding();
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
         deleted: [],
@@ -5758,6 +5893,7 @@ const TENANTS: Record<
         claim: null,
         lastCall: null,
         version: 1,
+        idleSince: null,
       };
       return json({
         said: {
@@ -6222,7 +6358,7 @@ const TENANTS: Record<
 /** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
 /** Whether grace owns the org beside ada, so ada may leave it. */
 let graceOwns = false;
-let yours: readonly object[] = [{ kind: "org", role: "admin" }];
+let yours: readonly object[] = [{ kind: "org", owns: true, role: "admin" }];
 
 /**
  * The reads a test has made fail (failRead in ui.test.ts): `<tenant> <METHOD> <path>` to the status
@@ -6235,9 +6371,34 @@ const FAILING = new Map<string, number>();
  * A Tenant (TENANTS, by the name it's addressed by). A caller with no seal is refused, as a
  * Tenant refuses a stranger its membership.
  */
+/** `GET /views/needs`: what each Tenant last told this person of their agents. */
+function agentsNeeding(): Response {
+  const since = Date.now() - 3 * 3_600_000;
+  const none = { firstUntil: null, lastUntil: null };
+  return json({
+    standings: [
+      {
+        sourceId: 1,
+        agents: [],
+        groups: [
+          {
+            need: "stuck",
+            cause: "budget",
+            count: 2,
+            since,
+            ...none,
+            about: SCOUT,
+            lead: null,
+          },
+        ],
+        more: false,
+      },
+    ],
+  });
+}
+
 /**
- * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
- * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
+ * `GET /agents/home?at=`: what an owner's agents spent (Home's totals); ada's own spent three times what they usually do today.
  * And what a merge got done (githost#218): two of atlas's issues, and one in a repository nobody here
  * reads, which Home leaves out.
  */
@@ -6274,21 +6435,6 @@ function agentsHome(url: URL, org: boolean): Response {
           ]
         : [],
       more: false,
-    },
-    incidents: {
-      incidents: org
-        ? [
-            {
-              cause: "budget",
-              about: `account:${String(SCOUT)}`,
-              since: Date.now() - 3 * 3_600_000,
-              until: null,
-              agents: 2,
-              login: "acceptance/scout",
-            },
-          ]
-        : [],
-      total: org ? { incidents: 1, agents: 2 } : { incidents: 0, agents: 0 },
     },
     spend: {
       days: org ? days.map(() => 0) : days,
@@ -6542,7 +6688,7 @@ const threads = [
     unread: true,
     ago: 2,
     actor: 102,
-    text: "Can you look at the parser?\nQuoted fields with commas split in two.",
+    text: "Can you look at the parser?\nQuoted fields with commas split in two.\n\n- **North pier** <b>first</b>\n- South pier",
   }),
   thread(43, {
     repo: true,
@@ -7126,6 +7272,7 @@ function ownAuditPage(
       { id: 103, name: "hopper" },
       { id: SCOUT, name: "ada/scout" },
     ],
+    deleted: [],
     teams: [],
     projects: [],
     repository: null,
@@ -7379,6 +7526,7 @@ function auditPage(now: number): Audit.Page {
       { id: 103, name: "hopper" },
       { id: SCOUT, name: "acceptance/scout" },
     ],
+    deleted: [],
     teams: [{ id: 1, name: "core" }],
     projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",

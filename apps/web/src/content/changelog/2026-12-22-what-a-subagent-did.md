@@ -1,7 +1,7 @@
 ---
 title: "See what a subagent did"
 date: "2026-12-22"
-order: 8
+order: 14
 added: "2026-12-22T12:55:49Z"
 docs:
   label: "Read its conversation"

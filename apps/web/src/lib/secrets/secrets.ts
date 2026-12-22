@@ -18,7 +18,7 @@ import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import { namedByIds, ownerRepos } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import { LOGIN_NAME } from "@githost/lib/secret-names";
+import { LOGIN_NAME, mayRunAgents } from "@githost/lib/secret-names";
 import * as CiClient from "@githost/repo/ci-client";
 import type * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
@@ -77,6 +77,8 @@ export interface Secret {
   readonly visibility: Visibility | undefined;
   /** null: GitHub's own, its value in the machine's environment. */
   readonly heldBack: HeldBack | null;
+  /** Whether where it may go lets agents run on it, were it a Claude credential. */
+  readonly mayRunAgents: boolean;
   /** A person's own: all their agents, or those selected. */
   readonly agents: "all" | "selected" | undefined;
 }
@@ -181,6 +183,7 @@ const secretOf = (l: Level, v: Codespaces.SecretVal): Secret => ({
   updatedAt: v.updatedAt,
   visibility: l.kind === "repository" ? undefined : v.visibility,
   heldBack: v.place,
+  mayRunAgents: mayRunAgents(v.place),
   agents: l.kind === "user" ? v.agents : undefined,
 });
 
@@ -190,6 +193,7 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
   updatedAt: v.updatedAt,
   visibility: undefined,
   heldBack: null,
+  mayRunAgents: false,
   agents: undefined,
 });
 
@@ -543,29 +547,4 @@ export async function agentChoices(s: Services, l: Level): Promise<Choice[]> {
   return page.agents
     .filter((a) => !a.key.revoked)
     .map((a) => ({ id: a.key.accountId, name: a.key.login }));
-}
-
-/** What an agent's ask fills in on the new-secret form. */
-export interface Ask {
-  readonly name: string;
-  readonly heldBack?: HeldBack;
-  /** At an account's level: the repositories it's for, as owner/name. */
-  readonly repos?: readonly string[];
-  /** The conversation asking (`owner/repo#N`), answered when it's set. */
-  readonly thread?: string;
-}
-
-/**
- * The link an agent puts in its words to ask for a secret: the new-secret form at `p`, filled in. The person
- * still gives the value and saves; saving replies on `thread`.
- */
-export function askPath(p: Place, ask: Ask): string {
-  const q = new URLSearchParams({ name: ask.name });
-  if (ask.heldBack !== undefined) {
-    q.set("held", "1");
-    for (const h of ask.heldBack.hosts) q.append("hosts", h);
-  }
-  for (const r of ask.repos ?? []) q.append("repo", r);
-  if (ask.thread !== undefined) q.set("thread", ask.thread);
-  return `${pagePath(p, "new")}?${q}`;
 }

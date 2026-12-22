@@ -271,5 +271,14 @@ void describe("each route's worst request stays within its bound", () => {
     const count = await countSubrequests(base);
     const over = count.over.filter((e) => e.invocation.start >= ready);
     strictEqual(over.length, 0, describeCount({ ...count, over }));
+    // Each queued message is held to its own cost only if the trace says when it ran, and that it called something.
+    ok(
+      count.invocations.some((i) =>
+        (i.messages ?? []).some((m) =>
+          i.callsAt.some((t) => t >= m.from && (m.to === null || t < m.to)),
+        ),
+      ),
+      "no alarm's queued message was seen making a call",
+    );
   });
 });

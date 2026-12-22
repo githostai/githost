@@ -119,11 +119,36 @@ async function told(
   access: KeysAccess,
   home: Keys.Home,
   id: number,
-  people: readonly Keys.Told[],
+  body: Keys.ToldBody,
 ): Promise<void> {
-  await call(access, home, "PUT", "/asks/" + String(id) + "/told", {
-    told: people,
-  });
+  await call(access, home, "PUT", "/asks/" + String(id) + "/told", body);
+}
+
+/** GET /asks/:id: one, waiting or over, with the key of its name. */
+const askAnswer = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  id: number,
+): Promise<Keys.AskAnswer> =>
+  (
+    await call(access, home, "GET", "/asks/" + String(id))
+  ).json<Keys.AskAnswer>();
+
+/** PUT /keys/:number/users/:agentId/there, for the agent the claim is for. */
+async function there(
+  access: KeysAccess,
+  home: Keys.Home,
+  ref: Keys.Ref,
+  agentId: number,
+  notSet: Keys.There["notSet"],
+): Promise<void> {
+  await call(
+    access,
+    home,
+    "PUT",
+    keyPath(ref) + "/users/" + String(agentId) + "/there",
+    { notSet },
+  );
 }
 
 const asks = async (
@@ -137,18 +162,19 @@ const answer = async (
   home: Keys.Home,
   id: number,
   body: Keys.AnswerBody,
-): Promise<Keys.Answered> =>
+): Promise<Keys.View> =>
   (
     await call(access, home, "PUT", "/asks/" + String(id), body)
-  ).json<Keys.Answered>();
+  ).json<Keys.View>();
 
-/** DELETE /asks/:id: the ask as it stood. */
-const decline = async (
+async function decline(
   access: KeysAccess,
   home: Keys.Home,
   id: number,
-): Promise<Keys.Ask> =>
-  (await call(access, home, "DELETE", "/asks/" + String(id))).json<Keys.Ask>();
+  body: Keys.DeclineBody,
+): Promise<void> {
+  await call(access, home, "DELETE", "/asks/" + String(id), body);
+}
 
 /** GET /keys/:number/uses?after=: the record of use, a page. */
 const used = async (
@@ -334,6 +360,15 @@ async function held(
   return Object.assign({ left: [] }, answer);
 }
 
+/** PUT /nearer, for the agent the claim is for. */
+async function nearer(
+  access: KeysAccess,
+  home: Keys.Home,
+  body: Keys.NearerBody,
+): Promise<void> {
+  await call(access, home, "PUT", "/nearer", body);
+}
+
 /** Let any agent that may write in `repoId`, an organization's own, use its key there. */
 const giveRepo = async (
   access: KeysAccess,
@@ -421,7 +456,9 @@ export {
   by,
   answer,
   ask,
+  askAnswer,
   asks,
+  there,
   decline,
   told,
   change,
@@ -432,6 +469,7 @@ export {
   giveMirror,
   givenTo,
   held,
+  nearer,
   list,
   named,
   mirrorKey,

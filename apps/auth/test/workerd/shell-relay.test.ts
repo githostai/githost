@@ -1,12 +1,15 @@
 // A way into a machine lasts as long as what opened it, and as long as its person may be there
 // (src/session/shell-relay.ts, program#474): terminals from a page, gh's tunnel, and what follows a machine, in a
 // codespace of one's own and in an agent's.
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import type * as Codespace from "../../src/codespace/codespace.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import { ALARM_BUDGETS } from "../../src/routes.ts";
+import * as RelayActor from "../../src/session/relay-actor.ts";
 import * as ShellRelay from "../../src/session/shell-relay.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -38,7 +41,7 @@ interface Held {
   readonly closed: () => readonly [number, string] | null;
 }
 
-function hold(res: Response): Held {
+function hold(res: Pick<Response, "status" | "webSocket">): Held {
   const ws = res.webSocket;
   if (res.status !== 101 || ws === null)
     throw new Error("not opened: " + String(res.status));
@@ -67,7 +70,10 @@ const isShut = async (
   held: Held,
   shut: { readonly code: number; readonly reason: string },
 ): Promise<void> => {
-  await vi.waitFor(() => expect(held.closed()).toEqual(said(shut)));
+  // A tunnel's machine has two seconds to say why first.
+  await vi.waitFor(() => expect(held.closed()).toEqual(said(shut)), {
+    timeout: 4_000,
+  });
 };
 
 async function dial(
@@ -140,11 +146,18 @@ const revokeToken = async (as: Named): Promise<void> => {
   expect(ended.status, JSON.stringify(ended.body)).toBeLessThan(300);
 };
 
-/** Each relay's own clock, in `account`'s object, `ms` on. */
-const later = (account: Named, ms: number): Promise<void> =>
-  runInDurableObject(stubOf(account), async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
+/** `ms` on in `account`'s object, its queue run for what came due by then. */
+async function later(account: Named, ms: number): Promise<void> {
+  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + ms);
+  await runDurableObjectAlarm(stubOf(account));
+}
+
+/** Whether `account`'s object has another asking queued. */
+const asksAgain = (account: Named): Promise<boolean> =>
+  runInDurableObject(stubOf(account), (_i, { storage }) =>
+    QueueSql.pending(storage.sql, "relay/ask"),
+  );
 
 describe("in a codespace of one's own", () => {
   async function world(
@@ -253,7 +266,6 @@ describe("in a codespace of one's own", () => {
 
   it("closes as what opened it ends by the clock, with nothing typed", async () => {
     const c = await world();
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const ends = Date.now() + 2 * MINUTE;
     const terminal = hold(await shell(c, await browser("one", ends)));
     const lasting = hold(await shell(c, await browser("two")));
@@ -366,10 +378,9 @@ describe("in an agent's machine", () => {
     await setMembers("person", [], ["stranger"]);
   }
 
-  it("asks every five minutes whether what opened it stands, and closes it once it doesn't", async () => {
+  it("asks every minute whether what opened it stands, and closes it once it doesn't", async () => {
     await world();
     const session = await rawToken("stranger", "session", "stranger");
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const terminal = hold(
       await page("agent", "/machine/shell", "stranger", session),
     );
@@ -381,10 +392,10 @@ describe("in an agent's machine", () => {
         await rawToken("person", "session", "person"),
       ),
     );
-    await later("agent", 5 * MINUTE);
+    await later("agent", MINUTE);
     await isOpen(terminal);
     await call("stranger", "DELETE", "/sessions/current", session);
-    await later("agent", 5 * MINUTE);
+    await later("agent", MINUTE);
     await isShut(terminal, ShellRelay.CREDENTIAL_ENDED);
     await isOpen(mine);
     expect(
@@ -392,9 +403,52 @@ describe("in an agent's machine", () => {
     ).toBe(403);
   });
 
+  it("closes them at the next asking as their person leaves the organization", async () => {
+    await world();
+    const terminal = hold(
+      await page(
+        "agent",
+        "/machine/shell",
+        "stranger",
+        await rawToken("stranger", "session", "stranger"),
+      ),
+    );
+    const ssh = hold(
+      await tunnel(
+        "agent",
+        "/codespace?internal=1",
+        "/codespace/relay",
+        "stranger",
+      ),
+    );
+    await later("agent", MINUTE);
+    await isOpen(terminal);
+    await isOpen(ssh);
+    await setMembers("person", [], []);
+    await later("agent", MINUTE);
+    await isShut(terminal, ShellRelay.NOT_YOURS);
+    await isShut(ssh, ShellRelay.NOT_YOURS);
+  });
+
+  it("asks for as long as one is open, however long, and no more once none is", async () => {
+    await world();
+    const session = await rawToken("person", "session", "person");
+    const terminal = hold(
+      await page("agent", "/machine/shell", "person", session),
+    );
+    // Longer than one request's calls would last, at one an asking.
+    for (let i = 0; i < ALARM_BUDGETS.AccountDomain + 10; i++)
+      await later("agent", MINUTE);
+    await isOpen(terminal);
+    expect(await asksAgain("agent")).toBe(true);
+    await call("person", "DELETE", "/sessions/current", session);
+    await later("agent", MINUTE);
+    await isShut(terminal, ShellRelay.CREDENTIAL_ENDED);
+    expect(await asksAgain("agent")).toBe(false);
+  });
+
   it("closes gh's tunnel as its token is revoked, and a terminal once the machine is no longer theirs to open", async () => {
     await world();
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const ssh = hold(
       await tunnel(
         "agent",
@@ -420,9 +474,50 @@ describe("in an agent's machine", () => {
         at: Date.now(),
       });
     });
-    await later("agent", 5 * MINUTE);
+    await later("agent", MINUTE);
     await isShut(ssh, ShellRelay.CREDENTIAL_ENDED);
     await isShut(terminal, ShellRelay.NOT_YOURS);
+  });
+
+  it("closes a terminal and a tunnel at once as their person is no longer above the agent", async () => {
+    await world();
+    const terminal = hold(
+      await page(
+        "agent",
+        "/machine/shell",
+        "stranger",
+        await rawToken("stranger", "session", "stranger"),
+      ),
+    );
+    const mine = hold(
+      await page(
+        "agent",
+        "/machine/shell",
+        "person",
+        await rawToken("person", "session", "person"),
+      ),
+    );
+    const ssh = hold(
+      await tunnel(
+        "agent",
+        "/codespace?internal=1",
+        "/codespace/relay",
+        "stranger",
+      ),
+    );
+    await isOpen(terminal);
+    await isOpen(ssh);
+    const adopted = await call(
+      "agent",
+      "PUT",
+      "/creator",
+      await principalSeal("person", "full"),
+      { creatorId: ACCOUNTS.person },
+    );
+    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    await isShut(terminal, ShellRelay.NOT_YOURS);
+    await isShut(ssh, ShellRelay.NOT_YOURS);
+    await isOpen(mine);
   });
 });
 
@@ -444,7 +539,6 @@ describe("with its person's Account gone", () => {
     });
     await setChain("agent", ["stranger"]);
     await setMembers("person", [], ["stranger"]);
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const terminal = hold(
       await page(
         "agent",
@@ -456,54 +550,188 @@ describe("with its person's Account gone", () => {
     await runInDurableObject(stubOf("stranger"), (_i, { storage }) => {
       storage.sql.exec("DELETE FROM Account");
     });
-    await later("agent", 5 * MINUTE);
+    await later("agent", MINUTE);
     await isShut(terminal, ShellRelay.CREDENTIAL_ENDED);
   });
 });
 
 describe("the relay itself", () => {
-  /** One over a pair of this test's own, asked by `ask` every minute, in the person's object. */
-  async function relayed(
-    ask: () => ShellRelay.Answer | Promise<ShellRelay.Answer>,
-    lasts: number | null,
-  ): Promise<Held> {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    return hold(
-      ShellRelay.relay(new WebSocketPair()[0], {
-        ask,
-        every: MINUTE,
-        lasts,
-        askedWith: null,
-        ended: () => undefined,
-        protocol: undefined,
-      }),
-    );
-  }
+  type Ask = () => Promise<ShellRelay.Answer>;
+  /** Both ends of each, held: one nothing holds may be collected, which closes it. */
+  const ends: unknown[] = [];
+  afterEach(() => {
+    ends.length = 0;
+  });
+  /** One in the person's object, opened with `openedWith` and asked about by `ask`; how it was closed. */
+  const relayed = (
+    openedWith: string,
+    ask: Ask,
+    here: ShellRelay.Answer = null,
+  ): Promise<Held["closed"]> =>
+    runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      const machine = new WebSocketPair();
+      const held = hold(
+        ShellRelay.relay(machine[0], {
+          storage,
+          here: () => here,
+          away: { openedWith, ask },
+          ended: () => undefined,
+          protocol: undefined,
+        }),
+      );
+      ends.push(machine, held);
+      return held.closed;
+    });
+  const goesOn = () => vi.fn<Ask>(() => Promise.resolve(null));
 
-  it("stays open while nobody can say, and closes after five in a row", async () => {
+  it("stays open while nobody can say, and closes after fifteen minutes of it", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
     let down = true;
-    const held = await relayed(() => {
-      if (down) return Promise.reject(new Error("down"));
-      return Promise.resolve(null);
-    }, null);
-    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    const closed = await relayed("one", () =>
+      down ? Promise.reject(new Error("down")) : Promise.resolve(null),
+    );
+    for (let i = 0; i < 15; i++) await later("person", MINUTE);
+    expect(closed()).toBeNull();
     down = false;
-    await vi.advanceTimersByTimeAsync(MINUTE);
+    await later("person", MINUTE);
     down = true;
-    await vi.advanceTimersByTimeAsync(4 * MINUTE);
-    expect(held.closed()).toBeNull();
-    await vi.advanceTimersByTimeAsync(MINUTE);
-    vi.useRealTimers();
-    await isShut(held, ShellRelay.UNANSWERED);
+    for (let i = 0; i < 15; i++) await later("person", MINUTE);
+    expect(closed()).toBeNull();
+    await later("person", MINUTE);
+    await vi.waitFor(() =>
+      expect(closed()).toEqual(said(ShellRelay.UNANSWERED)),
+    );
   });
 
-  it("closes at the longest it may last, saying to open it again", async () => {
-    const held = await relayed(() => null, 3 * MINUTE);
-    await vi.advanceTimersByTimeAsync(2 * MINUTE);
-    expect(held.closed()).toBeNull();
-    await vi.advanceTimersByTimeAsync(MINUTE);
-    vi.useRealTimers();
-    await isShut(held, ShellRelay.WEEK_OVER);
+  it("asks once for all one sign-in opened, and closes all of it", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    let answer: ShellRelay.Answer = null;
+    const ask = vi.fn<Ask>(() => Promise.resolve(answer));
+    const other = goesOn();
+    const one = await relayed("one", ask);
+    const two = await relayed("one", ask);
+    const three = await relayed("two", other);
+    await later("person", MINUTE);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    answer = ShellRelay.CREDENTIAL_ENDED;
+    await later("person", MINUTE);
+    await vi.waitFor(() => {
+      expect(one()).toEqual(said(ShellRelay.CREDENTIAL_ENDED));
+      expect(two()).toEqual(said(ShellRelay.CREDENTIAL_ENDED));
+    });
+    expect(three()).toBeNull();
+  });
+
+  it("asks about no more at a time than an alarm may, and about the rest at once after", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const cost = RelayActor.policies["relay/ask"].cost;
+    expect(cost).toBeLessThan(ALARM_BUDGETS.AccountDomain);
+    const asks = Array.from({ length: ShellRelay.ASKED_MOST + 3 }, goesOn);
+    const closed: Held["closed"][] = [];
+    for (const [i, ask] of asks.entries())
+      closed.push(await relayed(String(i), ask));
+    expect(closed.map((how) => how())).toEqual(asks.map(() => null));
+    const asked = (): number =>
+      asks.reduce((n, ask) => n + ask.mock.calls.length, 0);
+    await later("person", MINUTE);
+    // One alarm, or two where the first has no calls left for a second message.
+    await later("person", 0);
+    expect(asked()).toBe(asks.length);
+    for (const ask of asks) expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes as it's made where its object's own rows say no already, and asks nobody", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const ask = goesOn();
+    const closed = await relayed("one", ask, ShellRelay.NOT_YOURS);
+    await vi.waitFor(() =>
+      expect(closed()).toEqual(said(ShellRelay.NOT_YOURS)),
+    );
+    expect(await asksAgain("person")).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  /**
+   * gh's tunnel in the person's object, both its ends held, closed by githost as soon as it's asked about. `door` is
+   * the machine's end, `gh` the person's.
+   */
+  async function ended(): Promise<{
+    readonly door: Held;
+    readonly gh: Held;
+    readonly say: (who: "door" | "gh", text: string) => Promise<void>;
+    readonly machineCloses: () => Promise<void>;
+  }> {
+    await makeWorld(SESSION_FIXTURES.start);
+    const inObject = <T>(run: () => T): Promise<T> =>
+      runInDurableObject(stubOf("person"), run);
+    const [door, gh, machine] = await runInDurableObject(
+      stubOf("person"),
+      (_i, { storage }) => {
+        const pair = new WebSocketPair();
+        const [relayed, end] = [pair[0], pair[1]];
+        const opened = ShellRelay.relay(relayed, {
+          storage,
+          here: () => null,
+          away: {
+            openedWith: "one",
+            ask: () => Promise.resolve(ShellRelay.CREDENTIAL_ENDED),
+          },
+          ended: () => undefined,
+          protocol: "tunnel-relay-client",
+        });
+        return [
+          hold({ status: 101, webSocket: end }),
+          hold(opened),
+          end,
+        ] as const;
+      },
+    );
+    await later("person", MINUTE);
+    await vi.waitFor(() =>
+      expect(door.heard).toEqual([
+        JSON.stringify({ ending: ShellRelay.CREDENTIAL_ENDED.reason }),
+      ]),
+    );
+    expect(gh.closed()).toBeNull();
+    return {
+      door,
+      gh,
+      say: (who, text) =>
+        inObject(() => (who === "door" ? door : gh).say(text)),
+      machineCloses: () => inObject(() => machine.close(1000, "said")),
+    };
+  }
+
+  it("tells a tunnel's machine why, and passes on what it says until it closes", async () => {
+    const { gh, say, machineCloses } = await ended();
+    await say("door", "The token ended.");
+    await vi.waitFor(() => expect(gh.heard).toEqual(["The token ended."]));
+    await machineCloses();
+    // Sooner than the two seconds it had.
+    await vi.waitFor(
+      () => expect(gh.closed()).toEqual(said(ShellRelay.CREDENTIAL_ENDED)),
+      { timeout: 1_000 },
+    );
+  });
+
+  it("passes nothing more of the person's to the machine once it's ending", async () => {
+    const { door, gh, say } = await ended();
+    await say("gh", "rm -rf work");
+    await isShut(gh, ShellRelay.CREDENTIAL_ENDED);
+    await isShut(door, ShellRelay.CREDENTIAL_ENDED);
+    expect(door.heard).toHaveLength(1);
+  });
+
+  it("closes a tunnel two seconds on though its machine goes on talking", async () => {
+    const { gh, say } = await ended();
+    const since = performance.now();
+    while (gh.closed() === null && performance.now() - since < 5_000) {
+      await say("door", "more").catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(gh.closed()).toEqual(said(ShellRelay.CREDENTIAL_ENDED));
+    expect(gh.heard.length).toBeGreaterThan(0);
   });
 
   it("says why in as many bytes as a close may carry", () => {
@@ -511,7 +739,6 @@ describe("the relay itself", () => {
       ShellRelay.CREDENTIAL_ENDED,
       ShellRelay.NOT_YOURS,
       ShellRelay.UNANSWERED,
-      ShellRelay.WEEK_OVER,
     ])
       expect(new TextEncoder().encode(reason).length).toBeLessThanOrEqual(123);
   });

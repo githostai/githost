@@ -29,13 +29,14 @@ import {
   type MergedEvent,
 } from "@githost/repo/reads";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound } from "./names.ts";
+import { accountNamed, namesOf, notFound, signedIn } from "./names.ts";
 import { cursorOf, keyOf, limitOf, type Page, type PageQuery } from "./page.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
   listRepoEvents: 4,
   listReceivedEvents: 3,
+  listUserEvents: 4,
   feed: 4,
 } as const;
 
@@ -440,6 +441,8 @@ export interface FeedAnswer {
    * repository's: so a short feed isn't taken for a quiet one.
    */
   readonly withheld?: readonly string[];
+  /** With one actor: they acted in too many of an owner's repositories to read, and the rest aren't here. */
+  readonly incomplete?: true;
   /** Owners followed from now on: what happened there before isn't in `events`. */
   readonly joined?: readonly string[];
 }
@@ -584,6 +587,7 @@ export async function feed(deps: Deps, q: FeedQuery): Promise<FeedResult> {
       older: answer.cursor,
       ...(answer.omitted === undefined ? {} : { omitted: answer.omitted }),
       ...(withheld.length === 0 ? {} : { withheld }),
+      ...(answer.incomplete === true ? { incomplete: true } : {}),
       ...(joined.length === 0
         ? {}
         : { joined: joined.map((id) => people(id).login) }),
@@ -644,6 +648,60 @@ export async function listRepoEvents(
   };
 }
 
+/** `events` as the caller may see them, their repositories read as the caller reads them now: 2 calls. */
+async function shapedForCaller(
+  deps: Deps,
+  events: readonly MergedEvent[],
+  also: readonly number[] = [],
+) {
+  const repoIds = [...new Set(events.map((e) => e.repoId))];
+  const [names, read] = await Promise.all([
+    namesOf(deps, repoIds, [
+      ...also,
+      ...events.flatMap((e) => (e.actorId === null ? [] : [e.actorId])),
+    ]),
+    repoIds.length === 0
+      ? undefined
+      : readReadable(deps.reads, { names: [], ids: repoIds }),
+  ]);
+  const shown = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
+  const people = (id: number): Account =>
+    names.accounts.get(id) ?? { id, login: "ghost", type: "User" };
+  const items = events.flatMap((e) => {
+    // Deleted since, or out of the caller's reach by now.
+    const repo = names.repos.get(e.repoId);
+    const entry = shown.get(e.repoId);
+    if (repo === undefined || entry === undefined) return [];
+    const shaped = eventShape(
+      { origin: deps.origin, repo, people },
+      e,
+      entry.visibility === "public",
+    );
+    return shaped === null ? [] : [shaped];
+  });
+  return { names, items };
+}
+
+/** A page of the merged reads, GitHub's window applied: 1 call. */
+async function recentEvents(
+  deps: Deps,
+  q: PageQuery,
+  actorId: number | null,
+  now: number,
+) {
+  const answer = await readEvents(deps.reads, {
+    cursor: keyOf(q, "reads") ?? null,
+    limit: limitOf(q),
+    after: null,
+    wait: 0,
+    repoId: null,
+    actorId,
+  });
+  const recent = answer.events.filter((e) => e.at >= now - EVENTS_WINDOW_MS);
+  const ended = recent.length < answer.events.length || answer.cursor === null;
+  return { recent, next: ended ? null : cursorOf("reads", answer.cursor) };
+}
+
 /**
  * `GET /users/:username/received_events`: what others did in the repositories the caller reads,
  * newest first, none older than 90 days. The caller's own alone: anyone else's is not found. 3 calls.
@@ -656,48 +714,37 @@ export async function listReceivedEvents(
 ): Promise<Page<NonNullable<ReturnType<typeof eventShape>>>> {
   const me = deps.viewer?.accountId;
   if (me === undefined) throw notFound();
-  const limit = limitOf(q);
-  const cursor = keyOf(q, "reads") ?? null;
-  const answer = await readEvents(deps.reads, {
-    cursor,
-    limit,
-    after: null,
-    wait: 0,
-    repoId: null,
-    actorId: null,
-  });
-  const recent = answer.events.filter((e) => e.at >= now - EVENTS_WINDOW_MS);
-  const received = recent.filter((e) => e.actorId !== me);
-  const repoIds = [...new Set(received.map((e) => e.repoId))];
-  const [names, read] = await Promise.all([
-    namesOf(deps, repoIds, [
-      me,
-      ...received.flatMap((e) => (e.actorId === null ? [] : [e.actorId])),
-    ]),
-    repoIds.length === 0
-      ? undefined
-      : readReadable(deps.reads, { names: [], ids: repoIds }),
-  ]);
+  const { recent, next } = await recentEvents(deps, q, null, now);
+  const { names, items } = await shapedForCaller(
+    deps,
+    recent.filter((e) => e.actorId !== me),
+    [me],
+  );
   if (names.accounts.get(me)?.login.toLowerCase() !== username.toLowerCase())
     throw notFound();
-  const shown = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
-  const people = (id: number): Account =>
-    names.accounts.get(id) ?? { id, login: "ghost", type: "User" };
-  const items = received.flatMap((e) => {
-    // Deleted since, or out of the caller's reach by now.
-    const repo = names.repos.get(e.repoId);
-    const entry = shown.get(e.repoId);
-    if (repo === undefined || entry === undefined) return [];
-    const shaped = eventShape(
-      { origin: deps.origin, repo, people },
-      e,
-      entry.visibility === "public",
-    );
-    return shaped === null ? [] : [shaped];
-  });
-  const ended = recent.length < answer.events.length || answer.cursor === null;
-  return {
-    items,
-    next: ended ? null : cursorOf("reads", answer.cursor),
-  };
+  return { items, next };
+}
+
+/**
+ * `GET /users/:username/events`, and `…/events/public` for those in public repositories alone: what a
+ * person or an agent (`owner/name`, retired too) did in the repositories the caller reads, newest first,
+ * none older than 90 days. 4 calls: who it is (1), the reads (1), the names and the repositories (2).
+ */
+export async function listUserEvents(
+  deps: Deps,
+  username: string,
+  q: PageQuery,
+  publicOnly: boolean,
+  now: number = Date.now(),
+): Promise<Page<NonNullable<ReturnType<typeof eventShape>>>> {
+  signedIn(deps);
+  const who = username.includes("/")
+    ? (await agentsByLogins(deps.directory, [username], "retired-too")).get(
+        username.toLowerCase(),
+      )
+    : await accountNamed(deps, username);
+  if (who === undefined) throw notFound();
+  const { recent, next } = await recentEvents(deps, q, who.id, now);
+  const { items } = await shapedForCaller(deps, recent);
+  return { items: publicOnly ? items.filter((e) => e.public) : items, next };
 }

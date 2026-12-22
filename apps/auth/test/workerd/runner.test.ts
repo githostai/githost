@@ -1269,9 +1269,11 @@ describe("pick", () => {
       null,
     );
     expect(ended.body).toMatchObject({ codespaces: [] });
+    // Named, it's refused with why, to the person whose it is (githost#851).
     expect((await pick(name)).body).toMatchObject({
       picked: false,
-      why: "unknown",
+      why: "shut",
+      shut: "access-ended",
     });
     expect(JSON.stringify((await pick(null)).body)).not.toContain(id);
     expect(
@@ -1458,6 +1460,14 @@ describe("pick", () => {
         picked: false,
         because: "not-chosen",
         secret: "CLAUDE_CODE_OAUTH_TOKEN",
+      });
+    // Limited to other hosts: no credential either, and named.
+    await answers({ kept: false, elsewhere: "ANTHROPIC_API_KEY" });
+    for (const runner of ["githost", null, own])
+      expect((await pickBy(ACCOUNTS.person, runner)).body).toMatchObject({
+        picked: false,
+        because: "elsewhere",
+        secret: "ANTHROPIC_API_KEY",
       });
     // With a computer, one not named goes there.
     const a = await register("person", "person", "a");

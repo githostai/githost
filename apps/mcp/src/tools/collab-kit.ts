@@ -88,26 +88,31 @@ const waited = async <T>(sent: Promise<T>): Promise<T> => {
 /**
  * Posts something that carries an id, so it's made once however often it's sent (githost#787). With no
  * answer it's sent once more with the same id. With none again, nobody knows whether it was posted, and
- * the error says so, with the id to send it with again. Two calls at most.
+ * the error says so, with the id to send it with again. Two calls at most, or one with `tries` 1.
  */
 async function sendOnce<T>(
   args: ToolArgs,
   where: { readonly full: string; readonly what: string },
   send: (sentId: string) => Promise<T>,
+  tries: 1 | 2 = 2,
 ): Promise<T> {
   const sentId = str(args, "sent_id") ?? crypto.randomUUID();
   const unanswered = (error: unknown): boolean =>
-    error instanceof HttpError && error.status >= 500;
+    error instanceof HttpError &&
+    error.status >= 500 &&
+    // Refused before anything was posted, with words of its own (ctx.call has waited for it once).
+    error.type !== "grant-pending";
+  if (tries === 2)
+    try {
+      return await waited(send(sentId));
+    } catch (error) {
+      if (!unanswered(error)) throw error;
+    }
   try {
     return await waited(send(sentId));
   } catch (error) {
     if (!unanswered(error)) throw error;
-  }
-  try {
-    return await waited(send(sentId));
-  } catch (error) {
-    if (!unanswered(error)) throw error;
-    console.error("mcp: a send had no answer, twice:", error);
+    console.error("mcp: a send had no answer:", error);
     throw new HttpError({
       status: 503,
       type: MAYBE_POSTED,
@@ -444,7 +449,7 @@ async function reads(ctx: ToolContext, repoId: number): Promise<boolean> {
 const isResult = (x: Resolved | ToolResult): x is ToolResult => "content" in x;
 
 function collab(ctx: ToolContext, token: string): CollabAccess {
-  return { RepoDomain: ctx.bindings.RepoDomain, token };
+  return { RepoDomain: ctx.bindings.RepoDomain, token, run: ctx.run };
 }
 
 /**

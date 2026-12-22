@@ -46,6 +46,7 @@ function agent(
       },
       lastCall: null,
       version: 3,
+      idleSince: null,
       ...goal,
     },
     stop: null,

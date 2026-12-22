@@ -1,6 +1,6 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
-import { asksNobody } from "@githost/lib/held-words";
+import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Status from "../status/status.ts";
@@ -127,9 +127,8 @@ interface ListingSpending {
   }[];
 }
 
-/** GET /agents/home's answer: both of Home's totals, and what a merge got done since, in one call. */
+/** GET /agents/home's answer: what the agents spent, and what a merge got done since, in one call. */
 interface ListingHome {
-  readonly incidents: ListingIncidents;
   readonly spend: ListingSpending;
   /** The issues a merge closed since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;
@@ -206,6 +205,15 @@ interface ListingGoal {
    * where the row was told before facts carried it, until the goal next changes.
    */
   readonly version: number | null;
+}
+
+/** Its goal as its row holds it. */
+interface ListingHeldGoal extends ListingGoal {
+  /**
+   * Since when it has been stopped with this goal not done, nothing in its way, and nobody it answers to having
+   * written to it (needs.ts `idle`); null where that isn't what it needs.
+   */
+  readonly idleSince: number | null;
 }
 
 /**
@@ -293,7 +301,7 @@ function asksHeardBy(
     ? asks
     : {
         ...asks,
-        thing: asksNobody(asks.thing) ? asks.thing : null,
+        thing: saysToAll(asks.thing) ? asks.thing : null,
         machine: null,
         machineName: null,
       };
@@ -339,7 +347,7 @@ interface ListingRow {
   /** What its live session is on (`owner/name#12`), or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
-  readonly held: ListingGoal | null;
+  readonly held: ListingHeldGoal | null;
   readonly stop: ListingStop | null;
   /** What stopped it that nobody chose, counted or not (a stop may stand on it as well). */
   readonly incident: ListingIncident | null;
@@ -553,6 +561,7 @@ export type {
   ListingIncidents as Incidents,
   ListingEvidence as Evidence,
   ListingGoal as Goal,
+  ListingHeldGoal as HeldGoal,
   ListingGoalCall as GoalCall,
   ListingGoalClaim as GoalClaim,
   ListingGoalState as GoalState,

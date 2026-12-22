@@ -90,6 +90,10 @@ fn answer(r: &mut ureq::http::Response<ureq::Body>, what: &str) -> Res<Answer> {
     }
 }
 
+/// `take`'s refusal where this container start may not have the login and the next may: somebody else has been in the
+/// machine, or it holds another person's secrets.
+pub const NEXT_START: &str = "the owner's Claude login is given in the next container start";
+
 /// The store on the container's door.
 pub struct Store {
     url: String,
@@ -140,6 +144,7 @@ impl Store {
                  once per container start)"
                     .into(),
             ),
+            421 => Err(NEXT_START.into()),
             409 => Err(
                 "another container holds the owner's Claude login for this agent; it's given back \
                  when that session ends, or on its own within five minutes"
@@ -268,7 +273,7 @@ mod tests {
         let answers = std::thread::spawn(move || {
             let mut seen = Vec::new();
             for status in [
-                200, 409, 404, 204, 200, 200, 409, 204, 409, 204, 200, 410, 200,
+                200, 409, 404, 204, 200, 200, 409, 204, 409, 204, 200, 410, 200, 421,
             ] {
                 let mut rq = server.recv().unwrap();
                 let mut body = String::new();
@@ -327,6 +332,7 @@ mod tests {
                 .unwrap_err()
                 .contains("without claudeAiOauth.expiresAt")
         );
+        assert_eq!(store.take(), Err(super::NEXT_START.into()));
         let seen = answers.join().unwrap();
         assert_eq!(seen[0], "GET /claude-login ");
         assert_eq!(
