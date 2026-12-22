@@ -26,6 +26,7 @@ import {
   causeRow,
   isCause,
   type Cause,
+  type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
@@ -649,7 +650,13 @@ function recompact(
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  tellWaitsIfChanged(context, row, stopped, marked, always === "copies");
+  tellWaitsIfChanged(
+    context,
+    row,
+    waitsOf(context, stopped, marked, open),
+    marked,
+    always === "copies",
+  );
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
   // over. Not at a sleep, or one that can't come up would be news again after each wake.
   if (
@@ -696,21 +703,46 @@ function recompact(
 /**
  * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
  * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
- * spent budget, its provider's limit, a lost machine...). Null while what's sent to it is taken up,
- * and for a retired agent, whose messages go to who stands in for it. A cause key throughout.
+ * spent budget, its provider's limit, a lost machine...), or else its start held on a person, on their
+ * machine (heldAskOf, 1 R while it's starting or asleep). `why` is null while what's sent to it is taken
+ * up, and for a retired agent, whose messages go to who stands in for it.
  */
 function waitsOf(
   context: Account.Context,
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
-): string | null {
+  open: Session.Val | undefined,
+): Waits {
   const { entity } = context;
-  if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
-  if (marked) return "stopped";
+  if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
+  if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
-  if (cause === undefined) return null;
-  return isCause(cause) && causeRow(cause).messageWakes === true ? null : cause;
+  if (
+    cause !== undefined &&
+    !(isCause(cause) && causeRow(cause).messageWakes === true)
+  )
+    return { why: cause };
+  const held = heldAskOf(context, open);
+  if (held === null) return { why: null };
+  return {
+    why: HELD_WHY[held.reason],
+    on: { machine: held.runner.displayName, personId: held.account },
+  };
 }
+
+/** Why a message to an agent would wait, and the person's machine that holds it, where one does. */
+interface Waits {
+  readonly why: string | null;
+  readonly on?: { readonly machine: string; readonly personId: number };
+}
+
+/** A hold on a person as what's said to whoever writes to the agent names it (waitWords). */
+const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
+  stopped: "codespace-stopped",
+  "sign-in": "codespace-sign-in",
+  runner: "codespace-runner",
+  offline: "computer-offline",
+};
 
 /**
  * In recompact's transaction: when why a message would wait changed from what the agent's Inbox was
@@ -720,13 +752,12 @@ function waitsOf(
 function tellWaitsIfChanged(
   context: Account.Context,
   row: Session.StateRow,
-  stopped: Ingest.AgentStopped | null,
+  { why: waits, on }: Waits,
   marked: boolean,
   /** Told as it stands, changed or not: an operator's retell (retellStanding). */
   always: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
-  const waits = waitsOf(context, stopped, marked);
   if (!always && waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
@@ -734,7 +765,12 @@ function tellWaitsIfChanged(
   if (marked) BudgetOps.settleAsk(context);
   QueueSql.enqueue(
     context.sql,
-    { type: "session/waits", waits, at: now },
+    {
+      type: "session/waits",
+      waits,
+      ...(on === undefined ? {} : { on }),
+      at: now,
+    },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
   // Stopped or started again, which is as seldom as a revoke: a comment that mentions it says so too,
@@ -8671,6 +8707,7 @@ async function tellWaits(
   message: {
     readonly type: "session/waits";
     readonly waits: string | null;
+    readonly on?: { readonly machine: string; readonly personId: number };
     readonly at: number;
     readonly attempt?: number | undefined;
   },
@@ -8690,7 +8727,7 @@ async function tellWaits(
     await InboxClient.waits(
       { InboxDomain: context.env.InboxDomain, token },
       { accountId: agent.accountId },
-      { waits: message.waits, at: message.at },
+      { waits: message.waits, on: message.on, at: message.at },
     );
     done = true;
   } catch (error) {
