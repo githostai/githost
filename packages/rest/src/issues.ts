@@ -1494,6 +1494,8 @@ function eventShape(
       : {}),
     // Ours: a hand-back's events name the retired agent whose work it was (docs/api/accounts.md).
     ...(handed === undefined ? {} : { handed_from: actor(s, handed) }),
+    // Ours: the issue template that set a label, a person or a type on an issue filed from it, with no actor.
+    ...("template" in d ? { template: d.template } : {}),
     ...(d.event === "milestoned" || d.event === "demilestoned"
       ? { milestone: { title: d.milestone.title } }
       : {}),

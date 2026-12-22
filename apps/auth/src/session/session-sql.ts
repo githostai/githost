@@ -187,7 +187,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -1737,7 +1737,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1915,7 +1915,14 @@ function selectMachineAsk(
       accountId,
     )
     .toArray()[0];
-  if (row === undefined || row.machineAsk === null) return null;
+  return row === undefined ? null : machineAskIn(row);
+}
+
+/** The start held on its person, in a row read already. */
+function machineAskIn(
+  row: Pick<Session.StateRow, "machineAsk">,
+): Session.MachineAsk | null {
+  if (row.machineAsk === null) return null;
   const parsed: unknown = JSON.parse(row.machineAsk);
   return Session.machineAskOf(parsed);
 }
@@ -2146,6 +2153,7 @@ function setMachineState(
 }
 
 export {
+  machineAskIn,
   selectMachineAsk,
   setMachineAsk,
   selectCompact,

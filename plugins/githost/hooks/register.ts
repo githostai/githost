@@ -2445,15 +2445,15 @@ async function beganAt(file: ConversationFile): Promise<number | undefined> {
  * one line that's there says everything acknowledged well before it is too, however long ago that is, and
  * a wake where nothing was lost reads only the file's end. What was acknowledged before the conversation
  * began was never in it (somebody cleared it), unless it began as this session started, at `started`: then
- * the one before couldn't be gone on with. `shown`: rings that went in here already.
+ * the one before couldn't be gone on with. `known`: rings found elsewhere already.
  */
 export async function lostLines(
   acked: readonly AckedLine[],
   file: ConversationFile | undefined,
-  shown: ReadonlySet<string>,
+  known: ReadonlySet<string>,
   started: number,
 ): Promise<string[]> {
-  const found = new Set(shown);
+  const found = new Set(known);
   /** When the newest line that's there was acknowledged. */
   const last = (): number | undefined => {
     const there = acked.flatMap((a) => (found.has(a.line) ? [a.at] : []));
@@ -2509,17 +2509,16 @@ const SUMMARIZED =
 export async function lostNow(
   port: Pick<Port, "file" | "held">,
   acked: readonly AckedLine[],
-  shown: ReadonlySet<string>,
   started: number,
 ): Promise<string[] | undefined> {
   const file = await port.file();
   if (
     file !== undefined &&
-    (await lostLines(acked, file, shown, started)).length === 0
+    (await lostLines(acked, file, new Set(), started)).length === 0
   )
     return [];
   const held = await port.held().catch(() => undefined);
-  const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
+  const known = new Set((held ?? []).flatMap(ringsIn));
   const lost = await lostLines(acked, file, known, started);
   if (lost.length === 0) return lost;
   // A file from before this session started has the earlier conversation. One begun since may have only
@@ -2862,7 +2861,10 @@ export class Courier {
     let acked: readonly AckedLine[];
     try {
       this.acked ??= ackedOf(await this.port.recheck()) ?? [];
-      acked = this.acked;
+      // A turn may have started already, as after a crash, with what waited beside it. That's in the
+      // conversation because it was just given, and says nothing of what was there before.
+      const here = new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH)));
+      acked = this.acked.filter((a) => !here.has(a.line));
     } catch (err) {
       this.rechecked = err instanceof Refused || lacksTool(err);
       return this.rechecked;
@@ -2870,12 +2872,7 @@ export class Courier {
     if (acked.length > 0) {
       let lost: string[] | undefined;
       try {
-        lost = await lostNow(
-          this.port,
-          acked,
-          new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
-          this.started,
-        );
+        lost = await lostNow(this.port, acked, this.started);
       } catch (err) {
         this.rechecked = true;
         this.port.log(

@@ -694,10 +694,22 @@ function refused(
 
 /**
  * Why a message to the agent won't be taken up now, as auth last told it (githost#200): a key of the
- * causes table, or undefined while it will be (1 R).
+ * causes table, or what holds it on a person; nothing while it will be (1 R). Only
+ * that person hears which of their machines it's on. What they send it themselves lets it go on in a
+ * codespace they stopped (codespace-ops.ts asked), so that waits for nothing.
  */
-function waits(context: Ctx.Kept): string | undefined {
-  return WakeSql.selectWaits(context.sql)?.cause ?? undefined;
+function waits(
+  context: Ctx.Kept,
+  senderId: number,
+): Pick<Inbox.MessageAnswer, "waits" | "waitsOn"> {
+  const row = WakeSql.selectWaits(context.sql);
+  if (row === undefined || row.cause === null) return {};
+  const theirs = row.personId === senderId;
+  if (row.cause === "codespace-stopped" && theirs) return {};
+  return {
+    waits: row.cause,
+    ...(row.machine === null || !theirs ? {} : { waitsOn: row.machine }),
+  };
 }
 
 /** `session` went asleep at `at` on `runner`: its credential is refused until it runs again. In a transaction. */

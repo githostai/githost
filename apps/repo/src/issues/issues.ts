@@ -376,6 +376,22 @@ interface IssueCreate {
   readonly milestone?: number | null | undefined;
   /** Its issue type, by name or id (triage; dropped for others, as labels are). */
   readonly type?: IssueTypeRef | null | undefined;
+  /**
+   * The issue template it was written from, by its file's name in `.github/ISSUE_TEMPLATE/`. For a
+   * filer without triage the repository sets the labels, assignees and type that file names
+   * (issues-from-template.ts); with triage they've chosen their own, and it says nothing.
+   */
+  readonly template?: string | undefined;
+}
+
+/** What an issue template set on an issue as it was opened, by somebody who may not: all of it known here. */
+interface IssueFromTemplate {
+  /** The template's name, which the timeline gives as who did it. */
+  readonly name: string;
+  readonly labels: readonly LabelVal[];
+  /** Each may be assigned here. */
+  readonly assignees: readonly Repo.AccountId[];
+  readonly type: IssueTypeRef | null;
 }
 
 /** PATCH /issues/:n. Title and body: the author or triage. The rest: triage. */
@@ -594,11 +610,15 @@ type IssueEventData =
   | {
       readonly event: "labeled" | "unlabeled";
       readonly label: { readonly name: string; readonly color: string };
+      /** Set by the issue template of this name, as the issue was opened: the event has no actor. */
+      readonly template?: string;
     }
   | {
       readonly event: "assigned" | "unassigned";
       readonly assignee: Repo.AccountId;
       readonly handedFrom?: IssueHandedFrom;
+      /** As a label's. */
+      readonly template?: string;
     }
   | {
       readonly event: "milestoned" | "demilestoned";
@@ -713,6 +733,8 @@ type IssueEventData =
         | "issue_type_removed";
       readonly typeName: string | null;
       readonly fromName: string | null;
+      /** As a label's. */
+      readonly template?: string;
     }
   | {
       /**
@@ -1240,6 +1262,7 @@ export type {
   IssueReactorsVal as ReactorsVal,
   IssueTemplate as Template,
   IssueTemplates as Templates,
+  IssueFromTemplate as FromTemplate,
   IssueFormField as FormField,
   IssueContactLink as ContactLink,
   Finished,

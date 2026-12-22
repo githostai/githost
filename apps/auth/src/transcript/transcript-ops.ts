@@ -198,7 +198,11 @@ async function machinesSession(
     id: on.machineId,
     name: on.name,
   });
-  if (answer.answer !== "githost") return "not-chosen";
+  if (answer.answer !== "githost") {
+    // What stays there now is their choice, not an old plugin's doing: the page stops asking for an update.
+    MachineSql.setPluginOld(context.sql, ref.accountId, session, false);
+    return "not-chosen";
+  }
   // After the await: the session as it stands now.
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
@@ -354,12 +358,18 @@ async function appendTranscript(
   const length = bytes.byteLength;
   // Its text was read before it was sent, and the yes it names stands now, so that yes stood while it
   // was said. Under another, or none, a no may have come between that nobody told the plugin of.
-  if (
-    Machine.onMachine(row.runner) &&
-    length > 0 &&
-    (appending.yes === undefined || params.get("yes") !== appending.yes)
-  )
-    return { refused: "changed" };
+  if (Machine.onMachine(row.runner) && length > 0) {
+    const named = params.get("yes");
+    // Every plugin that knows of yeses names one: text without it is from an older one.
+    MachineSql.setPluginOld(
+      context.sql,
+      row.accountId,
+      session,
+      named === null,
+    );
+    if (appending.yes === undefined || named !== appending.yes)
+      return { refused: "changed" };
+  }
   const before = transcriptOf(context, session);
   armIfFull(context, before);
   const first = checkAt(appending, before, start, length, now);
@@ -606,8 +616,14 @@ async function readTranscript(
     t.keptFrom,
   );
   const final = t.finalAt !== null;
+  const pluginOld = MachineSql.selectPluginOld(
+    context.sql,
+    ref.accountId,
+    session,
+  );
   const part = TranscriptSql.selectPartAt(context.sql, ref, from);
-  if (part === undefined) return { from, text: "", next: null, final };
+  if (part === undefined)
+    return { from, text: "", next: null, final, pluginOld };
   const at = Math.max(from, part.start);
   // At most `limit` bytes (default and most: PAGE_BYTES), never the whole of a large part.
   const limit = Math.min(
@@ -643,7 +659,13 @@ async function readTranscript(
   const newline = broken ? bytes.subarray(0, kept).indexOf(NEWLINE) : -1;
   const skip = !broken ? 0 : newline === -1 ? kept : newline + 1;
   const text = new TextDecoder().decode(bytes.subarray(skip, kept));
-  return { from: at + skip, text, next: end < t.bytes ? end : null, final };
+  return {
+    from: at + skip,
+    text,
+    next: end < t.bytes ? end : null,
+    final,
+    pluginOld,
+  };
 }
 
 // ---- Retention
