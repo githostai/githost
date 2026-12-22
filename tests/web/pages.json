@@ -50,6 +50,9 @@
   "-/read/starting.ts": [
     "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean"
   ],
+  "-/read/subagent.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -178,8 +181,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/8b40f1e91d69d0beb33479fc12e0361de4b56659 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/8b40f1e91d69d0beb33479fc12e0361de4b56659 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/f4b3a3f46dd3030c20d9fffbb8dd87f260aa09b7 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/f4b3a3f46dd3030c20d9fffbb8dd87f260aa09b7 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -269,7 +272,6 @@
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out, a private repository reads as missing and other pages redirect to sign-in",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     "the shell: header search, notifications, create and avatar menus; repo header with registered tabs only",
     "wiki: Settings turns it off and on; a save made meanwhile is refused with the text still in the editor"
   ],
@@ -347,12 +349,16 @@
     "an empty repository's pages show empty states, not errors, and are axe-clean",
     "projects tab: a repository's linked Projects listed and searched; Open and Closed; private ones only to the owner's people; the empty state; Link a project; each axe-clean and in budget"
   ],
+  "[owner]/[repo]/pull/[n]/[...rest].ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "[owner]/[repo]/pull/[n]/commits.astro": [
     "page /acceptance/atlas/pull/1/commits renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
   "[owner]/[repo]/pull/[n]/files.astro": [
     "a check run's annotation shows on the files tab at its diff line, escaped, axe-clean; one off the diff doesn't",
+    "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
     "a pending review from the files tab: comments only you see, edited, then sent as one review",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
@@ -370,6 +376,7 @@
     "Reviewers: the sidebar requests and withdraws review requests (requested_reviewers), axe-clean",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "Update branch: a branch behind its strict base is brought up to date from the merge box, and a refusal says nothing changed",
+    "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
     "a conflicting review shows its conflicts and refuses to merge",
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
@@ -617,6 +624,9 @@
   "agents/[...name]/codespace.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "agents/[...name]/left.ts": [
+    "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves"
+  ],
   "agents/[...name]/messages.astro": [
     "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean"
   ],
@@ -747,6 +757,7 @@
     "notifications: a mention is ready for you, quoted, and opens on its comment; axe-clean; done removes it",
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     "the shell: header search, notifications, create and avatar menus; repo header with registered tabs only"
   ],
   "notifications/new.astro": [
@@ -859,6 +870,9 @@
   "orgs/[org]/settings/issue-types.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "orgs/[org]/settings/keys/[...path].astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "orgs/[org]/settings/member-privileges.astro": [
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean"
   ],
@@ -938,6 +952,10 @@
   ],
   "settings/instance/version.astro": [
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
+  ],
+  "settings/keys/[...path].astro": [
+    "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/notifications.astro": [
     "Settings › Notifications: devices with a test push that arrives encrypted, quiet hours, mutes listed and lifted; axe-clean"

@@ -5,6 +5,7 @@ import {
   leftElsewhere,
   leftWorkOf,
   leftWorkWords,
+  retiringRevokedWords,
 } from "../src/lib/account/left-work.ts";
 
 const kept = (
@@ -198,4 +199,29 @@ void test("what a revoked agent left where it last ran: said whatever a save was
   // One that never came up left nothing.
   assert.equal(leftByRevoked([ran(null, null, null)]), null);
   assert.equal(leftByRevoked([]), null);
+});
+
+void test("retiring a revoked agent says it isn't pushed, and where its person gets it (githost#846)", () => {
+  const left = (place: string) =>
+    leftWorkOf({
+      id: "s1",
+      runner: "r1",
+      place,
+      state: "ended",
+      retiredWork: null,
+      kept: null,
+    });
+  assert.match(
+    retiringRevokedWords(left("githost"), null),
+    /isn't pushed\. githost puts it on this page to download/,
+  );
+  assert.match(
+    retiringRevokedWords(left("computer"), "laptop"),
+    /stays in its folder on laptop\.$/,
+  );
+  assert.match(
+    retiringRevokedWords(left("codespace"), null),
+    /stays in its folder where it ran\.$/,
+  );
+  assert.doesNotMatch(retiringRevokedWords(null, null), /pushed/);
 });
