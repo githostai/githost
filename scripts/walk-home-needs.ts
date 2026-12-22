@@ -154,8 +154,8 @@ export default async function walk(w: Walk): Promise<void> {
     /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
   );
   const link = page.getByRole("link", { name: /are waiting for you/ });
-  const line = await link.evaluate(
-    "(a) => getComputedStyle(a).textDecorationLine",
+  const line: unknown = await page.evaluate(
+    "getComputedStyle(document.querySelector('.hm-waits')).textDecorationLine",
   );
   check("it looks like something to press", line === "underline", line);
   await link.click();
