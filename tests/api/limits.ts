@@ -570,7 +570,8 @@ async function main() {
           200,
           {
             core: 100,
-            graphql: null,
+            // Left out, so as it was.
+            graphql: CAPS.graphql,
             pages: null,
             writes_per_minute: 1,
             writes_per_hour: null,
@@ -628,14 +629,20 @@ async function main() {
     async () => {
       const capped = async (name: string) => {
         const who = await system.person(`${name}-${R}`);
+        const auth = bearer(who);
+        // Made with their token, so it's one of its writes.
+        const { full_name: repo } = await ok<{ full_name: string }>(
+          "POST",
+          v3("/user/repos"),
+          { auth, body: { name: "apart" } },
+        );
         await system.cap(who.login, { ...CAPS, pages: 3 });
-        const repo = await repoOf(name, { ...who, name: who.login });
         const cookie = `githost_session=${who.session}`;
         return {
           repo,
           issue: (title: string) =>
             openIssue(repo, { ...who, name: who.login }, title),
-          user: () => call("GET", v3("/user"), { auth: bearer(who) }),
+          user: () => call("GET", v3("/user"), { auth }),
           open: async (mode = "navigate") => {
             const r = await fetch(`${BASE}/settings/agents`, {
               headers: { cookie, "sec-fetch-mode": mode },
@@ -656,7 +663,7 @@ async function main() {
       };
       // Their tokens are out of writes, then of requests: signed in, they still read and comment.
       const zoe = await capped("zoe");
-      for (let i = 1; i <= CAPS.writes_per_minute; i++)
+      for (let i = 1; i < CAPS.writes_per_minute; i++)
         eq((await zoe.issue(String(i))).status, 201, `issue ${i}`);
       eq((await zoe.issue("over")).status, 429, "their tokens' writes");
       while ((await zoe.user()).status === 200);
