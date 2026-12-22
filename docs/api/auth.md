@@ -170,7 +170,8 @@ answer's `undo` reverses it). An account's answer has a `note`, saying what goin
 token works again, a stop is lifted), and a `warning` when the account is recovered but hasn't finished
 telling its owner's tenant what it is now: it keeps trying, and the same recovery can be run again. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
-always, since workerd keeps no history. [On a bad day](../selfhost/data.md#on-a-bad-day).
+always, since workerd keeps no history. `503` `pitr-waiting`, for `at` only, while something just done
+there is still on its way to its owner's audit log: try again in a few seconds. [On a bad day](../selfhost/data.md#on-a-bad-day).
 
 ### `POST /api/v3/agents/:owner/:name/token` (the agent's owner)
 
