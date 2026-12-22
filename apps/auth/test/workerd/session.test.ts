@@ -4124,6 +4124,34 @@ describe("an agent whose Claude Code kept crashing (githost#240)", () => {
   });
 });
 
+describe("a sign-in Claude turned away", () => {
+  it("is slept on, and a start wakes the same session", async () => {
+    await world();
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+        await state.storage.put("down", false);
+      },
+    );
+    const id = await started({ runner: "githost" });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: Login expired · Please run /login",
+        cause: "credential",
+      }),
+    );
+    const now = await newest();
+    expect(now).toMatchObject({ state: "asleep", stopCause: "credential" });
+    const again = await start();
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false });
+  });
+});
+
 describe("a turn githost refused for want of a Claude secret", () => {
   const why =
     "failed: its last turn failed: There's no secret for its model that it can use.";

@@ -317,9 +317,9 @@ function waitsOnBudget(
 }
 
 /**
- * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
- * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
- * stopped, as a message does.
+ * Whether a live session is asleep only for what it calls Claude with: there's no secret it can use (githost's
+ * own door refused its turn: githostd's cause.rs, NoKey), Claude refused its key as its container started, or
+ * Claude turned away the sign-in it had (Credential); or a message's wake since. Starting it again once that's put right wakes it where it stopped, as a message does.
  */
 function waitsOnKey(
   session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
@@ -327,7 +327,9 @@ function waitsOnKey(
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    session.stopCause === "no-key"
+    (session.stopCause === "no-key" ||
+      session.stopCause === "key-refused" ||
+      session.stopCause === "credential")
   );
 }
 

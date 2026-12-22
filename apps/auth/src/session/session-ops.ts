@@ -1868,8 +1868,8 @@ async function startAs(
     // as its page's Start it again does (githost#240).
     if (live !== undefined && Session.keptCrashing(live))
       return await wakeHeld(access, live, by);
-    // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
-    // then the pick refuses, saying which to choose (1 call).
+    // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
+    // it can use. Until then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
       await pickRunner(access, agent, by, {
         runner: live.runner,
