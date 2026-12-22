@@ -55,10 +55,20 @@ export default async function walk(w: Walk): Promise<void> {
     },
     body: JSON.stringify({ goal: { text: "Tidy the harbor notes" } }),
   });
+  const taken = await started.text();
   check(
     "a start in her codespace is taken",
     started.ok,
-    `${String(started.status)} ${await started.text()}`,
+    `${String(started.status)} ${taken}`,
+  );
+  // Where the start form sends her: the codespace's own words, and nothing of a computer that's off (seen on githost.ai).
+  const session = /"id":"?([0-9a-f]{20})/.exec(taken)?.[1] ?? "";
+  await page.goto(`${base}/agents/mara/tern/sessions/${session}?held=offline`);
+  const said = await main();
+  check(
+    "its session says one thing it waits for",
+    /Waiting/.test(said) && !/its computer/.test(said),
+    said.slice(0, 700),
   );
 
   // Held once the codespace's queue has said why it waits, a moment after the start.
