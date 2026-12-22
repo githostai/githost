@@ -1175,7 +1175,7 @@ function projectFactsPort(env: Env): ProjectFactsPort.Port {
   const put = async (
     projectId: number,
     path: string,
-    told: ProjectFactsPort.Told | Projects.DeletedTold,
+    told: ProjectFactsPort.Told | Projects.DeletedTold | Projects.HeldAsk,
   ): Promise<Response | "gone"> => {
     const token = await mintRepoSeal(env.SERVICE_KEYS, {
       sub: { kind: "service", purpose: "project-facts", anonymous: true },
@@ -1211,6 +1211,10 @@ function projectFactsPort(env: Env): ProjectFactsPort.Port {
     offer: async (projectId, told) => {
       const res = await put(projectId, "/items/offer", told);
       return res === "gone" ? res : res.json<Projects.OfferAnswer>();
+    },
+    held: async (projectId, ask) => {
+      const res = await put(projectId, "/items/held", ask);
+      return res === "gone" ? res : res.json<Projects.HeldAnswer>();
     },
   };
 }

@@ -83,8 +83,8 @@ interface Props {
 /** Bytes drawn between one `ack` and the next: the machine sends 512 KB past the last. */
 const ACK_EVERY = 64 << 10;
 /**
- * Joining again after a drop: 1 s, then twice as long each time, to this. Each try is one of the reader's 2,000
- * pages an hour, so a tab nobody is looking at doesn't try, and joins as soon as it's looked at again.
+ * Joining again after a drop: 1 s, then twice as long each time, to this. Each try comes out of
+ * what the reader's open pages may ask for in an hour (docs/api/rate-limits.md), so a tab nobody is looking at doesn't try, and joins as soon as it's looked at again.
  */
 const AGAIN_MS = 60_000;
 

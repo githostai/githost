@@ -1,9 +1,11 @@
 // What the caller's own credential may do, on every /api/v3 answer to it (docs/api/auth.md, "What a
 // token may do"), so a program learns it from any call rather than by being refused:
-// - `X-OAuth-Scopes`, GitHub's for a classic token: a person's full credential (a session or a
-//   full-access token) reaches whatever the person does, so it names every classic scope githost
-//   has an equivalent of. gh reads it to say what's missing. A fine-grained token has none, as on
-//   GitHub; nor has an agent, which has the next one instead.
+// - `X-OAuth-Scopes`, GitHub's for a classic token: a credential with no limits of its own (a
+//   person's session or full-access token, an agent's token) reaches whatever its account does, so
+//   it names every classic scope githost has an equivalent of. Programs read it to decide what to
+//   offer: gh says what's missing, and GitHub's MCP server hides the tools a scope it needs is
+//   missing for. It describes the token and grants nothing: an agent's roles still decide each call. A
+//   fine-grained token has none, as on GitHub, and nor has an agent that's stopped.
 //   Beside it, `X-Accepted-OAuth-Scopes`, empty: GitHub sends both together (its /user answers an
 //   empty one), and no githost route asks a full credential for a scope.
 // - `X-Githost-Token-Permissions`, ours: a fine-grained token's permissions, in the syntax of
@@ -26,12 +28,19 @@ import type { Caller } from "../caller/caller.ts";
 const FULL_SCOPES: readonly string[] = [
   "admin:org",
   "admin:repo_hook",
+  "codespace",
   "delete_repo",
   "notifications",
+  "project",
   "repo",
   "user",
   "workflow",
 ];
+
+/** An agent's own: codespaces are a person's. */
+const AGENT_SCOPES: readonly string[] = FULL_SCOPES.filter(
+  (s) => s !== "codespace",
+);
 
 /** Who a request was authenticated as. */
 type Described = Pick<Caller, "principal">;
@@ -57,8 +66,10 @@ function credentialHeaders({ principal }: Described): Record<string, string> {
   if (principal.token !== null) {
     const value = acceptedPermissions([permissionsOfToken(principal.token)]);
     if (value !== undefined) out["X-Githost-Token-Permissions"] = value;
-  } else if (principal.kind === "user") {
-    out["X-OAuth-Scopes"] = FULL_SCOPES.join(", ");
+  } else if (principal.stopped === undefined) {
+    out["X-OAuth-Scopes"] = (
+      principal.kind === "agent" ? AGENT_SCOPES : FULL_SCOPES
+    ).join(", ");
     out["X-Accepted-OAuth-Scopes"] = "";
   }
   const credential = principal.credential;

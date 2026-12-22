@@ -268,7 +268,8 @@ notifies its members).
 #### `GET|POST /api/v3/repos/:owner/:repo/labels`, `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/labels/:name`
 
 `{"name", "color"?: "rrggbb", "description"?}`; PATCH takes `new_name`. Label: `{"id",
-"node_id", "url", "name", "color", "default", "description"}`. Writes need triage.
+"node_id", "url", "name", "color", "default", "description"}`. POST makes a new label: a name that's
+taken is 422 `already_exists`. Writes need triage.
 
 #### `GET /api/v3/repos/:owner/:repo/milestones?state=open|closed|all&sort=due_on|completeness&direction=asc|desc`
 

@@ -4746,7 +4746,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name, color?, description?}: a label, saved by the Repo object on the caller's seal: rest createLabel (≤2). 201 with Location.",
+      "{name, color?, description?}: a new label, saved by the Repo object on the caller's seal: rest createLabel (≤2). 201 with Location; 422 already_exists for a name that's taken.",
   },
   {
     aspect: "rest",
@@ -5027,9 +5027,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/api/v3/repos/:owner/:repo/labels/:name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 2,
     summary:
-      "{new_name?, color?, description?}: an existing label edited (triage): rest editLabel (≤3).",
+      "{new_name?, color?, description?}: an existing label edited (triage): rest editLabel (≤2).",
   },
   {
     aspect: "rest",

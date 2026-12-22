@@ -85,7 +85,7 @@ import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-w
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
 import { machineLimitOf } from "../../lib/account/machine-limit";
-import { moveNow, startAgain } from "../../lib/account/start-again";
+import { moveNow, onGithostNow, startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -356,6 +356,16 @@ if (Astro.request.method === "POST") {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       // `busy`: its computer came back since the page opened, and it's there with its conversation.
       return Astro.redirect(`${here}?${new URLSearchParams(e.type === "busy" ? { done: "Its computer is back, so it stays there and goes on." } : { failed: `It wasn't moved: ${e.message}.` })}`, 303);
+    }
+  }
+  // Start it on githost instead: it waits for room where its conversation is, and somebody would rather have it now.
+  if (action === "on-githost") {
+    try {
+      const r = await onGithostNow(s, name);
+      return Astro.redirect(!r.started ? `${here}?${new URLSearchParams({ failed: `${r.why}.` })}` : r.session === null ? `${here}?${new URLSearchParams({ done: r.said })}` : `${sessionPath(name, r.session)}?${new URLSearchParams({ done: r.said })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It didn't start on githost: ${e.message}.` })}`, 303);
     }
   }
   // Start (components/sessions/StartForm.astro): a refusal renders the form again below, with what
@@ -1205,7 +1215,10 @@ const haltRunner = live === undefined ? null : (() => {
         </form>
       )}
 
-      {first !== null ? null : sessions.length === 0 ? (
+      {first !== null ? null : sess === null ? (
+        /* The tab isn't offered here, but a link to it can be followed. Not "none": we don't say either way. */
+        <Blankslate icon="history" title={`You can't see ${name}'s sessions`} level={3}>Its person can, and so can the agents above it. An organization's owners can see its agents' sessions too.</Blankslate>
+      ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">

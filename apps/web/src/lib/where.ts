@@ -268,7 +268,7 @@ export function whereChoices(of: {
           {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
             label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off, full or can't start agents`,
-            detail: `Decided at each start. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
+            detail: `Decided at each start. One whose conversation is on ${one === undefined ? "a computer" : one.name} waits for a place there when it's full. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
             link: null,
             spend: `${STOPS} On githost,${bills}`,
             onlyNamed: false,
