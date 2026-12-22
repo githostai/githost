@@ -102,8 +102,8 @@ interface MachineAskBody {
   /** Only reads the answer. Without it an agent is on the machine now, so one that isn't kept is kept and asked about. */
   readonly look?: true | undefined;
   /**
-   * When they answered for this agent alone, where they have: while the machine is still the one they answered
-   * about, only read. One they removed since is kept anew, and that answer is `over`.
+   * Which machine their yes for this agent alone is about, by when it was kept: while that's the one kept, only
+   * read. One they removed since is kept anew, and that yes is `over`.
    */
   readonly chosenAt?: number | undefined;
 }
@@ -124,7 +124,7 @@ interface MachineAsked {
   readonly yes: string | undefined;
   /** When the machine was first kept, or kept anew after its person removed it; undefined where it isn't kept. */
   readonly askedAt?: number | undefined;
-  /** What they answered at `chosenAt` was about a machine they've removed since. */
+  /** The yes `chosenAt` names was about a machine they've removed since. */
   readonly over?: true | undefined;
 }
 

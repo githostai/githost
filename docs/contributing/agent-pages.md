@@ -174,7 +174,7 @@ all.
   - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
 - **Its transcripts** shows only to the person whose computer it ran on in their own Claude Code
   (`ItsTranscripts.astro`), one row for each such computer, from the page read's `machines` part. Where there is one, the
-  person's list of computers is read too (1 call), so one they've removed says that nothing more comes from it.
+  person's list of computers is read too (1 call), so one no longer on it says that nothing more comes from there.
   Each row says where its transcripts from there go, and whether that's the computer's answer or one for this agent
   alone. Change… opens three choices in place: follow the computer, keep them on githost, or keep them only on the
   computer. What's sent and who reads it is said once, on the computer's page, which each row links.

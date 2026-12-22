@@ -315,15 +315,36 @@ describe("an agent's session on a person's own machine", () => {
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
     // Given for a computer already removed, it's a new answer, and has the computer kept.
     expect(await remove(await person())).toBe(204);
+    await new Promise((r) => setTimeout(r, 2));
     expect(await alone("githost")).toBe(200);
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
-    expect((await begin()).transcripts).toBe("githost");
+    const third = await begin();
+    expect(third.transcripts).toBe("githost");
+    expect(third.yes).not.toBe(again.yes);
     // Taken back after the computer was removed, it leaves the computer off the list until an agent is there.
     expect(await remove(await person())).toBe(204);
     expect(await alone(null)).toBe(200);
     expect(await list()).toEqual([]);
     expect((await begin()).transcripts).toBe("unasked");
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+
+    // A no for one agent alone stays: it doesn't come to follow a later yes for the computer.
+    expect(await alone("machine")).toBe(200);
+    expect(await remove(await person())).toBe(204);
+    expect((await begin()).transcripts).toBe("machine");
+    expect(await list()).toEqual([]);
+    const asAnotherAgent = await serviceSeal("auth", "machine", { for: AGENT });
+    await call(PERSON, asAnotherAgent, "POST", "/machines/ask", {
+      machine: MACHINE,
+    });
+    await call(PERSON, await person(), "PUT", path, yes);
+    expect(await list()).toEqual([[MACHINE.id, "githost"]]);
+    expect((await begin()).transcripts).toBe("machine");
+    expect(await choices()).toEqual(["machine"]);
+    // Nor does a no given for a computer already removed put it back on the list.
+    expect(await remove(await person())).toBe(204);
+    expect(await alone("machine")).toBe(200);
+    expect(await list()).toEqual([]);
 
     // An ask that says only which machine keeps it, as an agent's object still on the version before `look` sends.
     const ask = async (body: object) =>
@@ -336,7 +357,6 @@ describe("an agent's session on a person's own machine", () => {
           body,
         )
       ).status;
-    expect(await remove(await person())).toBe(204);
     expect(await ask({ machine: MACHINE, look: true })).toBe(200);
     expect(await list()).toEqual([]);
     expect(await ask({ machine: MACHINE })).toBe(200);

@@ -263,7 +263,7 @@ from earlier conversations. If you said yes before githost asked about these, th
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 **A computer you no longer use** comes off the list with **Remove computer…** on its page. Your answer for it goes too, and
-so does any you gave there for one agent alone, so nothing more is sent from it.
+so does any yes you gave there for one agent alone, so nothing more is sent from it. A no for one agent stays.
 What was sent stays until you delete it. If an agent of yours uses Claude Code there again,
 githost asks you again. Agents on the computer keep their access; to end one's, revoke the agent or its token.
 

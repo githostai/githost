@@ -9916,7 +9916,7 @@ void describe("server rendering", () => {
     const asked = await read(`${page}?confirm=remove`);
     assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
-    assert.match(asked, /any you gave for one agent alone on it\./);
+    assert.match(asked, /any yes you gave for one agent alone on it\./);
     assert.match(asked, /Agents there keep their access\./);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
@@ -10032,7 +10032,7 @@ void describe("server rendering", () => {
     // One removed since: nothing comes from it, and there's nothing to choose.
     assert.match(
       html,
-      /From Ada(&#39;|')s old laptop: nothing more is sent, as you removed that computer\./,
+      /From Ada(&#39;|')s old laptop: nothing more is sent, since it(&#39;|')s no longer on your list\./,
     );
     assert.doesNotMatch(html, /transcripts=laptop-0000/);
     // Opened, the three choices, the one it follows checked, and Save the one primary button.

@@ -427,7 +427,7 @@ interface Chosen {
   readonly subagents: boolean;
   /** New with each change of the answer, taking back it, its pictures or its subagents included. */
   readonly mark: string;
-  /** When it was given, or taken back. */
+  /** When the machine it's about was kept, or, where that isn't known, when it was given or taken back. */
   readonly at: number;
 }
 

@@ -16,7 +16,7 @@ interface Props {
   /** Its name without its owner's. */
   short: string;
   machines: readonly Machine.Choice[];
-  /** The ids of those the viewer has removed from their list since. */
+  /** The ids of those no longer on the viewer's list: only a no for this agent alone still counts there. */
   removed: ReadonlySet<string>;
   /** The id of the section's heading. */
   labelledby: string;
@@ -39,18 +39,18 @@ const keptOn = (m: Machine.Choice) =>
   (m.earlier ? `kept on githost, earlier ones included, for ${short} alone` : `kept on githost from when you said yes, for ${short} alone`);
 ---
 <ul class="set-sheet set-rows" aria-labelledby={labelledby}>
-  {machines.map((m) => removed.has(m.machineId) ? (
+  {machines.map((m) => removed.has(m.machineId) && m.choice !== "machine" ? (
     <li class="set-row tr-row">
       <div class="set-row-main">
-        <p class="tr-says">From {m.name}: nothing more is sent, as you removed that computer.</p>
+        <p class="tr-says">From {m.name}: nothing more is sent, since it's no longer on your list.</p>
         <p class="set-row-d">What was sent stays until you delete it. If {short} uses Claude Code there again, githost asks you again.</p>
       </div>
     </li>
   ) : m.machineId !== open ? (
     <li class="set-row tr-row">
       <div class="set-row-main">
-        <p class="tr-says">From <a href={computerPage(m)}>{m.name}</a>: {where(m)}.</p>
-        {m.choice !== null && <p class="set-row-d">Your other agents there follow what you chose for the computer.</p>}
+        <p class="tr-says">From {removed.has(m.machineId) ? m.name : <a href={computerPage(m)}>{m.name}</a>}: {where(m)}.</p>
+        {m.choice !== null && !removed.has(m.machineId) && <p class="set-row-d">Your other agents there follow what you chose for the computer.</p>}
       </div>
       <div class="set-row-side"><Button size="sm" href={`${page}?${new URLSearchParams({ transcripts: m.machineId })}#tr-${m.machineId}`} aria-label={`Change where ${short}'s transcripts from ${m.name} go`}>Change…</Button></div>
     </li>
@@ -63,7 +63,7 @@ const keptOn = (m: Machine.Choice) =>
         <div class="set-body">
           <fieldset class="tr-choices">
             <legend>Where {short}'s transcripts go from {m.name}</legend>
-            <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>Follow the computer: what you choose on <a href={computerPage(m)}>its page</a></span></label>
+            <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>Follow the computer: what you choose on {removed.has(m.machineId) ? "its page, once an agent of yours uses Claude Code there again" : <a href={computerPage(m)}>its page</a>}</span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="githost" checked={m.choice === "githost"} /><span>Keep them on githost: what you and Claude write from now on, the pictures it looks at, and what its subagents do</span></label>
             <label class="tr-choice tr-sub"><input type="checkbox" name="earlier" value="1" checked={m.choice === "githost" && m.earlier} /><span>With that, also send its earlier conversations still on {m.name}, including any from while your answer was no. They're sent after your next message to it.</span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="machine" checked={m.choice === "machine"} /><span>Only on {m.name}</span></label>
