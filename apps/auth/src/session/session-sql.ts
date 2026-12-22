@@ -1,8 +1,8 @@
 // The session aspect's DO SQL (migrations/session). At an agent's own object: its
 // sessions, their guides and its SessionState row; at an owner's, nothing: an agent's compact
 // state, usage and budget as told are its listing row (agents-sql.ts, putListing). Every
-// statement reads by a key or an index; the list is a page, and retention lets go PRUNE_SESSIONS
-// sessions a start.
+// statement reads by a key or an index; the list is a page, and a start moves PRUNE_SESSIONS at most
+// to the past (SessionPast).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   ModelChoice,

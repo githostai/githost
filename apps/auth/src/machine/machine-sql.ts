@@ -456,7 +456,7 @@ function selectChoices(
     }));
 }
 
-/** Sessions let go take their machine rows. */
+/** The machine rows of sessions moved to the past, which keep whose computer it was themselves. */
 function deleteSessionMachines(
   sql: SqlStorage,
   accountId: number,

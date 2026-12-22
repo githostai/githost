@@ -16,6 +16,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import tailOnRow from "../../migrations/transcript/0005-tail-on-row.sql";
+import goesAt from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -599,6 +600,54 @@ describe("retention", () => {
       );
     });
     expect(await objects()).toEqual([]);
+  });
+
+  it("gives each transcript already stored the time it goes, or none (githost#765)", async () => {
+    await world();
+    const day = Transcript.DAY_MS;
+    await inAgent((c) => {
+      // As an object holds them before transcript-goes/0001.
+      c.sql.exec("DROP INDEX TranscriptGoes");
+      c.sql.exec("ALTER TABLE Transcript DROP COLUMN goesAt");
+      SessionSql.move(c.sql, { accountId: AGENT, id: "s1" }, "ended", 5, {});
+      for (const id of ["plain", "none", "week", "deleted", "emptied"])
+        seedEnded(c, id, 10 * day);
+      seedSession(c, "live", 10 * day);
+      for (const [session, keepDays, parts, deletedAt] of [
+        ["plain", null, 1, null],
+        ["none", 0, 0, null],
+        ["week", 7, 1, null],
+        ["live", 7, 1, null],
+        ["deleted", null, 1, 99],
+        ["emptied", 7, 0, 99],
+        ["orphan", null, 1, null],
+      ] as const)
+        c.sql.exec(
+          "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, keepDays, deletedAt) " +
+            "VALUES (?, ?, 0, 0, ?, ?, ?)",
+          AGENT,
+          session,
+          parts,
+          keepDays,
+          deletedAt,
+        );
+      c.sql.exec(goesAt);
+      const times = c.sql
+        .exec<{ session: string; goesAt: number | null }>(
+          "SELECT session, goesAt FROM Transcript",
+        )
+        .toArray()
+        .map((r) => [r.session, r.goesAt] as const);
+      expect(Object.fromEntries(times)).toEqual({
+        plain: null,
+        none: null,
+        week: 17 * day,
+        live: null,
+        deleted: 99,
+        emptied: null,
+        orphan: 0,
+      });
+    });
   });
 });
 
