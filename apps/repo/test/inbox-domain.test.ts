@@ -9062,6 +9062,45 @@ describe("what's ready (GET /ready)", () => {
     ).toBe(400);
   });
 
+  it("asks an organization's invitation by name, not as something gone wrong", async () => {
+    const name = await fresh("person");
+    const own = (
+      event: string,
+      reason: Inbox.Delivery["reason"],
+      type: Inbox.Delivery["subject"]["type"],
+      at: number,
+    ) =>
+      deliver(name, {
+        ...delivery(0, { event }),
+        reason,
+        repo: null,
+        subject: { type, title: event, url: "https://githost.test/x" },
+        at,
+      });
+    await own("notice", "budget", "AccountNotice", 1_700_000_000_000);
+    await own(
+      "invited",
+      "invitation",
+      "OrganizationInvitation",
+      1_700_000_000_001,
+    );
+    const said = async (query = "") =>
+      (await ready(name, query)).groups.map((g) => [
+        g.kind,
+        g.asks.map((x) => x.subject.title),
+        g.more,
+      ]);
+    expect(await said()).toEqual([
+      ["failed", ["notice"], false],
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?kinds=invitation")).toEqual([
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?limit=1")).toEqual([["failed", ["notice"], false]]);
+    expect((await ready(name, "?limit=1")).more).toBe(true);
+  });
+
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
     const name = await fresh("person");
     const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({

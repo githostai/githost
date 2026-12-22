@@ -8182,6 +8182,34 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       ["invitation", "Invitation to join octo-org"],
       ["invitation", "Invitation to join octo-org/vault"],
     ]);
+    // The newest one declined, its number is the next one's: invited again, they hear it again.
+    const [newest] = (
+      (await ok(org(), "GET", "/reach/invitations", as("stranger"))) as {
+        readonly invitations: readonly {
+          readonly inviteId: number;
+          readonly kind: string;
+        }[];
+      }
+    ).invitations.filter((i) => i.kind === "org");
+    await ok(
+      org(),
+      "DELETE",
+      "/reach/invitations/" + String(newest?.inviteId),
+      as("stranger"),
+    );
+    await ok(
+      org(),
+      "PUT",
+      "/reach/members/" + String(A.stranger),
+      as("person"),
+      { role: "member" },
+    );
+    for (let i = 0; i < 4; i += 1) await drainOrg();
+    expect(await held(A.stranger)).toEqual([
+      ["invitation", "Invitation to join octo-org"],
+      ["invitation", "Invitation to join octo-org"],
+      ["invitation", "Invitation to join octo-org/vault"],
+    ]);
     // The agent's goes to its person, named for the agent.
     expect(await held(A.person)).toEqual([
       ["invitation", "Invitation for your agent to join octo-org/vault"],
