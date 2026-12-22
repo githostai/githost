@@ -57,16 +57,23 @@ function useHere(
   // Deleted (githost/githost#362): nobody opens its repositories, public ones included, until it's restored.
   if (repo === undefined || entity.deletion !== undefined)
     return { may: false, why: "no-access" };
-  if (repo.visibility === "public") return { may: true };
+  const member = ReachSql.selectMember(sql, personId);
+  const yes: OrgCodespaces.Use = {
+    may: true,
+    yours:
+      entity.kind === "User"
+        ? entity.tenantId === personId
+        : member !== undefined,
+  };
+  if (repo.visibility === "public") return yes;
   // Anyone signed in reads an internal repository (can.ts), with a role there or not.
   if (
     repo.visibility !== "internal" &&
     ReachOps.judgedRank(context, repo.repoId, [personId]) === 0
   )
     return { may: false, why: "no-access" };
-  if (entity.kind === "User") return { may: true };
+  if (entity.kind === "User") return yes;
   const visibility = OrgCodespacesSql.selectVisibility(sql);
-  const member = ReachSql.selectMember(sql, personId);
   const no = (why: "off" | "not-chosen"): OrgCodespaces.Use => ({
     may: false,
     why,
@@ -77,13 +84,11 @@ function useHere(
     case "disabled":
       return no("off");
     case "selected_members":
-      return OrgCodespacesSql.isChosen(sql, personId)
-        ? { may: true }
-        : no("not-chosen");
+      return OrgCodespacesSql.isChosen(sql, personId) ? yes : no("not-chosen");
     case "all_members":
-      return member === undefined ? no("not-chosen") : { may: true };
+      return member === undefined ? no("not-chosen") : yes;
     case "all_members_and_outside_collaborators":
-      return { may: true };
+      return yes;
   }
 }
 
