@@ -336,6 +336,27 @@ describe("a proposal", () => {
   });
 });
 
+describe("where a chat could start it", () => {
+  it("reads the person's codespaces for a chat they connected, and none for an agent's or a stranger's", async () => {
+    await world();
+    await harbor(true);
+    const theirs = await call(await chat(), "GET", "/runners");
+    expect(theirs.status).toBe(200);
+    expect(at(theirs.body, "codespaces")).toHaveLength(1);
+    expect(at(theirs.body, "inCodespaces", "state")).toBeTypeOf("string");
+    for (const as of ["agent", "stranger"] as const) {
+      const on = await principalSeal(as, "session");
+      const no = await call(
+        await serviceSeal("mcp", "proposal", { on }),
+        "GET",
+        "/runners",
+      );
+      expect(no.status, as).toBe(403);
+      expect(JSON.stringify(no.body), as).not.toContain("harbor");
+    }
+  });
+});
+
 describe("the press", () => {
   it("takes the person themselves, in a chat they connected too: never a fine-grained token or an agent", async () => {
     await world();
