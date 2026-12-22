@@ -206,6 +206,8 @@ interface Listing {
   readonly runs: readonly RunRow[];
   /** Each hook's latest run that stopped partway, wherever it is among the runs kept. */
   readonly stopped: readonly RunRow[];
+  /** Each hook's latest run that failed, in the past week and by this register.ts, whatever ran since. */
+  readonly failed: readonly RunRow[];
   readonly limit: number;
 }
 

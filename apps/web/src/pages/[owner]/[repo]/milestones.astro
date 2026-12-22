@@ -20,7 +20,7 @@ import RecentlyDeleted from "../../../components/collab/RecentlyDeleted.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
-import { historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
+import { dueDay, historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
 import { flash, load, loadFound } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -171,8 +171,8 @@ const today = Date.now();
                       <p class="ms-when">
                         {m.state === "closed" && m.closedAt !== null ? <span><Icon name="check" /> Closed <Time at={m.closedAt} /></span>
                           : m.dueOn === null ? <span>No due date</span>
-                          : late ? <span class="ms-late"><Icon name="alert" /> Was due <Time at={m.dueOn} /></span>
-                          : <span><Icon name="calendar" /> Due by <Time at={m.dueOn} format="date" /></span>}
+                          : late ? <span class="ms-late"><Icon name="alert" /> Was due {dueDay(m.dueOn)}</span>
+                          : <span><Icon name="calendar" /> Due by {dueDay(m.dueOn)}</span>}
                         <span>Updated <Time at={m.updatedAt} /></span>
                       </p>
                       {m.description !== null && m.description !== "" && <p class="ms-desc">{m.description}</p>}

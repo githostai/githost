@@ -6,6 +6,7 @@
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import type { ImageAsked } from "@githost/lib/devcontainer";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
   useCallback,
@@ -33,11 +34,13 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
-import { refusedMs } from "../lib/live-page";
+import { notLive, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
-import { WhoIsHere } from "./workspace/WhoIsHere.tsx";
+import { CrashLine } from "./workspace/CrashLine.tsx";
+import { HeldLine } from "./workspace/HeldLine.tsx";
+import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -64,6 +67,8 @@ interface Props {
   locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
+  /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
+  crashes?: readonly MachineCrash[] | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
@@ -252,6 +257,8 @@ export default function Machine(props: Props): ReactNode {
     return <Open {...props} {...state.opened} onShut={onShut} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
+  // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
+  const asLeft = (props.crashes ?? []).length === 0;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
@@ -333,7 +340,7 @@ export default function Machine(props: Props): ReactNode {
         <section className="mc-wait" aria-labelledby="mc-wake-h">
           {mark}
           <h1 id="mc-wake-h">Starting {short}</h1>
-          <p>Its files are as you left them.</p>
+          {asLeft && <p>Its files are as you left them.</p>}
           <p className="mc-meta" role="status">
             {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
             <a href={back}>Back to {backTo}</a>
@@ -413,7 +420,9 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Its files are as you left them."
+              ? asLeft
+                ? "Its files are as you left them."
+                : "It stopped unexpectedly. Once it's running, it says what time its files are from."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -559,7 +568,7 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>Its files are as you left them.</p>
+              {asLeft && <p>Its files are as you left them.</p>}
               <div className="mc-acts">
                 <button
                   type="button"
@@ -798,6 +807,8 @@ function useStanding(
   onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
+  /** What to say while the page can't hear how things stand, and may show what's old. */
+  readonly stale: string | undefined;
   /** How many times it has come back since the page opened. */
   readonly starts: number;
   readonly limit: {
@@ -812,6 +823,8 @@ function useStanding(
   const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
+  /** Looks in a row that weren't answered. */
+  const [missed, setMissed] = useState(0);
   useEffect(() => {
     let over = false;
     const look = async (): Promise<void> => {
@@ -825,6 +838,10 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
+      // One that says the machine is down is an answer too.
+      if (res?.ok === true || (r !== undefined && isDown(whose, r)))
+        setMissed(0);
+      else setMissed((n) => n + 1);
       if (res?.status === 429)
         setUntil(Date.now() + refusedMs(res.headers.get("retry-after")));
       if (res?.ok === true) {
@@ -888,6 +905,15 @@ function useStanding(
   }, [whose, onShut]);
   return {
     up,
+    // Refused, it says so at once. Unanswered once is a passing hiccup, and twice isn't.
+    stale:
+      up.kind !== "up" || missed === 0
+        ? undefined
+        : until > looked
+          ? notLive(until)
+          : missed > 1
+            ? notLive(undefined)
+            : undefined,
     starts,
     limit:
       at === null || at > looked
@@ -900,6 +926,15 @@ function useStanding(
   };
 }
 
+/** Who waits, and goes on waiting once it's started, when the line with their choices shows (HeldLine). */
+function whoWaits(held: readonly AgentThere[]): string {
+  const [one] = held;
+  if (one === undefined) return "";
+  return held.length === 1
+    ? ` ${one.name} waits. Once it's running, you can let it go on.`
+    : ` ${String(held.length)} agents wait. Once it's running, you can let them go on.`;
+}
+
 /**
  * What an open page says once its machine went down under it, with the way to have it back. It promises nothing
  * of the files: after a crash they're as of the last save, up to half an hour earlier (program#474, 1499).
@@ -908,11 +943,14 @@ function WentDown({
   whose,
   short,
   up,
+  held,
   onStart,
 }: {
   whose: Whose;
   short: string;
   up: Exclude<Up, { kind: "up" }>;
+  /** Agents there whose work waits, since its person stopped it. Starting it here leaves them waiting. */
+  held: readonly AgentThere[];
   onStart: () => void;
 }): ReactNode {
   const own = whose.agent === undefined;
@@ -934,11 +972,14 @@ function WentDown({
           <>
             <b>
               {own
-                ? `${short} stopped or went to sleep.`
+                ? held.length > 0
+                  ? `You stopped ${short}.`
+                  : `${short} stopped or went to sleep.`
                 : "Its machine stopped or went to sleep."}
             </b>{" "}
             What you typed here is kept. Commands that were running have
             stopped.
+            {whoWaits(held)}
           </>
         )}
       </p>
@@ -967,22 +1008,32 @@ function Open({
   now,
   pushes,
   imageMissing,
+  crashes = [],
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
-  const { up, starts, limit, start } = useStanding(
+  const { up, stale, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,
     onShut,
+  );
+  const here = useWhoIsHere(
+    whose.codespace,
+    agents,
+    `${String(starts)} ${up.kind}`,
+  );
+  const held = here.agents.filter(
+    (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const following = useFollowing({
     whose,
     short,
+    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
     mark: (
       <span
         className="mark critter square"
@@ -1044,9 +1095,9 @@ function Open({
         {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
-            agents={agents}
+            agents={here.agents}
             except={whose.as}
-            starts={starts}
+            up={up.kind === "up"}
           />
         )}
       </div>
@@ -1061,15 +1112,35 @@ function Open({
             githost raises the limit.
           </p>
         )}
+        {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind !== "up" && limit?.stopped !== true && (
           <WentDown
             whose={whose}
             short={codespaceName ?? short}
             up={up}
+            held={held}
             onStart={start}
           />
         )}
       </div>
+      {isOwn(whose) && (
+        <div role="status">
+          <CrashLine
+            whose={whose}
+            short={short}
+            crashes={crashes}
+            starts={starts}
+          />
+        </div>
+      )}
+      {whose.codespace !== undefined && up.kind === "up" && (
+        <HeldLine
+          codespace={whose.codespace}
+          short={codespaceName ?? short}
+          held={held}
+          onDone={here.look}
+        />
+      )}
       {whose.agent === undefined &&
         isOwn(whose) &&
         imageMissing !== undefined && (
