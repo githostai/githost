@@ -2487,7 +2487,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/machine-choices/:id",
     accepts: [principal, service(FRONTS, "machines")],
-    // Still a member (1, an organization's agent); their machine's answer when it's taken back (1).
+    // Still a member (1, an organization's agent); their own object, for the machine's answer or to have it kept (1).
     subrequests: 2,
     // Read from the code, not measured: as GET /machine-choices to find the machine, then its sessions'
     // answers changed (at most KEEP_SESSIONS, with their index) and the choice's one row.

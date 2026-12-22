@@ -301,7 +301,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
                   </div>
                   {q.get("confirm") === `computer-${c.runnerId}` && (
                     <Confirm id="take-off" neutral title={`Take ${c.name} off?`} action={back} value="computer-withdraw" confirm={`Take ${c.name} off`} cancel={`${back}#computers`}>
-                      This repository's jobs won't go to {c.name} from now on, and one running there is cancelled. Only its person can offer it again.
+                      This repository's jobs won't go to {c.name} from now on, and one running there is canceled. Only its person can offer it again.
                       <Fragment slot="fields"><input type="hidden" name="runner" value={c.runnerId} /><input type="hidden" name="computer" value={c.name} /></Fragment>
                     </Confirm>
                   )}

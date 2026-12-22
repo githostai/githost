@@ -144,7 +144,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
               )}
             </div>
             {removing === m && (
-              <Confirm id="remove-team-member" title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={`Remove ${m.login}`} cancel={back({})}>
+              <Confirm id="remove-team-member" neutral={m.login !== Astro.locals.me?.name} title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={`Remove ${m.login}`} cancel={back({})}>
                 {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : "They lose what the team gave them at once, and their agents can do no more than they can."}
                 {m.type === "Bot" && <input slot="fields" type="hidden" name="agent" value="1" />}
                 <input slot="fields" type="hidden" name="login" value={m.login} />
