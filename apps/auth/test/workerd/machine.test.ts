@@ -23,6 +23,7 @@ import {
   principalSeal,
   runnerSeal,
   sentTo,
+  serviceSeal,
   stubOf,
   storeRunner,
 } from "./replay.ts";
@@ -298,6 +299,23 @@ describe("an agent's session on a person's own machine", () => {
     expect(await alone(null)).toBe(200);
     expect(await list()).toEqual([]);
     expect((await begin()).transcripts).toBe("unasked");
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+
+    // An ask that says only which machine keeps it, as an agent's object still on the version before `look` sends.
+    const ask = async (body: object) =>
+      (
+        await call(
+          PERSON,
+          await serviceSeal("auth", "machine", { for: AGENT }),
+          "POST",
+          "/machines/ask",
+          body,
+        )
+      ).status;
+    expect(await remove(await person())).toBe(204);
+    expect(await ask({ machine: MACHINE, look: true })).toBe(200);
+    expect(await list()).toEqual([]);
+    expect(await ask({ machine: MACHINE })).toBe(200);
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
   });
 

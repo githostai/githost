@@ -99,8 +99,8 @@ interface MachineEndBody {
 /** POST /machines/ask, at the person's object: their answer for a machine one of their agents ran on. */
 interface MachineAskBody {
   readonly machine: MachineRef;
-  /** An agent is on it now, so one that isn't kept is kept, and asked about. False only reads the answer. */
-  readonly keep: boolean;
+  /** Only reads the answer. Without it an agent is on the machine now, so one that isn't kept is kept and asked about. */
+  readonly look?: true | undefined;
 }
 
 interface MachineAsked {
