@@ -85,7 +85,6 @@ if (Astro.request.method === "POST") {
   /* The form takes the column beside its notes (ui.md, "Widths"), as /new does. */
   .no { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
   .no-sheet { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .no-sheet input[aria-invalid="true"] { border-color: var(--border-danger); }
   .no-base { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-inline) var(--space-parts); }
   .no-base legend { padding: 0; margin-bottom: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .no-base-hint { grid-column: 1 / -1; margin: 0 0 var(--space-pair); }

@@ -1,5 +1,6 @@
 // An issue filed from a template by someone who may not triage (githost#711): the repository sets what
 // the file on the default branch names, and only what's already here; the filer's own choices are dropped.
+import { AGENT_IDS } from "@githost/directory/read";
 import type { CodeAction, Granted } from "@githost/engine/contract";
 import { describe, expect, it } from "vitest";
 import * as IssuesFromTemplate from "../src/issues/issues-from-template.ts";
@@ -15,7 +16,6 @@ import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
 import {
   acting,
-  AGENT,
   OTHER,
   OWNER,
   PERSON,
@@ -24,6 +24,9 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+
+/** An agent by its id's range: only one of those is ever started. */
+const AGENT = AGENT_IDS + 7;
 
 const FILES: Readonly<Record<string, string>> = {
   "bug.md":
@@ -286,6 +289,26 @@ describe("an issue filed from a template", () => {
       },
     ]);
     expect(out.starts).toBe(0);
+  });
+
+  it("starts an agent a writer leaves assigned when they open it, and not one somebody with triage does", async () => {
+    const starts = async (role: "write" | "triage"): Promise<number> =>
+      withCollab((access) => {
+        IssuesOps.openIssue(
+          access,
+          // Signed in, so on a credential that could start it by hand.
+          { ...acting(PERSON, role), full: true },
+          {
+            create: { title: "It broke", assignees: [AGENT] },
+            mentions: [],
+          },
+          T0,
+        );
+        return queued(access).filter((q) => q.type === "issues/assign-start")
+          .length;
+      });
+    expect(await starts("write")).toBe(1);
+    expect(await starts("triage")).toBe(0);
   });
 
   it("writes a fixed number of rows for each label and assignee", async () => {

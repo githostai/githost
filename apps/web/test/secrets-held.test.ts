@@ -14,7 +14,13 @@ void it("says nothing when the choice wasn't offered, so a secret that's held ba
   for (const had of [HAD, null])
     for (const held of [true, false])
       for (const hosts of [[], ["api.example.com"], ["other.example.com"]]) {
-        const sent = heldToSend({ offered: false, held, hosts, had });
+        const sent = heldToSend({
+          offered: false,
+          held,
+          hosts,
+          had,
+          starts: null,
+        });
         deepStrictEqual(sent, {});
         // Not a null or an undefined under the key either: absent is what keeps it.
         deepStrictEqual("heldBack" in sent, false);
@@ -23,14 +29,26 @@ void it("says nothing when the choice wasn't offered, so a secret that's held ba
 
 void it("clears it only when offered and not chosen", () => {
   deepStrictEqual(
-    heldToSend({ offered: true, held: false, hosts: [], had: HAD }),
+    heldToSend({
+      offered: true,
+      held: false,
+      hosts: [],
+      had: HAD,
+      starts: null,
+    }),
     { heldBack: null },
   );
 });
 
 void it("leaves it alone with the same hosts, and keeps its headers and calls with others", () => {
   deepStrictEqual(
-    heldToSend({ offered: true, held: true, hosts: HAD.hosts, had: HAD }),
+    heldToSend({
+      offered: true,
+      held: true,
+      hosts: HAD.hosts,
+      had: HAD,
+      starts: null,
+    }),
     {},
   );
   deepStrictEqual(
@@ -39,7 +57,19 @@ void it("leaves it alone with the same hosts, and keeps its headers and calls wi
       held: true,
       hosts: ["other.example.com"],
       had: HAD,
+      starts: null,
     }),
     { heldBack: { ...HAD, hosts: ["other.example.com"] } },
   );
+});
+
+void it("leaves a new Claude login as it starts, so it keeps to the calls it starts with", () => {
+  const starts = ["api.anthropic.com"];
+  const send = (hosts: readonly string[], held = true) =>
+    heldToSend({ offered: true, held, hosts, had: null, starts });
+  deepStrictEqual(send(starts), {});
+  deepStrictEqual(send(["proxy.example.com"]), {
+    heldBack: { hosts: ["proxy.example.com"] },
+  });
+  deepStrictEqual(send([], false), { heldBack: null });
 });

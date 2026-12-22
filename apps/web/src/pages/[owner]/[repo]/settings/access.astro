@@ -100,7 +100,7 @@ if (Astro.request.method === "POST" && manage) {
       await takeUses(services, unticked(form));
       await removeAccess(services, found, login);
       // An agent is off altogether; a person may still have a team's access, or the organization's.
-      return Astro.redirect(withQ({ done: !login.includes("/") ? `${login} no longer has direct access.` : `${login} can't work here any more.${form.get("brought") === "1" ? " It stays off until an administrator gives it a role here again." : ""}` }), 303);
+      return Astro.redirect(withQ({ done: !login.includes("/") ? `${login} no longer has direct access.` : `${login} can't work here anymore.${form.get("brought") === "1" ? " It stays off until an administrator gives it a role here again." : ""}` }), 303);
     } else if (action === "add-team") {
       const team = String(form.get("team") ?? "");
       await grantTeam(services, found, team, permission);
