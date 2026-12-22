@@ -69,11 +69,12 @@ async function receiveRepoStandsMessage(
   const listed = DirectorySql.selectRepo(sql, repoId) !== undefined;
   if (listed === deleted) return;
   const agents = RepoStandsSql.selectAgents(sql, repoId, after, PAGE);
-  const last = agents.at(-1);
+  const last = agents.at(-1)?.id;
   if (last === undefined) return;
-  const told = agents.map((agentId): Inbound.RepoStandsMessage => ({
+  const told = agents.map(({ id, writes }): Inbound.RepoStandsMessage => ({
     kind: "repo/stands",
-    agentId,
+    agentId: id,
+    ...(writes ? { writes } : {}),
     repo: { id: repoId, name },
     deleted,
     at,

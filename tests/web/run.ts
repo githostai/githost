@@ -6002,7 +6002,7 @@ jobs:
         // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
           !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
-            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+            /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(pr.html),
           `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
@@ -6780,7 +6780,7 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(r.html),
         "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {
@@ -12104,6 +12104,37 @@ jobs:
         `answering without choosing: ${unchosen.status}`,
       );
       await audited(askPage, answering.html);
+      // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
+      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      const unknown = await api<{ id: number }>(
+        "POST",
+        "/api/repos/ada/e2e-new/keys/asks",
+        {
+          auth: `Bearer ${asker.token}`,
+          body: {
+            name: "TIDE_TABLES_KEY",
+            where: {
+              hosts: ["api.tides.example"],
+              headers: [{ header: "x-api-key", how: "bare" }],
+              calls: [{ name: "read", method: "GET", path: "/v1/tides/**" }],
+            },
+            why: "To read the tide tables.",
+          },
+        },
+      );
+      const unknownPage = `${list}/asks/${String(unknown.id)}`;
+      const typing = await get(unknownPage);
+      expect(
+        typing.status === 200 &&
+          text(typing.html).includes("asked for api.tides.example") &&
+          text(typing.html).includes("in its words: read.") &&
+          !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
+          />GET \/v1\/tides\/\*\*</.test(typing.html) &&
+          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+        `an ask for a name githost doesn't know: ${typing.status}`,
+      );
+      await audited(unknownPage, typing.html);
+      await post(unknownPage, { action: "decline" });
       const declined = await post(askPage, { action: "decline" });
       expect(
         declined.status === 303 &&

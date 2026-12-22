@@ -26,7 +26,7 @@ import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
 import { agentPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
-import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
+import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
 import { limitWords, type LimitSeen } from "../../lib/limit-words";
 import Button from "../Button.astro";
@@ -61,6 +61,8 @@ interface Props {
   org: string | null;
   budget: Budget | null;
   live?: AgentSession | undefined;
+  /** The computer or codespace that session is on, by the name its person gave it, where the page knows it. */
+  liveOn?: string | undefined;
   /** Labels after its name: Retired, Revoked, administrator. */
   labels?: readonly { text: string; variant?: "default" | "danger" | "attention" | "accent" }[] | undefined;
   /** The viewer may steer it: start, stop, renew, set its goal (the server still decides). */
@@ -109,7 +111,7 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -159,6 +161,8 @@ const reviewBadge = reviewWaits && !waitsOnGoal && heldHere === null && state.li
 const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 // Working in a Claude Code window on somebody's computer, which githost can end the session of and not close (githost#818).
 const inWindow = live !== undefined && onMachine(live.runner);
+// A question open in a session the Claude app reaches is asked there too, for whoever's sign-in it runs on.
+const claudeApp = state.question?.mine === true && !state.question.asleep && live !== undefined && linkDown(live) === null ? live.remoteControlUrl : null;
 const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.label === "Session ended" && state.next === "restart";
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
@@ -235,7 +239,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}
       {heldHere?.limited === true && limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
-      {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person)}</p>}
+      {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
       {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}

@@ -55,8 +55,8 @@ export interface AgentState {
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
   readonly question?: OpenQuestion;
   /**
-   * Nothing shows it has ever been at work: no session on githost, and no word, act or message read from anywhere
-   * else. A message starts nobody, so what's sent waits until a person starts it (githost#813).
+   * Nothing shows it has ever been at work, here or anywhere else: what it hasn't read waits until it's started,
+   * and a message from someone who may start it does that (githost#813).
    */
   readonly unbegun?: true;
   /**
@@ -88,14 +88,21 @@ export function questionOf(
     : null;
 }
 
-/** What holds it, as its header says it; `person` may answer, null where the page doesn't know them. */
-export function questionWords(q: OpenQuestion, person: string | null): string {
+/**
+ * What holds it, as its header says it; `person` may answer, null where the page doesn't know them. `on` is the computer
+ * or codespace its session is on, null where the page can't name it: whoever may answer has to go there.
+ */
+export function questionWords(
+  q: OpenQuestion,
+  person: string | null,
+  on: string | null,
+): string {
   if (!q.mine)
     return `It waits until ${person ?? "its person"} answers a question in its session.`;
   const what = q.permission ? "for your permission" : "you a question";
   return q.asleep
     ? `It asked ${what}, nobody answered, and it went to sleep. Write to it and it goes on.`
-    : `It's asking ${what} in its session, and waits until you answer there.`;
+    : `It's asking ${what} in its session${on === null ? "" : ` on ${on}`}, and waits until you answer there.`;
 }
 
 /** The causes that wait for the month to turn, or for the limit to be raised. */

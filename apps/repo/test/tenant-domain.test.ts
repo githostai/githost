@@ -11758,6 +11758,14 @@ describe("the feed and reviews, as a reader sees them", () => {
       several: false,
     });
     expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
+    // auth asks too, as a repository it has a role on is deleted (githost#628).
+    expect(
+      await ok(home, "GET", "/views/writes?among=", {
+        ...api,
+        iss: "auth",
+        purpose: "repo-stands",
+      }),
+    ).toMatchObject({ first: [HERE, THERE], several: false });
     // "All of" counts as several, however many there are.
     await at((sql) =>
       sql.exec(

@@ -337,7 +337,8 @@ export async function startedPage(
         started: session?.usage?.waits === "started",
         question: question?.mine === true,
       }),
-      question: question?.mine === true ? questionWords(question, null) : null,
+      question:
+        question?.mine === true ? questionWords(question, null, null) : null,
       waitsOn: waitsOn(goal?.rest ?? null),
       goal: goalFrom(goal, me.id),
       spent:
