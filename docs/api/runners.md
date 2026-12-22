@@ -1350,7 +1350,8 @@ started, funded, or opened again on its machine.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
-  for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
+  for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its
+  person starts it; `access-ended`, to that person alone: their access to its repository ended, and anyone else reads `locked`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
 - **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
   by itself then, and nothing wakes it before. Null when it isn't waiting on one.

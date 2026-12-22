@@ -5455,6 +5455,37 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
   });
 
+  it("says a start in a codespace that's shut to its person waits for that, and why, before anything they'd do there (githost#851)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "limit" } });
+    const last = async (): Promise<unknown> => {
+      await later(0);
+      return Reflect.get(Object(f.helds.at(-1)), "ask");
+    };
+    await putOk({ locked: true, shut: "locked", press: false });
+    expect(await last()).toMatchObject({ reason: "locked" });
+    // Shut for another reason since.
+    await putOk({ locked: true, shut: "access-ended" });
+    expect(await last()).toMatchObject({ reason: "access-ended" });
+    // Its Account says that it's locked, and not why.
+    await putOk({ locked: true });
+    expect(await last()).toMatchObject({ reason: "locked" });
+    const boots = f.boots.length;
+    await enqueue("b-1", 902);
+    expect(await last()).toMatchObject({ reason: "locked" });
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 902 });
+    expect(f.boots).toHaveLength(boots);
+    // Open again: what holds it is what did before.
+    await putOk({ locked: false });
+    expect(await last()).toMatchObject({ reason: "limit" });
+    expect((await put({ locked: false, shut: "locked" })).status).toBe(400);
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
@@ -6399,6 +6430,20 @@ describe("a person's own codespace", () => {
       await putOk({ locked: true, start: true });
       await later(60 * 60_000);
       expect(f.boots).toHaveLength(boots);
+    });
+
+    it("says a wake asked of an agent asleep there waits for that, and why (githost#851)", async () => {
+      const f = await running();
+      await putOk({ locked: true, shut: "access-ended", press: false });
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      await ask(wake("a-1", 901));
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({
+        agentId: 901,
+        ask: { on: "codespace", reason: "access-ended" },
+      });
     });
 
     it("comes up for what githost keeps of it", async () => {

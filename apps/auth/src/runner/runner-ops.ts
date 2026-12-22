@@ -1473,13 +1473,13 @@ function decide(
     (runner === null && to !== Place.NO_COMPUTER && to.place === "codespaces")
   )
     return pickCodespace(context, body, every, now);
-  if (runner === null && to === Place.NO_COMPUTER)
-    return { picked: false, why: "no-computer", chosen: holds !== null };
   const chosenShut =
     runner === null && chosen === undefined && holds !== null
       ? shutOf(shut, body, ({ runner: r }) => r.id === holds.runner)
       : undefined;
   if (chosenShut !== undefined) return chosenShut;
+  if (runner === null && to === Place.NO_COMPUTER)
+    return { picked: false, why: "no-computer", chosen: holds !== null };
   // The one chosen can't be used now, as a codespace whose repository its person lost can't: never another.
   if (
     runner === null &&

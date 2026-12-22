@@ -389,7 +389,15 @@ void test("a start held on its person's codespace says what to do to them, and o
     endedAt: null,
     endedWhy: null,
   };
-  const held = (reason: "sign-in" | "runner" | "stopped" | "limit") => ({
+  const held = (
+    reason:
+      | "sign-in"
+      | "runner"
+      | "stopped"
+      | "limit"
+      | "access-ended"
+      | "locked",
+  ) => ({
     person: 1,
     on: "codespace" as const,
     reason,
@@ -422,6 +430,21 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(hers.limited, undefined);
   assert.equal(askedOf(starting, held("limit"), 1, "ada")?.limited, true);
   assert.equal(askedOf(starting, held("limit"), 2, "ada")?.limited, undefined);
+  // Shut to her, asleep there: why, on its own page, and the press that opens it where one does (githost#851).
+  const asleep = { ...starting, state: "asleep" as const };
+  const locked = askedOf(asleep, held("locked"), 1, "ada");
+  assert.equal(locked?.yours, true);
+  assert.equal(locked.words.head, "Waiting for you to put studio back");
+  assert.equal(locked.putBack?.name, "ada-studio");
+  assert.equal(locked.place?.href, "/codespaces/ada-studio");
+  const ended = askedOf(asleep, held("access-ended"), 1, "ada");
+  assert.equal(ended?.yours, false);
+  assert.match(ended.words.line, /your access to its repository ended/);
+  assert.equal(ended.putBack, undefined);
+  assert.equal(ended.place, undefined);
+  const others = askedOf(asleep, held("locked"), 2, "ada");
+  assert.equal(others?.putBack, undefined);
+  assert.equal(others?.words.head, "Waiting");
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(
     starting,
