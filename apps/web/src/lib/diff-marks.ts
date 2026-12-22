@@ -51,8 +51,8 @@ interface Side {
   readonly kept: Int32Array;
 }
 
-/** A name whole, each other mark by itself, a run of spaces as one. */
-const WORD = /[\p{L}\p{M}\p{N}_$]+|\s+|[^]/gu;
+/** A name whole, "isn't" too, each other mark by itself, a run of spaces as one. */
+const WORD = /[\p{L}\p{M}\p{N}_$]+(?:['’]\p{L}+)*|\s+|[^]/gu;
 const NAME = /[\p{L}\p{N}]/u;
 const isSpace = (text: string): boolean => text.trim() === "";
 
@@ -244,7 +244,7 @@ function editOf(
   const [of, to] = [line(a, i), line(b, j)];
   const found = common(a, of, b, to, left);
   if (found === null) return null;
-  // A scrap kept between two changes is part of them: "hasn't" to "isn't" is one, not two about a "'".
+  // A scrap kept between two changes is part of them: "[a](b)" to "[c](d)" is one, not two about a "](".
   const runs = runsOf(a, b, found);
   const same = runs
     .filter(({ run, weight }) => {

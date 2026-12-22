@@ -19,6 +19,7 @@ import * as MachineSql from "../machine/machine-sql.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as TellingOps from "../session/telling-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import { signService } from "../sign.ts";
 import type * as GoalActor from "./goal-actor.ts";
@@ -852,7 +853,7 @@ function lookAgain(
   )
     return;
   context.storage.transactionSync(() => {
-    SessionOps.enqueueLine(context, {
+    TellingOps.enqueueLine(context, {
       kind: "look",
       session: live.id,
       goal: goal.sentence,

@@ -11,6 +11,7 @@ import type * as Account from "../account/account.ts";
 import * as Machine from "../machine/machine.ts";
 import type * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as TellingOps from "../session/telling-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
@@ -174,7 +175,7 @@ async function hear(
   if (here === undefined || (!ended && !outside)) return;
   const name = knownName(here);
   if (outside) {
-    await SessionOps.tellPerson(
+    await TellingOps.tellPerson(
       access,
       entity,
       entity.login +
@@ -191,7 +192,7 @@ async function hear(
     " of your agents stopped: " +
     name +
     " was deleted. If it's restored, they go on";
-  await SessionOps.tellMaker(
+  await TellingOps.tellMaker(
     access,
     entity,
     entity.login +
@@ -241,7 +242,7 @@ async function resume(
       accountId: entity.accountId,
       id: session,
     });
-    await SessionOps.tellMaker(
+    await TellingOps.tellMaker(
       { context, rid: crypto.randomUUID() },
       entity,
       entity.login +

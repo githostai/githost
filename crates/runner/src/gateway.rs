@@ -5,7 +5,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// The longest between two tries.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
+/// How long a job's log, then its end, are sent again while githost can't take them. Together they're less
+/// than the 15 minutes after which githost gives up on a job it doesn't hear from (repo's SILENT_MS). The
+/// log goes first, since githost takes none after the end, and leaves the end some of that time.
+const LOG_PATIENCE: Duration = Duration::from_secs(9 * 60);
+const END_PATIENCE: Duration = Duration::from_secs(5 * 60);
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -370,22 +378,36 @@ impl Gateway {
     }
 
     /// A few tries with backoff for transient failures (connection errors, 5xx, 429).
-    fn retry<T>(&self, what: &str, mut f: impl FnMut() -> Result<T, ureq::Error>) -> Res<T> {
+    fn retry<T>(&self, what: &str, f: impl FnMut() -> Result<T, ureq::Error>) -> Res<T> {
+        self.retry_for(Duration::ZERO, what, f)
+    }
+
+    /// The same, and past those few tries, more until `patience` has gone by since the first.
+    fn retry_for<T>(
+        &self,
+        patience: Duration,
+        what: &str,
+        mut f: impl FnMut() -> Result<T, ureq::Error>,
+    ) -> Res<T> {
+        let began = Instant::now();
         let mut delay = Duration::from_millis(500);
-        for attempt in 0..4 {
+        let mut tries = 0;
+        loop {
+            tries += 1;
             match f() {
                 Ok(v) => return Ok(v),
                 Err(ureq::Error::StatusCode(s)) if s < 500 && s != 429 => {
                     return Err(format!("{what}: githost answered {s}").into());
                 }
-                Err(e) if attempt == 3 => return Err(format!("{what}: {e}").into()),
+                Err(e) if tries >= 4 && began.elapsed() + delay > patience => {
+                    return Err(format!("{what}: {e}").into());
+                }
                 Err(_) => {
                     std::thread::sleep(delay);
-                    delay *= 2;
+                    delay = (delay * 2).min(LONGEST_WAIT);
                 }
             }
         }
-        unreachable!()
     }
 
     /// The repository's smart HTTP (githost's git front), which the job's GITHUB_TOKEN reads.
@@ -406,13 +428,14 @@ impl Gateway {
     /// `f`'s answer; a refusal (403) means the job is over, and that's None. Nothing more is asked after.
     fn while_running<T>(
         &self,
+        patience: Duration,
         what: &str,
         mut f: impl FnMut() -> Result<T, ureq::Error>,
     ) -> Res<Option<T>> {
         if self.over() {
             return Ok(None);
         }
-        let said = self.retry(what, || match f() {
+        let said = self.retry_for(patience, what, || match f() {
             Err(ureq::Error::StatusCode(403)) => Ok(None),
             r => r.map(Some),
         })?;
@@ -422,11 +445,17 @@ impl Gateway {
         Ok(said)
     }
 
-    /// Report where the job stands; the answer says whether to stop. One that's over stops.
+    /// Report where the job stands; the answer says whether to stop. One that's over stops. The job's
+    /// end is said until githost has it, for END_PATIENCE: nothing says it later.
     pub fn job_status(&self, s: &JobStatus) -> Res<JobReply> {
         let url = self.url.clone();
         let body = report_of(s);
-        let said = self.while_running("reporting job status", || {
+        let patience = if s.status == "completed" {
+            END_PATIENCE
+        } else {
+            Duration::ZERO
+        };
+        let said = self.while_running(patience, "reporting job status", || {
             self.send_json(&url, &body)?
                 .body_mut()
                 .read_json::<JobReply>()
@@ -437,16 +466,17 @@ impl Gateway {
     pub fn log_part(&self, seq: u32, bytes: &[u8]) -> Res<()> {
         let url = self.at(&format!("log/parts/{seq}"));
         // 204; whether to stop comes with the job's next report.
-        self.while_running("posting a log part", || {
+        self.while_running(Duration::ZERO, "posting a log part", || {
             self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes)
                 .map(|_| ())
         })
         .map(|_| ())
     }
 
+    /// The job's whole log, sent before its end is reported: githost takes none after.
     pub fn log_whole(&self, bytes: &[u8]) -> Res<()> {
         let url = self.at("log");
-        self.while_running("storing the job log", || {
+        self.while_running(LOG_PATIENCE, "storing the job log", || {
             self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes)
                 .map(|_| ())
         })
@@ -866,6 +896,50 @@ mod tests {
         }
         assert_eq!(got, 2 * len);
         assert!(longest < A_WHILE * 2, "nothing came for {longest:?}");
+    }
+
+    /// githost away for longer than a few tries: a job's log and its end are sent until they're taken,
+    /// a report that will be said again isn't, and a refusal ends it at once.
+    #[test]
+    fn keeps_sending_a_jobs_log_and_its_end_while_githost_is_away() {
+        let ask = |away: usize, refusal: u16, what: fn(&Gateway) -> bool| {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", server.server_addr().to_ip().unwrap());
+            let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let n = asked.clone();
+            std::thread::spawn(move || {
+                for r in server.incoming_requests() {
+                    let status = if n.fetch_add(1, Ordering::Relaxed) < away {
+                        refusal
+                    } else {
+                        200
+                    };
+                    r.respond(
+                        tiny_http::Response::from_string(r#"{"cancel":false}"#)
+                            .with_status_code(status),
+                    )
+                    .ok();
+                }
+            });
+            std::thread::spawn(move || {
+                let taken = what(&Gateway::new(&base, "s", "501", 12));
+                (taken, asked.load(Ordering::Relaxed))
+            })
+        };
+        fn status(s: &str) -> JobStatus {
+            serde_json::from_value(serde_json::json!({
+                "status": s, "steps": [],
+            }))
+            .unwrap()
+        }
+        let end = ask(5, 503, |gw| gw.job_status(&status("completed")).is_ok());
+        let log = ask(5, 503, |gw| gw.log_whole(b"log").is_ok());
+        let step = ask(5, 503, |gw| gw.job_status(&status("in_progress")).is_ok());
+        let refused = ask(5, 422, |gw| gw.job_status(&status("completed")).is_ok());
+        assert_eq!(end.join().unwrap(), (true, 6));
+        assert_eq!(log.join().unwrap(), (true, 6));
+        assert_eq!(step.join().unwrap(), (false, 4));
+        assert_eq!(refused.join().unwrap(), (false, 1));
     }
 
     /// A part that arrives changed (a 502 with both hashes) is sent again, the same each time, stating its
