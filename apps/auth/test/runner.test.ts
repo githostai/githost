@@ -63,6 +63,7 @@ void describe("choose", () => {
       seenAt: NOW - 5000,
       online: true,
       container: null,
+      cannotStart: null,
     });
   });
 
@@ -101,6 +102,7 @@ void describe("choose", () => {
       seenAt: null,
       online: false,
       container: null,
+      cannotStart: null,
     });
   });
 

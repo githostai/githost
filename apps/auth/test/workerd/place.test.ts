@@ -1052,6 +1052,12 @@ describe("a start", () => {
       // r1's queue keeps what it said across tests: it can take one again.
       await computer(true, 4);
       await ranOn("r1", "computer");
+      // Stopped rather than failed, so a start goes on with its conversation.
+      await runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE Session SET endedWhy = 'stopped', stopCause = 'stopped' WHERE state = 'ended'",
+        );
+      });
       await computer(true, 4, cannot);
       expect((await start()).body).toMatchObject({
         runner: "r1",
