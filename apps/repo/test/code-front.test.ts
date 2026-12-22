@@ -304,6 +304,17 @@ describe("the front page's kept answers", () => {
     expect(calls).toEqual([]);
   });
 
+  it("leave a mark another README's text shows as it's written", async () => {
+    const shown = `front-${"a".repeat(32)}-b:docs/x.md:`;
+    await repository(3912, "public", (action, params) =>
+      action === "readme"
+        ? { ok: true, value: { html: `<p>${shown}</p>` } }
+        : answered(action, params),
+    );
+    await refresh(3912);
+    expect(htmlOf(await readme(3912))).toBe(`<p>${shown}</p>`);
+  });
+
   it("go only to somebody who may read the repository", async () => {
     await repository(3903, "private");
     await refresh(3903);
@@ -376,7 +387,7 @@ describe("the front page's kept answers", () => {
     expect(await waiting(3906)).toEqual([]);
   });
 
-  it("wait for the branch to be quiet: one row waiting, a minute after its last move", async () => {
+  it("wait for the branch to be quiet: one row waiting, a little after its last move", async () => {
     await repository(3907, "public");
     const now = Date.now();
     await within(3907, (_, state) => {

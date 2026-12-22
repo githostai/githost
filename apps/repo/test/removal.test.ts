@@ -702,7 +702,7 @@ describe("removing a commit for good: confirming", () => {
       );
       // The front page as it was kept while a branch still had the commit.
       c.sql.exec(
-        "INSERT INTO code_front (action, params, version, answer) VALUES ('readme', '{}', 1, '{}')",
+        "INSERT INTO code_front (action, params, nonce, version, answer) VALUES ('readme', '{}', '', 1, '{}')",
       );
     });
     await look(9406, id);

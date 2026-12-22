@@ -33,8 +33,11 @@ interface FrontMessage {
   readonly type: "code/front";
 }
 
-/** How long the branch is quiet before its answers are worked out: well inside the engine's two idle minutes. */
-const FRONT_QUIET_MS = 60_000;
+/**
+ * How long the branch is quiet before its answers are worked out. A burst of pushes is one, and the engine that took
+ * them is still awake. Not longer: asking starts its two idle minutes again, so each push keeps it up this much more.
+ */
+const FRONT_QUIET_MS = 10_000;
 
 /** Most entries `tree` lists (code-ops.ts TREE_MAX): what the page asks for. */
 const TREE_MAX = 10_000;
@@ -42,7 +45,10 @@ const TREE_MAX = 10_000;
 /** The front page's reads, by the engine's action. */
 type FrontAction = "readme" | "tree" | "tree-commits" | "log";
 
-/** The marks a kept README has where a link's address goes: no document can hold them, being made after it. */
+/**
+ * The marks a kept README has where a link's address goes. No document can hold its own: their nonce is made after it,
+ * for this one filling, and kept in the row.
+ */
 interface Marks {
   readonly blob: string;
   readonly tree: string;
@@ -134,12 +140,13 @@ const sorted = (v: unknown): unknown =>
 const escaped = (s: string): string =>
   s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
-/** A README's marks: a link's kind, and its path as the engine percent-encoded it. */
-const MARK = /front-[0-9a-f]{32}-([btr]):([A-Za-z0-9\-._~/%]*):/g;
-
-/** A kept README's `html` with `links` where its marks are. */
-function linked(html: string, links: Marks): string {
-  return html.replaceAll(MARK, (_, kind: string, path: string) => {
+/** A kept README's `html` with `links` where its own marks are: a link's kind, and its path as the engine percent-encoded it. */
+function linked(html: string, nonce: string, links: Marks): string {
+  const mark = new RegExp(
+    `front-${nonce}-([btr]):([A-Za-z0-9\\-._~/%]*):`,
+    "g",
+  );
+  return html.replaceAll(mark, (_, kind: string, path: string) => {
     const to =
       kind === "b" ? links.blob : kind === "t" ? links.tree : links.raw;
     return to.split("{path}").map(escaped).join(path);
@@ -148,6 +155,7 @@ function linked(html: string, links: Marks): string {
 
 type FrontRow = {
   readonly params: string;
+  readonly nonce: string;
   readonly version: number;
   readonly answer: string | null;
 };
@@ -155,7 +163,7 @@ type FrontRow = {
 function selectRow(sql: SqlStorage, action: FrontAction): FrontRow | undefined {
   return sql
     .exec<FrontRow>(
-      "SELECT params, version, answer FROM code_front WHERE action = ?",
+      "SELECT params, nonce, version, answer FROM code_front WHERE action = ?",
       action,
     )
     .toArray()[0];
@@ -180,18 +188,22 @@ function kept<T>(
   // Written by `fill`, from the engine's answer as its caller types it.
   return {
     held: true,
-    answer: given(JSON.parse(row.answer) as Engine.Answer<T>, asked),
+    answer: given(JSON.parse(row.answer) as Engine.Answer<T>, row.nonce, asked),
   };
 }
 
 /** An answer with this reader's own links, where it's a README's. */
-function given<T>(answer: Engine.Answer<T>, asked: Asked): Engine.Answer<T> {
+function given<T>(
+  answer: Engine.Answer<T>,
+  nonce: string,
+  asked: Asked,
+): Engine.Answer<T> {
   if (!answer.ok || asked.links === undefined) return answer;
   const { value } = answer;
   if (!isRecord(value) || typeof value["html"] !== "string") return answer;
   return {
     ...answer,
-    value: { ...value, html: linked(value["html"], asked.links) },
+    value: { ...value, html: linked(value["html"], nonce, asked.links) },
   };
 }
 
@@ -231,15 +243,16 @@ async function fill<T>(
   ) {
     const body = JSON.stringify(answer);
     sql.exec(
-      "INSERT INTO code_front (action, params, version, answer) VALUES (?1, ?2, ?3, ?4) " +
-        "ON CONFLICT (action) DO UPDATE SET params = ?2, version = ?3, answer = ?4",
+      "INSERT INTO code_front (action, params, nonce, version, answer) VALUES (?1, ?2, ?3, ?4, ?5) " +
+        "ON CONFLICT (action) DO UPDATE SET params = ?2, nonce = ?3, version = ?4, answer = ?5",
       asked.action,
       asked.key,
+      nonce,
       CODE_CACHE_VERSION,
       new TextEncoder().encode(body).length <= MAX_VALUE ? body : null,
     );
   }
-  return given(answer, asked);
+  return given(answer, nonce, asked);
 }
 
 /** The page's reads at `commit` that nothing is kept for. */
