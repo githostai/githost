@@ -1983,6 +1983,33 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
 const COMMAND_STOPPED: &str =
     "a command it left running was stopped, having had as long as one may";
 
+/// How long githost is out of reach before the person who runs this is told.
+const OUT_OF_REACH: Duration = Duration::from_secs(60);
+
+/// Whether githost can be reached, for the person at the terminal: said once when it hasn't been for a while, and
+/// once when it can be again. A drop that's over sooner, as each time a laptop is opened, goes unsaid.
+#[derive(Default)]
+struct OutOfReach {
+    since: Option<Instant>,
+    said: bool,
+}
+
+impl OutOfReach {
+    /// What there is to say, now that githost was `reached` or not.
+    fn now(&mut self, reached: bool, at: Instant) -> Option<&'static str> {
+        if reached {
+            let said = std::mem::take(self).said;
+            return said.then_some("Connected to {site} again.");
+        }
+        let since = *self.since.get_or_insert(at);
+        if self.said || at.duration_since(since) < OUT_OF_REACH {
+            return None;
+        }
+        self.said = true;
+        Some("Can't reach {site}. No agent here is stopped for it, and it goes on trying.")
+    }
+}
+
 /// The most of a command that's told, in characters.
 const COMMAND_SAID: usize = 300;
 
@@ -4775,6 +4802,12 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .push(tx);
         rx
+    }
+
+    /// githost's name, as a person says it.
+    fn site(&self) -> &str {
+        let host = self.cfg.host();
+        host.split_once("://").map_or(host, |(_, name)| name)
     }
 
     fn say_here(&self, line: &str) {
@@ -10187,6 +10220,7 @@ impl Runner {
             }
         }
         let mut connects = channel.as_ref().map_or(0, |ch| ch.connects());
+        let mut out = OutOfReach::default();
         while !self.stopping.load(Ordering::Relaxed) {
             // After the few seconds the socket is given above: a githost that took the report but
             // whose socket doesn't open still has this computer, and polls for its jobs.
@@ -10315,6 +10349,13 @@ impl Runner {
             };
             if next.is_ok() {
                 self.reached_at.store(now(), Ordering::Relaxed);
+            }
+            // Until it's first heard, main.rs says it's still connecting.
+            if self.on_own_computer()
+                && self.heard.load(Ordering::SeqCst)
+                && let Some(line) = out.now(next.is_ok(), Instant::now())
+            {
+                self.tell_person(&line.replace("{site}", self.site()));
             }
             match next {
                 Ok(Some(job)) => {
@@ -12716,6 +12757,27 @@ mod tests {
             three.contains("githost can't stop them while githost-runner is stopped. To end them,"),
             "{three}"
         );
+    }
+
+    #[test]
+    fn githost_out_of_reach_is_said_once_it_lasts_and_once_its_over() {
+        let mut out = OutOfReach::default();
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        assert_eq!(out.now(true, start), None);
+        // A short drop goes unsaid, however many there are.
+        assert_eq!(out.now(false, after(1)), None);
+        assert_eq!(out.now(false, after(59)), None);
+        assert_eq!(out.now(true, after(60)), None);
+        assert_eq!(out.now(false, after(61)), None);
+        let said = out.now(false, after(121)).unwrap();
+        assert!(said.starts_with("Can't reach"), "{said}");
+        assert_eq!(out.now(false, after(900)), None);
+        assert_eq!(
+            out.now(true, after(901)),
+            Some("Connected to {site} again.")
+        );
+        assert_eq!(out.now(true, after(902)), None);
     }
 
     #[test]
