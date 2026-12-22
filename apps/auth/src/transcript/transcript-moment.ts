@@ -15,7 +15,7 @@ const LOOK = 64 << 10;
  * R2 reads at most. MAX_BYTES halves to NEAR in 11 looks, and a look at a long line takes a second read.
  * Out of reads, it answers the nearest place it knows to be before the moment.
  */
-const READS = 16;
+const READS = 15;
 const NEWLINE = 10;
 
 /** When a transcript's line was written; undefined where it doesn't say. */

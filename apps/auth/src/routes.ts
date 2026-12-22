@@ -2482,9 +2482,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
-    // A page is 2; one opened at a moment finds its place first (transcript-moment.ts READS, 16).
-    subrequests: 18,
-    // A page is at most 0 read past the floor (rows-from-units.ts); each of a moment's 16 looks finds its part, 3.
+    // A page is 2; one opened at a moment finds its place first (transcript-moment.ts READS, 15).
+    subrequests: 17,
+    // A page is at most 0 read past the floor (rows-from-units.ts); each of a moment's 15 looks finds its part, 3.
     rows: { read: 60, written: 0 },
     summary:
       "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session. From a byte, back from one, its latest, or from a moment.",
