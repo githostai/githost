@@ -163,6 +163,8 @@ function sentence(
       return "ended" + by(who);
     case "stop-unconfirmed":
       return "ended" + by(who) + "; " + its + " didn't confirm it";
+    case "repo-deleted":
+      return "stopped: its repository was deleted";
     case "retired":
       return "retired" + by(who);
     case "revoked":
@@ -281,6 +283,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "was stopped, but may still be running: nothing confirmed it ended",
     act: "look",
   },
+  "repo-deleted": { words: "stopped: its repository was deleted", act: "look" },
   retired: { words: null, act: "start" },
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
@@ -490,6 +493,7 @@ function endInWords(why: string): Cause {
   // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
   if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
     return "stop-unconfirmed";
+  if (why === "stopped: its repository was deleted") return "repo-deleted";
   // "stopped by ada" is githostd's, of a stop it was sent.
   if (/^stopped(?:[,;:]| by |$)/.test(why)) return "stopped";
   if (why === "revoked") return "revoked";

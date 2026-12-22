@@ -651,7 +651,14 @@ describe("pulls: reviews", () => {
                 const yours = at(at(at(d, "state"), "now"), "yours");
                 return yours === undefined
                   ? []
-                  : [[at(r, "dest"), yours, at(d, "quiet")]];
+                  : [
+                      [
+                        at(r, "dest"),
+                        yours,
+                        at(d, "quiet"),
+                        at(at(d, "actor"), "accountId"),
+                      ],
+                    ];
               });
             });
         };
@@ -671,7 +678,10 @@ describe("pulls: reviews", () => {
           again: sent(() => PullsOps.refreshWaiting(access, n)),
         };
       });
-    const to = (move: string) => [["inbox:" + String(PERSON), move, true]];
+    // Said with whose review made it theirs.
+    const to = (move: string) => [
+      ["inbox:" + String(PERSON), move, true, OWNER],
+    ];
     expect(await told(false)).toEqual({
       asked: to("changes"),
       approved: to("approved"),

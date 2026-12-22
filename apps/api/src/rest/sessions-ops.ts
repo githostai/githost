@@ -600,7 +600,6 @@ async function list(call: RestCall, login: string): Promise<Response> {
             since: iso(page.lost.since),
             moves_at: iso(page.lost.movesAt),
           },
-    pruned_before: iso(page.prunedBefore),
   };
   const response = json(body);
   for (const [k, v] of Object.entries(headers)) response.headers.set(k, v);
