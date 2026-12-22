@@ -2934,6 +2934,10 @@ const CASES: readonly Case[] = [
       ["DELETE", "/:name/agents/:agent", "/SITE/agents/mona%2Fscout"],
       ["PUT", "/:name/repositories/:repo", "/SITE/repositories/pin"],
       ["DELETE", "/:name/repositories/:repo", "/SITE/repositories/pin"],
+      ["GET", "/asks", "/asks"],
+      ["GET", "/asks/:id", "/asks/4"],
+      ["PUT", "/asks/:id", "/asks/4"],
+      ["DELETE", "/asks/:id", "/asks/4"],
     ] as const
   ).map(([method, below, path]): Case => ({
     method,
@@ -2951,7 +2955,7 @@ const CASES: readonly Case[] = [
           s.path.startsWith("/account-keys")
             ? s.method === "DELETE"
               ? { status: 204, body: null }
-              : { status: 200, body: { ...key, keys: [key] } }
+              : { status: 200, body: { ...key, keys: [key], key } }
             : undefined,
       });
       const r = await call(w, method, "/api/accounts/acceptance/keys" + path, {
@@ -2966,6 +2970,21 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
+  {
+    method: "POST",
+    route: "/api/keys/asks",
+    name: "a key an agent asks whoever it belongs to for",
+    exact: false,
+    async run() {
+      const w = fakeWorld({ tenant: () => ({ status: 201, body: {} }) });
+      const r = await call(w, "POST", "/api/keys/asks", {
+        auth: "Bearer " + w.accounts.agent.token,
+        body: { name: "SITE", repository: "acceptance/pin" },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return w;
+    },
+  },
   ...(["PUT", "DELETE"] as const).map((method): Case => ({
     method,
     route: "/api/keys/:name/agents/:agent",
@@ -3010,6 +3029,7 @@ const CASES: readonly Case[] = [
         { name: "SITE_TOKEN", where: { hosts: ["api.example.com"] }, why: "" },
       ],
       ["GET", "", undefined],
+      ["GET", "/1", undefined],
       ["PUT", "/1", { value: "made-up" }],
       ["DELETE", "/1", undefined],
     ] as const
@@ -4546,6 +4566,70 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
+    route: "/api/runner/secrets/key",
+    name: "a key just given to an agent at work in a person's codespace, where another has its name: verify, its queue, auth, whose the key's repository is, and both keys' objects",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+              }
+            : s.path === "/codespaces/agent-secrets"
+              ? {
+                  status: 200,
+                  body: {
+                    start: {
+                      agentId: 7,
+                      ownerId: 101,
+                      personId: 101,
+                      chain: [101],
+                      repo: "acceptance/pin",
+                      remoteControl: false,
+                      remoteControlBy: null,
+                      repoOwnerId: 1,
+                    },
+                  },
+                }
+              : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
+        keys: (s) => ({
+          status: 200,
+          body: {
+            keys: [
+              {
+                key: s.name + ".1",
+                name: "SHIP_KEY",
+                hosts: ["api.example.com"],
+                shape: { prefix: "", length: 40, alphabet: "base62" },
+              },
+            ],
+            more: false,
+            left: [],
+          },
+        }),
+      });
+      const r = await call(w, "POST", "/api/runner/secrets/key", {
+        auth: "Bearer v2.engine-claim.signature",
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: {
+          session: "s-1",
+          repoId: 501,
+          key: "r501.1",
+          instead: "a101.1",
+        },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/runner/session-keys/use",
     name: "a saved key's use by an agent's session in a person's codespace: verify, its queue, auth, whose the key's repository is, and its keys object",
     exact: true,
@@ -5972,6 +6056,9 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/index/:owner/:repo": CALLER + 2,
       // A path's last method, as the table has them: the list's is POST, and each other's DELETE.
       "/api/accounts/:login/keys": CALLER + 5,
+      "/api/accounts/:login/keys/asks": CALLER + 2,
+      "/api/accounts/:login/keys/asks/:id": CALLER + 2,
+      "/api/keys/asks": CALLER + 2,
       "/api/accounts/:login/keys/:name": CALLER + 2,
       "/api/accounts/:login/keys/:name/uses": CALLER + 3,
       "/api/accounts/:login/keys/:name/agents/:agent": CALLER + 3,
@@ -6498,6 +6585,12 @@ describe("each route's subrequest bound", () => {
       "DELETE /api/accounts/:login/keys/:name/agents/:agent": 6,
       "PUT /api/accounts/:login/keys/:name/repositories/:repo": 7,
       "DELETE /api/accounts/:login/keys/:name/repositories/:repo": 6,
+      "GET /api/accounts/:login/keys/asks": 5,
+      "GET /api/repos/:owner/:repo/keys/asks/:id": 5,
+      "GET /api/accounts/:login/keys/asks/:id": 6,
+      "PUT /api/accounts/:login/keys/asks/:id": 6,
+      "DELETE /api/accounts/:login/keys/asks/:id": 5,
+      "POST /api/keys/asks": 5,
       "PUT /api/keys/:name/agents/:agent": 5,
       "DELETE /api/keys/:name/agents/:agent": 5,
       "POST /acceptance/repos": 4,
@@ -6593,6 +6686,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
       "POST /api/runner/secrets": 50,
+      "POST /api/runner/secrets/key": 6,
       "POST /api/runner/secrets/use": 22,
       "POST /api/runner/session-keys/use": 5,
       "PUT /api/runner/claude-login": 3,

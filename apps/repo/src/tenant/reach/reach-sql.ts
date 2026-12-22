@@ -3080,6 +3080,28 @@ function putAgentKeyName(
       .toArray();
 }
 
+/** Whether its home has it that the agent may use this key now, under that name. */
+function hasAgentKey(
+  sql: SqlStorage,
+  scope: string,
+  key: Reach.AgentKeyName,
+  now: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM agent_key_names WHERE agent_id = ? AND name = ? AND scope = ? AND number = ? " +
+          "AND (until IS NULL OR until > ?)",
+        key.agentId,
+        key.name,
+        scope,
+        key.number,
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The keys called `name` the agent has, wherever they're kept: a repository's first, then an account's. */
 function selectKeysNamed(
   sql: SqlStorage,
@@ -3388,6 +3410,7 @@ export {
   deleteAgentKeys,
   countWritingAgents,
   insertAgentKeyAccount,
+  hasAgentKey,
   putAgentKeyName,
   selectAgentKeyAccounts,
   selectKeysNamed,

@@ -4551,6 +4551,51 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/accounts/:login/keys/asks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "What agents have asked this person or organization for, oldest first: {asks: [{id, agentId, ownerId, name, place, why, askedAt, workRepoId}]}: the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/accounts/:login/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "One ask, waiting or over: {ask, over: {at, by, given, because} (null while it waits), key: the key of that name now, with who has it, or null}: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/accounts/:login/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Give an agent the key it asked for: {value, where, until?, sure?} saves it at the where you send and gives it in one write; with no value, the key of that name saved already is given. The key: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/accounts/:login/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Say no to an ask: {because?}, one line the agent hears. 204: the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/keys/asks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "An agent, on its own token, asks whoever it belongs to for a key it lacks, to have wherever it works: {name, where: {hosts, headers, calls?}, why, repository? (owner/name: where it's working)}. 201 the ask, with `reached`: the logins of the people told. 409 has-it, 422 asks-full: the repository (1), its home (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/accounts/:login/keys/:name",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
@@ -4682,6 +4727,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "What agents have asked for (secrets:write): {asks: [{id, agentId, ownerId, name, place, why, askedAt}]}: directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/repos/:owner/:repo/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One ask, waiting or over (secrets:write): {ask, over: {at, by, given, because} (null while it waits), key: the key of that name now, with who has it, or null}: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -6783,6 +6837,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 50,
     summary:
       "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. An agent's saved keys come with them (start-keys.ts, at most 17): its home for where it was given one, and up to 8 repositories' and 8 accounts' keys objects, as `keys`, with `repoId`, where it works; the directory (1) for whose each repository's is, in a codespace. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/secrets/key",
+    accepts: [raw],
+    subrequests: 6,
+    summary:
+      "May an agent at work have a saved key it was just given (githost#757), by the rules its next start would go by: {key, repoId, instead, session?}, on the engine's claim for that container alone. `repoId` is where it works, as /api/runner/secrets said; `instead`, the key its machine has under that name already, or null. auth's POST /runner/start-secrets (1), or in a person's own codespace, for {session}: verify (1), the codespace's RunnerQueue for the agent (1), auth's POST /codespaces/agent-secrets (1), and the directory for whose the key is, a repository's (1). Then the key's object (1) and the other key's, when that's another (1), on api's claim for the agent. {key: a key as /api/runner/secrets lists one, or null, kept: whether `instead` is still the agent's}.",
   },
   {
     aspect: "runner",

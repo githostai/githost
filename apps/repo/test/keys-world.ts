@@ -480,6 +480,43 @@ async function setUp(): Promise<void> {
   });
 }
 
+/** An account's Inbox, constructed as auth does. */
+async function openInbox(accountId: number): Promise<void> {
+  const token = await testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: { kind: "service", purpose: "construct", anonymous: true },
+  });
+  const stub = env.InboxDomain.getByName("i" + String(accountId));
+  const made = await stub.fetch("https://inbox.local/", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ accountId }),
+  });
+  // Made once: a test that opens it again finds it there.
+  expect([201, 409]).toContain(made.status);
+}
+
+/** The kinds of ask that wait for `accountId` about `repoId` (0: about no repository), as /ready reads them. */
+const readyFor = (
+  accountId: number,
+  repoId: number,
+): Promise<readonly string[]> =>
+  runInDurableObject(
+    env.InboxDomain.getByName("i" + String(accountId)),
+    (_i, state) =>
+      state.storage.sql
+        .exec<{ ask: string }>(
+          "SELECT ask FROM slots WHERE ask IS NOT NULL AND key LIKE ?",
+          String(repoId) + "|KeyAsk|%",
+        )
+        .toArray()
+        .map((row) => row.ask),
+  );
+
 export type { Agent, Answered };
 export {
   BEARER,
@@ -504,8 +541,10 @@ export {
   makeRepo,
   nameOf,
   ok,
+  openInbox,
   person,
   ready,
+  readyFor,
   repoOf,
   save,
   sealOf,

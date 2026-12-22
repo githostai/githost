@@ -576,6 +576,82 @@ async function useKeyThere(
   return answer;
 }
 
+/** A key the agent was just given, as the engine asks whether its running machine may have it. */
+interface KeyQuestion {
+  readonly key: string;
+  /** Where the agent works, as githost said at the start and the engine kept. */
+  readonly repoId: number | null;
+  /** The key its machine has under that name already, if it has one. */
+  readonly instead: string | null;
+}
+
+interface KeyThere {
+  /** null: it isn't the agent's to use there. */
+  readonly key: StartKeys.StartKey | null;
+  /** `instead` is still the agent's, so it stays. */
+  readonly kept: boolean;
+}
+
+/**
+ * POST /api/runner/secrets/key: may an agent at work have this one saved key where it's working, by the rules its next
+ * start would go by. auth (1) for whose it is, in a person's own codespace whose the key is (the directory, 1), and
+ * the key's object (1), with the other key's, when that's another (1). Never a value, nor leave to use one.
+ */
+async function keyThere(
+  call: SecretsCall,
+  agent: AgentThere | undefined,
+  { key, repoId, instead }: KeyQuestion,
+): Promise<KeyThere> {
+  const none: KeyThere = { key: null, kept: false };
+  const id = KeyPlace.parseKeyId(key);
+  if (id === undefined) return none;
+  const there =
+    agent === undefined
+      ? undefined
+      : await CodespaceClient.agentSecrets(
+          call.access,
+          call.ref,
+          agent.codespace,
+          agent,
+        );
+  if (there === null) return none;
+  const start =
+    there ?? (await RunnerClient.startSecrets(call.access, call.ref));
+  if (there !== undefined) {
+    const owner = (await ownersOf(call.directory, [id]))(id.scope);
+    if (owner !== there.personId && owner !== there.repoOwnerId) return none;
+  }
+  const keys: KeysClient.Access = {
+    KeysDomain: call.env.KeysDomain,
+    token: await StartKeys.keyClaim(call.env, start.agentId),
+  };
+  const heldAt = async (scope: string): Promise<readonly Keys.Held[]> => {
+    const at = Number(scope.slice(1));
+    const { keys: held } = await StartKeys.keysAgain(
+      scope.startsWith("r")
+        ? KeysClient.held(keys, { repoId: at })
+        : KeysClient.held(
+            keys,
+            { accountId: at },
+            { repoId, homeId: start.ownerId, among: [] },
+          ),
+    );
+    return held;
+  };
+  const here = await heldAt(id.scope);
+  const found = here.find((held) => held.key === key);
+  const other = instead === null ? undefined : KeyPlace.parseKeyId(instead);
+  return {
+    key: found === undefined ? null : { ...found, scope: id.scope },
+    kept:
+      found !== undefined &&
+      other !== undefined &&
+      (other.scope === id.scope ? here : await heldAt(other.scope)).some(
+        (held) => held.key === instead,
+      ),
+  };
+}
+
 /** What a person's own codespace is given of `secrets`: auth keeps first which are the organization's (1). */
 async function forCodespace(
   call: SecretsCall,
@@ -654,5 +730,11 @@ async function useSecret(
   });
 }
 
-export type { AgentThere, StartSecret, StartSecretsAnswer, UseQuestion };
-export { forAgent, startSecrets, useKeyThere, useSecret };
+export type {
+  AgentThere,
+  KeyQuestion,
+  StartSecret,
+  StartSecretsAnswer,
+  UseQuestion,
+};
+export { forAgent, keyThere, startSecrets, useKeyThere, useSecret };

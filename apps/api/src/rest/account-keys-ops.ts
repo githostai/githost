@@ -247,7 +247,7 @@ async function save(
 }
 
 /**
- * @route /api/accounts/:login/keys, /:name, and /uses, /agents/:agent and /repositories/:repo below it
+ * @route /api/accounts/:login/keys, /asks and /asks/:id, /:name, and /uses, /agents/:agent and /repositories/:repo below it
  */
 async function routeAccountKeys(
   call: RestCall,
@@ -260,6 +260,9 @@ async function routeAccountKeys(
   const deps = await depsOf(call, WRITE_METER);
   signedIn(deps);
   const keys = TenantClient.accountKeys;
+  // A key's own name is in capitals, so none is called this.
+  if (name === "asks" && to === undefined)
+    return await routeAsks(call, deps, method, login, area);
   if (name === undefined) {
     if (method !== "GET" && method !== "POST") throw notAllowed();
     const body = method === "POST" ? await bodyOf(call.request) : {};
@@ -329,6 +332,71 @@ async function routeAccountKeys(
   );
 }
 
+/** What agents have asked this person or organization for: GET all; GET, PUT (give it) or DELETE (say no) one. */
+async function routeAsks(
+  call: RestCall,
+  deps: Deps,
+  method: string,
+  login: string,
+  asked: string | undefined,
+): Promise<Response> {
+  const keys = TenantClient.accountKeys;
+  if (asked === undefined) {
+    if (method !== "GET") throw notAllowed();
+    return json(await keys.asks(deps.tenant, await whoseOf(deps, login)));
+  }
+  if (!/^[1-9]\d{0,15}$/.test(asked)) throw notFound();
+  const id = Number(asked);
+  if (method !== "GET" && method !== "PUT" && method !== "DELETE")
+    throw notAllowed();
+  const body =
+    method === "GET" || (method === "DELETE" && call.request.body === null)
+      ? {}
+      : await bodyOf(call.request);
+  const whose = await whoseOf(deps, login);
+  if (method === "PUT")
+    return await answered(
+      deps,
+      await keys.answer(deps.tenant, whose, id, body),
+    );
+  if (method === "DELETE") {
+    await keys.decline(deps.tenant, whose, id, body);
+    return gone();
+  }
+  const { key, ...rest } = await keys.askAnswer(deps.tenant, whose, id);
+  const [named = null] = key === null ? [] : await withNames(deps, [key]);
+  return json({ ...rest, key: named });
+}
+
+/**
+ * An agent asks for a key of whoever it belongs to: {name, where, why, repository?}, `repository` where it's working,
+ * for the person deciding. One there isn't, or it can't see, says nothing: it's left out.
+ *
+ * @route POST /api/keys/asks
+ */
+async function askAt(call: RestCall): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  const { accountId, ownerId } = signedIn(deps);
+  const { repository, ...body } = await bodyOf(call.request);
+  if (
+    repository !== undefined &&
+    repository !== null &&
+    (typeof repository !== "string" || !/^[^/]+\/[^/]+$/.test(repository))
+  )
+    throw invalid("repository: owner/name");
+  const [owner = "", name = ""] = (repository ?? "").split("/");
+  const [repo] =
+    owner === "" ? [] : await reposByNames(deps.directory, [{ owner, name }]);
+  return json(
+    await TenantClient.accountKeys.ask(
+      deps.tenant,
+      { tenantId: ownerId ?? accountId },
+      { ...body, repoId: repo?.id ?? null },
+    ),
+    201,
+  );
+}
+
 /**
  * An agent passes on a key it has, by its name, to an agent below it, for no longer than it may use it itself; and takes
  * it back. `of` says which when it has several of that name: `r12` or `a5`, as the 409 lists them.
@@ -341,6 +409,10 @@ async function routePassKey(
   rest: readonly string[],
 ): Promise<Response> {
   const [name, area, to, ...more] = rest;
+  if (name === "asks" && area === undefined) {
+    if (method !== "POST") throw notAllowed();
+    return await askAt(call);
+  }
   if (
     name === undefined ||
     area !== "agents" ||

@@ -9,6 +9,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
 import type { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
+import type * as KeyPlace from "@githost/lib/key-place";
 import type {
   DurableObjectState,
   DurableObjectStorage,
@@ -116,7 +117,15 @@ interface RunnerQueuePorts {
   /** Held starts' asks, or their clears, to their agents' Accounts (held/): one sendBatch. */
   sendHelds(messages: readonly Inbound.RunnerHeldMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
-  sendRemoved(message: Inbound.RunnerRemovedMessage): Promise<void>;
+  sendAnswer(
+    message: Inbound.RunnerRemovedMessage | Inbound.RunnerKeyMessage,
+  ): Promise<void>;
+  /** Note at the keys object that has it whether a key given to `agentId` is set in its machine; null: it is. */
+  keyThere(
+    key: KeyPlace.Id,
+    agentId: number,
+    notSet: Inbound.KeyNotSet | null,
+  ): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
   orgOwners(orgId: number, ids: readonly number[]): Promise<readonly number[]>;
   /**

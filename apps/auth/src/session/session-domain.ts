@@ -405,6 +405,54 @@ async function postClaudeSaved(
   return new Response(null, { status: 204 });
 }
 
+/** POST /session/key-given: a key/given message, as the githost-session-moved consumer passes it on. */
+async function postKeyGiven(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isKeyGivenMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A key/given message",
+    });
+  await SessionOps.keyGiven(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /session/key-declined: a key/declined message, as the githost-session-moved consumer passes it on. */
+async function postKeyDeclined(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isKeyDeclinedMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A key/declined message",
+    });
+  await SessionOps.keyDeclined(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /session/runner-key: a runner/key message, as the githost-session-moved consumer passes it on. */
+async function postRunnerKey(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isRunnerKeyMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/key message",
+    });
+  await SessionOps.runnerKey(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/mod: a mod's start, answered as {key, session, why}. */
 async function postMod(
   access: Account.ContextAccess,
@@ -529,6 +577,9 @@ export {
   postRemoved,
   postBack,
   postClaudeSaved,
+  postKeyDeclined,
+  postKeyGiven,
+  postRunnerKey,
   postMoved,
   postSession,
   postUndo,

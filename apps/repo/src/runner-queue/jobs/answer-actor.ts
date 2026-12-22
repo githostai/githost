@@ -1,23 +1,25 @@
-// The jobs aspect's message: `jobs/answer`, a remove job's answer told to the agent's Account.
+// The jobs aspect's message: `jobs/answer`, a remove job's or a key's answer told to the agent's Account.
 //
 // A remove (a folder in the agent's home, asked for by its owner or someone above it) moves no
 // session, so nothing else tells anyone how it went. Its answer, or its failure (given up on,
 // unanswered), is queued here as the job finishes and sent on githost-session-moved as
-// `runner/removed`; Account tells whoever asked, and the agent.
+// `runner/removed`; Account tells whoever asked, and the agent. A saved key given to an agent whose machine runs
+// (githost#757) is the same, as `runner/key`; Account tells the agent.
 //
-// - await ports.sendRemoved: one queue send.
+// - await ports.sendAnswer: one queue send.
 //
 // Must not be lost: whoever asked would never hear. A failed send is tried again with backoff.
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as JobsSql from "./jobs-sql.ts";
+import * as KeyThereActor from "./key-there-actor.ts";
 
 interface AnswerMessage {
   readonly type: "jobs/answer";
-  readonly answer: Inbound.RunnerRemovedMessage;
+  readonly answer: Inbound.RunnerRemovedMessage | Inbound.RunnerKeyMessage;
   readonly attempt: number;
 }
 
@@ -57,16 +59,55 @@ function queueAnswer(
   );
 }
 
+/**
+ * In the caller's transaction: a key's job finished with `result`. An agent that didn't ask hears only of what changed:
+ * not of one that was there already, nor of one its next start sets, which it may have had since its last. Whoever gave
+ * it sees either way.
+ */
+function queueKeyAnswer(
+  context: Ctx.Context,
+  job: JobsSql.JobRow,
+  result: RunnerQueue.JobResult,
+  now: number,
+): void {
+  const { key } = JobsSql.stored(job).spec;
+  if (key === undefined) return;
+  // Said nothing of: never up, never answered, or a githostd from before these jobs.
+  const notSet = result.ok
+    ? null
+    : (Inbound.keyNotSetOf(result.key) ?? "next-start");
+  KeyThereActor.queue(context, key.id, job.agentId, notSet, now);
+  if (!key.asked && (result.key === "already" || notSet === "next-start"))
+    return;
+  QueueSql.enqueue<AnswerMessage>(
+    context.sql,
+    {
+      type: "jobs/answer",
+      attempt: 0,
+      answer: {
+        kind: "runner/key",
+        agentId: job.agentId,
+        job: job.id,
+        name: key.name,
+        asked: key.asked,
+        notSet,
+        hosts: result.hosts ?? [],
+      },
+    },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+  );
+}
+
 async function receiveAnswerMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
   message: AnswerMessage,
 ): Promise<void> {
   const { context } = access;
   try {
-    await context.ports.sendRemoved(message.answer);
+    await context.ports.sendAnswer(message.answer);
   } catch (error) {
     console.error(
-      "runner " + context.entity.runnerId + ": telling a remove's answer",
+      "runner " + context.entity.runnerId + ": telling a job's answer",
       error,
     );
     const now = Date.now();
@@ -84,7 +125,7 @@ async function receiveAnswerMessage(
 const answerPolicies: Queue.Policies<AnswerMessage> = {
   "jobs/answer": {
     kind: "must-not-be-lost",
-    why: "A remove moves no session: unsent, whoever asked never hears whether the folder went.",
+    why: "A remove moves no session: unsent, whoever asked never hears whether the folder went. Nor does a key: unsent, the agent that asked for it goes on without.",
     cost: 1,
     // A send that lands writes nothing; one that fails queues its successor (2 R, 2 W, measured
     // 2026-12-20: the row and its index), and a fifth more.
@@ -96,5 +137,6 @@ export type { AnswerMessage as Message };
 export {
   answerPolicies as policies,
   queueAnswer,
+  queueKeyAnswer,
   receiveAnswerMessage as receive,
 };

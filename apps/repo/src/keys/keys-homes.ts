@@ -1,6 +1,6 @@
 // What a keys object tells each agent's home of the keys it was given: their names, and when each is gone
 // (migrations/keys 0017 keys_homes_out, reach 0038 agent_key_names). A page reads it there to say which key of one name
-// an agent uses. The rows are marked by triggers as a use changes, and what's sent is how the use stands as it's sent,
+// an agent uses, and it has one given just now set in the machine of an agent at work (key-given-actor.ts). The rows are marked by triggers as a use changes, and what's sent is how the use stands as it's sent,
 // so it can be said twice and catches up by itself.
 //
 // Sent from the object's one alarm, beside the audit log's copies (keys-audit.ts): one home an alarm, a page of at
@@ -56,11 +56,12 @@ async function sendWords(
       { tenantId: first.ownerId },
       {
         scope,
-        keys: words.map(({ agentId, number, name, until }) => ({
+        keys: words.map(({ agentId, number, name, until, asked }) => ({
           agentId,
           number,
           name,
           until,
+          asked: asked === 1,
         })),
       },
     );
@@ -88,4 +89,4 @@ async function sendWords(
   if (!KeysSql.homesHeard(sql)) await by(storage, Date.now());
 }
 
-export { ensureSending, sendWords };
+export { by, ensureSending, sendWords };

@@ -42,7 +42,7 @@ const KEYS_ROUTES: readonly Route[] = [
     // Rows: The key saved or found among at most MAX_KEYS, and given: 344 read and 26 written with 98 keys. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 430, written: 33 },
     summary:
-      "Answer an ask (Keys.AnswerBody): the key saved, with value, and the agent given it in one write, or the one saved already given. The payer's Tenant (1) and the agent's home (1). Keys.Answered.",
+      "Answer an ask (Keys.AnswerBody): the key saved, with value, and the agent given it in one write, or the one saved already given. The payer's Tenant (1) and the agent's home (1). Keys.View.",
   },
   {
     aspect: "keys",
@@ -50,9 +50,30 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks/:id(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: One ask: 3 read and 1 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 4, written: 2 },
-    summary: "Decline an ask: the ask as it stood, Keys.Ask, for Repo to tell.",
+    // Rows: One ask, moved to those that are over: 12 read and 3 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#757)
+    rows: { read: 15, written: 4 },
+    summary:
+      "Decline an ask: Keys.DeclineBody. 204; the alarm tells the agent and settles the lines of those told.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/asks/:id(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 430, written: 0 },
+    summary:
+      "One ask, waiting or over (the last Keys.MAX_ASKS_OVER), and the key of its name now: Keys.AskAnswer.",
+  },
+  {
+    aspect: "keys",
+    method: "PUT",
+    path: "/keys/:number(\\d+)/users/:agentId(\\d+)/there",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What became of the key in the running machine of the agent the claim is for: {notSet}, null when it's set. 204.",
   },
   {
     aspect: "keys",
@@ -63,7 +84,7 @@ const KEYS_ROUTES: readonly Route[] = [
     // Rows: One ask: 3 read and 1 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 4, written: 2 },
     summary:
-      "Who Repo told of an ask, [{id, login, chain}] (at most Keys.MAX_TOLD), so its answer settles their lines. 204.",
+      "Who was told of an ask, and where its line stands: Keys.ToldBody (at most Keys.MAX_TOLD), so its answer settles their lines. 204.",
   },
   {
     aspect: "keys",
@@ -391,22 +412,33 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/keys/asks/:id(\\d+)",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 2,
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Answer an ask (secrets:write, a person): {value?, where?, until?}. Keys.View. can() (1), the keys object (1), the owner's login (1), the agent told (1), and each person told settled (2).",
+      "Answer an ask (secrets:write, a person): {value?, where?, until?}. Keys.View. can() (1) and the keys object (1).",
   },
   {
     aspect: "keys",
     method: "DELETE",
     path: "/keys/asks/:id(\\d+)",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 2,
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Decline an ask (secrets:write). 204. can() (1), the keys object (1), the owner's login (1), the agent told (1), and each person told settled (2).",
+      "Decline an ask (secrets:write): {because?}. 204. can() (1) and the keys object (1).",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/keys/asks/:id(\\d+)",
+    accepts: [principal],
+    subrequests: 2,
+    // Rows: Its own, as every route's here; the keys object's are its route's.
+    rows: { read: 2, written: 0 },
+    summary:
+      "One ask, waiting or over (secrets:write): Keys.AskAnswer. can() (1) and the keys object (1).",
   },
   {
     aspect: "keys",

@@ -144,6 +144,7 @@ import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as Keys from "../keys/keys.ts";
 import * as KeysParse from "../keys/keys-parse.ts";
 import * as AccountKeys from "./account-keys/account-keys.ts";
+import * as AccountAsksOps from "./account-keys/account-asks-ops.ts";
 import * as AccountKeysOps from "./account-keys/account-keys-ops.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
@@ -1445,12 +1446,14 @@ class TenantDomain extends DurableObject<Env> {
         ReachKeysOps.nameAgentKeys(context, {
           scope: named,
           keys: keys.map((k: unknown): Reach.AgentKeyName => {
-            const { agentId, number, name, until } = isObject(k) ? k : {};
+            const { agentId, number, name, until, asked } = isObject(k)
+              ? k
+              : {};
             return isId(agentId) &&
               isId(number) &&
               (name === null || typeof name === "string") &&
               (until === null || isInt(until))
-              ? { agentId, number, name, until }
+              ? { agentId, number, name, until, asked: asked === true }
               : contract("keys: [{agentId, number, name, until}]");
           }),
         });
@@ -2562,6 +2565,35 @@ class TenantDomain extends DurableObject<Env> {
           ),
           201,
         );
+      case "GET /account-keys/asks":
+        return json(await AccountAsksOps.list(access));
+      case "POST /account-keys/asks": {
+        const body = await readObject(request);
+        return json(
+          await AccountAsksOps.ask(access, {
+            ...KeysParse.readAsk(body),
+            workRepoId: KeysParse.readWorkRepo(body),
+          }),
+          201,
+        );
+      }
+      case "GET /account-keys/asks/:id":
+        return json(await AccountAsksOps.view(access, param(params, "id")));
+      case "PUT /account-keys/asks/:id":
+        return json(
+          await AccountAsksOps.answer(
+            access,
+            param(params, "id"),
+            KeysParse.readAnswer(await readObject(request)),
+          ),
+        );
+      case "DELETE /account-keys/asks/:id":
+        await AccountAsksOps.decline(
+          access,
+          param(params, "id"),
+          KeysParse.readDecline(await readOptionalObject(request)),
+        );
+        return noContent();
       case "GET /account-keys/:key":
         return json(await AccountKeysOps.view(access, named));
       case "GET /account-keys/:key/uses":
