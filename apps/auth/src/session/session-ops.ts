@@ -9242,22 +9242,23 @@ async function renewTakenOver(
     return { wake: false, why: "started" };
   } catch (error) {
     if (!(error instanceof HttpError) || !isFinalRefusal(error)) throw error;
-    // It came up meanwhile: nothing refused it.
-    if (error.type !== "busy") afreshRefused(context, live, error, now);
+    // It came up, was stopped or was revoked meanwhile: nothing went wrong.
+    if (error.status !== 409 && error.type !== "revoked")
+      afreshRefused(context, live, error, now);
     return not(error.type ?? "refused");
   }
 }
 
-/** Why a start that found no machine for its starter leaves an agent asleep, by its refusal (runner's pick-refused.ts). */
+/** Why an agent can't begin afresh on the machine it sleeps on, by the refusal of that machine (runner's pick-refused.ts). */
 const NO_MACHINE_CAUSE: Readonly<Record<string, Cause>> = {
-  "no-codespace": "not-theirs",
   "not-allowed": "not-theirs",
-  "wrong-runner": "not-theirs",
+  // Its owner has that machine no more, or a person chose somewhere else for it since: it's stopped, then started there.
+  "no-runner": "not-theirs",
+  "not-there": "not-theirs",
   "no-container": "no-key",
-  "no-computer": "computer-removed",
 };
 
-/** `live`, taken over while it slept, couldn't begin afresh: its page says why, and whoever answers for it hears (1). */
+/** `live`, taken over while it slept, couldn't begin afresh: its page says why, and the person who answers for it hears (1). */
 function afreshRefused(
   context: Account.Context,
   live: Session.Val,
@@ -9276,11 +9277,16 @@ function afreshRefused(
     if (still?.id !== live.id || still.state !== "asleep") return;
     SessionSql.setWakeRefused(context.sql, still, error.message, cause);
     recompact(context);
-    oweWakeRefused(
+    // The person's, and not whoever made it: it was to start as them, and only a person can put this right.
+    OwedOps.owe(
       context,
-      agent,
-      still.id,
-      { cause, detail: error.message },
+      {
+        to: personOf(context, agent),
+        as: "person",
+        kind: "wake-refused",
+        session: still.id,
+        ...failure(context, agent, "wake", { cause, detail: error.message }),
+      },
       now,
     );
   });

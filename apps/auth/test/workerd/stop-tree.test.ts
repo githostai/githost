@@ -1047,7 +1047,7 @@ describe("stopping an agent with everyone under it", () => {
       Session.owedOf(SessionSql.selectState(c.sql, id)?.owed ?? null),
     );
     expect(told).toMatchObject([
-      { to: ACCOUNTS.stranger, kind: "wake-refused" },
+      { to: ACCOUNTS.stranger, as: "person", kind: "wake-refused" },
     ]);
     expect(told[0]?.title).toContain(
       "you can't start agents on the machine it was on",
