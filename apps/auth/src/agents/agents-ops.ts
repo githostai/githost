@@ -587,11 +587,18 @@ async function deliverStanding(
  * again. Retired with a session still stopping, it's told that it's stopped instead (TreeOps.retire stops it):
  * all that allows is saving its work to ended/, which its runner does last. So is one whose last session had ended
  * on githost's own machine with its work unsaved, while that's saved (SessionOps.reclaimFolder).
+ *
+ * One its organization's deletion revoked is told as stopped too, which it is. It may do as little, and the
+ * home forgets what an ended agent made and was given, which a restore couldn't give back (githost#362).
  */
 function isEnded(context: Account.Context): boolean {
   const { entity, sql } = context;
-  if (entity.revokedAt !== null || entity.placeholder) return true;
-  if (entity.retiredAt === null) return false;
+  if (entity.placeholder) return true;
+  if (entity.retiredAt === null)
+    return (
+      entity.revokedAt !== null && !TreeSql.selectState(sql).revokedWithOrg
+    );
+  if (entity.revokedAt !== null) return true;
   return (
     StopOps.markOf(context) === undefined ||
     (SessionSql.selectOpen(sql, entity.accountId) === undefined &&
