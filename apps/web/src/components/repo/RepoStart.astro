@@ -3,7 +3,7 @@
  * An empty repository's way to its first commit. For whoever can write, a README written here leads,
  * since it needs nothing set up; then the URL to clone, for whoever can push, a token (git asks for a name and one) and the push; after the
  * steps, an agent as the other way in. A reader sees what's here to clone; an archived repository, only that it's empty
- * (writer is false there: lib/can.ts).
+ * (writer is false there: lib/can.ts). One started from a template says how its files are doing instead (RepoStarting).
  *
  * @example <RepoStart name={name} repo={repo} url={url} />
  */
@@ -15,6 +15,7 @@ import type { RepoDetail } from "../../lib/api";
 import { COPY } from "../../lib/brand-copy";
 import { viewerCan } from "../../lib/can";
 import { addFilePath, settingsPath } from "../../lib/format";
+import RepoStarting from "./RepoStarting.astro";
 import { AGENT_IS, SIGN_IN_AS_YOU } from "../../lib/start";
 interface Props {
   name: string;
@@ -28,6 +29,7 @@ const writer = viewerCan(repo, "contents:write");
 const canStart = writer && repo.defaultBranch === null && repo.protected.length === 0;
 const admin = viewerCan(repo, "administration:write");
 ---
+{repo.starting !== undefined ? <RepoStarting name={name} starting={repo.starting} /> : (
 <section class="sheet start" aria-labelledby="start-h">
   <h2 id="start-h">{COPY.emptyRepo.title}</h2>
   {/* Archived, nobody can push: it says it holds nothing, without telling anyone how to push. */}
@@ -62,6 +64,7 @@ const admin = viewerCan(repo, "administration:write");
     </div>
   </>)}
 </section>
+)}
 <style>
   .start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .start h2 { margin: 0; font-size: var(--text-lg); }
