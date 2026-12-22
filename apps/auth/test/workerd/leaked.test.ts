@@ -90,6 +90,33 @@ describe("POST /credential/leaked", () => {
     expect(ends).toEqual([["token", null, null]]);
   });
 
+  it("tells the holder of a full-access token found after it ended to check their sign-in methods, and signs out browsers from before", async () => {
+    await makeWorld(CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted);
+    const token = await rawToken("person", "personal", "person");
+    const session = await rawToken("person", "session", "person");
+    const seal = await principalSeal("person", "session");
+    const ended = await stubOf("person").fetch(
+      "https://auth/tokens/t-personal",
+      { method: "DELETE", headers: { Authorization: "Bearer " + seal } },
+    );
+    expect(ended.status).toBe(204);
+    expect(await verifies(session)).toBe(200);
+    const claim = await serviceSeal("repo", "leaked", { for: ACCOUNTS.person });
+    const r = await leaked(claim, [await credentialHash(token)]);
+    expect(await r.json<unknown>()).toEqual({
+      revoked: [],
+      unknown: 1,
+      computers: [],
+    });
+    expect(await verifies(session)).toBe(401);
+    const notices = await stubOf("person").fetch("https://auth/notices", {
+      headers: { Authorization: "Bearer " + seal },
+    });
+    const text = await notices.text();
+    expect(text).toContain("It had ended already. Check your sign-in methods");
+    expect(text).toContain("/settings/sign-in");
+  });
+
   it("refuses a claim for another account, and any other purpose", async () => {
     await makeWorld(CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted);
     const token = await rawToken("person", "personal", "person");

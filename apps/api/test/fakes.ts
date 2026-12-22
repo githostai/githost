@@ -897,6 +897,7 @@ async function fakeAuth(
             email: null,
             createdAt: 1,
             lastUsedAt: 2,
+            standing: "good",
           },
         ],
       } satisfies Service.IdentityList,

@@ -505,8 +505,8 @@ type ClaimsPrincipalKind = "user" | "agent";
 type ClaimsCredential =
   /**
    * A web session the person signed in to. `webSession`: its id at their Account, for what's made there to
-   * keep. Read from this release on, and written by none yet: a Worker of an older release refuses a seal
-   * with a field it doesn't know, and a deploy runs both for some minutes.
+   * keep, so a leak can be followed through a browser. Absent for one auth signs with no browser behind it.
+   * It stays out of everything others read: an act says `signed-in` and no more.
    */
   | { readonly kind: "signed-in"; readonly webSession?: string }
   /**

@@ -299,7 +299,7 @@ describe("an administrator's sign-in link", () => {
       external("5", null),
       NOW + 5,
     );
-    expect(used).toEqual({ accountId: ACCOUNTS.person, linked: true });
+    expect(used).toMatchObject({ accountId: ACCOUNTS.person, linked: true });
     await deliver();
     const { entries } = await recorded();
     const from = { act: made.act, why: "sign-in-link" };

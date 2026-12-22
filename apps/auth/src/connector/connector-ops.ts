@@ -14,6 +14,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Service from "../service/service.ts";
+import * as LineageOps from "../lineage/lineage-ops.ts";
 import type * as Connector from "./connector.ts";
 import * as ConnectorSql from "./connector-sql.ts";
 
@@ -150,6 +151,8 @@ async function issueCode(
   context: Account.Context,
   body: Connector.CodeBody,
   actor: Audit.Actor,
+  /** The browser it was approved in, by its session's id. */
+  webSession: string | null,
   now: number,
 ): Promise<Connector.Code> {
   requirePerson(context);
@@ -186,6 +189,10 @@ async function issueCode(
     },
     now - CODE_MS,
   );
+  LineageOps.keep(context, hash, {
+    webSession,
+    madeWithId: maker.madeWithId,
+  });
   return { code, expiresAt };
 }
 
@@ -349,6 +356,7 @@ function exchangeCode(
     }),
   );
   ConnectorSql.useCode(sql, code.hash, grant.id);
+  LineageOps.carryToGrant(context, code.hash, grant.id);
   // Those that ended by time, idle or past their end, say so to nobody: a new one is the moment to
   // look for them.
   ConnectorSql.ensurePrune(sql);

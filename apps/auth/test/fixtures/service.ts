@@ -314,11 +314,31 @@ const identities = {
         email: "mona@example.com",
         createdAt: 0,
         lastUsedAt: null,
+        standing: "good",
       },
     ],
   },
   match: ["identities"],
 } satisfies Fixture<null, Service.IdentityList>;
+
+const keepUnknown = {
+  name: "keeping a sign-in method that isn't linked is refused",
+  method: "POST",
+  route: "/service/signin/identities/:provider/:subject/keep",
+  path: "/service/signin/identities/github/404/keep",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "identities",
+    for: null,
+    on: "person",
+  },
+  body: null,
+  status: 404,
+  answer: { message: "No such linked identity" },
+  match: ["message"],
+} satisfies Fixture<null, null>;
 
 const unlinkLast = {
   name: "unlinking the last way in is refused",
@@ -497,6 +517,7 @@ const SERVICE_FIXTURES = {
   siteAdmin,
   siteAdminRefused,
   identities,
+  keepUnknown,
   unlinkLast,
   createOrg,
   createTaken,

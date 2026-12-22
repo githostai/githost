@@ -32,6 +32,7 @@ import {
   principalSeal,
   rawToken,
   seedSignIn,
+  serviceSeal,
   send,
   stubOf,
 } from "./replay.ts";
@@ -397,6 +398,8 @@ describe("signing in with GitHub", () => {
     expect(JSON.parse(made?.made_with ?? "null")).toEqual({
       account: ACCOUNTS.person,
       tokens: ["t-personal", "t-above"],
+      // The browser itself, which only a leak follows.
+      from: [expect.any(String)],
     });
     expect(JSON.parse(made?.head ?? "null")).toMatchObject({
       by: { kind: "user", id: ACCOUNTS.person },
@@ -782,7 +785,7 @@ describe("a one-time sign-in link", () => {
       },
       Date.now(),
     );
-    expect(used).toEqual({ accountId: ACCOUNTS.person, linked: true });
+    expect(used).toMatchObject({ accountId: ACCOUNTS.person, linked: true });
     const made = await env.signin
       .prepare("SELECT made_with FROM identities WHERE subject = ?")
       .bind(String(someone.id))
@@ -1049,5 +1052,298 @@ describe("a start at another address of the instance", () => {
     expect(response.headers.get("Location")).toBe(
       ORIGIN + "/signin?error=host",
     );
+  });
+});
+
+describe("a way to sign in added from something that leaks", () => {
+  const T = { id: 701, login: "mona-two" };
+  const code = (who: { id: number; login: string }): string =>
+    fixtureCode(who.id, who.login, "-");
+  const MONA = fixtureCode(583231, "mona", "mona@example.com");
+
+  /** The person's own GitHub account, linked before any of this. */
+  const linkMona = async (): Promise<void> => {
+    await seed(
+      "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+        "VALUES ('github', 'https://github.com', '583231', ?, 'mona@example.com', 0)",
+      ACCOUNTS.person,
+    );
+  };
+
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.identities);
+    await linkMona();
+  });
+
+  const accountOf = (
+    path: string,
+    bearer: string,
+    body: unknown,
+    at: "person" | "admin" = "person",
+  ): Promise<Response> =>
+    env.AccountDomain.getByName(
+      Account.objectName({ accountId: ACCOUNTS[at] }),
+    ).fetch("https://auth" + path, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + bearer,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+  /** A browser `token` opened, as somebody holding it would. */
+  async function openedBy(token: string): Promise<Jar> {
+    const r = await accountOf("/sessions", token, {});
+    expect(r.status).toBe(201);
+    const jar = new Jar();
+    const { session } = await r.json<{ session: string }>();
+    jar.cookies.set("githost_session", session);
+    return jar;
+  }
+
+  /** `who` linked in the browser `jar`. */
+  async function linkIn(
+    jar: Jar,
+    who: { id: number; login: string },
+  ): Promise<void> {
+    const done = await signIn(jar, code(who), { intent: "link" });
+    expect(done.location).toBe("/settings/sign-in?linked=github");
+  }
+
+  const cookieOf = (jar: Jar): string =>
+    jar.cookies.get("githost_session") ?? "";
+
+  /** A full-access token made in the browser `jar`: whether it still works. */
+  async function madeIn(jar: Jar): Promise<() => Promise<boolean>> {
+    return await working(
+      await accountOf("/tokens/full", cookieOf(jar), {
+        name: "made in a browser",
+        expires: { kind: "default" },
+      }),
+    );
+  }
+
+  /** A fine-grained one, made as a page makes it: on the browser's seal, which names the browser. */
+  async function fineMadeIn(jar: Jar): Promise<() => Promise<boolean>> {
+    return await working(
+      await accountOf("/tokens", await sealOf(jar), {
+        name: "made on a page",
+        full: false,
+        permissions: { contents: "read" },
+        repositories: "all",
+        refs: null,
+        paths: null,
+        agentsOrg: null,
+        expires: { kind: "default" },
+      }),
+    );
+  }
+
+  /** The browser's seal for auth, as its cookie verifies. */
+  async function sealOf(jar: Jar): Promise<string> {
+    const v = await accountOf("/verify", cookieOf(jar), {
+      aud: ["auth"],
+      rid: "test",
+      meter: null,
+    });
+    const { seal } = await v.json<{ seal: string }>();
+    return seal;
+  }
+
+  /** Whether the token `r` made still works, each time it's asked. */
+  async function working(r: Response): Promise<() => Promise<boolean>> {
+    expect(r.status).toBe(201);
+    const { token } = await r.json<{ token: string }>();
+    return async () => {
+      const v = await accountOf("/verify", token, {
+        aud: ["repo"],
+        rid: "test",
+        meter: null,
+      });
+      await v.body?.cancel();
+      return v.status === 200;
+    };
+  }
+
+  async function leak(
+    text: string,
+    at: "person" | "admin" = "person",
+  ): Promise<void> {
+    const r = await accountOf(
+      "/credential/leaked",
+      await serviceSeal("repo", "leaked", { for: ACCOUNTS[at] }),
+      {
+        hashes: [await Credential.hash(text)],
+        where: "pushed to acme/widgets",
+        kept: false,
+      },
+      at,
+    );
+    expect(r.status).toBe(200);
+    await r.body?.cancel();
+  }
+
+  /** Where signing in as `who` in a new browser leads, and that browser. */
+  async function tryAs(who: string): Promise<{ to: string; jar: Jar }> {
+    const jar = new Jar();
+    const { location: to } = await signIn(jar, who);
+    return { to, jar };
+  }
+
+  const asWeb = async (
+    method: string,
+    path: string,
+    jar: Jar,
+  ): Promise<Response> => {
+    const seal = await sealOf(jar);
+    return await SELF.fetch("https://auth/service/signin/identities" + path, {
+      method,
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("web", "identities", { on: seal })),
+      },
+    });
+  };
+
+  const standings = async (jar: Jar): Promise<Record<string, string>> => {
+    const { identities } = await (
+      await asWeb("GET", "", jar)
+    ).json<{ identities: { subject: string; standing: string }[] }>();
+    return Object.fromEntries(identities.map((i) => [i.subject, i.standing]));
+  };
+
+  it("is paused, with every browser and token that came through it, until its person keeps it", async () => {
+    const token = await rawToken("person", "personal", "person");
+    await linkIn(await openedBy(token), T);
+    // Signed in with it, somebody links another and makes a token: none of that names the token it began with.
+    const { to, jar: through } = await tryAs(code(T));
+    expect(to).toBe("/dashboard");
+    const second = { id: 702, login: "mona-three" };
+    await linkIn(through, second);
+    const works = await madeIn(through);
+    const fine = await fineMadeIn(through);
+    expect(await fine()).toBe(true);
+    const mine = await tryAs(MONA);
+    const myToken = await madeIn(mine.jar);
+    expect(await works()).toBe(true);
+
+    await leak(token);
+    expect(await sessionWorks(through)).toBe(false);
+    expect(await works()).toBe(false);
+    expect(await fine()).toBe(false);
+    for (const who of [T, second])
+      expect((await tryAs(code(who))).to).toBe("/signin?error=paused");
+
+    // The person's own way in works, and what they made signed in with it.
+    expect(await myToken()).toBe(true);
+    const { to: home, jar } = await tryAs(MONA);
+    expect(home).toBe("/dashboard");
+    expect(await standings(jar)).toEqual({
+      "583231": "good",
+      "701": "paused",
+      "702": "paused",
+    });
+    // They keep one: it lets them in again, and the other stays paused.
+    expect((await asWeb("POST", "/github/701/keep", jar)).status).toBe(204);
+    expect((await tryAs(code(T))).to).toBe("/dashboard");
+    expect((await tryAs(code(second))).to).toBe("/signin?error=paused");
+    expect((await asWeb("POST", "/github/701/keep", jar)).status).toBe(409);
+  });
+
+  it("still lets its person in where it's the only one that isn't in question, and can't be kept then", async () => {
+    const token = await rawToken("person", "personal", "person");
+    await linkIn(await openedBy(token), T);
+    await seedSignIn([
+      env.signin
+        .prepare("DELETE FROM identities WHERE subject = ? RETURNING 1")
+        .bind("583231"),
+    ]);
+    await leak(token);
+    const { to, jar } = await tryAs(code(T));
+    expect(to).toBe("/dashboard");
+    expect(await standings(jar)).toEqual({ "701": "leaked" });
+    expect((await asWeb("POST", "/github/701/keep", jar)).status).toBe(409);
+    // One linked in that browser is in question too, so it doesn't count as another way in.
+    await linkIn(jar, { id: 702, login: "mona-three" });
+    expect((await tryAs(code(T))).to).toBe("/dashboard");
+  });
+
+  it("is left alone by an ordinary revoke of the token it was added with", async () => {
+    const token = await rawToken("person", "personal", "person");
+    await linkIn(await openedBy(token), T);
+    const { jar: through } = await tryAs(code(T));
+    const works = await madeIn(through);
+    const r = await env.AccountDomain.getByName(
+      Account.objectName({ accountId: ACCOUNTS.person }),
+    ).fetch("https://auth/tokens/t-personal", {
+      method: "DELETE",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+    });
+    expect(r.status).toBe(204);
+    expect(await sessionWorks(through)).toBe(true);
+    expect(await works()).toBe(true);
+    expect((await tryAs(code(T))).to).toBe("/dashboard");
+  });
+
+  it("is paused when a browser's own cookie leaks, and what was made in it ends", async () => {
+    const { jar } = await tryAs(MONA);
+    const works = await madeIn(jar);
+    await linkIn(jar, T);
+    await leak(cookieOf(jar));
+    expect(await sessionWorks(jar)).toBe(false);
+    expect(await works()).toBe(false);
+    expect((await tryAs(code(T))).to).toBe("/signin?error=paused");
+    expect((await tryAs(MONA)).to).toBe("/dashboard");
+  });
+
+  it("is paused when it was added by an administrator's link whose token leaked", async () => {
+    await seed(
+      "INSERT INTO identities (provider, issuer, subject, account_id, created_at, made_with) " +
+        "VALUES ('github', 'https://github.com', '701', ?, 0, ?)",
+      ACCOUNTS.person,
+      JSON.stringify({ account: ACCOUNTS.admin, tokens: ["t-personal"] }),
+    );
+    expect((await tryAs(code(T))).to).toBe("/dashboard");
+    await leak(await rawToken("admin", "personal", "admin"), "admin");
+    expect((await tryAs(code(T))).to).toBe("/signin?error=paused");
+  });
+
+  it("gives way to the one an administrator's link added once their own were unlinked, and one always works", async () => {
+    const token = await rawToken("person", "personal", "person");
+    await linkIn(await openedBy(token), T);
+    await seedSignIn([
+      env.signin
+        .prepare("DELETE FROM identities WHERE subject = ? RETURNING 1")
+        .bind("583231"),
+    ]);
+    await leak(token);
+    expect((await tryAs(code(T))).to).toBe("/dashboard");
+    const back = { id: 703, login: "mona-back" };
+    await seed(
+      "INSERT INTO identities (provider, issuer, subject, account_id, created_at, made_with) " +
+        "VALUES ('github', 'https://github.com', '703', ?, 0, ?)",
+      ACCOUNTS.person,
+      JSON.stringify({
+        account: ACCOUNTS.admin,
+        tokens: ["t-personal"],
+        from: [],
+      }),
+    );
+    expect((await tryAs(code(T))).to).toBe("/signin?error=paused");
+    const { to, jar } = await tryAs(code(back));
+    expect(to).toBe("/dashboard");
+    expect(await standings(jar)).toEqual({ "701": "paused", "703": "good" });
+    // The administrator's leaked too: theirs still lets the person in, and the first stays paused.
+    await leak(await rawToken("admin", "personal", "admin"), "admin");
+    expect((await tryAs(code(T))).to).toBe("/signin?error=paused");
+    const again = await tryAs(code(back));
+    expect(again.to).toBe("/dashboard");
+    expect(await standings(again.jar)).toEqual({
+      "701": "paused",
+      "703": "leaked",
+    });
   });
 });

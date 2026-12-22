@@ -191,6 +191,23 @@ function principalRefusal(principal: Principal): string | undefined {
     return (
       "a seal's connection is over " + String(MAX_CLAIMS_NAME) + " characters"
     );
+  if (
+    (principal.credential.kind === "signed-in" ||
+      principal.credential.kind === "token") &&
+    principal.credential.webSession !== undefined
+  ) {
+    if (!withinBound(principal.credential.webSession, MAX_CLAIMS_NAME))
+      return (
+        "a seal's web session is over " +
+        String(MAX_CLAIMS_NAME) +
+        " characters"
+      );
+    if (
+      principal.credential.kind === "token" &&
+      principal.credential.opened !== true
+    )
+      return "only a token that opened a browser names its web session";
+  }
   // The verifier refuses any other pairing, so a sender that forgot the version learns it here.
   if (principal.kind === "agent") {
     if (

@@ -26,6 +26,8 @@ const MOST_COUNTED = 200;
 /** Longest user-agent and place kept. */
 const MAX_AGENT = 256;
 const MAX_NEAR = 100;
+/** Most other ways to sign in a person has (signin-d1.ts MAX_IDENTITIES). */
+const MAX_OTHERS = 10;
 /** An identity's digest (signin-changes.ts identityId): SHA-256, base64url. */
 const IDENTITY = /^[\w-]{43}$/;
 /** A page's key: the last row's time and id. */
@@ -74,7 +76,40 @@ function parseSignedInAs(body: unknown): Credential.SignedInAs {
     throw invalid("method: a provider, and the identity's digest");
   return {
     from,
-    method: { provider, identity, link: method["link"] === true },
+    method: {
+      provider,
+      identity,
+      link: method["link"] === true,
+      line: lineOf(method["line"]),
+    },
+  };
+}
+
+/** What a way to sign in was added from, by id; one from an auth that didn't say names nothing (upgrading). */
+function lineOf(value: unknown): readonly string[] {
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    value.length > CredentialSql.LINE_MAX ||
+    !value.every((id) => typeof id === "string" && id.length <= 64)
+  )
+    throw invalid("line: ids");
+  return value.map(String);
+}
+
+/** The same body, as what's asked before the sign-in; null where it names no method. */
+function parseMethodAsked(
+  body: unknown,
+  { method }: Credential.SignedInAs,
+): Credential.MethodAsked | null {
+  if (method === null || !AccountOps.isRecord(body)) return null;
+  const others = body["others"] ?? [];
+  if (!Array.isArray(others) || others.length > MAX_OTHERS)
+    throw invalid("others: the lines of the other ways to sign in");
+  return {
+    method,
+    leaked: body["leaked"] === true,
+    others: others.map((line: unknown) => lineOf(line)),
   };
 }
 
@@ -231,4 +266,4 @@ function end(access: Account.ContextAccess, id: string, now: number): void {
   });
 }
 
-export { parseFrom, parseSignedInAs, list, end };
+export { parseMethodAsked, parseFrom, parseSignedInAs, list, end };

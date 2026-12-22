@@ -16,14 +16,20 @@
 // Nothing is logged of a credential but its id.
 import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
+import * as LineageSql from "../lineage/lineage-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import type * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
+import type * as CredentialActor from "./credential-actor.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as CredentialSql from "./credential-sql.ts";
@@ -31,8 +37,16 @@ import * as CredentialSql from "./credential-sql.ts";
 /** Most hashes one call ends: a write's or an append's MAX_LEAKS. */
 const MAX_LEAKED_HASHES = 32;
 
+/** Where a person's ways to sign in are, each a leak added marked, and what sends them there. */
+const METHODS_PAGE = "/settings/sign-in";
+const CHECK_METHODS =
+  "Check your sign-in methods: any account linked from it is marked there.";
+
 /** Longest `where` a caller may give: a repository, a commit and a path, or a session. */
 const MAX_WHERE = 400;
+
+/** Most ids one ask names. */
+const MAX_ASKED = 1000;
 
 function parseLeakedBody(body: unknown): Credential.LeakedBody {
   const hashes: unknown = AccountOps.isRecord(body)
@@ -62,6 +76,123 @@ function parseLeakedBody(body: unknown): Credential.LeakedBody {
   };
 }
 
+/** POST /leaked/asked's body: 422 when malformed. A person has ten ways in, each with a line at most. */
+function parseAsked(body: unknown): Credential.LeakedAsked {
+  const ids: unknown = AccountOps.isRecord(body) ? body["ids"] : undefined;
+  if (
+    !Array.isArray(ids) ||
+    ids.length > MAX_ASKED ||
+    !ids.every((id) => typeof id === "string" && id.length <= 64)
+  )
+    throw new HttpError({ status: 422, type: "invalid", message: "ids" });
+  return { ids: ids.map(String) };
+}
+
+/** Tokens, and connected apps, a leak ends at a time, past those its own revoke does. */
+const LEAK_PAGE = 20;
+
+/**
+ * What came from `id`, a token, a connection or a web session here that leaked, by way of any browser: the
+ * tokens, apps, codespaces and browsers it leads to end, as nobody's act. The ways to sign in it added are in
+ * the signin database, and are refused as they're used (LineageOps.requireNotPaused).
+ */
+function endFrom(context: Account.Context, id: string, now: number): void {
+  const { sql, entity } = context;
+  const act = crypto.randomUUID();
+  const ended = AuditActs.act(
+    context,
+    {
+      actor: Audit.NOBODY,
+      now,
+      act,
+      from: { act: null, why: "credential-leaked" },
+    },
+    () => {
+      CodespaceActOps.lock(
+        context,
+        [],
+        now,
+        LineageSql.selectCodespacesFrom(sql, id),
+      );
+      LineageSql.deleteBrowsersFrom(sql, id, entity.accountId);
+      return endPage(context, id, now);
+    },
+  );
+  finish(context, id, ended, now);
+}
+
+/** A page of the tokens and apps `id` led to. */
+function endPage(
+  { sql, entity }: Account.Context,
+  id: string,
+  now: number,
+): { readonly tokens: readonly string[]; readonly more: boolean } {
+  const tokens = LineageSql.revokeTokensFrom(
+    sql,
+    id,
+    entity.accountId,
+    now,
+    LEAK_PAGE,
+  );
+  const apps = LineageSql.revokeGrantsFrom(sql, id, now, LEAK_PAGE);
+  if (apps > 0) ConnectorSql.ensurePrune(sql);
+  return { tokens, more: tokens.length === LEAK_PAGE || apps === LEAK_PAGE };
+}
+
+function finish(
+  context: Account.Context,
+  id: string,
+  ended: { readonly tokens: readonly string[]; readonly more: boolean },
+  now: number,
+): void {
+  if (ended.more) {
+    const message: CredentialActor.LeakedEndMessage = {
+      type: "credential/leaked-end",
+      id,
+    };
+    QueueSql.enqueue(context.sql, message, {
+      priority: Queue.PRIORITY_FOREGROUND,
+    });
+  }
+  if (ended.tokens.length === 0) return;
+  CredentialOps.endWithTokens(context, ended.tokens, now);
+  CredentialOps.scheduleAfterChange(context);
+}
+
+/** The credential/leaked-end message: a page more of what a leaked credential led to. */
+function leakedEndStep(
+  context: Account.Context,
+  { id }: CredentialActor.LeakedEndMessage,
+  now: number,
+): void {
+  const ended = AuditActs.act(
+    context,
+    {
+      actor: Audit.NOBODY,
+      now,
+      from: { act: null, why: "credential-leaked" },
+    },
+    () => endPage(context, id, now),
+  );
+  finish(context, id, ended, now);
+}
+
+/**
+ * `id` of this account's leaked: remembered for good, and all that came from it ends. `whole`: it was all its person
+ * is, so it could link an account to sign in with, and the browsers from before any kept its line end too.
+ */
+function followLeak(
+  context: Account.Context,
+  id: string,
+  whole: boolean,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  LineageSql.insertLeaked(sql, id, now);
+  endFrom(context, id, now);
+  if (whole) LineageSql.deleteBrowsersBefore(sql, entity.accountId);
+}
+
 /**
  * End each live credential of this account that `hashes` names, and tell its people; a computer's key
  * is told and left working. Whether an
@@ -77,33 +208,53 @@ function revokeLeaked(
   const computers: string[] = [];
   let unknown = 0;
   let grantChanged = false;
-  for (const hash of new Set(body.hashes)) {
+  // Read before any ends: one may end others that were found with it, whose people still hear of them.
+  const found = [...new Set(body.hashes)].map((hash) => {
     const token = CredentialSql.selectByHash(sql, hash);
-    if (
+    return {
+      hash,
+      token: token?.accountId === entity.accountId ? token : undefined,
+    };
+  });
+  for (const { hash, token } of found) {
+    /** Whether it's all its person is: a full-access token, or a browser they're signed in on. */
+    const whole =
       token !== undefined &&
-      token.accountId === entity.accountId &&
-      Credential.isLive(token, now)
-    ) {
+      entity.type === "User" &&
+      (token.kind === "s" || token.full);
+    if (token !== undefined && Credential.isLive(token, now)) {
       if (token.kind === "p") {
-        grantChanged =
-          CredentialOps.revokeToken(
-            context,
-            token.tokenId,
-            now,
-            // githost ends it, not a person: as a token ended when its maker left.
-            Audit.NOBODY,
-            { act: null, why: "credential-leaked" },
-          ) || grantChanged;
+        const still = CredentialSql.select(sql, token);
+        if (still !== undefined && Credential.isLive(still, now))
+          grantChanged =
+            CredentialOps.revokeToken(
+              context,
+              token.tokenId,
+              now,
+              // githost ends it, not a person: as a token ended when its maker left.
+              Audit.NOBODY,
+              { act: null, why: "credential-leaked" },
+            ) || grantChanged;
+        followLeak(context, token.tokenId, whole, now);
         tell(
           context,
           token.tokenId,
           `Your token "${token.name}"`,
           body.where,
           now,
+          whole,
         );
       } else {
         CredentialSql.deleteSession(sql, entity.accountId, hash);
-        tell(context, token.tokenId, "A web session of yours", body.where, now);
+        followLeak(context, token.tokenId, whole, now);
+        tell(
+          context,
+          token.tokenId,
+          "A web session of yours",
+          body.where,
+          now,
+          whole,
+        );
       }
       revoked.push(token.tokenId);
       continue;
@@ -120,8 +271,21 @@ function revokeLeaked(
       revoked.push(id);
       continue;
     }
+    // One that ended already: nothing of its own to end, but what it added may still let someone in.
+    if (token !== undefined) {
+      followLeak(context, token.tokenId, whole, now);
+      if (whole)
+        NoticeOps.record(
+          context,
+          "leaked:" + token.tokenId,
+          `${token.kind === "p" ? `Your token "${token.name}"` : "A web session of yours"} was found ${body.where}. It had ended already. ${CHECK_METHODS}`,
+          METHODS_PAGE,
+          now,
+        );
+    }
     const connection = endConnection(context, hash, now);
     if (connection !== undefined) {
+      followLeak(context, connection.id, entity.type === "User", now);
       const id = "connector:" + connection.id;
       tell(
         context,
@@ -129,6 +293,7 @@ function revokeLeaked(
         `Your connection "${connection.clientName}"`,
         body.where,
         now,
+        entity.type === "User",
       );
       revoked.push(id);
       continue;
@@ -217,21 +382,31 @@ function computerPage(owner: Account.Val, id: string): string {
   );
 }
 
-/** Its people hear it (an agent's person too, NoticeOps.record), once per credential. */
+/**
+ * Its people hear it (an agent's person too, NoticeOps.record), once per credential. `linked`: it could add a way
+ * to sign in as its person, so they're sent to where those are, each it added marked.
+ */
 function tell(
   context: Account.Context,
   id: string,
   what: string,
   where: string,
   now: number,
+  linked = false,
 ): void {
   NoticeOps.record(
     context,
     "leaked:" + id,
-    `${what} was found ${where}, so githost ended it. Make a new one if you still need it.`,
-    "/settings/tokens",
+    `${what} was found ${where}, so githost ended it. ${linked ? CHECK_METHODS : "Make a new one if you still need it."}`,
+    linked ? METHODS_PAGE : "/settings/tokens",
     now,
   );
 }
 
-export { MAX_LEAKED_HASHES, parseLeakedBody, revokeLeaked };
+export {
+  MAX_LEAKED_HASHES,
+  leakedEndStep,
+  parseAsked,
+  parseLeakedBody,
+  revokeLeaked,
+};

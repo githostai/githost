@@ -358,16 +358,74 @@ function decide(
     : no("invite");
 }
 
+/** Whoever an identity signs in as, and every way in they have. */
+interface Found {
+  readonly accountId: number;
+  readonly ways: readonly SignInD1.WayIn[];
+}
+
 /** The person an identity signs in as, recording the sign-in; undefined when it's nobody's. One subrequest. */
 async function lookup(
   reads: Reads,
   external: External,
   now: number,
-): Promise<number | undefined> {
-  const [[row]] = await SignInD1.write(SignInD1.writer(reads), [
+): Promise<Found | undefined> {
+  const [[row], ways] = await SignInD1.write(SignInD1.writer(reads), [
     SignInD1.touchIdentityQuery(external, external.email, now),
+    SignInD1.waysInQuery(external),
   ]);
-  return row?.account_id;
+  return row === undefined
+    ? undefined
+    : { accountId: row.account_id, ways: ways.map(SignInD1.fromWayInRow) };
+}
+
+/** The providers on, each with the issuer it trusts: an identity is a way in only there. */
+type Enabled = readonly {
+  readonly provider: string;
+  readonly issuer: string;
+}[];
+
+const usable = (enabled: Enabled, i: SignInD1.IdentityRef): boolean =>
+  enabled.some((e) => e.provider === i.provider && e.issuer === i.issuer);
+
+/** What the person's Account is asked before `external` lets them in: what it, and their other ways in, were added from. */
+interface Asked {
+  readonly line: readonly string[];
+  /** It was added from another account's: an administrator's, whose link they followed. That account is asked too. */
+  readonly elsewhere: SignInD1.TokenLine | null;
+  readonly others: readonly (readonly string[])[];
+}
+
+const idsOf = (line: SignInD1.TokenLine | null): readonly string[] =>
+  line === null ? [] : [...line.tokens, ...line.from];
+
+/**
+ * What `external` asks of its person's Account. One added from their own account gives way to any other that isn't
+ * in question, and one an administrator's link added counts as that, unasked: it's how they got back in. One added
+ * from another account gives way only to their own. So of two in question, one always works.
+ */
+function askedOf(
+  { accountId, ways }: Found,
+  external: SignInD1.IdentityRef,
+  enabled: Enabled,
+): Asked {
+  const isIt = (w: SignInD1.WayIn): boolean =>
+    w.provider === external.provider &&
+    w.issuer === external.issuer &&
+    w.subject === external.subject;
+  const own = (line: SignInD1.TokenLine | null): boolean =>
+    line === null || line.account === accountId;
+  const madeWith = ways.find(isIt)?.madeWith ?? null;
+  const mine = own(madeWith);
+  return {
+    line: mine ? idsOf(madeWith) : [],
+    elsewhere: mine ? null : madeWith,
+    others: ways
+      .filter(
+        (w) => !isIt(w) && usable(enabled, w) && (mine || own(w.madeWith)),
+      )
+      .map((w) => (own(w.madeWith) ? idsOf(w.madeWith) : [])),
+  };
 }
 
 /** Why an identity wasn't linked. */
@@ -543,7 +601,7 @@ async function liveLink(
 
 /** Following a sign-in link: the account it signed in to, and whether the identity was new to it. */
 type LinkUsed =
-  | { readonly accountId: number; readonly linked: boolean }
+  | (Found & { readonly linked: boolean })
   | { readonly refused: "link" | "linked_other" | "linked_full" };
 
 /**
@@ -567,7 +625,7 @@ async function useLink(
       through: null,
       from: null,
     };
-    const [, , , inserted, [owner], used] = await SignInD1.write(
+    const [, , , inserted, , [owner], used, ways] = await SignInD1.write(
       SignInD1.writer(reads),
       [
         SignInD1.beginLinkActQuery(act, hash),
@@ -578,7 +636,11 @@ async function useLink(
     const [link] = used;
     if (link === undefined || owner === undefined)
       return { refused: "linked_other" };
-    return { accountId: link.account_id, linked: inserted.length > 0 };
+    return {
+      accountId: link.account_id,
+      ways: ways.map(SignInD1.fromWayInRow),
+      linked: inserted.length > 0,
+    };
   } catch (error) {
     if (isUpgrading(error)) throw error;
     if (error instanceof Refused)
@@ -606,19 +668,100 @@ async function claim(
   }
 }
 
-/** The person's linked identities. One subrequest. */
-async function identitiesOf(
+/** Whether what a way in was added from leaked, asked of the account that would know. */
+type LeakedAsk = (line: SignInD1.TokenLine) => Promise<ReadonlySet<string>>;
+
+/** A person's ways in, each with how it stands. */
+type Standing = Awaited<
+  ReturnType<typeof SignInD1.selectIdentitiesOf>
+>[number] & { readonly standing: Service.IdentityStanding };
+
+/**
+ * The person's ways in and how each stands, as signing in judges it (LineageOps.requireNotPaused): one subrequest,
+ * and one for each account anything of theirs was added from, theirs and an administrator's: at most
+ * MAX_IDENTITIES. With `about`, only that one's standing is wanted, so only their account and the one it was added
+ * from are asked, 2 at most: one another account added counts for it unasked, or not at all (askedOf).
+ */
+async function standingsOf(
   reads: Reads,
   accountId: number,
-): Promise<Service.Identity[]> {
-  return (await SignInD1.selectIdentitiesOf(reads, accountId)).map((i) => ({
-    provider: i.provider,
-    issuer: i.issuer,
-    subject: i.subject,
-    email: i.email,
-    createdAt: i.createdAt,
-    lastUsedAt: i.lastUsedAt,
+  enabled: Enabled,
+  ask: LeakedAsk,
+  about?: { readonly provider: string; readonly subject: string },
+): Promise<readonly Standing[]> {
+  const mine = await SignInD1.selectIdentitiesOf(reads, accountId);
+  const wanted = (i: SignInD1.WayIn): boolean =>
+    about === undefined ||
+    i.madeWith?.account === accountId ||
+    (i.provider === about.provider && i.subject === about.subject);
+  const byAccount = Map.groupBy(
+    mine.flatMap((i) =>
+      i.madeWith === null || !wanted(i) ? [] : [i.madeWith],
+    ),
+    (line) => line.account,
+  );
+  const leaked = new Map(
+    await Promise.all(
+      [...byAccount].map(
+        async ([account, lines]) =>
+          [
+            account,
+            await ask({
+              account,
+              tokens: [...new Set(lines.flatMap(idsOf))],
+              from: [],
+            }),
+          ] as const,
+      ),
+    ),
+  );
+  const isLeaked = ({ madeWith }: SignInD1.WayIn): boolean =>
+    madeWith !== null &&
+    idsOf(madeWith).some(
+      (id) => leaked.get(madeWith.account)?.has(id) === true,
+    );
+  const own = ({ madeWith }: SignInD1.WayIn): boolean =>
+    madeWith === null || madeWith.account === accountId;
+  /** Whether `i`, in question, gives way to another, as askedOf has it. */
+  const givesWay = (i: SignInD1.WayIn): boolean =>
+    mine.some(
+      (w) => w !== i && usable(enabled, w) && (own(w) ? !isLeaked(w) : own(i)),
+    );
+  return mine.map((i) => ({
+    ...i,
+    standing: !isLeaked(i) ? "good" : givesWay(i) ? "paused" : "leaked",
   }));
+}
+
+const identityView = (i: Standing): Service.Identity => ({
+  provider: i.provider,
+  issuer: i.issuer,
+  subject: i.subject,
+  email: i.email,
+  createdAt: i.createdAt,
+  lastUsedAt: i.lastUsedAt,
+  standing: i.standing,
+});
+
+/**
+ * A person keeps a way in that's paused: it's unlinked and linked again by them, from the browser they're in
+ * (`madeWith`), in one batch, so the security log says both and it stands as one they've just added. Refused
+ * ("stale") if their ways in changed since they were read. One subrequest.
+ */
+async function keep(
+  reads: Reads,
+  it: SignInD1.IdentityVal,
+  held: number,
+  madeWith: SignInD1.TokenLine | null,
+  tokenId: string | null,
+  now: number,
+): Promise<void> {
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(SignInActs.byPerson(it.accountId, now, tokenId)),
+    ...SignInD1.deleteIdentityQuery(it, it.accountId, held),
+    ...SignInD1.insertIdentityQuery({ ...it, createdAt: now }, madeWith),
+    SignInD1.endActQuery(),
+  ]);
 }
 
 /**
@@ -630,12 +773,10 @@ async function unlink(
   reads: Reads,
   accountId: number,
   ref: { readonly provider: string; readonly subject: string },
-  enabled: readonly { readonly provider: string; readonly issuer: string }[],
+  enabled: Enabled,
   tokenId: string | null,
   now: number,
 ): Promise<void> {
-  const usable = (i: SignInD1.IdentityVal): boolean =>
-    enabled.some((e) => e.provider === i.provider && e.issuer === i.issuer);
   const mine = await SignInD1.selectIdentitiesOf(reads, accountId);
   const it = mine.find(
     (i) => i.provider === ref.provider && i.subject === ref.subject,
@@ -646,7 +787,7 @@ async function unlink(
       type: "not-found",
       message: "No such linked identity",
     });
-  if (usable(it) && !mine.some((i) => i !== it && usable(i)))
+  if (usable(enabled, it) && !mine.some((i) => i !== it && usable(enabled, i)))
     throw new HttpError({
       status: 409,
       type: "last",
@@ -672,8 +813,20 @@ async function forget(
   ]);
 }
 
-export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };
+export type {
+  Admission,
+  Asked,
+  Enabled,
+  External,
+  Found,
+  LinkRefusal,
+  LinkUsed,
+  Refusal,
+  Settings,
+  Standing,
+};
 export {
+  askedOf,
   settingsFrom,
   forget,
   issueLink,
@@ -685,7 +838,9 @@ export {
   admit,
   beginJoin,
   claim,
-  identitiesOf,
+  identityView,
+  keep,
+  standingsOf,
   invite,
   joinIdentity,
   link,

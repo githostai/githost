@@ -107,6 +107,12 @@ async function route(request: Request, env: Env): Promise<Response> {
       return await SignInService.getIdentities(access);
     case "GET /service/signin/accounts/:login/identities":
       return await SignInService.getIdentitiesOf(access, param("login"));
+    case "POST /service/signin/identities/:provider/:subject/keep":
+      return await SignInService.postKeep(
+        access,
+        param("provider"),
+        param("subject"),
+      );
     case "DELETE /service/signin/identities/:provider/:subject":
       return await SignInService.deleteIdentity(
         access,

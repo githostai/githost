@@ -25,7 +25,7 @@ import { randomToken, sha256b64url } from "./seal.ts";
 import * as SignInActs from "./signin-acts.ts";
 import { deliverChangesOf } from "./signin-changes.ts";
 import * as SignInD1 from "./signin-d1.ts";
-import { tokenLine, tokenOf } from "./signin-line.ts";
+import { browserOf, leakedOf, sealLine, tokenOf } from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -238,9 +238,7 @@ async function postLink(
   const admin = await requireSiteAdmin(access);
   const body = SignInOps.parseLinkBody(await AccountOps.readJson(request));
   const person = await personByLogin(access, body.login);
-  const tokenId = tokenOf(actorOf(access));
-  const madeWith =
-    tokenId === null ? null : await tokenLine(access, admin, tokenId);
+  const madeWith = await lineOfCaller(access, admin);
   const code = randomToken();
   const now = Date.now();
   // As of when their seal was signed, up to a minute ago: one from before they signed out everywhere may
@@ -293,11 +291,112 @@ async function deleteLink(
   return new Response(null, { status: 204 });
 }
 
+/** A person's ways in, each with how it stands; with `about`, that one's alone is sure (standingsOf). */
+const standings = async (
+  access: SignInAccess,
+  accountId: number,
+  about?: { readonly provider: string; readonly subject: string },
+): Promise<readonly SignInOps.Standing[]> =>
+  await SignInOps.standingsOf(
+    access.signin,
+    accountId,
+    enabledIssuers(access.env),
+    async (line) => await leakedOf(access, line),
+    about,
+  );
+
+/** What the caller is acting on came from: null for a browser from before it said, with no token. */
+async function lineOfCaller(
+  access: SignInAccess,
+  accountId: number,
+): Promise<SignInD1.TokenLine | null> {
+  const { caller } = access;
+  const on = {
+    madeWithId: tokenOf(actorOf(access)),
+    webSession:
+      caller.kind === "claims" ? browserOf(caller.opened.claims) : null,
+  };
+  return on.madeWithId === null && on.webSession === null
+    ? null
+    : await sealLine(access, accountId, on);
+}
+
+/**
+ * POST /service/signin/identities/:provider/:subject/keep: the person says a paused way in is theirs, by themselves
+ * (actsAsPerson). Only one that's paused, so there's always a way in that isn't in question; and never from a
+ * browser or token that came from something leaked, which is who it's paused for.
+ */
+async function postKeep(
+  access: SignInAccess,
+  provider: string,
+  subject: string,
+): Promise<Response> {
+  const accountId = requirePersonFor(
+    access.caller,
+    "Keeping a sign-in method takes you.",
+  );
+  const mine = await standings(access, accountId, { provider, subject });
+  const it = mine.find((i) => i.provider === provider && i.subject === subject);
+  if (it === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "No such linked identity",
+    });
+  if (it.standing !== "paused")
+    throw new HttpError({
+      status: 409,
+      type: "not-paused",
+      message:
+        it.standing === "good"
+          ? "This way to sign in isn't paused"
+          : "Link another way to sign in first",
+    });
+  const line = await lineOfCaller(access, accountId);
+  if (line !== null && (await leakedOf(access, line)).size > 0)
+    throw new HttpError({
+      status: 403,
+      type: "came-from-leaked",
+      message: "Sign in another way to keep this one",
+    });
+  const now = Date.now();
+  await orChanged(
+    SignInOps.keep(
+      access.signin,
+      it,
+      mine.length,
+      line,
+      tokenOf(actorOf(access)),
+      now,
+    ),
+  );
+  await deliverChangesOf(access.env, access.signin, accountId, now);
+  return new Response(null, { status: 204 });
+}
+
+/** 409 where the person's ways in changed between a write and what it was decided from. */
+async function orChanged(write: Promise<void>): Promise<void> {
+  try {
+    await write;
+  } catch (error) {
+    if (isUpgrading(error)) throw error;
+    if (error instanceof Refused || error instanceof Conflict)
+      throw new HttpError({
+        status: 409,
+        type: "changed",
+        message: "Your identities changed meanwhile: try again",
+      });
+    throw error;
+  }
+}
+
 /** GET /service/signin/identities: the person's linked identities. */
 async function getIdentities(access: SignInAccess): Promise<Response> {
   const accountId = forOf(access.caller);
   const answer: Service.IdentityList = {
-    identities: await SignInOps.identitiesOf(access.signin, accountId),
+    identities: (await standings(access, accountId)).map(
+      SignInOps.identityView,
+    ),
   };
   return AccountOps.json(answer);
 }
@@ -310,7 +409,9 @@ async function getIdentitiesOf(
   await requireSiteAdmin(access);
   const person = await personByLogin(access, login);
   const answer: Service.IdentityList = {
-    identities: await SignInOps.identitiesOf(access.signin, person.id),
+    identities: (await standings(access, person.id)).map(
+      SignInOps.identityView,
+    ),
   };
   return AccountOps.json(answer);
 }
@@ -330,31 +431,23 @@ async function deleteIdentity(
     "Unlinking a sign-in method takes you.",
   );
   const now = Date.now();
-  try {
-    await SignInOps.unlink(
+  await orChanged(
+    SignInOps.unlink(
       access.signin,
       accountId,
       { provider, subject },
       enabledIssuers(access.env),
       tokenOf(actorOf(access)),
       now,
-    );
-  } catch (error) {
-    if (isUpgrading(error)) throw error;
-    if (error instanceof Refused || error instanceof Conflict)
-      throw new HttpError({
-        status: 409,
-        type: "changed",
-        message: "Your identities changed meanwhile: try again",
-      });
-    throw error;
-  }
+    ),
+  );
   await deliverChangesOf(access.env, access.signin, accountId, now);
   return new Response(null, { status: 204 });
 }
 
 export type { SignInAccess };
 export {
+  postKeep,
   deleteIdentity,
   deleteInvite,
   deleteLink,

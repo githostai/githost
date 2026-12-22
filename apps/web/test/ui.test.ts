@@ -9082,6 +9082,64 @@ void describe("server rendering", () => {
     assert.doesNotMatch(html, /name="intent" value="account"/);
   });
 
+  void test("a sign-in method linked from something that leaked says so: paused while there's another, kept or unlinked by its person", async () => {
+    const get = async (query = "") =>
+      await (
+        await fetch(`${base}/settings/sign-in${query}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const press = async (action: string, subject: string) => {
+      const r = await fetch(`${base}/settings/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action,
+          provider: "github",
+          subject,
+          named: "mallory@example.com",
+        }),
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      return new URL(r.headers.get("location")!, base).searchParams.get("done");
+    };
+    try {
+      await press("unlink", "paused");
+      const paused = await get();
+      assert.match(
+        paused,
+        /Paused<[\s\S]*?mallory@example\.com[\s\S]*?nobody can sign in with it[\s\S]*?confirm=keep[\s\S]*?confirm=unlink/,
+      );
+      // Only the one in question can be kept.
+      assert.doesNotMatch(paused, /confirm=keep[^"]*subject=1001/);
+      assert.doesNotMatch(
+        await get("?confirm=keep&provider=github&subject=1001"),
+        /value="keep"/,
+      );
+      assert.match(
+        await get("?confirm=keep&provider=github&subject=6666"),
+        /Keep mallory@example\.com\?[\s\S]*?whoever has it can sign in as you[\s\S]*?name="subject" value="6666"[\s\S]*?value="keep"/,
+      );
+      assert.equal(
+        await press("keep", "6666"),
+        "Kept mallory@example.com. You can sign in with it again.",
+      );
+      assert.doesNotMatch(await get(), /later leaked/);
+      // Alone it still works, so there's nothing to keep, only another to link.
+      await press("unlink", "leaked");
+      const alone = await get();
+      assert.match(alone, /It still works, because you have no other/);
+      assert.doesNotMatch(alone, /confirm=keep/);
+    } finally {
+      await press("unlink", "reset");
+    }
+  });
+
   void test("the sign-in settings read auth: linked identities, and the instance's settings for an administrator", async () => {
     const cookie = `githost_session=${SESSION}`;
     const methods = await (

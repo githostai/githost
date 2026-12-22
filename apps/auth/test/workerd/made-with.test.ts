@@ -146,6 +146,8 @@ describe("an administrator's sign-in link", () => {
     expect(JSON.parse(link?.made_with ?? "null")).toEqual({
       account: ACCOUNTS.admin,
       tokens: ["t-personal"],
+      // No browser was in it.
+      from: [],
     });
   });
 });

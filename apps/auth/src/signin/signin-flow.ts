@@ -41,7 +41,7 @@ import { randomToken, seal, sha256b64url, unseal } from "./seal.ts";
 import { signInFrom } from "./sign-in-from.ts";
 import { identityId } from "./signin-changes.ts";
 import type * as SignInD1 from "./signin-d1.ts";
-import { linkStands, tokenLine } from "./signin-line.ts";
+import { browserLine, leakedOf, linkStands } from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
 
 const FLOW_COOKIE = "githost_signin";
@@ -243,10 +243,10 @@ function same(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** The person a browser is signed in as, and the full-access token that opened it; null where they signed in. */
+/** The person a browser is signed in as, and its session's cookie. */
 interface SessionPerson {
   readonly accountId: number;
-  readonly openedBy: string | null;
+  readonly cookie: string;
 }
 
 /**
@@ -270,7 +270,7 @@ async function sessionPerson(
     return verified.kind === "s" && verified.principal.type === "User"
       ? {
           accountId: verified.principal.accountId,
-          openedBy: verified.viewer?.openedBy ?? null,
+          cookie: token,
         }
       : undefined;
   } catch (error) {
@@ -279,15 +279,26 @@ async function sessionPerson(
   }
 }
 
-/** A web session at the person's account (1 subrequest); undefined when it can't sign in. */
+/** Nothing to ask of a way in just made for somebody new. */
+const NEW: SignInOps.Asked = { line: [], elsewhere: null, others: [] };
+
+/**
+ * A web session at the person's account (1 subrequest, and 1 more to an administrator's whose link added this way
+ * in, where they have another): "account" when it can't sign in, "paused" when what the way in was added from leaked.
+ */
 async function openSession(
   access: FlowAccess,
   ref: Account.Ref,
   request: Request,
   external: SignInOps.External,
+  { line, elsewhere, others }: SignInOps.Asked,
   /** They followed an administrator's sign-in link. */
   link = false,
-): Promise<Credential.SessionOpened | undefined> {
+): Promise<Credential.SessionOpened | "account" | "paused"> {
+  const leaked =
+    elsewhere !== null &&
+    others.length > 0 &&
+    (await leakedOf(access, elsewhere)).size > 0;
   const token = await signService({
     keys: access.env.SERVICE_KEYS,
     purpose: "sign-in",
@@ -305,14 +316,25 @@ async function openSession(
           provider: external.provider,
           identity: await identityId(external),
           link,
+          line,
         },
+        leaked,
+        others,
       },
     );
   } catch (error) {
-    if (error instanceof HttpError && error.status < 500) return undefined;
+    if (error instanceof HttpError && error.status < 500)
+      return error.type === "method-paused" ? "paused" : "account";
     throw error;
   }
 }
+
+/** The providers on, with the issuer each trusts. */
+const enabledOf = (env: Env): SignInOps.Enabled =>
+  Providers.resolveAll(env).map((p) => ({
+    provider: p.provider,
+    issuer: Providers.issuerOf(p),
+  }));
 
 // ---- seals
 
@@ -700,9 +722,8 @@ async function callback(
     const person = await sessionPerson(access, request);
     if (person === undefined || person.accountId !== flow.accountId)
       return redirect(errorPage("link", "session"), [done]);
-    const { accountId, openedBy } = person;
-    const madeWith =
-      openedBy === null ? null : await tokenLine(access, accountId, openedBy);
+    const { accountId, cookie } = person;
+    const madeWith = await browserLine(access, accountId, cookie);
     const refused = await SignInOps.link(
       signin,
       accountId,
@@ -736,10 +757,11 @@ async function callback(
       { accountId: used.accountId },
       request,
       external,
+      SignInOps.askedOf(used, external, enabledOf(env)),
       true,
     );
-    if (opened === undefined)
-      return redirect(errorPage("account", "account"), [done]);
+    if (typeof opened === "string")
+      return redirect(errorPage("account", opened), [done]);
     return redirect(
       used.linked ? "/settings/sign-in?linked=" + provider.provider : flow.next,
       [
@@ -750,11 +772,17 @@ async function callback(
     );
   }
 
-  const accountId = await SignInOps.lookup(signin, external, now);
-  if (accountId !== undefined) {
-    const opened = await openSession(access, { accountId }, request, external);
-    if (opened === undefined)
-      return redirect(errorPage("signin", "account"), [done]);
+  const found = await SignInOps.lookup(signin, external, now);
+  if (found !== undefined) {
+    const opened = await openSession(
+      access,
+      { accountId: found.accountId },
+      request,
+      external,
+      SignInOps.askedOf(found, external, enabledOf(env)),
+    );
+    if (typeof opened === "string")
+      return redirect(errorPage("signin", opened), [done]);
     return redirect(flow.next, [done, sessionCookie(opened, origin, now)]);
   }
   const claiming = (await claimInProgress(access, request)) !== undefined;
@@ -924,9 +952,15 @@ async function signedIn(
   next: string,
   done: string,
 ): Promise<Response> {
-  const opened = await openSession(access, { accountId }, request, external);
-  if (opened === undefined)
-    return redirect(errorPage("signin", "account"), [done]);
+  const opened = await openSession(
+    access,
+    { accountId },
+    request,
+    external,
+    NEW,
+  );
+  if (typeof opened === "string")
+    return redirect(errorPage("signin", opened), [done]);
   return redirect(next, [
     done,
     sessionCookie(opened, originOf(access.env), access.now),
