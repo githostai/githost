@@ -1,6 +1,7 @@
 // The held aspect's ops (program#474): a start held on the runner's person, or its organization, says so wherever they look.
 // A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there (standing-by.ts); a computer, a person's own
-// or an organization's (githost#763), while it's offline, or while no agent can start there (githost#639). A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its owner
+// or an organization's (githost#763), while it's offline, or while no agent can start there (githost#639). Either
+// holds those that need room while it runs as many as it may, which is nobody's to answer. A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its owner
 // (auth's setMachineAsk), told again when the reason changes, and cleared once it's taken or ends.
 //
 // `note` runs after every request and every alarm (runner-queue-domain.ts), so no change in what holds
@@ -11,8 +12,9 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
-import { cannotStart, heldBy } from "../codespace/standing-by.ts";
+import { cannotStart, heldBy, isHeld } from "../codespace/standing-by.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as HeldSql from "./held-sql.ts";
 
@@ -20,14 +22,33 @@ import * as HeldSql from "./held-sql.ts";
 const IN_TOUCH_MS = 5 * 60_000;
 
 /**
+ * Whether a start or a wake waits for room now: the runner runs as many as it may, and one is in line for a place.
+ * Nothing is read where nothing was written since the last look, nor by a request that only reads (`look` false),
+ * which goes by what was last noted. Otherwise the open jobs up to the first in line, and where there is one, the
+ * sessions running, up to its capacity.
+ */
+function waitsForRoom(context: Ctx.Context, look: boolean): boolean {
+  const { sql, held, entity } = context;
+  if (!look) return stateOf(context) === "full";
+  const changes = SessionsSql.changes(sql);
+  if (held.full?.changes === changes) return held.full.waits;
+  const waits =
+    JobsSql.selectWaitingForRoom(sql, 1).length > 0 &&
+    JobsSql.isFull(sql, entity.capacity);
+  held.full = { waits, changes };
+  return waits;
+}
+
+/**
  * What holds the runner's starts on its owner now (a few R): the most pressing of a codespace's reasons,
- * or a computer out of touch, or where no agent can start now (githost#639). An organization's computer holds them on the organization, so every list
+ * or a computer out of touch, or where no agent can start now (githost#639), or that it's full. An organization's computer holds them on the organization, so every list
  * says what they wait for and nobody is told it's theirs to answer (githost#763). Nothing for an agent's
  * container, which githost boots.
  */
 function reasonNow(
   context: Ctx.Context,
   now: number,
+  look: boolean,
 ): HeldSql.RunnerReason | null {
   const { kind, seenAt, revokedAt } = context.entity;
   if (revokedAt !== null) return null;
@@ -35,14 +56,16 @@ function reasonNow(
     const waits = heldBy(context);
     if (waits.includes("not-standing-by")) return "runner";
     if (waits.includes("sign-in")) return "sign-in";
-    return null;
+    // Stopped by its person, it isn't room that a start waits for.
+    return waitsForRoom(context, look) && !isHeld(context) ? "full" : null;
   }
   if (kind !== "local") return null;
   const inTouch =
     LinkOps.online(context, now) ||
     now - context.held.runnerAt < IN_TOUCH_MS ||
     (seenAt !== null && now - seenAt < IN_TOUCH_MS);
-  return inTouch ? cannotStart(context) : "offline";
+  if (!inTouch) return "offline";
+  return cannotStart(context) ?? (waitsForRoom(context, look) ? "full" : null);
 }
 
 /**
@@ -63,11 +86,11 @@ function stateOf(context: Ctx.Context): HeldSql.RunnerReason | null {
  * now. When that changed it's written, and the sweep queued to hold or release every queued start for it
  * (`sweep`), so no request writes more than a row for it however many wait. The send is queued for any
  * start held or released here. A runner whose hold didn't change reads nothing here, beside what a
- * codespace's reasons read (its own row).
+ * codespace's reasons read (its own row), and what `waitsForRoom` does.
  */
-function note(context: Ctx.Context, now: number): void {
+function note(context: Ctx.Context, now: number, read: boolean): void {
   const { sql, held } = context;
-  const reason = reasonNow(context, now);
+  const reason = reasonNow(context, now, !read);
   if (reason !== stateOf(context)) {
     HeldSql.setState(sql, reason);
     held.reason = reason;
@@ -93,18 +116,24 @@ function queueSweep(context: Ctx.Context): void {
 
 /**
  * The sweep, in its own transaction: every queued start held for what holds the runner now; when nothing
- * does, those its person's Stop holds are held for that, and every other released. Then the send queued for
+ * does, those its person's Stop holds are held for that, and every other released. While it's full, those that
+ * need room are held for that, beside those a Stop holds. Then the send queued for
  * what changed. Bounded by the runner's open jobs (MAX_OPEN_JOBS).
  */
 function sweep(context: Ctx.Context, now: number): void {
   const { sql } = context;
   const reason = stateOf(context);
   let written: number;
-  if (reason === null) {
+  if (reason === null || reason === "full") {
     const stopped = JobsSql.selectHeldStarts(sql);
-    const still = new Set(stopped.map((s) => s.id));
+    const waiting =
+      reason === "full"
+        ? JobsSql.selectWaitingForRoom(sql, JobsSql.MAX_OPEN_JOBS)
+        : [];
+    const still = new Set([...stopped, ...waiting].map((s) => s.id));
     written =
       HeldSql.hold(sql, stopped, "stopped", now) +
+      HeldSql.hold(sql, waiting, "full", now) +
       HeldSql.release(
         sql,
         HeldSql.selectJobs(sql).filter((job) => !still.has(job)),
@@ -139,6 +168,7 @@ function enqueued(
 ): void {
   if (!STARTS.includes(job.kind)) return;
   const reason = stateOf(context);
+  if (reason === "full" && !JobsSql.NEEDS_ROOM.includes(job.kind)) return;
   if (reason !== null && HeldSql.hold(context.sql, [job], reason, now) > 0)
     context.held.untold = true;
 }
@@ -151,4 +181,4 @@ function left(context: Ctx.Context, job: string): void {
   if (context.entity.kind === "codespace") queueSweep(context);
 }
 
-export { IN_TOUCH_MS, enqueued, left, note, queueSweep, reasonNow, sweep };
+export { IN_TOUCH_MS, enqueued, left, note, queueSweep, sweep };

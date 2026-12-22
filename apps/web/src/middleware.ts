@@ -29,6 +29,14 @@ import {
 import { pageOfFile } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
+import {
+  ANSWER_WITHIN_MS,
+  DOT_WITHIN_MS,
+  KNOWN_WITHIN_MS,
+  answerWithin,
+  isUnanswered,
+} from "./lib/unanswered";
+import { silenceAt } from "./lib/unanswered-reader";
 import { caughtPage, pageAt } from "./lib/caught-page";
 import { imageProxy } from "./lib/image-proxy/serve";
 import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
@@ -154,6 +162,10 @@ export function signInRead(method: string, path: string): boolean {
   );
 }
 
+/** A repository's raw files, a web page as its frame loads it, archives and release files: bytes, not pages. */
+const DOWNLOADS =
+  /^\/[^/]+\/[^/]+\/(?:raw$|frame$|archive\/|releases\/download\/)/;
+
 /** The edge cache strangers' profiles go in (a named cache: opening it is local, no subrequest). */
 const STRANGER_CACHE = "strangers";
 
@@ -210,8 +222,20 @@ export const onRequest = defineMiddleware((ctx, next) => {
   const slot = {
     zone: zoneOf(ctx.cookies.get(ZONE_COOKIE)?.value, guessedZone(ctx.request)),
   };
-  return runInZone(slot, () => keepingWords(ctx, next, slot));
+  return runInZone(slot, async () =>
+    nothingFound(await keepingWords(ctx, next, slot)),
+  );
 });
+
+/** A 404 says that alone, for whatever reason it's one: not which calls were made to answer it. */
+function nothingFound(res: Response): Response {
+  if (res.status !== 404) return res;
+  const out = new Response(res.body, res);
+  for (const name of [...out.headers.keys()])
+    if (name === "server-timing" || name.startsWith("x-githost-"))
+      out.headers.delete(name);
+  return out;
+}
 
 const handle = async (
   ctx: Parameters<Parameters<typeof defineMiddleware>[0]>[0],
@@ -261,9 +285,17 @@ const handle = async (
   budget.label = `UI ${ctx.url.pathname}`;
   budget.began = began;
   // The page's bindings, each call timed into its budget for the Server-Timing header.
+  // A page being opened waits so long for each and no longer (lib/unanswered.ts): not a form's post, a
+  // download, or what a script asks for (pages/-/), which may hold its answer back on purpose.
+  const opening =
+    (ctx.request.method === "GET" || ctx.request.method === "HEAD") &&
+    !ctx.url.pathname.startsWith("/-/") &&
+    !DOWNLOADS.test(ctx.url.pathname);
   let timedBound: Promise<Env> | undefined;
   const pageEnv = (): Promise<Env> =>
-    (timedBound ??= boundEnv().then((e) => timedEnv(e, budget)));
+    (timedBound ??= boundEnv().then((e) =>
+      timedEnv(e, budget, opening ? answerWithin : null),
+    ));
   ctx.locals.me = null;
   ctx.locals.unread = null;
   const path = ctx.url.pathname;
@@ -296,11 +328,7 @@ const handle = async (
     /^\/[^/]+\/[^/]+\/images\/[^/]+$/.test(path);
   // A repository's downloads (raw files, archives, images, and a web page as its frame loads it): bytes only, so the answer never sets,
   // refreshes or drops a cookie, whatever the session did.
-  const download =
-    image ||
-    /^\/[^/]+\/[^/]+\/(?:raw$|frame$|archive\/|releases\/download\/)/.test(
-      path,
-    );
+  const download = image || DOWNLOADS.test(path);
   // A download takes any credential the API takes: with no session cookie, the
   // token in Authorization (curl, an agent, a CI job's script), verified on `core`.
   const bearer =
@@ -369,6 +397,9 @@ const handle = async (
     writing.account = verifiable(credential)?.accountId ?? null;
   if (credential !== null && (!isPublic || ASKS_WHO.has(path))) {
     const env = await boundEnv();
+    // The reader's own Account and Inbox, waited for as the page's calls are; timed below, by name.
+    const waited = (ms: number) =>
+      timedEnv(env, null, opening ? () => ms : null);
     // One line per session check, accepted or not (lib/session-cookie.ts): the only record of why
     // a page asked someone to sign in.
     const logSession = (outcome: string, drop: boolean): void => {
@@ -398,7 +429,7 @@ const handle = async (
             token: bearer !== null,
           },
           {
-            AccountDomain: env.AccountDomain,
+            AccountDomain: waited(ANSWER_WITHIN_MS).AccountDomain,
             AnonLimiter: addressLimiter(env.LimitDomain, "AnonLimiter"),
             spend: (what) => budget.spend(what),
             now: Date.now(),
@@ -419,6 +450,11 @@ const handle = async (
         // A route named /500 answers 500 whatever it sets; this one is a 503 with its wait.
         const page = await status("/500");
         return new Response(page.body, { status: 503, headers: page.headers });
+      }
+      // Their account is silent: said, never as signed out, and the page opens by itself.
+      if (opening && isUnanswered(e)) {
+        ctx.locals.silent = { name: null, account: true };
+        return status("/-/unanswered");
       }
       throw e;
     }
@@ -465,7 +501,7 @@ const handle = async (
       ctx.locals.unread = await budget
         .time("InboxDomain unread", () =>
           countUnread(
-            { InboxDomain: env.InboxDomain, token },
+            { InboxDomain: waited(DOT_WITHIN_MS).InboxDomain, token },
             { accountId: id.viewer.accountId },
           ),
         )
@@ -577,7 +613,12 @@ const handle = async (
           : await viaPages(path, ctx.url.origin + path + ctx.url.search, {
               beacon: async (owner, name) =>
                 beaconSays(
-                  await env.RepoService.fetch(
+                  // Unanswered, it's rendered here, which asks the repository itself.
+                  await timedEnv(
+                    env,
+                    null,
+                    () => KNOWN_WITHIN_MS,
+                  ).RepoService.fetch(
                     `https://repo.local/-/vis/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
                   ),
                 ),
@@ -693,6 +734,14 @@ const handle = async (
   const rendered = await caughtPage(
     () => (front ? next("/-/front") : next()),
     (to) => next(pageAt(to, ctx.request, ctx.url)),
+    opening
+      ? async () => {
+          const silence = await silenceAt(path, ctx.locals.services);
+          if (!silence.known) return "/404";
+          ctx.locals.silent = { name: silence.name, account: false };
+          return "/-/unanswered";
+        }
+      : null,
   );
   // Prerendered pages (the docs, the changelog) are built in Node, hold no rendered Markdown of
   // anyone's, and have no bindings to sign with.

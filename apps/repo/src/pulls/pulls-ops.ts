@@ -37,6 +37,7 @@ import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Reach from "../tenant/reach/reach.ts";
@@ -591,6 +592,12 @@ function insertOpened(
       : { kind: "reviewers", accounts: [] },
   });
   PullsSql.insertRevision(sql, number, 1, head.oid, base.oid, acting.act, now);
+  // Its head is shown to everybody now (refs/pull/<n>/head), and saved work may be in a hidden pack.
+  if (
+    isEnded("refs/heads/" + head.ref) &&
+    head.repoId === context.entity.repoId
+  )
+    ReclaimOps.noteHidden(sql, { kept: false, moved: true }, now);
   IssuesOps.emit(
     access,
     acting,
