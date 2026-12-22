@@ -2165,6 +2165,7 @@ async function startAs(
         resumes: null,
         asked: false,
       });
+      requireAsleepStill(context, live);
       return await goOn(access, live, by, body, was, now);
     }
     // Stopped by anything else, such as a turn Claude refused or a Claude Code that kept crashing: the same, as its
@@ -2177,14 +2178,21 @@ async function startAs(
       (live.place !== "codespace" || startsHere(live, body.runner))
     ) {
       if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
-      // Its place may have been chosen again since, as the Start form does before it starts it: never passed over (1 call).
+      // Its place may have been chosen again since, as the Start form does before it starts it: never passed over
+      // (1 call). Somewhere else only for want of its computer isn't a choice: it waits for that one, as any wake does.
       const goes = await pickRunner(access, agent, by, {
-        runner: null,
+        runner: body.runner,
         renews: false,
         resumes: live.runner,
         asked: was.asked,
       });
-      if (goes.id !== live.runner) throw goesOnAsItWas(agent.login);
+      if (
+        goes.id !== live.runner &&
+        (goes.overflowed === undefined ||
+          (goes.on.kind === "codespace" && live.place !== "codespace"))
+      )
+        throw goesOnAsItWas(agent.login);
+      requireAsleepStill(context, live);
       return await goOn(access, live, by, body, was, now);
     }
     if (
@@ -3910,6 +3918,12 @@ function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
     body.image !== undefined ||
     body.remoteControl !== undefined
   );
+}
+
+/** After an await: `live` is still the agent's session and still asleep, or what the start says would go to another. */
+function requireAsleepStill(context: Account.Context, live: Session.Val): void {
+  const now = SessionSql.selectLive(context.sql, context.entity.accountId);
+  if (now?.id !== live.id || now.state !== "asleep") throw busy();
 }
 
 const goesOnAsItWas = (login: string): HttpError =>

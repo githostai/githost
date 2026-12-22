@@ -937,6 +937,40 @@ describe("an agent with nothing left of its budget", () => {
   });
 });
 
+/** r1 gone a day and its queue saying offline; desk, r3, on now when `desk`. */
+const laptopGone = async (desk: boolean): Promise<void> => {
+  await inAccount(ACCOUNTS.person, (context) => {
+    const { person } = ACCOUNTS;
+    RunnerSql.touch(
+      context.sql,
+      { accountId: person, id: "r1" },
+      Date.now() - 24 * 3600_000,
+    );
+    if (!desk) return;
+    RunnerSql.insert(context.sql, {
+      accountId: person,
+      id: "r3",
+      name: "desk",
+      kind: "local",
+      capacity: 4,
+      hash: "hash-r3",
+      agentId: null,
+      createdBy: person,
+    });
+    RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
+  });
+  await runInDurableObject(
+    env.RunnerQueueDomain.getByName("rr1"),
+    async (_i, state) => {
+      await state.storage.put("placement", {
+        online: false,
+        room: 2,
+        cannotStart: null,
+      });
+    },
+  );
+};
+
 describe("starting", () => {
   it("takes a goal in words, alone or with an issue, and passes them to the runner", async () => {
     await world();
@@ -1703,40 +1737,6 @@ describe("starting", () => {
       guide: { role: "lead", program: "mona/program" },
     });
   });
-
-  /** r1 gone a day and its queue saying offline; desk, r3, on now when `desk`. */
-  const laptopGone = async (desk: boolean): Promise<void> => {
-    await inAccount(ACCOUNTS.person, (context) => {
-      const { person } = ACCOUNTS;
-      RunnerSql.touch(
-        context.sql,
-        { accountId: person, id: "r1" },
-        Date.now() - 24 * 3600_000,
-      );
-      if (!desk) return;
-      RunnerSql.insert(context.sql, {
-        accountId: person,
-        id: "r3",
-        name: "desk",
-        kind: "local",
-        capacity: 4,
-        hash: "hash-r3",
-        agentId: null,
-        createdBy: person,
-      });
-      RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
-    });
-    await runInDurableObject(
-      env.RunnerQueueDomain.getByName("rr1"),
-      async (_i, state) => {
-        await state.storage.put("placement", {
-          online: false,
-          room: 2,
-          cannotStart: null,
-        });
-      },
-    );
-  };
 
   /** As if its computer had been found offline `ms` earlier. */
   const offlineFor = async (id: string, ms: number): Promise<void> => {
@@ -5272,6 +5272,17 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
 
   it("isn't woken where it is once another place is chosen for it, as the Start form chooses it", async () => {
     const id = await stoppedOn("turn-refused");
+    await chosenGithost();
+    const queued = (await jobs()).length;
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+    expect((await jobs()).length).toBe(queued);
+  });
+
+  /** Its owner chose githost's machine for it, and keeps a secret it can use there. */
+  const chosenGithost = async (): Promise<void> => {
     await runInDurableObject(
       env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
       async (_instance, state) => {
@@ -5287,12 +5298,26 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
         { id: ACCOUNTS.person, at: Date.now() },
       );
     });
+  };
+
+  it("is woken where it is by a start that names that place, whatever is chosen for it", async () => {
+    const id = await stoppedOn("turn-refused");
+    await chosenGithost();
+    const again = await start({ ...AGAIN, runner: "r1" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, wokenBy: 101 });
+  });
+
+  it("its computer offline since and another on, waits for its own", async () => {
+    const id = await stoppedOn("turn-refused");
+    await laptopGone(true);
     const queued = (await jobs()).length;
     const again = await start(AGAIN);
-    expect(again.status, JSON.stringify(again.body)).toBe(409);
-    expect(JSON.stringify(again.body)).toContain("stop its session first");
-    expect(await newest()).toMatchObject({ id, wokenBy: null });
-    expect((await jobs()).length).toBe(queued);
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, wokenBy: 101 });
+    expect((await jobs()).slice(queued)).toMatchObject([
+      { spec: { kind: "wake", session: id } },
+    ]);
   });
 
   it("in a codespace its person stopped since, leaves it for the computer the start names", async () => {
