@@ -287,7 +287,7 @@ function TextFile({
       {read?.kind === "gone" && view !== "changes" && (
         <p className="ws-note">
           {wasThere
-            ? `${name} isn't there any more.`
+            ? `${name} isn't there anymore.`
             : `${name} isn't there yet. It opens here once it's made.`}
         </p>
       )}
