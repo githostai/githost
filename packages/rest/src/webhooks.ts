@@ -220,24 +220,33 @@ export async function pingHook(
   await Client.pingHook(keeper, hookId);
 }
 
-/** `GET …/hooks/:hook_id/deliveries`: newest first, keyset-paged by id. */
+/** `GET …/hooks/:hook_id/deliveries`: newest first, keyset-paged by id; `status` one kind (GitHub's `success` or `failure`). */
 export async function listDeliveries(
   deps: Deps,
   whose: Whose,
   hookId: number,
-  q: PageQuery,
+  q: PageQuery & { readonly status?: string | undefined },
 ): Promise<Page<ReturnType<typeof deliveryShape>>> {
   const limit = limitOf(q);
   const after = idKeyOf(q);
+  const status = kindOf(q.status);
   const { at, keeper } = await whose(deps);
   const page = await Client.listDeliveries(keeper, hookId, {
     limit,
     cursor: after === 0 ? null : String(after),
+    status,
   });
   return {
     items: page.items.map((x) => deliveryShape(at, deliveryFacts(x), false)),
     next: page.next === null ? null : cursorOf("id", page.next),
   };
+}
+
+/** GitHub's `status` filter; any other word is refused, as GitHub does. */
+function kindOf(status: string | undefined): Webhooks.DeliveryKind | undefined {
+  if (status === undefined || status === "success" || status === "failure")
+    return status;
+  throw invalid("status must be success or failure");
 }
 
 /** A summary as the shape reads it: no request or response in a list. */

@@ -1132,7 +1132,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100): rest listDeliveries (≤2).",
+      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100; ?status=success or failure): rest listDeliveries (≤2).",
   },
   {
     aspect: "rest",
@@ -3498,7 +3498,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100): rest listDeliveries (≤2).",
+      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100; ?status=success or failure): rest listDeliveries (≤2).",
   },
   {
     aspect: "rest",

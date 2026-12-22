@@ -5273,6 +5273,14 @@ jobs:
           text(seen).includes("No answer"),
         `${page}: no ping delivery listed`,
       );
+      const failed = await b.get(`${page}?status=failure`);
+      const well = await b.get(`${page}?status=success`);
+      expect(
+        failed.html.includes(`id="delivery-${delivery}"`) &&
+          /aria-current="page"[^>]*>\s*<span[^>]*>Failed</.test(failed.html) &&
+          !well.html.includes('id="delivery-'),
+        `${page}?status=failure: ${String(failed.status)}`,
+      );
       const opened = await b.get(`${page}?delivery=${delivery}`);
       expect(
         opened.status === 200 &&

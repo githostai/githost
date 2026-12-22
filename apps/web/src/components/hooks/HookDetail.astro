@@ -2,7 +2,8 @@
 /**
  * One webhook of a repository or an organization (githost#722, githost#604): where it sends and what, then its recent
  * deliveries, newest first, as GitHub's Recent Deliveries. `?delivery=` opens one in place with the request
- * githost sent and what came back, so the list keeps its place; `?cursor=` pages back.
+ * githost sent and what came back, so the list keeps its place; `?cursor=` pages back, and
+ * `?status=failure` shows only those that failed, which are kept apart from the good ones (githost#768).
  *
  * @example <HookDetail of={of} read={read} />
  */
@@ -11,6 +12,7 @@ import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
+import ListState from "../ListState.astro";
 import PageHeader from "../PageHeader.astro";
 import Pagination from "../Pagination.astro";
 import Time from "../Time.astro";
@@ -18,7 +20,7 @@ import DeliveryBody from "./DeliveryBody.astro";
 import { repoPath } from "../../lib/format";
 import { withParam } from "../../lib/paging";
 import type { HookPage, HooksOf } from "../../lib/repo/webhooks";
-import { eventOf, eventsText, hookTarget, outcomeOf } from "../../lib/repo/webhooks-words";
+import { eventOf, eventsText, hookAsked, hookTarget, outcomeOf } from "../../lib/repo/webhooks-words";
 
 interface Props { of: HooksOf; read: HookPage }
 const { of, read } = Astro.props;
@@ -30,7 +32,15 @@ const confirming = Astro.url.searchParams.get("confirm") === "delete";
 const cursor = Astro.url.searchParams.get("cursor") ?? "";
 // Paging starts from the list as it is, with no delivery open: a cursor's page needn't hold it.
 const listUrl = new URL(Astro.url);
-listUrl.searchParams.delete("delivery");
+for (const p of ["delivery", "did", "confirm"]) listUrl.searchParams.delete(p);
+const { status } = hookAsked(Astro.url);
+const allUrl = new URL(listUrl);
+allUrl.searchParams.delete("cursor");
+const kinds = [
+  { label: "All", href: withParam(allUrl, "status", null), current: status === undefined },
+  { label: "Failed", href: withParam(allUrl, "status", "failure"), current: status === "failure" },
+];
+const none = cursor !== "" ? "No older deliveries." : status === "failure" ? "None has failed in the last 30 days." : "Nothing sent in the last 30 days.";
 const closeOf = (d: number) => withParam(Astro.url, "delivery", null, `delivery-${String(d)}`);
 const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${String(d)}`);
 const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
@@ -50,7 +60,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   {did === "changed" && <Flash variant="success" title="Saved." focus>From the next event on, githost sends as it says below.</Flash>}
   {did === "pinged" && <Flash variant="success" title="Pinged." focus>It's at the top of the list once the address answers.</Flash>}
   {did === "redelivered" && <Flash variant="success" title="Sent again." focus>It's at the top of the list once the address answers, marked as a redelivery.</Flash>}
-  {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>The newest 500 are kept, for up to 30 days.</Flash>}
+  {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>The newest 500 that went well and the newest 500 that failed are kept, for up to 30 days.</Flash>}
   {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
   {did === "in-person" && <Flash title="Not done: only a person can." focus>An organization's webhook sends what's in its private repositories to an outside address, so a person changes one, never an agent.</Flash>}
   {did === "too-many" && <Flash title="Not sent: this hook has had its pings and redeliveries for the hour." focus>Each hook takes a few an hour, so that a test can't flood its address. Try again within the hour.</Flash>}
@@ -71,7 +81,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
     <div class="set-head hook-d-top">
       <div>
         <h2 id="deliveries-h">Recent deliveries</h2>
-        <p class="set-sub">The newest 500 are kept, for up to 30 days{of.org && ", even if their repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
+        <p class="set-sub">The newest 500 that went well and the newest 500 that failed are kept, for up to 30 days{of.org && ", even if their repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
       </div>
       {hook.active && (
         <form method="post" action={here}>
@@ -79,9 +89,10 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
         </form>
       )}
     </div>
+    <ListState label="Which deliveries" items={kinds} />
     <Pagination label="Delivery pages" newest={cursor !== "" ? withParam(listUrl, "cursor", null) : undefined} older={read.older === undefined ? undefined : withParam(listUrl, "cursor", read.older)}>
       <div class="set-sheet">
-        {read.deliveries.length === 0 ? <p class="set-empty">{cursor === "" ? "Nothing sent in the last 30 days." : "No older deliveries."}</p> : (
+        {read.deliveries.length === 0 ? <p class="set-empty">{none}</p> : (
           <ul class="set-rows">
             {read.deliveries.map((d) => {
               const o = outcomeOf(d);
