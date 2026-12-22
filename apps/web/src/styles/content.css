@@ -867,7 +867,7 @@ table.code tr.note td {
   block-size: var(--link-box);
   margin-block: calc(var(--link-box) / -2);
   margin-inline: var(--space-2) calc(-24px - var(--space-2));
-  color: var(--fg-muted);
+  color: var(--fg-subtle); /* the headings lead, even where every link shows */
   border-radius: var(--radius-control);
 }
 .markdown .heading-link:hover {

@@ -489,7 +489,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?, writes_per_minute?, writes_per_hour?} | null} (another field 422): the caller, the site-admin check (1), the directory (1), the Account's PUT /rate (1). 403 for anyone not a site administrator; 422 a cap that isn't a positive whole number.",
+      "{rate_limit: {core?, graphql?, pages?, writes_per_minute?, writes_per_hour?} | null} (another field 422): the caller, the site-admin check (1), the directory (1), the Account's PUT /rate (1). 403 for anyone not a site administrator; 422 a cap that isn't a positive whole number.",
   },
   {
     aspect: "admin",

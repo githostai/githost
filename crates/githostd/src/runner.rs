@@ -864,8 +864,8 @@ pub struct Runner {
     /// The agent's secrets and their values, taken from githostd's environment at startup
     /// (secrets.rs), none of them a name githostd sets itself.
     secrets: Vec<(String, String)>,
-    /// In a person's own codespace, the ones taken are its person's, with a stand-in for each held back: for
-    /// what runs as them (`door_env`), never an agent's session, and `secrets` is empty.
+    /// In a person's own codespace, theirs, with a stand-in for each held back: for what runs as them
+    /// (`door_env`), never an agent's session.
     persons_secrets: Vec<(String, String)>,
     /// The machine door, in a container whose start set its key (machine_door.rs).
     machine_door: Mutex<Option<Arc<crate::machine_door::Door>>>,
@@ -892,6 +892,7 @@ pub struct Runner {
     unpushed: Mutex<Option<serde_json::Value>>,
     /// In a person's codespace, the agents their Stop holds, as githost last said, and its page there.
     held: Mutex<Vec<String>>,
+    #[cfg(any(unix, test))]
     page: Mutex<Option<String>>,
     /// Held through a look and its report, so an older look never replaces a newer one.
     looking: Mutex<()>,
@@ -1273,6 +1274,16 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
+    }
+    fn computer(&self, session: Option<&str>) -> Option<crate::machine_door::Computer> {
+        if self.0.cfg.container.is_some() {
+            return None;
+        }
+        let owner = self.0.door_owner(session).ok().flatten();
+        Some(crate::machine_door::Computer {
+            name: self.0.cfg.name.clone().unwrap_or_default(),
+            nonce: owner.map(|s| s.nonce).unwrap_or_default(),
+        })
     }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
@@ -1990,12 +2001,8 @@ impl Runner {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let taken = crate::secrets::usable(&cfg.pass_env);
-        let (secrets, persons_secrets) = if cfg.codespace() {
-            (Vec::new(), taken)
-        } else {
-            (taken, Vec::new())
-        };
+        let secrets = crate::secrets::agents(&cfg.pass_env);
+        let persons_secrets = crate::secrets::persons(&cfg.pass_env);
         let claude = Claude {
             program: cfg.claude.clone(),
             plugin_dir: cfg.plugin_dir.clone(),
@@ -2066,6 +2073,7 @@ impl Runner {
             looked: Mutex::default(),
             unpushed: Mutex::default(),
             held: Mutex::default(),
+            #[cfg(any(unix, test))]
             page: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
@@ -3596,7 +3604,7 @@ impl Runner {
     /// What a person opening a shell here is told of the agents their Stop holds; none when it holds none.
     #[cfg(any(unix, test))]
     pub(crate) fn held_line(&self) -> Option<String> {
-        crate::standing_by::held_line(
+        crate::own_codespace::held_line(
             &self.held.lock().unwrap(),
             self.page.lock().unwrap().as_deref(),
         )
@@ -10479,7 +10487,7 @@ mod tests {
         );
         // What a shell there says of an agent its person's Stop holds, once githost has said so.
         let line = r.held_line().unwrap_or_default();
-        assert!(line.starts_with("scout was in the middle"), "{line}");
+        assert!(line.starts_with("scout is waiting"), "{line}");
         assert!(line.ends_with("/codespaces/harbor-1x"), "{line}");
         // On a disk that's set up, nothing waits for githost to say what it's opened on.
         let woken = Runner::new(d.clone(), cfg, "t", None);

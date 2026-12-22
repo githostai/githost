@@ -3318,6 +3318,87 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
     git(dir, &["remote", "set-url", "origin", url]);
 }
 
+/// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
+/// as them has them, and an agent they let work there isn't given them.
+#[test]
+fn a_persons_secrets_are_for_what_runs_as_them_and_no_agent_in_their_codespace() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.standing_by = Some(json!({ "on": true, "choice": 1 }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
+            "git": { "name": "Ada", "email": "1+ada@noreply.githost.test" }
+        }));
+    }
+    let person = home();
+    // githostd names its person's commits in their own git config, as them: the git it runs says what it had.
+    let seen = person.join("as-them.txt");
+    let bin = person.join(".cache/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real = Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    std::fs::write(
+        bin.join("git"),
+        format!(
+            "#!/bin/sh\n[ \"$*\" = 'config --global --get user.name' ] && env > '{}'\nexec '{}' \"$@\"\n",
+            seen.display(),
+            String::from_utf8(real.stdout).unwrap().trim()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("MINE", "made-up-value"),
+            ("GITHOST_PERSONS_SECRET_ENV", "MINE"),
+        ],
+    );
+    let folder = c.folder("wren");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({
+            // As Claude Code runs a command: what its settings name is sourced first.
+            "sh": ["[ -z \"$CLAUDE_ENV_FILE\" ] || . \"$CLAUDE_ENV_FILE\"; env > env-seen.txt"],
+            "idleMs": 500
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" }, "session": "s-wren", "repos": [] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let read = |at: &Path| {
+        let until = Instant::now() + Duration::from_secs(60);
+        loop {
+            // The last thing `env` writes may still be coming: it's whole once it has a session's or a shell's PATH.
+            let env = std::fs::read_to_string(at).unwrap_or_default();
+            if env.lines().any(|l| l.starts_with("PATH=")) {
+                std::thread::sleep(Duration::from_millis(200));
+                return std::fs::read_to_string(at).unwrap();
+            }
+            assert!(Instant::now() < until, "{} never came", at.display());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let of_agent = read(&folder.join("env-seen.txt"));
+    assert!(!of_agent.contains("made-up-value"), "{of_agent}");
+    let of_person = read(&seen);
+    assert!(
+        of_person.lines().any(|l| l == "MINE=made-up-value"),
+        "{of_person}"
+    );
+    assert!(!of_person.contains("_SECRET_ENV="), "{of_person}");
+}
+
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one
 /// repository among them, go to the ref githost gave and the ones beside it, with the credential it
 /// gave; a refused one is left on the disk with no bundle; and githostd takes no other job.
