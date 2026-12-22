@@ -1087,11 +1087,20 @@ describe("the Inbox's edge", () => {
         at: expect.any(Number) as unknown,
       },
     ]);
+    // auth telling it whom it answers to isn't a call of its own: a message still begins it (githost#835).
+    await ok(name, "PUT", "/chain", auth("chain"), {
+      owner: A.person,
+      chain: [A.person],
+      version: AGENT_VERSION + 1,
+    });
+    await write("person");
+    await settle(name);
+    expect(fake.starts).toHaveLength(2);
     // It has called: whatever it's doing, it's at work somewhere.
     await chainOf(name, { owner: A.person, chain: [A.person], version: 1 });
     await write("person");
     await settle(name);
-    expect(fake.starts).toHaveLength(1);
+    expect(fake.starts).toHaveLength(2);
     // A person's Inbox starts nobody.
     const person = await fresh("person");
     await ok(person, "POST", "/messages", as("agent"), {
@@ -1099,7 +1108,7 @@ describe("the Inbox's edge", () => {
       repoId: null,
     });
     await settle(person);
-    expect(fake.starts).toHaveLength(1);
+    expect(fake.starts).toHaveLength(2);
   });
 
   it("costs an acknowledgment as much again for each mention it hears, and hears a line's newest 20", async () => {

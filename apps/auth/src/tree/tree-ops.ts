@@ -1416,7 +1416,8 @@ async function tellListing(
           { at: entity.retiredAt },
         );
       // Its Inbox starts it for whoever it answers to, and otherwise hears who that is only when it calls (githost#835).
-      else
+      // Not as it's revoked, which changes nobody above it: the agents below wait for this to be told.
+      else if (!revoked)
         await InboxClient.hearChain(
           {
             InboxDomain: env.InboxDomain,

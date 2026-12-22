@@ -9533,7 +9533,7 @@ async function wakeCanceled(
     return answer;
   };
   const { context } = access;
-  const { asked } = body;
+  const asked = askedOf(context, body);
   if (asked === undefined) return not("nobody it answers to asked");
   const canceled = goesOnAfter(context, asked);
   if (typeof canceled === "string") return not(canceled);
@@ -9845,6 +9845,31 @@ function movedWords(
     `${login} runs ${where} now, since ${gone} went offline, ` +
     `in a new conversation. What it hadn't pushed is saved when ${gone} is back with githost-runner running.`
   );
+}
+
+/**
+ * Who asked, of what waits: the newest its Inbox knows someone it answers to addressed to it. Just taken over, its Inbox
+ * may not have heard by whom yet (tree/step tells it), so a message from someone in its chain as it is here counts too:
+ * they often write as soon as they've taken it over, and nothing would judge that message again (githost#835).
+ */
+function askedOf(
+  context: Account.Context,
+  body: Session.WakeCheckBody,
+): Inbound.WakeAsked | undefined {
+  const { asked } = body;
+  const above = [context.entity.ownerId, ...chainOf(context)];
+  if (asked !== undefined && above.includes(asked.by)) return asked;
+  const ran = SessionSql.selectLastRan(context.sql, context.entity.accountId);
+  if (ran === undefined || !beganUnderAnother(context, ran)) return asked;
+  let newest: Inbound.WakeAsked | undefined;
+  for (const w of body.wrote ?? [])
+    if (
+      w.on === null &&
+      above.includes(w.by) &&
+      (newest === undefined || w.at > newest.at)
+    )
+      newest = { by: w.by, at: w.at };
+  return newest ?? asked;
 }
 
 /** The canceled session that `asked` starts the agent again from; or why it doesn't, for the logs. */

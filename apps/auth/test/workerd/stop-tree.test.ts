@@ -1164,6 +1164,57 @@ describe("stopping an agent with everyone under it", () => {
     });
   });
 
+  it("taken over and written to at once, starts though its Inbox still names the person before (#835)", async () => {
+    const { id, move, open, take } = await heldByAnother();
+    await as("person", id, "DELETE", "/session");
+    await move(2, "ended", "stopped");
+    const before = Date.now();
+    await take();
+    const at = Date.now() + 1000;
+    const judged = async (
+      wrote: readonly object[],
+      asked?: object,
+    ): Promise<unknown> =>
+      (
+        await send(
+          id,
+          await serviceSeal("auth", "inbox/wake", { for: id }),
+          "POST",
+          "/session/wake-check",
+          {
+            authors: [ACCOUNTS.stranger],
+            at,
+            wrote,
+            ...(asked === undefined ? {} : { asked }),
+          },
+        )
+      ).body;
+    // Only a message to it, and only from someone it answers to now.
+    expect(
+      await judged([
+        { by: ACCOUNTS.stranger, at, on: { repoId: 7, number: 3 } },
+        { by: ACCOUNTS.person, at, on: null },
+      ]),
+    ).toMatchObject({ wake: false });
+    // Nor what the new one wrote before it answered to them.
+    expect(
+      await judged([{ by: ACCOUNTS.stranger, at: before, on: null }]),
+    ).toMatchObject({ wake: false });
+    expect(await open()).toBeUndefined();
+    // Its old person's word, which its Inbox still counts, doesn't hide the new one's.
+    expect(
+      await judged([{ by: ACCOUNTS.stranger, at, on: null }], {
+        by: ACCOUNTS.person,
+        at,
+      }),
+    ).toEqual({ wake: false, why: "started" });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+    });
+  });
+
   it("taken over while its computer is gone, starts on another as whoever it answers to now (#835)", async () => {
     const { id, session, move, wake, open, take } = await heldByAnother();
     await move(2, "asleep", "machine-lost: laptop went offline");

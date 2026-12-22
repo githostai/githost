@@ -107,7 +107,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "chain")],
     subrequests: 0,
     summary:
-      "Who the agent answers to now (its Account's tree/step), since it may not call its Inbox again until what they write starts it (githost#835). Idempotent; an older version changes nothing.",
+      "Who the agent answers to now (its Account's tree/step), since it may not call its Inbox again until what they write starts it (githost#835). Idempotent; an older version changes nothing, and one that has never called keeps none.",
     rows: { read: 4, written: 1 },
   },
   {

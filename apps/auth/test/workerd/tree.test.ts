@@ -260,10 +260,20 @@ describe("revoking and restoring an agent", () => {
       (await call(agentStub(id), "person", "POST", "/revoke")).status,
     ).toBe(200);
     expect(await lastState()).toBe("ended");
+    // Its Inbox isn't told whom it answers to as it's revoked, which would hold up revoking the agents below.
+    const chains = async (): Promise<number> => {
+      for (let i = 0; i < 8; i++)
+        if (!(await runDurableObjectAlarm(agentStub(id)))) break;
+      return (await sentTo(env.InboxDomain, "i" + String(id))).filter(
+        (s) => s.path === "/chain",
+      ).length;
+    };
+    expect(await chains()).toBe(0);
     expect(
       (await call(agentStub(id), "person", "POST", "/restore")).status,
     ).toBe(200);
     expect(await lastState()).toBe("live");
+    expect(await chains()).toBe(1);
     // Retired, its home is told that too: an organization's agent leaves its members by it.
     const retired = async () =>
       (await told()).filter(

@@ -860,7 +860,7 @@ class InboxDomain extends DurableObject<Env> {
         const c = await readObject(request);
         if (!isInt(c.owner) || !isIdList(c.chain) || !isInt(c.version))
           return contract("owner, chain and version say who it answers to");
-        ChainSql.hear(context.sql, {
+        ChainSql.correct(context.sql, {
           owner: c.owner,
           chain: c.chain,
           version: c.version,
