@@ -20,7 +20,8 @@ import migration0014 from "../../migrations/codespace/0014-connection-line-kept.
 import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import migration0016 from "../../migrations/codespace/0016-save.sql";
 import migration0017 from "../../migrations/codespace/0017-folders.sql";
-import migration0018 from "../../migrations/codespace/0018-look.sql";
+import migration0018 from "../../migrations/codespace/0018-unused.sql";
+import migration0019 from "../../migrations/codespace/0019-look.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -67,12 +68,13 @@ const migrations: readonly Migration[] = [
   },
   { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
   { aspect: "codespace", version: 17, name: "folders", sql: migration0017 },
-  { aspect: "codespace", version: 18, name: "look", sql: migration0018 },
+  { aspect: "codespace", version: 18, name: "unused", sql: migration0018 },
+  { aspect: "codespace", version: 19, name: "look", sql: migration0019 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
-// by RunnerPlacement's index. Codespace's own `agents` column was never written, and nothing reads it. Those
-// running are its runner's last word, and any placed since (as Runner's own room is counted); null until it has said.
+// by RunnerPlacement's index. Those running are its runner's last word, and any placed since (as Runner's own room is
+// counted); null until it has said.
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
@@ -397,6 +399,17 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
     "UPDATE Codespace SET setup = ?1 WHERE id = ?2 AND setup IS NOT ?1",
     JSON.stringify(setup),
     id,
+  );
+}
+
+/** The same as they pressed it, before its queue has it: the number is its queue's to give. */
+function pressStandingBy(sql: SqlStorage, id: string, on: boolean): void {
+  const standing = on ? 1 : 0;
+  sql.exec(
+    "UPDATE Codespace SET standingBy = ? WHERE id = ? AND standingBy <> ?",
+    standing,
+    id,
+    standing,
   );
 }
 
@@ -845,6 +858,19 @@ function takeWarned(sql: SqlStorage, now: number): Codespace.Val | undefined {
   return c;
 }
 
+/** Whether its person's access came back only once its saved disk was past keeping. */
+function cameBackLate(sql: SqlStorage, id: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Codespace WHERE id = ? AND accessEndedAt IS NULL AND backAt >= upAt + ?",
+        id,
+        Codespace.KEPT_MS,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** One that's due to be deleted is left until `at`; its person hears nothing more of it. */
 function postpone(sql: SqlStorage, c: Codespace.Val, at: number): void {
   sql.exec("UPDATE Codespace SET expiresAt = ? WHERE id = ?", at, c.id);
@@ -1113,6 +1139,7 @@ export {
   setKeepToken,
   setSavedAs,
   ask,
+  cameBackLate,
   count,
   countTo,
   displayNamesTaken,
@@ -1122,6 +1149,7 @@ export {
   insert,
   insertToken,
   isWanted,
+  pressStandingBy,
   list,
   listExpired,
   migrations,

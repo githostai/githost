@@ -286,6 +286,8 @@ export function codeReads(d: CodeReadDeps) {
         path: string;
         limit?: number | undefined;
         cursor?: string | undefined;
+        /** Say of each change how it came to be here (`came`). */
+        whose?: boolean | undefined;
       },
     ) => {
       const h = await json(
@@ -297,6 +299,7 @@ export function codeReads(d: CodeReadDeps) {
           path: q.path,
           limit: q.limit ?? 50,
           cursor: q.cursor,
+          whose: q.whose,
         }),
       );
       return { commits: h.commits, next: h.next };

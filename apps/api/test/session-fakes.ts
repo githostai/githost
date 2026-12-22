@@ -171,6 +171,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         from: 0,
         text: '{"type":"user"}\n',
         next: 16,
+        before: null,
         final: false,
         pluginOld: false,
       } satisfies Session.TranscriptPage,

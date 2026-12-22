@@ -29,10 +29,12 @@ const PAGES_FORWARD = 3;
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
+const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const ISLANDS = new Map([
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
+  ["/_server-islands/LateFront", LATE_FRONT_FILE],
 ]);
 
 /**
@@ -63,6 +65,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/opened.ts": 3, // marking what was looked at read, in the viewer's Inbox (1), plus the shell's 2
   "-/read/starting.ts": 4, // whether a new repository's template files are there: the repository (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
@@ -115,7 +118,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
-  "[owner]/[repo]/commit/[oid].astro": 12, // +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
+  "[owner]/[repo]/commit/[oid].astro": 12, // +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commits.astro": 10, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 19, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
   "[owner]/[repo]/index.astro": 18, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the people they name; with no README, the files and each one's last commit (2); plus the shell's fixed calls
@@ -228,7 +231,7 @@ export const CEILINGS: Record<string, number> = {
   "index.astro": 22, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts), and what the agents you lead asked you there, in their words (1, only when one did); somebody with no agents has their own pull requests and repositories instead (4, lib/home/mine.ts), so never with the orders
   "new.astro": 12, // at most a refused post with first files for an organization: whom one may create for (2), the organization (1), the owner's name for the license (1), the create (1), the templates offered (5); a template named is 2 (4 under an old name) and offers none; plus the shell's 2
   "new/program.astro": 14, // the shell's 2, a proposal (1), whom it may belong to and where it could run (4), whether the lead's name is free (1), a repository they have (3) or whether a new one's name is free (1), and the press (1): what it makes is auth's, from its own queue
-  "new/program/[id].astro": 11, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
+  "new/program/[id].astro": 12, // the shell's 2; the proposal (1), then the issue, the session, the budget and the goal (4) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
@@ -407,6 +410,7 @@ export const CEILINGS: Record<string, number> = {
   [ISLAND_FILE]: 2,
   // "Spent on this" in an issue's sidebar (program #389): the shell's two, the issue's rows
   // (1), one readers ask per owner, at most 2, and the agents' names (2).
+  [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
@@ -670,6 +674,7 @@ export function budgetRecorder(pagesDir: string) {
           f !== "500.astro" &&
           f !== "-/refused.astro" &&
           f !== "-/unanswered.astro" &&
+          f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
           f !== "-/kept.astro" &&
           f !== "-/deleted-org/[org].astro" &&
           f !== "-/edit-conflict.astro" &&

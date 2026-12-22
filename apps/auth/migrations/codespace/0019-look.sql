@@ -1,4 +1,4 @@
--- Codespace, version 18: when it's next asked whether its person may still use it (githost/program#474), since
+-- Codespace, version 19: when it's next asked whether its person may still use it (githost/program#474), since
 -- not everything that ends or gives back their access is told here: an hour after the last ask while it's up, a
 -- day after while it isn't. Null on no repository. Those there now are asked within the hour, spread over it.
 ALTER TABLE Codespace ADD COLUMN lookAt INTEGER;

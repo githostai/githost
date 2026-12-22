@@ -61,7 +61,7 @@ function recordCommits(
     );
 }
 
-/** A commit this write just recorded is a squash of a pull request's commits (via "squash"). */
+/** A commit this write just recorded was made by githost from others' commits: a pull request's, squashed (via "squash"), or a template's files. */
 function markSquashed(sql: SqlStorage, oid: string): void {
   sql.exec("UPDATE commit_pushes SET squashed = 1 WHERE oid = ?", oid);
 }
@@ -116,7 +116,7 @@ interface CommitPush {
   readonly origin: string | null;
   /** The ref that carried it in (refs/heads/main), or null when that isn't known. */
   readonly ref: string | null;
-  /** A squash githost made of a pull request (refs migration 0014): its trailers came `via: "squash"`. */
+  /** githost made it from others' commits: a pull request's (refs migration 0014), whose trailers came `via: "squash"`, or a template's. */
   readonly squashed: boolean;
   readonly at: number;
   readonly seq: number;

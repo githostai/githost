@@ -127,6 +127,7 @@ async function askUse(
   context.storage.transactionSync(() => {
     CodespaceSql.setAccess(sql, c.id, { may: use.may, ownerId }, now);
     CodespaceActor.queueLook(sql);
+    CodespaceActor.queueExpiry(sql);
     if (use.may) {
       CodespaceSql.dropKeep(sql, c.id);
       // Locked while its access had ended, when it was left up to have its work kept.

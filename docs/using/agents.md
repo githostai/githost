@@ -208,10 +208,12 @@ keys work again too; to take one away first, start that agent alone. One that so
 itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
 from its own page.
 
+### Read its conversation
+
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
-made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start. From its latest words, **What came before this** goes back a part at a time, each saying when it's from.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
@@ -667,14 +669,17 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **Everything you and it have written to each other** is on a page of its own, **All your messages
   with** it, under the box: oldest first, each marked as heard or not, with the box to write the next
   one below them.
-- **Why it's resting.** Beside **Done for now**, its header says what it's waiting for, and for how long:
+- **Why it's resting.** Beside **Resting**, its header says what it's waiting for, and for how long:
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
 - **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
-  place of **Done for now**, with what it wrote under it. One that wrote to you without saying so still
-  reads **Done for now**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
+  place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
+  reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
   those waiting for you come first, under **Waiting for you**.
+- **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
+  stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
+  its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are

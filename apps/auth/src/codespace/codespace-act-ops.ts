@@ -1,6 +1,7 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
@@ -254,7 +255,8 @@ function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
 
 /**
  * POST /codespaces/standing: whether their agents may work there, as they pressed; not in one that's locked.
- * `letGo`: what their Stop held there goes on too.
+ * `letGo`: what their Stop held there goes on too. Kept at once, so its page answers the press; its queue hears next
+ * and numbers the choice.
  */
 function stand(
   access: Account.ContextAccess,
@@ -268,6 +270,7 @@ function stand(
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
       if (on && c.locked !== null) return "locked";
+      CodespaceSql.pressStandingBy(context.sql, c.id, on);
       CodespaceActor.ask(context.sql, c.id, { standing: on, letGo }, now);
       return undefined;
     }),
@@ -276,12 +279,13 @@ function stand(
 
 /**
  * One is gone, with its disk and its place on its repository's owner's list: its row, and its runner's,
- * whose queue hears of it and lets its machine and its saved copies go. In the caller's act.
+ * whose queue hears of it, and why, and lets its machine and its saved copies go. In the caller's act.
  */
 function removeOne(
   context: Account.Context,
   c: Codespace.Val,
   now: number,
+  why: DeletedWhy,
 ): void {
   CodespaceSql.remove(context.sql, c.id);
   RunnerOps.revokeRow(
@@ -289,6 +293,7 @@ function removeOne(
     { accountId: context.entity.accountId, id: c.id },
     now,
     "owner",
+    why,
   );
 }
 
@@ -302,7 +307,7 @@ function remove(
   const now = Date.now();
   return AuditActs.byCaller(access, now, () =>
     each(access, names, (c) => {
-      removeOne(context, c, now);
+      removeOne(context, c, now, "person");
     }),
   );
 }
@@ -559,10 +564,23 @@ function unpushed(c: Codespace.Val): string {
 /**
  * Deleting `c` once its person's access ended and its work couldn't be kept in all that time
  * (codespace-keep-ops.ts): its person and its repository's owners are told it wasn't, since nothing
- * else will.
+ * else will. One whose access came back too late for its disk is the same loss, and its person hears that.
  */
 function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
-  if (c.accessEndedAt === null) return;
+  if (c.accessEndedAt === null) {
+    if (CodespaceSql.cameBackLate(context.sql, c.id))
+      NoticeOps.record(
+        context,
+        "codespace-late:" + c.id,
+        "Your access to the repository of your codespace " +
+          c.displayName +
+          " came back, but its disk lasts only about 30 days after it was last up, so the codespace is deleted now. " +
+          "What you hadn't pushed couldn't be saved while your access had ended.",
+        "/codespaces",
+        now,
+      );
+    return;
+  }
   const keep = CodespaceSql.selectKeepOf(context.sql, c.id);
   if (keep !== undefined && keep.keptAt !== null) return;
   NoticeOps.record(
@@ -605,7 +623,15 @@ async function expire(context: Account.Context, now: number): Promise<void> {
       },
       () => {
         unkept(context, c, now);
-        removeOne(context, c, now);
+        removeOne(
+          context,
+          c,
+          now,
+          c.accessEndedAt === null &&
+            !CodespaceSql.cameBackLate(context.sql, c.id)
+            ? "unused"
+            : "access",
+        );
       },
     );
   context.storage.transactionSync(() => {

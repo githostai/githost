@@ -625,6 +625,7 @@ describe("asking by itself whether its person may still use it", () => {
 
   it("finds one asleep whose person lost the repository, has its work kept, and is there when it's back", async () => {
     await world();
+    await says("Available", Date.now());
     await says("Shutdown", Date.now());
     await set(owner(), { mayUse: false });
     await lookLater();
@@ -650,6 +651,25 @@ describe("asking by itself whether its person may still use it", () => {
     await set(owner(), { mayUse: true });
     await lookLater();
     expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+  });
+
+  it("tells its person when access comes back only after its disk went", async () => {
+    await world();
+    const now = Date.now();
+    await says("Shutdown", now - 35 * DAY);
+    await mayUse(false);
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = ?, upAt = ?",
+        now - 25 * DAY,
+        now - 35 * DAY,
+      );
+    });
+    await mayUse(true);
+    await settle();
+    expect(await read()).toBeUndefined();
+    const [told] = await noticed("person", "codespace-late:" + ID);
+    expect(told?.title).toContain("came back, but its disk");
   });
 
   it("is once more before one is deleted for it, which only a no does", async () => {

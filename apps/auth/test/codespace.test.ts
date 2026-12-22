@@ -189,9 +189,11 @@ void describe("a codespace from before it was asked about by the clock", () => {
   void it("is asked about within the hour, up or down, and not on no repository", () => {
     const db = made();
     // What a codespace was made with is kept as either of these goes.
-    db.exec("CREATE TABLE Token (x); CREATE TABLE ConnectorGrant (x)");
+    db.exec(
+      "CREATE TABLE Token (tokenId, kind, revokedAt, madeWithId); CREATE TABLE ConnectorGrant (id, revokedAt, madeWithId)",
+    );
     for (const file of readdirSync(MIGRATIONS).toSorted())
-      if (file > "0002" && file < "0018") db.exec(migration(file));
+      if (file > "0002" && file < "0019") db.exec(migration(file));
     add(db, 1);
     add(db, 2, "state = 'Shutdown', stateAt = 5");
     add(db, 3, "state = 'Shutdown', accessEndedAt = 7");
@@ -201,7 +203,7 @@ void describe("a codespace from before it was asked about by the clock", () => {
       "repoId = NULL, repoOwnerId = NULL, ref = NULL, setupCommit = NULL",
     );
     const before = Date.now() - 1000;
-    db.exec(migration("0018-look.sql"));
+    db.exec(migration("0019-look.sql"));
     const at = db
       .prepare("SELECT lookAt, backAt FROM Codespace ORDER BY number")
       .all();

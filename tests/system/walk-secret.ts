@@ -644,29 +644,42 @@ try {
     );
     await stop(chosen.login);
 
-    /** What `login`'s page says, as its person reads it: whether `words` are there, and the text around them. */
-    const pageSays = async (
+    /** What a page says, as the agents' person reads it: whether `words` are there, and the text around them. */
+    const says = async (
       what: string,
-      login: string,
+      page: string,
+      path: string,
       words: RegExp,
     ): Promise<void> => {
-      const res = await fetch(`${BASE}/agents/${login}`, {
+      const res = await fetch(BASE + path, {
         headers: { cookie: `githost_session=${cookie}` },
       });
-      const text = (await res.text())
+      const html = await res.text();
+      const text = html
         .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, " ")
         .replace(/<[^>]+>/g, " ")
         .replace(/&#39;/g, "'")
         .replace(/\s+/g, " ");
       const at = text.search(words);
-      check(`${what}: its page says so`, res.ok && at >= 0);
+      check(`${what}: ${page} says so`, res.ok && at >= 0);
       step(
-        `${what}: its page`,
+        `${what}: ${page}`,
         at >= 0
           ? text.slice(Math.max(0, at - 200), at + 300)
           : text.slice(0, 2000),
       );
+      // The list's row for an agent whose turn has ended, however it ended (githost#470).
+      if (path === "/agents")
+        check(
+          `${what}: the list says nobody is working`,
+          !/<span class="sr-on"[^>]*>\s*(?:working|starting)/.test(html),
+        );
     };
+    const pageSays = (
+      what: string,
+      login: string,
+      words: RegExp,
+    ): Promise<void> => says(what, "its page", `/agents/${login}`, words);
     // ---- a key that Claude comes to refuse while its agent is up ----
     const onRevoked = (): number =>
       model.filter(
@@ -715,6 +728,18 @@ try {
       "a key refused while it's up",
       unlucky.login,
       /Claude refused its key or sign-in.{0,40}and it goes on by itself/,
+    );
+    await says(
+      "a key refused while it's up",
+      "the list",
+      "/agents",
+      /Claude refused its key or sign-in: save a new one, and it goes on by itself/,
+    );
+    await says(
+      "a key refused while it's up",
+      "Home",
+      "/",
+      /Claude refused.{0,120}Save a new one, and it goes on by itself/,
     );
     await goesOn("the refused key replaced", unlucky.login, () =>
       set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", {
@@ -769,6 +794,18 @@ try {
       field(held, "state") === "asleep",
     );
     await pageSays("out of usage", limited.login, /usage limit/i);
+    await says(
+      "out of usage",
+      "the list",
+      "/agents",
+      /out of Claude usage[^.]*\. It goes on by itself where it left off/i,
+    );
+    await says(
+      "out of usage",
+      "Home",
+      "/",
+      /out of Claude usage.{0,80}by itself when it resets/i,
+    );
     check(
       "out of usage: that was before the limit reset",
       Date.now() < limitedUntil * 1000,
