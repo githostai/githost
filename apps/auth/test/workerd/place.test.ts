@@ -701,6 +701,26 @@ describe("a start that names somewhere else, its agent asleep in a codespace (pr
     expect(await old(id)).toMatchObject({ state: "asleep", runner: "alder" });
   });
 
+  it("is refused while that one is still shutting down with the agent at work", async () => {
+    const id = await asleepIn(true);
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'running' WHERE id = ?",
+        id,
+      );
+    });
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Codespace SET state = 'ShuttingDown' WHERE id = 'alder'",
+      );
+    });
+    expect(await start("r1")).toMatchObject({
+      status: 409,
+      body: { type: "busy" },
+    });
+    expect(await old(id)).toMatchObject({ state: "running", runner: "alder" });
+  });
+
   it("goes on in that one when its person names it", async () => {
     const id = await asleepIn(true);
     const { status, body } = await start("alder");
