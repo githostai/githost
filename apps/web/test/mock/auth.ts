@@ -804,6 +804,12 @@ export class AccountDomain {
         JSON.stringify({ ...JSON.parse(this.env.ACCOUNT), ...change }),
       );
     }
+    if (request.method === "GET" && path === "/web-sessions")
+      return json(JSON.stringify(BROWSERS));
+    if (request.method === "DELETE" && path.startsWith("/web-sessions/"))
+      return path.endsWith("/laptop")
+        ? new Response(null, { status: 204 })
+        : refused(404, "not-signed-in", "That browser isn't signed in");
     if (request.method === "POST" && path === "/sessions")
       return request.headers.get("authorization") === `Bearer ${this.env.TOKEN}`
         ? json(this.env.OPENED)
@@ -817,6 +823,65 @@ export class AccountDomain {
     return new Response("not in the mock", { status: 404 });
   }
 }
+
+/** The browsers ada is signed in on: her phone, a laptop, one from before githost kept which, and a token's. */
+const BROWSERS = {
+  signedIn: [
+    {
+      id: "before",
+      current: false,
+      agent: null,
+      near: null,
+      signedInAt: 1_780_000_000_000,
+      lastUsedAt: 1_780_000_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: null,
+      link: false,
+      openedBy: null,
+    },
+    {
+      id: "laptop",
+      current: false,
+      agent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      near: "Lisbon, PT",
+      signedInAt: 1_781_000_000_000,
+      lastUsedAt: 1_781_100_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: "github",
+      link: true,
+      openedBy: null,
+    },
+    {
+      id: "phone",
+      current: true,
+      agent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+      near: "Portland, US",
+      signedInAt: 1_780_500_000_000,
+      lastUsedAt: 1_780_500_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: "github",
+      link: false,
+      openedBy: null,
+    },
+  ],
+  opened: [
+    {
+      id: "script",
+      current: false,
+      agent: "curl/8.7.1",
+      near: null,
+      signedInAt: 1_781_000_000_000,
+      lastUsedAt: 1_781_000_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: null,
+      link: false,
+      openedBy: { id: "t1", name: "deploy <script>" },
+    },
+  ],
+  next: null,
+};
 
 /**
  * Plans and billing, as auth's plan routes answer them: ada (a101) on Free with no subscription,
