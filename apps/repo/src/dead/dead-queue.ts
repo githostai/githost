@@ -97,8 +97,7 @@ type BackQueue = "githost-credential-leaked" | "githost-member-left";
  * The queue a dead message goes back on, by its kind alone: a newer Worker may have sent one of a
  * shape this code can't read, and the work is as much needed. Undefined for one that's only logged.
  */
-function backOf(body: unknown): BackQueue | undefined {
-  if (typeof body !== "object" || body === null) return undefined;
+function backOf(body: object): BackQueue | undefined {
   switch (Reflect.get(body, "kind")) {
     case "credential-leaked":
       return "githost-credential-leaked";
@@ -131,11 +130,12 @@ const backDelay = (attempts: number): number =>
 /** Sent, then acked: sent twice it ends nothing twice, and acked first it could be lost between. */
 async function putBack(
   message: Message<unknown>,
+  body: object,
   queue: BackQueue,
   back: PutBack,
 ): Promise<void> {
   try {
-    await back(queue, { ...Object(message.body), again: true });
+    await back(queue, { ...body, again: true });
   } catch (error) {
     console.error(
       `githost-dead: message ${message.id} couldn't go back on ${queue} (attempt ${String(message.attempts)})`,
@@ -199,8 +199,11 @@ async function processBatch(
   const agents = new Set<number>();
   for (const message of batch.messages) {
     log(message);
-    const queue = backOf(message.body);
-    if (queue !== undefined) await putBack(message, queue, back);
+    const { body } = message;
+    if (typeof body === "object" && body !== null) {
+      const queue = backOf(body);
+      if (queue !== undefined) await putBack(message, body, queue, back);
+    }
     const agentId = lostWakeOf(message.body);
     if (agentId !== undefined) agents.add(agentId);
   }
@@ -210,7 +213,6 @@ async function processBatch(
 export type { LostWakes, PutBack };
 export {
   backDelay,
-  backOf,
   describe,
   lostWakeOf,
   lostWakesPort,
