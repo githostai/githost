@@ -141,7 +141,7 @@ export default async function walk(w: Walk): Promise<void> {
   await Promise.all([
     page.waitForEvent("load"),
     page
-      .getByRole("button", { name: "Turn off, and remove 1 agent's roles" })
+      .getByRole("button", { name: "Stop it, and remove 1 agent's roles" })
       .click(),
   ]);
   const after = await page.locator("main").innerText();

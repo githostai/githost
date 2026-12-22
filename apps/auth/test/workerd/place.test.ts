@@ -530,6 +530,48 @@ describe("a start in its person's codespaces (program#474)", () => {
     expect(await pick(back)).toEqual(live);
   });
 
+  it("says why one that's shut takes no start, to its person alone (githost#851)", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ harbor: ready });
+    const shutBy = (set: string) =>
+      runInDurableObject(stubOf("person"), (_i, state) => {
+        state.storage.sql.exec(
+          `UPDATE Codespace SET ${set} WHERE id = 'harbor'`,
+        );
+      });
+    await shutBy("accessEndedAt = 5");
+    const shut = {
+      picked: false,
+      why: "shut",
+      name: "harbor",
+      shut: "access-ended",
+    };
+    expect(await pick({ runner: "harbor", asked: true })).toEqual(shut);
+    expect(await pick({ runner: "harbor", by: CHILD })).toMatchObject({
+      why: "unknown",
+    });
+    // Chosen for the agent before it was shut.
+    await shutBy("accessEndedAt = NULL");
+    await choose(on("computer", "harbor"));
+    await shutBy("accessEndedAt = 5");
+    expect(await pick({ asked: true })).toEqual(shut);
+    expect(await pick({ by: CHILD })).toMatchObject({ why: "no-computer" });
+    // Started in their name by githost or a mod, whose answer others may read: nothing of it.
+    expect(await pick()).toMatchObject({ why: "no-computer" });
+    expect(await pick({ runner: "harbor" })).toMatchObject({ why: "unknown" });
+    // That one, or githost: it goes to githost.
+    await shutBy("accessEndedAt = NULL");
+    await choose(on("computer-or-githost", "harbor"));
+    await shutBy("accessEndedAt = 5");
+    expect(await pick({ asked: true })).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    await keep(false);
+    expect(await pick({ asked: true })).toEqual(shut);
+  });
+
   it("is refused with none where agents may work, naming one to its person alone, and brings none up", async () => {
     await world();
     await keep(true);

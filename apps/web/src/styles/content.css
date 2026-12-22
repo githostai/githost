@@ -394,7 +394,8 @@ table.code {
   font-size: var(--text-xs);
   line-height: 1.6;
 }
-table.code td {
+/* The code's own rows, by child: a table written in a comment on a line keeps its own look. */
+table.code > :where(tbody) > :where(tr) > td {
   padding: 0 var(--space-inline);
   vertical-align: top;
   white-space: pre;
@@ -492,11 +493,11 @@ table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-mute
    line once, and a side with nothing not at all, so it reads as the unified view does. */
 @media (max-width: 39.99rem) {
   .file .body table.code.split,
-  .file .body table.code.split tbody { display: block; }
+  .file .body table.code.split > tbody { display: block; }
   .file .body table.code.split colgroup { display: none; }
   .file .body table.code.split tr.pair { display: grid; grid-template-columns: 2.5rem 1.25rem minmax(0, 1fr); }
-  .file .body table.code.split tr:not(.pair) { display: block; }
-  .file .body table.code.split tr:not(.pair) > td { display: block; }
+  .file .body table.code.split > tbody > tr:not(.pair) { display: block; }
+  .file .body table.code.split > tbody > tr:not(.pair) > td { display: block; }
   /* Each cell fills its grid column: td.ln's table width (1%) would shrink it, and a bare number then sat
      further left than a linked one. */
   .file .body table.code.split tr.pair > td { display: block; width: auto; }
@@ -518,12 +519,12 @@ table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-mute
 :is(.hl, .markdown pre) .t-d { color: var(--syntax-deleted); }
 :is(.hl, .markdown pre) .t-h { font-weight: 500; }
 /* Keep a line comment in view while the code scrolls sideways under it. */
-table.code tr.note td > div {
+table.code tr.note > td > div {
   position: sticky;
   left: var(--space-3);
   max-width: min(75ch, calc(100vw - 4rem));
 }
-table.code tr.note td {
+table.code tr.note > td {
   white-space: normal;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
