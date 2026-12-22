@@ -523,6 +523,10 @@ wrote. Someone who was above it already keeps what they read. Its old creator, a
 of the chain it had, are told, and one no longer above it reads no more of its transcripts. The adoption
 is in the audit log (`creator`).
 
+Adopting an agent also turns off a Remote Control that runs on another person's Claude sign-in, and stops a session running that way in
+githost's own machine, with its work saved. The same happens to the agents below the adopted one, within seconds. When the person at the top of the old chain is the one whose
+sign-in the agent ran on, the notice of the adoption says so.
+
 The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
 (a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
 one, and whoever made a token may hold it still: to end them all, the agent's owner

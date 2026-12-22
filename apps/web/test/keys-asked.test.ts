@@ -57,7 +57,7 @@ void test("directedToo: names who else can have the agent use the key, and says 
   strictEqual(by([]), undefined);
   strictEqual(
     by(["lin"]),
-    "lin can direct ada/bot too, and what they ask of it can use this key. They can't see the key.",
+    "lin can direct ada/bot too, and what they ask of ada/bot can use the key. They can't see the key.",
   );
   match(
     by(["lin", "ada/lead"], false) ?? "",

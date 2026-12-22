@@ -96,6 +96,10 @@ function githostOf(
 
 /** What goes on after an answer, for a test to wait for. */
 let after: Promise<unknown>[] = [];
+/** Whom the machine was made to open for alone, in order. */
+let holds: number[] = [];
+/** Somebody else has been in the machine. */
+let entered = false;
 
 const call = (
   githost: AgentGithost.Githost,
@@ -113,6 +117,10 @@ const call = (
       of: OF,
       boot: BOOT,
       githost,
+      holdsLoginOf: async (person) => {
+        holds.push(person);
+        return !entered;
+      },
       afterwards: (work) => {
         after.push(work);
       },
@@ -136,8 +144,10 @@ void describe("a person's login at login.internal", () => {
       until: 1,
       personId: PERSON,
     }));
+    holds = [];
     const response = await call(githost, "GET", "/claude-login");
     assert.equal(response.status, 200);
+    assert.deepEqual(holds, [PERSON], "its machine is theirs alone from here");
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), {
       claudeAiOauth: PAIR,
@@ -179,6 +189,7 @@ void describe("a person's login at login.internal", () => {
 
   void it("says only until when while held, and nothing to one that may not have it", async () => {
     const held = githostOf(() => ({ kind: "held", until: 123 }));
+    holds = [];
     const busy = await call(held.githost, "GET", "/claude-login");
     assert.equal(busy.status, 409);
     assert.deepEqual(await busy.json(), { until: 123 });
@@ -186,6 +197,41 @@ void describe("a person's login at login.internal", () => {
     assert.equal(
       (await call(refused.githost, "GET", "/claude-login")).status,
       404,
+    );
+    assert.deepEqual(holds, [], "nobody's sign-in went in");
+  });
+
+  void it("goes in no machine somebody else has been in, at its start or a renewal, and its lease is given back", async (t) => {
+    entered = true;
+    t.after(() => {
+      entered = false;
+    });
+    const box = await secretBox();
+    const answering = (kind: string) =>
+      githostOf(({ method }) =>
+        method === "DELETE"
+          ? null
+          : { kind, box, generation: 3, until: 1, personId: PERSON },
+      );
+    const first = answering("given");
+    const refused = await call(first.githost, "GET", "/claude-login");
+    assert.equal(refused.status, 421);
+    assert.ok(!(await refused.text()).includes(PAIR.accessToken));
+    for (const kind of ["held", "reseeded"]) {
+      const { githost, sent } = answering(kind);
+      const renewed = await call(githost, "POST", "/claude-login/lease", {
+        generation: 3,
+      });
+      assert.equal(renewed.status, 409, kind);
+      assert.deepEqual(await renewed.json(), { lost: true });
+      assert.deepEqual(
+        sent.map((s) => s.method),
+        ["POST", "DELETE"],
+      );
+    }
+    assert.deepEqual(
+      first.sent.map((s) => s.method),
+      ["POST", "DELETE"],
     );
   });
 

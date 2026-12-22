@@ -3871,6 +3871,88 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
     git(dir, &["remote", "set-url", "origin", url]);
 }
 
+/// An agent's own machine may start long before a session does (githost#815): each one has the agent's secrets as
+/// githost says them at its launch, for its commands and for its hooks and MCP servers, whatever the machine or the
+/// session before had.
+#[test]
+fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    let gives = |session: &str, secrets: serde_json::Value| {
+        fake.state.0.lock().unwrap().agents_secrets.insert(
+            session.into(),
+            (200, json!({ "secrets": secrets, "left": [] })),
+        );
+    };
+    gives("s-1", json!({ "ONE": "first", "TWO": "changed" }));
+    gives("s-2", json!({ "TWO": "again" }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("ZERO", "at-start"),
+            ("TWO", "at-start"),
+            ("GITHOST_SECRET_ENV", "ZERO TWO"),
+        ],
+    );
+    let folder = c.folder("wren");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({
+            "sh": ["(env; echo WHOLE=1) > servers-$GITHOST_SESSION.txt; . \"$CLAUDE_ENV_FILE\"; (env; echo WHOLE=1) > commands-$GITHOST_SESSION.txt"],
+            "idleMs": 500
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" });
+    let mut before: Vec<PathBuf> = Vec::new();
+    for (session, has) in [
+        // Set empty where the machine had one it isn't given.
+        ("s-1", &["ONE=first", "TWO=changed", "ZERO="][..]),
+        ("s-2", &["ONE=", "TWO=again", "ZERO="][..]),
+    ] {
+        // Taken together, so the machine is up for both.
+        if session == "s-2" {
+            fake.push_job(
+                json!({ "id": "stop", "kind": "stop", "agent": agent, "session": "s-1" }),
+            );
+        }
+        fake.push_job(
+            json!({ "id": session, "kind": "start", "agent": agent, "session": session, "repos": [] }),
+        );
+        let a = ack_of(&fake, session, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        let until = Instant::now() + Duration::from_secs(60);
+        let seen: Vec<PathBuf> = loop {
+            let new: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|x| x == "txt") && !before.contains(p))
+                .filter(|p| std::fs::read_to_string(p).unwrap().contains("WHOLE=1"))
+                .collect();
+            if new.len() == 2 {
+                break new;
+            }
+            assert!(Instant::now() < until, "{session}: {new:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        for p in &seen {
+            let env = std::fs::read_to_string(p).unwrap();
+            let secrets: Vec<&str> = env
+                .lines()
+                .filter(|l| ["ZERO=", "ONE=", "TWO="].iter().any(|k| l.starts_with(k)))
+                .collect();
+            let mut sorted = secrets.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, has, "{session}: {}", p.display());
+        }
+        before.extend(seen);
+    }
+}
+
 /// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
 /// as them has them, and an agent they let work there isn't given them. It has its own, asked for by its
 /// session as it's launched, and is told by name which it isn't given. One whose secrets githost can't
@@ -3944,7 +4026,8 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         folder.join(".fake-claude.json"),
         json!({
             // As Claude Code runs a command: what its settings name is sourced first.
-            "sh": ["[ -z \"$CLAUDE_ENV_FILE\" ] || . \"$CLAUDE_ENV_FILE\"; env > env-seen.txt"],
+            // Before that it has what its hooks and MCP servers have.
+            "sh": ["env > servers-seen.txt; [ -z \"$CLAUDE_ENV_FILE\" ] || . \"$CLAUDE_ENV_FILE\"; env > env-seen.txt"],
             "idleMs": 500
         })
         .to_string(),
@@ -3967,9 +4050,11 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         }
     };
     let of_agent = read(&folder.join("env-seen.txt"));
-    assert!(!of_agent.contains("made-up-value"), "{of_agent}");
-    for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
-        assert!(of_agent.lines().any(|l| l == own), "{of_agent}");
+    for seen in [&of_agent, &read(&folder.join("servers-seen.txt"))] {
+        assert!(!seen.contains("made-up-value"), "{seen}");
+        for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
+            assert!(seen.lines().any(|l| l == own), "{seen}");
+        }
     }
     // A saved key given to it while it works is in the next command it runs, and one it isn't given is said so.
     let give = |job: &str, id: &str, name: &str| {
@@ -4027,6 +4112,7 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         refused.to_string().contains("its secrets couldn't be read"),
         "{refused}"
     );
+    assert_eq!(refused["cause"], "secrets-unread", "{refused}");
     fake.push_job(json!({ "id": "j3", "kind": "start", "agent": { "login": "finch", "name": "finch", "email": "9+a@noreply.githost.test" }, "session": "s-finch", "repos": [] }));
     let asked = |g: &support::State| {
         g.calls

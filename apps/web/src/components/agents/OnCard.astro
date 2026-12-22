@@ -131,7 +131,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || (!(unfunded || shown.limited === true) && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}</p>}
   {/* Who may save an organization's isn't known here, so it's said and not linked: its settings are its owners' alone. */}
   {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">{keyOf === null ? <a href={codespaceSecretsPath(null)}>Save a new key or sign-in</a> : <>An owner of {keyOf} saves it in {keyOf}'s settings, under Codespaces secrets.</>}</p>}
-  {shown.signInRefused === true && canAct && <p class="on-why ink-links">{yourLogin ? <a href={codespaceSecretsPath(null)}>Save a new sign-in</a> : "Whoever turned its Remote Control on saves it, in their own settings, under Codespaces secrets."}</p>}
+  {shown.signInRefused === true && canAct && <p class="on-why ink-links">{yourLogin ? <a href={codespaceSecretsPath(null)}>Save a new sign-in</a> : "Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets."}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (

@@ -14,11 +14,15 @@
 // - A box that doesn't open, or one for no scope, is left out and named in the log. A list that can't be had
 //   starts the container without secrets: its programs then fail as they would without them, and nothing leaks.
 //
+// A session may start long after its machine did, so githostd asks again at each launch (ContainerDomain's launch,
+// githost/githost#815), by the same rules. What it's answered takes the place of what the machine started with, which
+// is only for what runs before any session: the machine's setup, and a person who opens it.
+//
 // An agent working in a person's own codespace isn't what that machine was started for, so githostd asks for its
 // secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session. A
 // held-back one is a stand-in there too, made for that session (held-there.ts).
 //
-// Subrequests: one, at a start.
+// Subrequests: one, at a start and at each launch.
 import { HttpError } from "@githost/lib/http-error";
 import { refusedInMachine, secretName } from "@githost/lib/secret-names";
 import { openBox } from "@githost/lib/sealed-box";
@@ -62,12 +66,14 @@ interface StartSecrets {
    * asks to open this machine is refused (container-domain's SECRETS_OF): it holds that person's secrets.
    */
   readonly userOf: number | null;
+  /** Which of them are that person's, plain and held back. */
+  readonly persons: readonly string[];
   /**
    * As the key door takes them, a stand-in each toward its hosts only: an agent's saved keys first (a person's own
    * codespace has none), then the held-back secrets. A name is there once, and `env` never has it too.
    */
   readonly held: readonly AgentKeys.HeldKey[];
-  /** What the agent is told it isn't given (leftEnv). */
+  /** What the agent is told it isn't given (atLaunch). */
   readonly left: readonly Left[];
   /** Where the agent works, as githost says; null: in no one repository, or a person's own codespace. */
   readonly repoId: number | null;
@@ -77,6 +83,7 @@ const NONE: StartSecrets = {
   env: {},
   secretNames: [],
   userOf: null,
+  persons: [],
   held: [],
   left: [],
   repoId: null,
@@ -252,7 +259,7 @@ const opened = async (e: Entry, opens: string): Promise<string | undefined> =>
 const unreadable = (names: readonly string[]): Left[] =>
   names.map((name) => ({ name, why: "unreadable" }));
 
-/** What an agent's session in a person's own codespace is given, as githostd asks for it (agent-egress.ts). */
+/** What an agent's session is given as it's launched, as githostd asks for it (agent-egress.ts). */
 interface AgentsSecrets {
   /** Each value by its name; a held-back one's stand-in. */
   readonly secrets: Readonly<Record<string, string>>;
@@ -263,6 +270,15 @@ interface AgentsSecrets {
   readonly left: readonly Left[];
   /** Which of `secrets` are stand-ins. */
   readonly standIns: readonly StandInOf[];
+}
+
+/** Why an agent's couldn't be read at a launch, as an answer: an error's status is lost between objects. */
+interface Unread {
+  readonly unread: {
+    /** Refused: asking again won't change it. */
+    readonly final: boolean;
+    readonly message: string;
+  };
 }
 
 /** A stand-in an agent is given, which it's told of: its variable, and the hosts where the real one goes in its place. */
@@ -462,6 +478,7 @@ async function forStart(
   const held: AgentKeys.HeldKey[] = [...keys.saved];
   const names = new Set(held.map((key) => key.name));
   let userOf: number | null = null;
+  const persons: string[] = [];
   for (const e of read.entries) {
     if (names.has(e.name)) continue;
     if (
@@ -471,7 +488,10 @@ async function forStart(
     ) {
       held.push(e.standIn);
       // A machine holding a person's held-back secret holds a way to use it: it opens for that person alone.
-      if (e.level === "user") userOf = Number(e.scope.slice(1));
+      if (e.level === "user") {
+        userOf = Number(e.scope.slice(1));
+        persons.push(e.name);
+      }
       continue;
     }
     const value =
@@ -484,7 +504,10 @@ async function forStart(
     }
     env[e.name] = value;
     // A box opens only for its own scope, so a user-level one that opened is that person's.
-    if (e.level === "user") userOf = Number(e.scope.slice(1));
+    if (e.level === "user") {
+      userOf = Number(e.scope.slice(1));
+      persons.push(e.name);
+    }
   }
   if (left.length > 0)
     console.log(
@@ -505,13 +528,30 @@ async function forStart(
             : { ...env, GITHOST_SECRET_ENV: secretNames.join(" ") },
         secretNames,
         userOf,
+        persons,
         held,
         left: told,
       };
 }
 
-/** Most of GITHOST_SECRETS_LEFT, so a start's environment stays small: past it, the rest go unsaid. */
-const MAX_LEFT_BYTES = 16_000;
+/**
+ * `secrets` without its person's own, each named to the agent: for a machine that's up and can't take them in
+ * (MachineDoor.mayBring). It has them at its next start.
+ */
+function withoutPersons(secrets: StartSecrets): StartSecrets {
+  const gone = new Set(secrets.persons);
+  return {
+    ...secrets,
+    secretNames: secrets.secretNames.filter((name) => !gone.has(name)),
+    held: secrets.held.filter(({ name }) => !gone.has(name)),
+    userOf: null,
+    persons: [],
+    left: [
+      ...secrets.left,
+      ...secrets.persons.map((name) => ({ name, why: "opened" })),
+    ],
+  };
+}
 
 /** `secrets`, also naming those `made` has no stand-in for: undefined when none could be made (unheldOf). */
 const naming = (
@@ -522,52 +562,46 @@ const naming = (
   left: [...secrets.left, ...unheldOf(secrets.held, made?.env)],
 });
 
-/** The first of `items` that fit in MAX_LEFT_BYTES, as JSON; undefined for none. */
-function fitting(items: readonly (Left | StandInOf)[]): string | undefined {
-  const said: (Left | StandInOf)[] = [];
-  let bytes = 2;
-  for (const item of items) {
-    // Names are ASCII, and so are repositories' and hosts'.
-    bytes += JSON.stringify(item).length + 1;
-    if (bytes > MAX_LEFT_BYTES) break;
-    said.push(item);
+/**
+ * What an agent's own machine has for it, by name: each secret's value, and the stand-ins in `made`. A stand-in keeps
+ * its name, so the value of a secret called the same never goes in. What makes programs trust the key door isn't its
+ * secret, and is the machine's from its start.
+ */
+function valuesOf(
+  secrets: StartSecrets,
+  made: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const values: Record<string, string> = {};
+  for (const name of secrets.secretNames) {
+    const value = secrets.env[name];
+    if (value !== undefined) values[name] = value;
   }
-  return said.length === 0 ? undefined : JSON.stringify(said);
+  for (const [name, standIn] of Object.entries(made))
+    if (!(name in AgentKeys.TRUST_ENV)) values[name] = standIn;
+  return values;
 }
 
-/**
- * What githostd tells the agent, as JSON (crates/githostd secrets.rs): what it isn't given, and which of what it has
- * are stand-ins, those in `made`. Nothing where there are none.
- */
-function leftEnv(
+/** `valuesOf`, as an agent's own machine starts with them: named in GITHOST_SECRET_ENV. None adds nothing. */
+function ofAgent(
   secrets: StartSecrets,
-  made: Readonly<Record<string, string>> = {},
+  made: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
-  const left = fitting(secrets.left);
-  const standIns = fitting(standInsOf(secrets.held, made));
-  return {
-    ...(left === undefined ? {} : { GITHOST_SECRETS_LEFT: left }),
-    ...(standIns === undefined ? {} : { GITHOST_STAND_INS: standIns }),
-  };
+  const values = valuesOf(secrets, made);
+  const names = Object.keys(values).sort();
+  return names.length === 0
+    ? {}
+    : { ...values, GITHOST_SECRET_ENV: names.join(" ") };
 }
 
-/**
- * The secrets' env, less any name `taken` has (a saved key's stand-in, which keeps its name): the value never
- * goes in, nor its name in GITHOST_SECRET_ENV. A start with none left adds nothing.
- */
-function besides(
+/** The same as its session is launched there, which is what it has from then on (githost/githost#815). */
+const atLaunch = (
   secrets: StartSecrets,
-  taken: Readonly<Record<string, string>>,
-): Readonly<Record<string, string>> {
-  const names = secrets.secretNames.filter((n) => !(n in taken));
-  if (names.length === 0) return {};
-  const env: Record<string, string> = {};
-  for (const n of names) {
-    const value = secrets.env[n];
-    if (value !== undefined) env[n] = value;
-  }
-  return { ...env, GITHOST_SECRET_ENV: names.join(" ") };
-}
+  made: Readonly<Record<string, string>>,
+): AgentsSecrets => ({
+  secrets: valuesOf(secrets, made),
+  left: secrets.left,
+  standIns: standInsOf(secrets.held, made),
+});
 
 /**
  * What a person's own codespace starts with: theirs, named in GITHOST_PERSONS_SECRET_ENV and never in
@@ -595,16 +629,17 @@ function ofPerson(
     : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") };
 }
 
-export type { AgentsSecrets, Given, StartSecrets };
+export type { AgentsSecrets, Given, StartSecrets, Unread };
 export {
   NONE,
   NOT_UNDER_REMOTE_CONTROL,
+  atLaunch,
+  ofAgent,
   ofPerson,
-  besides,
   boxContext,
   forAgent,
   forStart,
-  leftEnv,
   naming,
   oneSaved,
+  withoutPersons,
 };
