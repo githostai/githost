@@ -22,6 +22,7 @@ import type {
 import { HttpError } from "@githost/lib/http-error";
 import { grantFor } from "../git/git-fetch.ts";
 import { cachedRead } from "./code-cache.ts";
+import * as CodeFront from "./code-front.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { lazyFor, readableFor } from "../packs/readable-ops.ts";
@@ -74,7 +75,7 @@ const MAX_TIPS = 5000;
  * Most entries `tree` lists (#103). At the engine's 100,000 a recursive listing was 14 MB of JSON
  * and +62 MB of workerd; the UI asks for 1,000, and a whole big tree is v3 git/trees' job.
  */
-const TREE_MAX = 10_000;
+const TREE_MAX = CodeFront.TREE_MAX;
 /** Blame's commits joined with provenance at most. */
 const MAX_JOIN = 2000;
 
@@ -127,6 +128,14 @@ function oidsIn(params: Engine.Params): readonly Repo.Oid[] | null {
 /** HEAD's branch (RefsSql.selectHead). Undefined when there are no branches. */
 function headRef(context: Repo.Context): string | undefined {
   return RefsSql.selectHead(context.sql, context.entity.defaultBranch);
+}
+
+/** HEAD's branch's commit. Undefined when there are no branches. */
+function headTip(context: Repo.Context): string | undefined {
+  const head = headRef(context);
+  return head === undefined
+    ? undefined
+    : RefsSql.select(context.sql, head)?.oid;
 }
 
 /** `refs/pull/<n>/head`, GitHub's name for a pull request's head. */
@@ -509,23 +518,26 @@ async function engine<T>(
   // found one unreachable, or before a pack holding it was listed, is never the one given after.
   params = checked(call, params);
   const began = Date.now();
-  // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
-  // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
-  const answer = await cachedRead<T>(
-    context.env.reads,
-    {
-      repoId: context.entity.repoId,
-      epoch: PacksSql.selectCacheEpoch(context.sql),
-    },
-    action,
-    params,
-    async () =>
-      context.ports.engine.code<T>(
-        await codeGrant(context, call.forId, "code", call.pull, oidsIn(params)),
-        action,
-        params,
-      ),
-  );
+  const fresh = async (asked: Engine.Params): Promise<Engine.Answer<T>> =>
+    context.ports.engine.code<T>(
+      await codeGrant(context, call.forId, "code", call.pull, oidsIn(asked)),
+      action,
+      asked,
+    );
+  const answer =
+    (await fromFront<T>(call, action, params, fresh)) ??
+    // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
+    // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
+    (await cachedRead<T>(
+      context.env.reads,
+      {
+        repoId: context.entity.repoId,
+        epoch: PacksSql.selectCacheEpoch(context.sql),
+      },
+      action,
+      params,
+      () => fresh(params),
+    ));
   const took = Date.now() - began;
   if (took > SLOW_MS)
     console.info(
@@ -536,6 +548,27 @@ async function engine<T>(
     ...answer.detail,
     error: answer.message,
   });
+}
+
+/**
+ * The front page's answer to this read, kept for the default branch's latest commit (code-front.ts), or
+ * worked out and kept now when it isn't. Undefined for any other read, and for one that can't be kept.
+ */
+async function fromFront<T>(
+  call: CodeCall,
+  action: CodeRequest["action"],
+  params: Engine.Params,
+  ask: (params: Engine.Params) => Promise<Engine.Answer<T>>,
+): Promise<Engine.Answer<T> | undefined> {
+  const { context } = call;
+  const asked =
+    call.pull === null ? CodeFront.askedOf(action, params) : undefined;
+  if (asked === undefined) return undefined;
+  const { held, answer } = CodeFront.kept<T>(context.sql, asked);
+  const tip = () => headTip(context);
+  return held || asked.commit !== tip()
+    ? answer
+    : CodeFront.fill(context.sql, asked, tip, ask);
 }
 
 /** A read slower than this is logged: what somebody waiting for a page notices (githost#796). */
@@ -1648,4 +1681,12 @@ async function planStream(
 }
 
 export type { CodeCall };
-export { MAX_TIPS, codeGrant, grantWith, indexHeld, planStream, readAction };
+export {
+  MAX_TIPS,
+  codeGrant,
+  grantWith,
+  headTip,
+  indexHeld,
+  planStream,
+  readAction,
+};
