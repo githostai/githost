@@ -30,6 +30,7 @@ interface Props {
   asked: readonly AskedThere[];
 }
 const { agents, goals, me, who, askedIn, asked: there } = Astro.props;
+const self = Astro.locals.services.viewerId;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
 const issueHref = (i: Issue) => issuePath(i.repo, i.number);
@@ -73,6 +74,7 @@ const rows = agents.flatMap((a) => {
               : <a class="btn btn-sm" href={`${accountPath(r.login, "agent")}#write-text`}>{r.asked.message ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
           </div>
         )}
+        {r.wroteBack !== null && r.stopped === null && <p class="hl-back">{r.wroteBack.id === self ? "You" : "Somebody"} wrote back <Time at={r.wroteBack.at} format="words" />.</p>}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : r.said === null ? (
@@ -100,6 +102,7 @@ const rows = agents.flatMap((a) => {
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .hl-agent .hl-back { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .hl-stopped { color: var(--fg-attention); }
   /* What it waits for is the reader's answer: attention's ink, as on its own page. */
   .hl-asks { display: inline-flex; align-items: center; gap: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
