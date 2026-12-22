@@ -1439,7 +1439,7 @@ function undo(
   now: number,
 ): void {
   AuditActs.following(context, now, "start-undone", () => {
-    const { endedBy } = SessionSql.select(context.sql, ref) ?? {};
+    const { endedBy, runner } = SessionSql.select(context.sql, ref) ?? {};
     // Refused by its runner's queue, so no job was ever queued: the refusal goes back to whoever
     // started it, and no session is left behind, nor its transcript's row. One undone later
     // (undoStart) may have a job, and ends.
@@ -1453,6 +1453,7 @@ function undo(
       });
       TranscriptOps.sessionEnded(context, ref.id, now);
     }
+    if (runner !== undefined) leaveAgain(context, runner, now);
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
       const agent = refreshAgent(context);
@@ -3811,6 +3812,24 @@ function leaveFolder(
   SessionSql.markLeft(sql, last, now);
   if (last.state === "ended")
     askFolder(context, { ...last, leftAt: now }, undefined, now);
+}
+
+/**
+ * In the transaction that undoes a start on `runner`: the agent never went back there, so what it had left there, if it
+ * ran somewhere else since, is still to be asked for (leaveFolder).
+ */
+function leaveAgain(
+  context: Account.Context,
+  runner: string,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const last = SessionSql.selectLastRan(sql, entity.accountId);
+  const there = SessionSql.selectLastRanOn(sql, entity.accountId, runner);
+  if (there === undefined || last?.runner === runner) return;
+  if (!isGithosts(there.place)) return;
+  SessionSql.markLeft(sql, there, now);
+  askLeft(context, there, now);
 }
 
 /** A machine githost runs, whose agents' folders it keeps: its own, or a person's codespace. */

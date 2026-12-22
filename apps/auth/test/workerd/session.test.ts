@@ -3276,19 +3276,35 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await tokenThere(id)).toEqual({ refused: "ended" });
   });
 
-  it("back where it was before that's saved, has nothing to save there", async () => {
+  /** Gone on from a codespace, and stopped since: that codespace is r1 from here, and where it was since is r2. */
+  const wentOnFromR1 = async (): Promise<string> => {
     const { id, next } = await wentOn("codespace");
     await move(moveOf(next, 2, "ended", { why: "stopped", cause: "stopped" }));
     await inAccount(AGENT, (c) => {
-      // Where it left is r1 from here, and where it was since is r0.
       c.sql.exec("UPDATE Session SET runner = 'r2' WHERE id = ?", next);
       c.sql.exec("UPDATE Session SET runner = 'r1' WHERE id = ?", id);
     });
+    return id;
+  };
+
+  it("back where it was before that's saved, has nothing to save there", async () => {
+    const id = await wentOnFromR1();
     await started({ runner: "r1" });
     expect(await waitedWork(id)).toBe(null);
     expect(await runnersToken(id)).toEqual({ refused: "ended" });
     await move(moveOf(id, 4, "ended", { work: "saved", kept: null }));
     expect(await heard()).toEqual([]);
+  });
+
+  it("refused as it goes back, still has what it left there saved, and its folder asked for once it's retired", async () => {
+    const id = await wentOnFromR1();
+    await nextEnqueue({ refuse: "wrong-owner" });
+    await start({ runner: "r1" });
+    expect(await waitedWork(id)).toBe("later");
+    expect(await stands(text(await runnersToken(id), "token"))).toBe(true);
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await jobs()).toContainEqual(retireJob(id, "mona"));
   });
 
   it("retired while that's saved, stands until it is, and each machine it left is asked to let its folder go", async () => {
