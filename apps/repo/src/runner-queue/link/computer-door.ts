@@ -54,6 +54,18 @@ function offlineAnswer(context: Ctx.Context): Response {
   );
 }
 
+/**
+ * An answer with which computer gave it (`x-computer-id`, `x-computer-name` percent-encoded), since an agent can move
+ * between one look and the next. A live connection passes as it came.
+ */
+function named(context: Ctx.Context, answer: Response): Response {
+  if (answer.status === 101) return answer;
+  const said = new Response(answer.body, answer);
+  said.headers.set("x-computer-id", context.entity.runnerId);
+  said.headers.set("x-computer-name", encodeURIComponent(context.entity.name));
+  return said;
+}
+
 /** Calls waiting for their computer to dial back, and the dial-backs open now, in this object's memory. */
 class Doors {
   readonly #waiting = new Map<string, (ws: WebSocket) => void>();
@@ -289,14 +301,17 @@ async function open(
     });
   if (!LinkOps.online(context)) return offlineAnswer(context);
   try {
-    return await relay(
-      portOf(context, doors),
-      "",
-      op,
-      request,
-      new Visits(),
-      Date.now,
-      pipeShell,
+    return named(
+      context,
+      await relay(
+        portOf(context, doors),
+        "",
+        op,
+        request,
+        new Visits(),
+        Date.now,
+        pipeShell,
+      ),
     );
   } catch (error) {
     if (error instanceof HttpError && error.type === "offline")

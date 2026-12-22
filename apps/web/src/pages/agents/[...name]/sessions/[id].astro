@@ -392,7 +392,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-md { grid-column: 2; min-width: 0; }
   .tx-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-talk); line-height: var(--lh-talk); }
   .tx-from .tx-md { padding: var(--pad-row); background: var(--bg-canvas); border: 1px solid var(--border-surface); border-radius: var(--radius-container); box-shadow: var(--shadow-card); }
-  .tx-brief-goal { display: grid; gap: var(--space-pair); margin-bottom: var(--space-inline); }
+  .tx-brief-goal { grid-column: 2; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-pair); margin-bottom: var(--space-inline); }
+  .tx-brief-goal > .tx-md { grid-column: 1; }
   .tx-brief-label { font-size: var(--text-sm); color: var(--fg-muted); }
   .tx-disc { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); color: var(--fg-muted); background: var(--bg-neutral); flex: none; }
   .tx-disc.tone-done { color: var(--fg-done); background: var(--bg-done-subtle); }
@@ -468,8 +469,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {
     /* On a phone the words take the width: the mark stays in the head, the body starts under it. */
-    .tx-md, .tx-fold { grid-column: 1 / -1; }
-    .tx-fold > .tx-md { grid-column: 1; }
+    .tx-md, .tx-fold, .tx-brief-goal { grid-column: 1 / -1; }
+    .tx-fold > .tx-md, .tx-brief-goal > .tx-md { grid-column: 1; }
     .tx-from .tx-md { padding: var(--space-parts); }
     .tx-steps, .tx-note, .tx-bar { padding-left: 0; }
   }
