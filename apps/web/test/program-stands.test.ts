@@ -8,6 +8,7 @@ import {
   toldSince,
   type LeadIs,
   waitsOn,
+  wrapsUp,
 } from "../src/lib/program-stands.ts";
 
 const ME = 101;
@@ -59,6 +60,7 @@ const stands = (is: LeadIs, goal: Read | null) =>
     started: false,
     question: false,
     told: false,
+    wraps: false,
   });
 
 void test("an asleep lead is never said to be working", () => {
@@ -77,6 +79,33 @@ void test("called done it's finished, until it's at work again", () => {
   assert.equal(stands("asleep", met), "finished");
   assert.equal(stands("ended", met), "finished");
   assert.equal(stands("working", met), "working");
+});
+
+void test("called done in the middle of a turn it's finished at once, and the page follows till the turn ends", () => {
+  const wraps = (goal: Read) =>
+    standsOf({
+      is: "working",
+      goal,
+      viewerId: ME,
+      started: false,
+      question: false,
+      told: false,
+      wraps: true,
+    });
+  assert.equal(wraps(met), "finished");
+  assert.equal(restsWithPerson("working", "finished"), false);
+  // Given a goal since, that's what it's at.
+  assert.equal(wraps(held("working")), "working");
+  const said = (at: number, toLead: boolean) =>
+    [{ by: "you", toLead, at }] as const;
+  assert.equal(wrapsUp(4, 5, []), true);
+  assert.equal(wrapsUp(6, 5, []), false);
+  assert.equal(wrapsUp(null, 5, []), false);
+  assert.equal(wrapsUp(4, null, []), false);
+  // What they wrote with Done names nobody; told what's next, it's at work on that.
+  assert.equal(wrapsUp(4, 5, said(6, false)), true);
+  assert.equal(wrapsUp(4, 5, said(6, true)), false);
+  assert.equal(wrapsUp(4, 5, said(3, true)), true);
 });
 
 void test("a question to its person is theirs until they answer, and nobody else's is", () => {
@@ -104,6 +133,7 @@ void test("one that goes on by itself says what for, and one with nothing to wai
       started: true,
       question: false,
       told: false,
+      wraps: false,
     }),
     "waits",
   );
@@ -118,6 +148,7 @@ void test("a question open in its session is theirs, though its turn goes on", (
       started: false,
       question: true,
       told: false,
+      wraps: false,
     });
   assert.equal(asked("working"), "asks");
   assert.equal(asked("reading"), "asks");
@@ -148,6 +179,7 @@ void test("once its person has spoken, the next move is the lead's, and the page
       started: false,
       question: false,
       told: true,
+      wraps: false,
     });
   // Its question, answered; a finished one, told what's next; one at rest.
   for (const goal of [resting("mention", ME), met, held("working"), null]) {

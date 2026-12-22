@@ -57,12 +57,13 @@ The page you land on says how your lead stands, with what it last said and what 
 
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
 - **Sent to your lead:** your lead goes on once it has read what you said, and the page follows by itself. A Not yet counts too.
-  The last thing you told your lead stays on the page, with the question it answered.
+  What you told your lead stays on the page. In a long conversation, your lead's older messages leave the page first, and your issue
+  has everything.
 - **Your lead says it's done:** open what your lead made, then press **Done** or **Not yet**. Not yet sends your lead back with
   what you say is missing. What you write with either stays here and goes on your issue as a comment, and the page says who can read it there before you press. To add something, press Done, then say what's next.
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. Your lead goes on by itself.
 - **Your lead is resting:** nothing is under way. Tell your lead something, and it goes on.
-- **Finished:** what your lead made is still linked. Tell your lead what's next, and it starts again.
+- **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made is still linked. Tell your lead what's next, and it starts again.
 
 ### Where changes go in by pull request
 
