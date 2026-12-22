@@ -113,6 +113,8 @@ function troubleOf(
   const who = one !== null ? shortOf(one) : agents(n);
   const is = n === 1 ? "is" : "are";
   const it = n === 1 ? "it" : "they";
+  // One is named again: "it" could be the money, the computer or the agent that waits for this one.
+  const they = n > 1 ? "They" : one !== null ? shortOf(one) : "The agent";
   const bot = i.about.type === "Bot" ? i.about.login : null;
   const goes = n === 1 ? "goes" : "go";
   const self = n === 1 ? "itself" : "themselves";
@@ -120,8 +122,8 @@ function troubleOf(
   // A key or sign-in that was refused: asleep, a new one wakes it; refused as it started, it needs starting again (githost#470).
   const saveNew =
     n === 1
-      ? "Save a new one. If it was working, it goes on by itself; if it couldn't start, start it again."
-      : "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.";
+      ? "Save a new one. If the agent was working, it goes on by itself; if the agent couldn't start, start it again."
+      : "Save a new one. Agents that were working go on by themselves; agents that couldn't start need starting again.";
   const base = {
     incident: i,
     kind: i.by_itself ? ("waits" as const) : ("wrong" as const),
@@ -137,13 +139,13 @@ function troubleOf(
         title: `${who} ${is} out of budget`,
         detail:
           bot !== null
-            ? `The money comes from ${shortOf(bot)}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+            ? `The money comes from ${shortOf(bot)}. ${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
             : i.about.login !== null && i.about.login === viewer
-              ? `The money comes from you. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+              ? `The money comes from you. ${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
               : i.about.login !== null
                 ? // Another person or an organization: named, so two budgets that ran out read apart.
-                  `The money comes from ${i.about.login}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
-                : `${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`,
+                  `The money comes from ${i.about.login}. ${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+                : `${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`,
         // Whoever funds it funds it: the agent whose budget it spends, or the reader's own agent.
         act:
           bot !== null
@@ -157,27 +159,27 @@ function troubleOf(
         ? {
             ...base,
             title: `${who} ${n === 1 ? "waits" : "wait"} until ${i.about.type === "User" && i.about.login !== null ? "your" : n === 1 ? "its" : "their"} Claude limit lifts${until === null ? "" : ` ${when(until)}`}`,
-            detail: `${cap(it)} ${goes} on by ${self}.`,
+            detail: `${they} ${goes} on by ${self}.`,
             act: null,
           }
         : {
             ...base,
             title: `${who} ${is} out of Claude usage`,
-            detail: `${cap(it)} won't start again by ${self}.`,
+            detail: `${they} won't start again by ${self}.`,
             act: many,
           };
     case "no-place":
       return {
         ...base,
         title: `${who} ${n === 1 ? "waits" : "wait"} for a place to run`,
-        detail: `As many agents are running as may at once. ${cap(it)} ${n === 1 ? "starts" : "start"} when another finishes.`,
+        detail: `As many agents are running as may at once. ${they} ${n === 1 ? "starts" : "start"} when another finishes.`,
         act: i.by_itself ? null : many,
       };
     case "machine-lost":
       return {
         ...base,
         title: `${who} stopped with ${n === 1 ? "its" : "their"} computer`,
-        detail: "It stopped answering.",
+        detail: `The ${n === 1 ? "computer" : "computers"} stopped answering.`,
         agent: one,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
@@ -185,7 +187,7 @@ function troubleOf(
       return {
         ...base,
         title: `${who} ended with ${n === 1 ? "its" : "their"} computer`,
-        detail: `It was removed from githost. Start ${n === 1 ? "it" : "them"} on another one.`,
+        detail: `The computer was removed from githost. Start the ${n === 1 ? "agent" : "agents"} on another one.`,
         agent: one,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
@@ -227,7 +229,7 @@ function troubleOf(
       return {
         ...base,
         title: `${who} ${is} waiting: this month's limit on cloud machines is reached`,
-        detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
+        detail: `${they} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
         // Its page says who raises it, and where.
         act: many,
       };
@@ -238,8 +240,8 @@ function troubleOf(
         detail:
           (i.about.login === null
             ? ""
-            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}. `) +
-          `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the plan has more.`,
+            : `The minutes are ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}. `) +
+          `${they} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the plan has more.`,
         act: many,
       };
     case "no-machine":
@@ -259,7 +261,7 @@ function troubleOf(
         return {
           ...base,
           title: `${who} ${n === 1 ? "waits" : "wait"} for room on a machine`,
-          detail: `${cap(it)} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
+          detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
           act: null,
         };
       return {
@@ -379,12 +381,16 @@ export function troublesOf(
     if (g.need === "unheard") {
       const agent = one?.agent.login ?? null;
       const who = agent === null ? agents(n) : shortOf(agent);
+      const it = agent === null ? "the agent" : shortOf(agent);
       return [
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "unheard",
           title: `${who} ${n === 1 ? "hasn't" : "haven't"} been heard from`,
-          detail: `Nothing has come from ${n === 1 ? "its computer" : "their computers"}, so ${n === 1 ? "it" : "they"} may not be at work.`,
+          detail:
+            n > 1
+              ? "Nothing has come from the agents' computers, so the agents may not be at work."
+              : `Nothing has come from ${it}'s computer, so ${it} may not be at work.`,
           agent,
           act: { kind: "agents" },
         },
@@ -657,7 +663,6 @@ const clauses = (xs: readonly string[]): string =>
   xs.length < 3
     ? xs.join(", and ")
     : `${xs.slice(0, -1).join(", ")}, and ${xs.at(-1) ?? ""}`;
-const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** A title as a clause: only "An agent" loses its capital; a name or a number keeps its own. */
 const low = (s: string): string =>
   s.startsWith("An agent") ? `an${s.slice(2)}` : s;

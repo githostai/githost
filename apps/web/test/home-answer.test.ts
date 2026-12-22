@@ -128,11 +128,11 @@ void test("a spent budget is one thing, however many agents it stopped, with who
     when,
   );
   assert.equal(own!.title, "scout is out of budget");
-  assert.match(own!.detail!, /^The money comes from you\. It goes on/);
+  assert.match(own!.detail!, /^The money comes from you\. scout goes on/);
   assert.deepEqual(own!.act, { kind: "fund", agent: "mara/scout" });
   // Somebody else's money, whom the reader isn't told of: no name, and no Fund.
   const [theirs] = troublesOf(one("mara/scout", "budget"), "mara", when);
-  assert.match(theirs!.detail!, /^It goes on from where it stopped/);
+  assert.match(theirs!.detail!, /^scout goes on from where it stopped/);
   assert.deepEqual(theirs!.act, { kind: "agents" });
 });
 
@@ -429,7 +429,7 @@ void test("a refused key says what's true of the agents it stopped, and where a 
   assert.equal(t!.title, "Claude refused the key or sign-in of scout");
   assert.match(
     t!.detail!,
-    /^Save a new one\. If it was working, it goes on by itself/,
+    /^Save a new one\. If the agent was working, it goes on by itself/,
   );
   assert.deepEqual(t!.act, { kind: "key", org: "harbor" });
   const [own] = troublesOf(
