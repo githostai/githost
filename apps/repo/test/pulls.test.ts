@@ -9,6 +9,7 @@ import type {
   CodeActions,
   Granted,
 } from "@githost/engine/contract";
+import { AGENT_IDS } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -228,7 +229,7 @@ describe("pulls: a reviewer's subscription", () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
-      const other = AGENT + 1;
+      const other = AGENT_IDS + 8;
       PullsOps.requestReviewers(
         access,
         owner,
