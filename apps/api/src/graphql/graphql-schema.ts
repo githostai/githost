@@ -434,10 +434,15 @@ input IssueFilters {
 enum CommentAuthorAssociation { MEMBER OWNER MANNEQUIN COLLABORATOR CONTRIBUTOR FIRST_TIME_CONTRIBUTOR FIRST_TIMER NONE }
 enum ReactionContent { THUMBS_UP THUMBS_DOWN LAUGH HOORAY CONFUSED HEART ROCKET EYES }
 
-type ReactingUserConnection { totalCount: Int! }
+type ReactingUserEdge { cursor: String!, node: User!, reactedAt: DateTime! }
+type ReactingUserConnection { nodes: [User], edges: [ReactingUserEdge], totalCount: Int!, pageInfo: PageInfo! }
+union Reactor = Bot | Organization | User
+type ReactorEdge { cursor: String!, node: Reactor!, reactedAt: DateTime! }
+type ReactorConnection { nodes: [Reactor], edges: [ReactorEdge], totalCount: Int!, pageInfo: PageInfo! }
 type ReactionGroup {
   content: ReactionContent!
   users(first: Int, after: String, last: Int, before: String): ReactingUserConnection!
+  reactors(first: Int, after: String, last: Int, before: String): ReactorConnection!
   viewerHasReacted: Boolean!
 }
 

@@ -278,6 +278,20 @@ export default async function walk(w: Walk): Promise<void> {
       /Tick every box marked required\./.test(refused),
     refused.slice(0, 1500),
   );
+  await page
+    .getByRole("alert")
+    .or(page.locator(".flash"))
+    .first()
+    .getByRole("link", { name: "Before you send" })
+    .click();
+  check(
+    "a link in what's refused leads to the answer",
+    await page
+      .getByLabel("I put a cone or a rope around it")
+      .evaluate(
+        "(e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }",
+      ),
+  );
   check(
     "what was answered is kept",
     (await page.getByLabel("Where is it?").inputValue()) === "Pier 4" &&

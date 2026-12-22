@@ -11,6 +11,7 @@ import {
   type Whose,
   whoseKey,
 } from "../../lib/machine-view";
+import type { LimitWords } from "../../lib/limit-words";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { Ico } from "./Ico.tsx";
 
@@ -23,6 +24,8 @@ interface Props {
   secs: number;
   /** It didn't come up, or starting it was refused: say so, and offer to start it again. */
   down: boolean;
+  /** Starting it was refused for a limit reached this month: that, in place of "isn't running". */
+  limit: Omit<LimitWords, "lift"> | undefined;
   onStart: () => void;
 }
 
@@ -39,7 +42,7 @@ const NONE: ReadonlySet<string> = new Set();
 const UNCHANGED: ReadonlyMap<string, boolean> = new Map();
 
 export default function Starting(props: Props): ReactNode {
-  const { whose, short, login, standIn, secs, down } = props;
+  const { whose, short, login, standIn, secs, down, limit } = props;
   const base = `/${standIn.repo}`;
   // A tab the workspace kept may name the clone's own folder first, where the machine's folder holds the clone.
   const clone = `${standIn.repo.slice(standIn.repo.indexOf("/") + 1)}/`;
@@ -223,8 +226,10 @@ export default function Starting(props: Props): ReactNode {
         <div className="ws-standin-body">
           {shown === undefined ? (
             <p className="ws-note">
-              Open a file to read it while {short} starts. You can change it
-              once it's up.
+              {limit === undefined
+                ? `Open a file to read it while ${short} starts.`
+                : "Open a file to read it."}{" "}
+              You can change it once {short} is up.
             </p>
           ) : shown.kind === "reading" ? (
             <p className="ws-note">Reading {on}…</p>
@@ -241,7 +246,7 @@ export default function Starting(props: Props): ReactNode {
                 className="ws-standin-text"
                 tabIndex={0}
                 aria-label={on}
-                aria-description={`Read-only while ${short} starts`}
+                aria-description={`Read-only until ${short} is up`}
                 onPointerDown={() => setTried(true)}
                 onKeyDown={(e) => {
                   if (e.key.length === 1 && !e.metaKey && !e.ctrlKey)
@@ -254,14 +259,27 @@ export default function Starting(props: Props): ReactNode {
           )}
         </div>
       </div>
-      <div className="ws-dockbar ws-starting">
+      <div
+        className={`ws-dockbar ws-starting${limit === undefined ? "" : " ws-limited"}`}
+      >
         <Ico name="terminal" />
         {down ? (
           <>
-            <b role="status">{short} isn't running.</b>
+            {limit === undefined ? (
+              <b role="status">{short} isn't running.</b>
+            ) : (
+              <span role="status">
+                {limit.line} {limit.who}
+              </span>
+            )}
+            {limit?.link != null && (
+              <a className="btn btn-sm btn-primary" href={limit.link.href}>
+                {limit.link.text}
+              </a>
+            )}
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className={`btn btn-sm${limit === undefined ? " btn-primary" : ""}`}
               onClick={props.onStart}
             >
               Start {short}

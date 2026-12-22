@@ -73,6 +73,8 @@ interface SessionLeftMessage {
 interface SessionWaitsMessage {
   readonly type: "session/waits";
   readonly waits: string | null;
+  /** The person's machine it's held on, for what holds it on them. */
+  readonly on?: { readonly machine: string; readonly personId: number };
   readonly at: number;
   readonly attempt?: number | undefined;
 }

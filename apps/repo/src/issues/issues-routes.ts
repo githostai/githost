@@ -41,6 +41,8 @@ const DEPENDENCY_LINK = service(["repo"], "dependency-link");
 const MENTION_HEARD = service(["repo"], "mention-heard");
 /** Most mentions one heard names. */
 const MAX_MENTIONS_HEARD = 100;
+/** Most labels and assignees a template sets: an issue's (Issues.MAX_LABELS, Issues.MAX_ASSIGNEES). */
+const MAX_TEMPLATE_SETS = 110;
 /** An agent's Account, acting for the agent it started (session-ops.ts): S(auth, session). */
 const STARTED = service(["auth"], "session");
 
@@ -114,12 +116,22 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues",
     accepts: [...writeMods, PROGRAM],
-    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2.
+    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2; from a template
+    // 4 (issues-from-template.ts).
     subrequests: 16,
     summary:
-      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val. From a program's start, `since`: one its person opened since then with the same title and body is answered in place of a second.",
+      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does: theirs come from `template`, the file in .github/ISSUE_TEMPLATE/ it was written from, read here at the default branch's tip. 201 with Issues.Val. From a program's start, `since`: one its person opened since then with the same title and body is answered in place of a second.",
     // Rows: measured at most 400 R / 76 W past the floor (rows, system and api suites, 2026-12-20: api-1 162/37, api-2 400/76, api-3 40/15, rows 50/14, system 95/32), and a quarter more.
-    rows: { read: 510, written: 97 },
+    // Each label and assignee a template sets, measured with 110 (2026-12-21): 205 R / 7.3 W, and 9 W with 13.
+    rows: {
+      read: 510,
+      written: 97,
+      each: {
+        read: 210,
+        written: 9,
+        most: MAX_TEMPLATE_SETS,
+      },
+    },
   },
   {
     aspect: "issues",
@@ -695,8 +707,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "React to an issue: 201 when new, 200 when the caller already had it.",
-    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
-    rows: { read: 50, written: 14 },
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 50, written: 16 },
   },
   {
     aspect: "issues",
@@ -705,8 +717,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction. 204.",
-    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
-    rows: { read: 50, written: 14 },
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 50, written: 16 },
   },
   {
     aspect: "issues",
@@ -724,8 +736,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "React to a comment: 201 when new, 200 when already there.",
-    // Rows: measured at most 18 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 18/9), and a quarter more.
-    rows: { read: 40, written: 14 },
+    // Rows: measured at most 18 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 18/9), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 40, written: 16 },
   },
   {
     aspect: "issues",
@@ -734,8 +746,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction to a comment. 204.",
-    // Rows: 25 R / 7 W beside a few issues, 25 R / 7 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
-    rows: { read: 40, written: 10 },
+    // Rows: 25 R / 7 W beside a few issues, 25 R / 7 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 40, written: 12 },
   },
   {
     aspect: "issues",
@@ -877,6 +889,17 @@ const ISSUES_ROUTES: readonly Route[] = [
       "The text of each of `numbers` (comma-separated, at most 100) that's an issue or pull request here: Issues.Texts, for a Project's items, which keep no copy of it. Judged as reading each is, issues by issues:read (1) and pull requests by pulls:read (1); one the caller may not read is left out.",
     // Rows: 301 R / 0 W beside a few issues, 301 R / 0 W beside 120 with as many comments and labels (100 numbers asked, its most) (collab-http.test.ts), and a quarter more.
     rows: { read: 380, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
+    path: "/issues/reactors",
+    accepts: read,
+    subrequests: 2,
+    summary:
+      "Who reacted to each of `issues` and `comments` (comma-separated, at most 100 together): each reaction's first `most` people, at most 1000 asked for one reaction over them all and 2000 named in all, and which are the caller's own: Issues.Reactors, for a page that shows several. Judged as reading each is, an issue's by issues:read (1) and a pull request's by pulls:read (1); one the caller may not read is left out.",
+    // Rows: a page of 100 comments with every reaction, 2000 people named, its most (collab-http.test.ts).
+    rows: { read: 6000, written: 0 },
   },
   {
     aspect: "issues",
