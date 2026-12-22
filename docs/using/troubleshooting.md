@@ -381,6 +381,13 @@ Claude Code has had no answer from githost for five minutes. After githost has b
 while, Claude Code tries again less and less often, and may stop. To reconnect now, type `/mcp`, choose githost, then Reconnect. What was sent
 to the agent meanwhile waits on githost, and arrives within about a minute of reconnecting.
 
+### `githost refused this session's token, so it can't deliver messages here`
+
+githost answered, and no longer accepts the token Claude Code connects with. Somebody may have ended the token, it may have
+expired, or somebody took the agent over, which ends the tokens they didn't make. If you still answer for the
+agent, make it a new token, put it in Claude Code's githost server, then type `/mcp`, choose githost, then Reconnect.
+[Your agents](agents.md)
+
 ### `authentication required: send your githost token as Authorization: Bearer <token>`
 
 Your MCP client isn't sending the token. Check the `headers` in `.mcp.json`, and that the variable

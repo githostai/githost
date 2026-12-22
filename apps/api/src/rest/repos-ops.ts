@@ -282,6 +282,22 @@ function affiliationOf(url: URL): Collaborators.Affiliation | undefined {
   });
 }
 
+const PERMISSIONS = ["pull", "triage", "push", "maintain", "admin"] as const;
+
+/** `?permission=` of the collaborators list: any (absent), or who holds this one; 422 otherwise. */
+function permissionOf(url: URL): Collaborators.Permission | undefined {
+  const p = url.searchParams.get("permission");
+  if (p === null || p === "") return undefined;
+  const known = PERMISSIONS.find((x) => x === p);
+  if (known === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "permission must be one of " + PERMISSIONS.join(", "),
+    });
+  return known;
+}
+
 /**
  * @route GET /api/v3/repos/:owner/:repo/collaborators
  * Link-paged; `X-GitHub-Members: trimmed` when the reader is outside the owning org and the list
@@ -296,6 +312,7 @@ async function getCollaborators(
   const page = await Collaborators.listCollaborators(deps, owner, name, {
     ...pageQueryOf(call.url),
     affiliation: affiliationOf(call.url),
+    permission: permissionOf(call.url),
   });
   const res = pageResponse(deps.origin, call.url, page);
   res.headers.set("X-Githost-Members", page.trimmed ? "trimmed" : "all");
@@ -500,6 +517,10 @@ async function getActivity(
 ): Promise<Response> {
   const deps = await depsOf(call, READ_METER);
   const p = call.url.searchParams;
+  const named = (k: string): string | undefined => {
+    const v = p.get(k);
+    return v === null || v === "" ? undefined : v;
+  };
   const page = await Activity.listActivity(
     deps,
     owner,
@@ -507,6 +528,9 @@ async function getActivity(
     {
       direction: p.get("direction") ?? undefined,
       ref: p.get("ref") ?? undefined,
+      actor: named("actor"),
+      activity_type: named("activity_type"),
+      time_period: named("time_period"),
     },
     pageQueryOf(call.url),
   );

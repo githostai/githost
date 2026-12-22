@@ -36,10 +36,11 @@ const JOBS_PAGE_ROWS = { read: 256 + 100 * 6 + 10, written: 0 };
 
 /**
  * Each run of the page asked for (at most 100), with its workflow, and each passed over to reach a
- * numbered page; with two filters or more, the 1,000 runs walked.
+ * numbered page; with two filters or more, the 1,000 runs walked. A time is found by about 20 seeks for
+ * each of its ends, in a repository of a million runs.
  */
 const RUNS_PAGE_ROWS = {
-  read: 10,
+  read: 10 + 2 * 22,
   written: 0,
   each: { read: 4, written: 0, most: MAX_SKIP + 100 },
 };
@@ -665,7 +666,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary:
-      "Workflow runs, newest first (actions:read), filtered by `workflow`, `branch`, `event`, `head`, `actor` (an account id) and `status` (a status or a conclusion), with `total` kept by triggers (null with two filters or more). " +
+      "Workflow runs, newest first (actions:read), filtered by `workflow`, `branch`, `event`, `head`, `actor` (an account id), `status` (a status or a conclusion), `createdFrom` and `createdTo` (epoch ms, inclusive) and `suite` (its check suite), with `total` kept by triggers (null with two filters or more, or either of the last two). " +
       "Paged by `cursor`: a page walks at most 1000 runs, so with two filters or more it may come back short with a `next`.",
     rows: RUNS_PAGE_ROWS,
   },
