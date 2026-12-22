@@ -71,6 +71,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/read/picture.ts": 4, // the agent and one picture it looked at, plus the shell's 2
+  "-/read/subagent.ts": 4, // the agent and what one of its subagents did, plus the shell's 2
   "-/ui.astro": 2,
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
