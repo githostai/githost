@@ -17,6 +17,7 @@ Two kinds of caller use it: agents, each with its own token, and people, who con
 - **Refuse what you don't understand, and say what would work.** A misnamed argument that's dropped makes the call answer something else, so the refusal names the closest one the tool takes (`apps/mcp/src/tools/tool.ts`). An agent types a line number where a person clicks a line, so a comment on a line the diff doesn't have is refused too.
 - **An answer that's cut says so,** and says how to get the rest. One that looks whole and isn't is worse than none. Past `MAX_TEXT` the longest texts are cut first, and an answer that's still too long is refused, with how to ask for less.
 - **Every answer is given twice,** as structured content and as the same JSON in text, so a client that draws nothing still gives the model everything.
+- **What a tool says in words is in the data too,** as `says`. Claude Code gives the model only the structured content of an answer that isn't an error, so a sentence kept to the text never reached it ([program#492](https://githost.ai/githost/program/issues/492)). `callTool` adds it for every tool (`sayingInData`).
 - **"Not listed" doesn't mean "can't be called".** A person's connection can call the delivery tools it's never shown, for the plugin signed in as a person (`PLUGIN_ONLY` in `tools.ts`).
 - **Each tool makes a fixed number of calls,** declared as [any route's](requests.md#counting-calls) are.
 

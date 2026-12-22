@@ -128,6 +128,8 @@ interface SessionRetireMessage {
   readonly type: "session/retire";
   readonly session: string;
   readonly by?: string | undefined;
+  /** Asks nothing: the hour its work had to be saved in is up (SessionOps.reclaimFolder). */
+  readonly over?: boolean | undefined;
   readonly attempt?: number | undefined;
 }
 
@@ -174,7 +176,7 @@ interface SessionComingUpMessage {
 }
 
 /**
- * Tell its home a session is between turns once that has lasted, so lists say it's done for now
+ * Tell its home a session is between turns once that has lasted, so lists say it's resting
  * (SessionOps.tellResting). One waits for a session at most: when it's due is read from the session.
  */
 interface SessionRestingMessage {

@@ -268,7 +268,8 @@ notifies its members).
 #### `GET|POST /api/v3/repos/:owner/:repo/labels`, `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/labels/:name`
 
 `{"name", "color"?: "rrggbb", "description"?}`; PATCH takes `new_name`. Label: `{"id",
-"node_id", "url", "name", "color", "default", "description"}`. Writes need triage.
+"node_id", "url", "name", "color", "default", "description"}`. POST makes a new label: a name that's
+taken is 422 `already_exists`. Writes need triage.
 
 #### `GET /api/v3/repos/:owner/:repo/milestones?state=open|closed|all&sort=due_on|completeness&direction=asc|desc`
 
@@ -293,9 +294,12 @@ earlier approvals (**re-review on push**).
 GitHub's "List pull requests associated with a commit": an array of pull requests, in the shape
 `GET …/pulls` lists them, newest first, at most 100. It lists the pull requests that merged as this
 commit (their `merge_commit_sha`: the merge commit, the squash commit, or the tip a rebase left on
-the base) and the open ones whose head it is. `commit_sha` is a full commit id, in lower case, or a
-branch name, which stands for the branch's tip; an unknown branch is a `422` (`No commit found for
-SHA: …`), and a commit no pull request merged as or opened from is `[]`. One Repo DO read (`pulls:read`).
+the base), the merged ones that brought it in (each of their own commits, up to 5,000, and each one a
+rebase wrote on the base; these are read soon after the merge) and the ones whose head it is or was.
+A commit that came from merging the base into the pull request isn't the pull request's own.
+`commit_sha` is a full commit id, in lower case, or a branch name, which stands for the branch's tip;
+an unknown branch is a `422` (`No commit found for SHA: …`), and a commit in no pull request is `[]`.
+One Repo DO read (`pulls:read`).
 
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 
@@ -472,15 +476,22 @@ the timeline), shown on its page, and written to the repository's audit log with
 latest commits brought into the head branch, by a merge commit whose author is the caller, or with
 `rebase` by replaying the head's commits on the base. `update_method` is ours: GitHub takes it only
 in GraphQL (`updatePullRequestBranch`, which `gh pr update-branch` sends, is served too). The branch
-has moved when this answers.
+has moved when this answers. When it's in a fork, the pull request follows it a moment later, as it
+does a push there.
 
 It is judged as the caller's push to the head branch would be: write access to it, its protection
 rule (a rebase is a force push; linear history takes no merge commit), push hooks and push
 protection. A caller limited to some paths may update a pull request whose whole change is inside
 them. The new commit's workflow runs get no secrets that whoever pushed the head couldn't give them,
-nor whoever pushed the base when it isn't the default branch. 422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
-conflict, when the pull request is closed, and when its head branch is in a fork (update it in the
-fork); 409 when the branch moved meanwhile.
+nor whoever pushed the base when it isn't the default branch.
+
+A head branch in a fork is the fork's: it takes the update from anyone who could push it there and can
+read the base. Write access to the base alone isn't enough (403), and a token has to reach both
+repositories. A caller limited to some paths may bring in only base changes inside them. The fork can't be readable by more people than the base (422), since the update puts the base's
+commits in it.
+
+422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
+conflict, and when the pull request is closed; 409 when the branch moved meanwhile.
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/pulls/:number/auto-merge`
 
@@ -701,9 +712,9 @@ on the head: author and committer the applier, a `Co-authored-by:` trailer per s
 default message is "Apply suggestion(s) from code review". A branch pull request's head branch
 moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `refs/for` pull
 request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
-a branch pull request, anyone who may push the head branch; for a `refs/for` one, its author while
+a branch pull request, anyone who may push the head branch, in the fork when it's in one; for a `refs/for` one, its author while
 they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, isn't on a line, or is on the
-LEFT side, or when the head branch is in a fork (apply it there and push); 409 if the commented lines changed since (the suggestion is outdated) or the head
+LEFT side; 409 if the commented lines changed since (the suggestion is outdated) or the head
 moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/comments` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`

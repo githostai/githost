@@ -33,6 +33,14 @@ interface ProjectFactsPort {
     projectId: number,
     told: ProjectFactsTold,
   ): Promise<Projects.OfferAnswer | "gone">;
+  /**
+   * After a recovery to an earlier moment, ask Project `projectId` what it holds from here, a page, and
+   * name what isn't here any more: one call (PUT /items/held, the same claim). "gone": the Project is no more.
+   */
+  held(
+    projectId: number,
+    ask: Projects.HeldAsk,
+  ): Promise<Projects.HeldAnswer | "gone">;
 }
 
 export type { ProjectFactsPort as Port, ProjectFactsTold as Told };

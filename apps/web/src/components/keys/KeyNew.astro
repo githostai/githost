@@ -36,7 +36,11 @@ const focus = firstProblem(problems);
     <KeyFields typed={typed} problems={problems} focus={focus}>
       <slot />
       <div class="field">
+<<<<<<< HEAD
         <label for="key-about">What it's for <span class="key-optional">(optional)</span></label>
+=======
+        <label for="key-about">What it's for</label>
+>>>>>>> origin/main
         <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={typed.about} aria-describedby="key-about-hint" />
         <span class="hint" id="key-about-hint">So whoever finds it here later knows.</span>
       </div>

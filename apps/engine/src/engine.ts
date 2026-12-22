@@ -1296,13 +1296,16 @@ export interface CodeActions {
    * pull, whose objects the base doesn't hold), a fast-forward's included; past the class's object
    * limit that's a 422 CodeCarryRefusal before anything is written, which a dry run (writing
    * nothing) answers too, so a page that asks first never offers a merge that refuses.
+   *
+   * `rebase-onto` rebases the other way: `ours`' commits replayed on `theirs`, answered as `rebase`,
+   * for a branch that takes another's work (update-branch), whose objects `carry` brings as ever.
    */
   merge: {
     params: {
       key: string;
       ours: string;
       theirs: string;
-      method?: "merge" | "squash" | "rebase";
+      method?: "merge" | "squash" | "rebase" | "rebase-onto";
       fastForward?: boolean;
       dryRun: boolean;
       carry?: boolean | undefined;

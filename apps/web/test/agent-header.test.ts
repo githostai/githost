@@ -169,7 +169,7 @@ void test("written to while asleep, it reads Waking from the message's own time,
       [],
     ).state;
   assert.deepEqual([at(2_000).label, at(2_000).at], ["Waking", 2_000]);
-  // A message from before it fell asleep woke nothing, and none at all leaves it done for now.
+  // A message from before it fell asleep woke nothing, and none at all leaves it resting.
   assert.equal(at(900).state, "done");
   assert.equal(at(null).state, "done");
   // On a person's own machine with no runner, nothing wakes it: it says the message waits (githost#167).
@@ -209,7 +209,7 @@ void test("an agent whose session she ended reads Session ended, and promises no
   );
 });
 
-void test("its box says when it reads what's written: working, done for now, and nothing it can't know", () => {
+void test("its box says when it reads what's written: working, resting, and nothing it can't know", () => {
   const head = seen({});
   const at = (state: string, over: Partial<typeof head.state> = {}) =>
     waitsFor({
@@ -218,7 +218,7 @@ void test("its box says when it reads what's written: working, done for now, and
       state: { ...head.state, state, why: null, ...over },
     });
   assert.equal(at("running"), "scout reads this after the step it's on.");
-  assert.equal(at("done"), "scout is done for now. This brings it back.");
+  assert.equal(at("done"), "scout is resting. This brings it back.");
   assert.equal(at("starting"), "scout is waking. It reads this as it starts.");
   // Nothing taking its messages, though it runs.
   assert.equal(
@@ -292,6 +292,19 @@ void test("a start queued on its person's own computer that's off waits for them
   assert.match(
     full.words.line,
     /^Waiting for room on laptop: 2 of 2 are running/,
+  );
+  assert.equal(full.elsewhere, undefined);
+  // Its conversation there, which is why it waits: githost is offered in its place.
+  const back = heldOf(
+    { ...queued, resumes: "s0" },
+    queued,
+    [{ ...laptop, online: true, sessions: [{}, {}] }],
+    "ada",
+  );
+  assert.equal(back?.elsewhere, "githost");
+  assert.equal(
+    back.words.line,
+    "Waiting for room on laptop, where its conversation is: 2 of 2 are running. It starts by itself when one finishes or goes to sleep.",
   );
   // On, with room, but no agent can start there: its person's to put right.
   const cannot = heldOf(

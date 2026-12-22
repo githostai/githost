@@ -94,6 +94,8 @@ pub struct Kept {
     /// The githost URL it was pushed to, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// When this save began, ms: what changed in the clone after it isn't in it.
+    pub began: i64,
     /// `kept` (pushed), `nothing` (all pushed, worktree clean), `skipped` (not read, or not githost's: see `notes`),
     /// or `failed`.
     pub result: &'static str,
@@ -143,6 +145,7 @@ impl Kept {
         Kept {
             repo: ".".into(),
             url: None,
+            began: crate::util::now_ms(),
             result: "failed",
             ref_name: None,
             sha: None,
@@ -400,23 +403,23 @@ pub fn says_left_out(note: &str) -> bool {
 
 /// The files in an agent's folder that are in none of its repositories: no end saves them, so the folder
 /// has the only copy.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loose {
     pub files: usize,
-    /// The first few, by where they are in the folder.
+    /// The newest few, newest first, by where they are in the folder.
     pub named: Vec<String>,
     /// Every folder was looked in. Otherwise there may be more.
     pub whole: bool,
 }
 
 /// Files `Loose` names.
-const NAMED: usize = 3;
+pub const NAMED: usize = 3;
 
-/// [`Loose`] in `workdir`, nearest first. A folder that can't be read may
-/// hold some, so it isn't `whole`. What's never the agent's work isn't counted: githost-runner's own
-/// folder, and the Finder's `.DS_Store`. Nor are the bundles an end kept, which [`not_taken`] names.
-pub fn loose(workdir: &Path) -> Loose {
-    let until = Instant::now() + Reach::FAR.time;
+/// [`Loose`] in `workdir`, looked for until `until`. A folder that can't be read may hold some, so it isn't
+/// `whole`. What's never the agent's work isn't counted: githost-runner's own folder, and the Finder's
+/// `.DS_Store`. Nor are the bundles an end kept, which [`not_taken`] names.
+pub fn loose(workdir: &Path, until: Instant) -> Loose {
+    let mut newest: Vec<(std::time::SystemTime, String)> = Vec::new();
     let mut out = Loose {
         whole: true,
         ..Loose::default()
@@ -437,15 +440,11 @@ pub fn loose(workdir: &Path) -> Loose {
             out.whole = false;
             continue;
         };
-        let mut entries = Vec::new();
         for x in rd {
-            match x {
-                Ok(x) => entries.push(x),
-                Err(_) => out.whole = false,
-            }
-        }
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for x in entries {
+            let Ok(x) = x else {
+                out.whole = false;
+                continue;
+            };
             let name = x.file_name();
             if name == ".DS_Store"
                 || (d == workdir && name == RUNNERS_OWN)
@@ -458,13 +457,18 @@ pub fn loose(workdir: &Path) -> Loose {
                 continue;
             }
             out.files += 1;
-            if out.named.len() < NAMED {
-                let at = x.path();
-                let at = at.strip_prefix(workdir).unwrap_or(&at);
-                out.named.push(at.display().to_string());
-            }
+            let when = x.metadata().and_then(|m| m.modified());
+            let at = x.path();
+            let at = at.strip_prefix(workdir).unwrap_or(&at);
+            newest.push((
+                when.unwrap_or(std::time::SystemTime::UNIX_EPOCH),
+                at.display().to_string(),
+            ));
+            newest.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            newest.truncate(NAMED);
         }
     }
+    out.named = newest.into_iter().map(|(_, name)| name).collect();
     out
 }
 
@@ -521,6 +525,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
     let mut k = Kept {
         repo: rel,
         url: None,
+        began: crate::util::now_ms(),
         result: "skipped",
         ref_name: None,
         sha: None,

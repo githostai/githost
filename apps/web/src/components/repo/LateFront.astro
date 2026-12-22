@@ -1,0 +1,49 @@
+---
+/**
+ * A README that took longer than its page waits (lib/repo/front.ts), put in its place when it comes
+ * (githost#796). Always `server:defer`, with ReadmeComing in its place until then. Only for somebody
+ * signed in: an island answers no one else, so a stranger's page waits for its README.
+ *
+ * Subrequests, at most 5: the shell's two, the README (1), and on the Overview without one the files
+ * in its place and each one's last commit (2).
+ *
+ * @example <LateFront server:defer name={name} at="" page={back} overview={{ branch, can }}><ReadmeComing slot="fallback" name={name} /></LateFront>
+ */
+import Box from "../Box.astro";
+import CouldntRead from "../CouldntRead.astro";
+import FrontLead from "./FrontLead.astro";
+import RepoReadme from "./RepoReadme.astro";
+import { readFront } from "../../lib/repo/front";
+
+interface Props {
+  /** owner/name. */
+  name: string;
+  /** The ref asked for; absent, the default branch. */
+  asked?: string | undefined;
+  /** What the README's links name: nothing on the default branch. */
+  at: string;
+  /** The page it's on, for Reload. */
+  page: string;
+  /** On the Overview, which shows the files where there's no README; absent on Code, which lists them already. */
+  overview?: { branch: string; can: boolean } | undefined;
+}
+const { name, asked, at, page, overview } = Astro.props;
+Astro.response.headers.set("cache-control", "private, no-store");
+const code = await Astro.locals.services.code();
+// An island that throws draws the whole error page in its place, so what fails is said here.
+const read = await (overview === undefined
+  ? code.readme(name, { ref: asked }).then((readme) => ({ readme, front: null }))
+  : readFront(code, name).then((front) => ({ readme: null, front }))
+).catch((error: unknown) => {
+  console.error(`LateFront: ${name}:`, error);
+  return null;
+});
+---
+{read === null ? (
+  <Box title="README"><CouldntRead what="this repository's README" href={page} /></Box>
+) : (
+  <>
+    {read.front !== null && overview !== undefined && <FrontLead name={name} branch={overview.branch} can={overview.can} front={read.front} />}
+    {read.readme !== null && <RepoReadme name={name} ref={at} readme={read.readme} />}
+  </>
+)}

@@ -167,6 +167,11 @@ its id and in its place, with the values whose field and option are still there.
 kept copy and the membership go too. Each telling says when the Repo read the issue, so one that was read before the
 delete and arrives after it brings nothing back.
 
+A repository recovered to an earlier moment has forgotten who joined since, so it asks each Project what it holds
+(`project-items/settle`, `PUT /items/held`), a page at a time. An issue it has is a member again and is told, under the
+recovery's higher epoch, so its older facts replace the newer ones. One it doesn't have was made after the moment: the
+item is set aside as a deleted issue's is, and comes back if the recovery is undone.
+
 A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
 read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
 before a view filters or groups, so no view reads anything more. The stored copy follows too, for what reads it with

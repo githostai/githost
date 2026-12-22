@@ -92,7 +92,8 @@ const repeats = blockers.some((b) => norm(b.hint) === norm(can.why));
 // "gate must be run by githost" / "builder-7 reported it; …". Waiting, not failing: amber.
 const reportedOnly = required.filter((x) => x.state === "reported");
 // Who can bring the branch up to date: its author, wherever it lives, or whoever may push to it here.
-const pushes = canUpdate || (Astro.locals.me !== null && pull.user.login.toLowerCase() === Astro.locals.me.name.toLowerCase());
+const isAuthor = Astro.locals.me !== null && pull.user.login.toLowerCase() === Astro.locals.me.name.toLowerCase();
+const pushes = canUpdate || isAuthor;
 /** A blocker as the merge box lists it. */
 type Row = { cls: string; icon: IconName; lead: string; names: string[]; tail: string };
 const sourceRow = (): Row => {
@@ -200,10 +201,11 @@ const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : fr
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
 const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
 const branch = headBranch(pull);
-// "Update branch", on the row that says it's behind: a branch of this repository that merges cleanly.
-// A fork's head is updated in the fork, and one from refs/for has no branch. A conflict has its own
-// row, and an update would only be refused for it.
-const updates = canUpdate && branch !== undefined && pull.head.fork !== true && clean;
+// "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
+// repository, to whoever may push it; one in a fork, to the author, whose branch it is (the fork
+// decides). One from refs/for has no branch. A conflict has its own row, and an update would only be
+// refused for it.
+const updates = (pull.head.fork === true ? isAuthor && pull.head.gone !== true : canUpdate) && branch !== undefined && clean;
 const title = `Merge pull request #${pull.number}${branch !== undefined ? ` from ${branch}` : ""}`;
 // A merge queue base (docs/api/pulls.md "Merge queue"): merging is "Merge when ready", and once queued
 // the box says where it stands in line and how its merge group's checks are doing.
@@ -244,10 +246,12 @@ const hd = q ?? { tone, headline, sub };
 // "Your approval would count" only where reviews are what stands in the way: under a draft, a
 // conflict or failing checks it's beside the point.
 const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changes.length > 0 || needMore !== undefined || reviewBlock.length > 0);
+// Just merged from here: the card's own sentence says so and takes the focus, with no notice above it repeating it.
+const landed = note?.kind === "ok" && note.text.startsWith("Merged into ");
 ---
 {pull.merged ? (
   <section class:list={["merge-box merged", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
-    <MergeNote note={note} />
+    <MergeNote note={landed ? null : note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-merge" /> Merged</h2>
     {pull.merge_method === "push" ? (
       pull.merge_commit_sha && pull.merge_commit_sha !== pull.head.sha ? (
@@ -256,7 +260,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
         <p class="mb-merged">Its commits reached <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> by a push from <Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind you="within" />{pull.merge_commit_sha && <> at <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}. Nobody merged it here.</p>
       )
     ) : (
-    <p class="mb-merged"><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
+    <p class="mb-merged" {...(landed ? { "data-landed": "", tabindex: "-1", "data-focus-on-load": "" } : {})}><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
     )}
     {pull.done_with && (
       <form method="post" class="mb-done" data-live-key="delete-branch">
@@ -455,8 +459,8 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
         <details>
           <summary class="small">Commit message</summary>
           <div class="stack-sm mb-msg">
-            <div class="field"><label for="commit-title">Title <span class="hint">(merge and squash)</span></label><input id="commit-title" name="commit_title" type="text" placeholder={title} /></div>
-            <div class="field"><label for="commit-message">Message</label><textarea id="commit-message" name="commit_message" rows="3"></textarea></div>
+            <div class="field"><label for="commit-title">Title <span class="hint">(merge and squash)</span></label><input id="commit-title" name="commit_title" data-keep="commit-title" type="text" placeholder={title} /></div>
+            <div class="field"><label for="commit-message">Message</label><textarea id="commit-message" name="commit_message" data-keep="commit-message" rows="3"></textarea></div>
           </div>
         </details>
         {skips.length > 0 && (

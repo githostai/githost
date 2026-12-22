@@ -5,13 +5,16 @@
 // - pulls/outdate, a push's follow-up. The push moved its pulls' heads in its own transaction
 //   (MergeQueueOps.pushedHead) but can't read the engine there, so this reads the paths the push
 //   changed and outdates the review comments on them.
+// - pulls/commits, a merge's follow-up: the commits it brought in (pulls-commits.ts).
 import type { CodeActions } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { grantWith } from "../code/code-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
+import * as IssuesClosing from "../issues/issues-closing.ts";
 import { ZERO_OID } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 
@@ -43,7 +46,10 @@ interface PullsOutdateMessage extends PullsOutdateAsk {
   readonly tries: number;
 }
 
-type PullsMessage = PullsSweepMessage | PullsOutdateMessage;
+type PullsMessage =
+  | PullsSweepMessage
+  | PullsOutdateMessage
+  | PullsCommits.Message;
 
 /** Queue the outdate for a push that moved pulls' heads: one insert, inside the push's transaction. */
 function enqueueOutdate(context: Repo.Context, move: PullsOutdateAsk): void {
@@ -171,6 +177,9 @@ async function receivePullsMessage(
     case "pulls/outdate":
       await receivePullsOutdate(access.context, message);
       return;
+    case "pulls/commits":
+      await PullsCommits.step(access.context, message);
+      return;
     default:
       return Queue.unknownMessage(message);
   }
@@ -191,6 +200,18 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
     // Two mergeability calls on a rewrite (each side's paths), and a fork head's loan.
     cost: 3,
     rows: { read: 16, written: 2 },
+  },
+  "pulls/commits": {
+    kind: "must-not-be-lost",
+    why: "A page of a merged pull's commits, kept so each names the pull: queued in the merge's transaction, a page a step, PULL_COMMITS_MAX in all. A failed read is asked again, and after five its pull is passed over. Lost, those commits wouldn't name it until the next merge.",
+    // A fork head's loan and the engine's log.
+    cost: 2,
+    // Its items are the page's commits: measured at 156 R / 102 W for a page of 100, 58 R / 3 W for none
+    rows: {
+      read: 80,
+      written: 12,
+      each: { read: 2, written: 2, most: IssuesClosing.CLOSING_PAGE },
+    },
   },
 };
 

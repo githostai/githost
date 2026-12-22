@@ -944,6 +944,12 @@ export const queuePath = (repo: string, branch: string) =>
     .map((s) => encodeURIComponent(s))
     .join("/")}`;
 
+/** Where the keys an account's agents run on are saved: an organization's, or the reader's own (null). */
+export const codespaceSecretsPath = (org: string | null): string =>
+  org === null
+    ? "/settings/codespaces"
+    : `/orgs/${encodeURIComponent(org)}/settings/secrets/codespaces`;
+
 /** The program a person acted through, by the name they gave its token, as it follows theirs (components/Via.astro). */
 export const viaWords = (token: string): string => `via “${token}”`;
 

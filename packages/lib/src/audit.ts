@@ -8,6 +8,7 @@
 // free text (what something is for) and secrets go nowhere.
 import type { AuditedCause } from "./causes.ts";
 import { keepIdOf, type Claims, type OpenedClaims } from "./claims.ts";
+import { reasonOf } from "./reason.ts";
 
 /** Who acted, as their seal has it. `account`: known by id alone (a service acting for someone). */
 interface AuditBy {
@@ -158,7 +159,10 @@ interface AuditAct {
 }
 
 /** An act as it goes with the work it causes in another object, whose entries carry it. */
-type AuditCause = Pick<AuditAct, "act" | "by" | "admin" | "through">;
+type AuditCause = Pick<AuditAct, "act" | "by" | "admin" | "through"> & {
+  /** Why, in a site administrator's words, for an act they make as one: kept beside its entries, never in them. */
+  readonly reason?: string | undefined;
+};
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -223,12 +227,21 @@ function parseCause(v: unknown): AuditCause | null {
     by: parseBy(v["by"]),
     admin: v["admin"] === true,
     through: parseThrough(v["through"]),
+    ...(typeof v["reason"] === "string"
+      ? { reason: reasonOf(v["reason"]) }
+      : {}),
   };
 }
 
 type AuditWhat =
   /** The repository itself: made (whose, and who could see it then), deleted, restored, purged. */
   | "repository"
+  /**
+   * A repository or an account a site administrator put back as it was at an earlier moment, `on` it: `{wasAt}`, that
+   * moment (epoch ms), or null where they gave a bookmark. In its owner's Tenant alone, written before it happens:
+   * what goes back takes its own log with it.
+   */
+  | "restore"
   /** An account itself: made, revoked, retired or restored, at its own object; or removed, never used, in the log of the site administrator who removed it. */
   | "account"
   | "role"
@@ -409,14 +422,18 @@ interface AuditDef {
 /** An entry as stored. */
 type AuditEntry = AuditAct & AuditDef;
 
-/** What a name in audit_names names. `sign-in`: an identity's email, by the identity's digest. */
+/**
+ * What a name in audit_names names. `sign-in`: an identity's email, by the identity's digest. `reason`: not a
+ * name but why a site administrator stepped in, in their words, by the act's id (githost#766).
+ */
 type AuditNamed =
   | "account"
   | "repository"
   | "team"
   | "token"
   | "key"
-  | "sign-in";
+  | "sign-in"
+  | "reason";
 
 /** A copy on its way to a Tenant: the entry's text as it was written, and its seq here. */
 interface AuditCopy {
@@ -427,6 +444,8 @@ interface AuditCopy {
   readonly names: readonly AuditNamedAccount[];
   /** An Account's: the email of the identity in it, by its digest. Absent when it names none. */
   readonly signIn?: AuditNamedSignIn | undefined;
+  /** Why a site administrator made the change, where they said. */
+  readonly reason?: string | undefined;
 }
 
 /** What an object sends a Tenant (`POST /audit/copies`): `origin`, its own name, as `r7`. */
@@ -464,6 +483,8 @@ interface AuditListed {
   readonly repository: string | null;
   /** The email of the way to sign in it's about; null when it's about none, or that's not known. */
   readonly signIn: string | null;
+  /** Why a site administrator made the change, in their words; null when they gave no reason, or none made it. */
+  readonly reason: string | null;
 }
 
 /** A page of entries, newest first: `next` is the seq to read on before, null at the start. */
@@ -477,6 +498,16 @@ interface AuditActor {
   readonly by: AuditBy | null;
   readonly through: AuditThrough | null;
   readonly login: string | null;
+  /** How the caller was let in, where the object that acts keeps it. It stays there: no other object is told it. */
+  readonly admitted?: Admitted | undefined;
+}
+
+/** How a request's caller was let in: noted by the check that did it, and read as the act is written. */
+interface Admitted {
+  /** Nothing but administering the site let them in (githost#766). */
+  onlyAsAdmin: boolean;
+  /** Why they did it, in their words, as the front passed it on. */
+  reason: string | undefined;
 }
 
 const NOBODY: AuditActor = { by: null, through: null, login: null };
@@ -537,6 +568,7 @@ export type {
   AuditEntry as Entry,
   AuditNamed as Named,
   AuditActor as Actor,
+  Admitted,
   AuditCopy as Copy,
   AuditCopiesBody as CopiesBody,
   AuditNamedAccount as NamedAccount,
