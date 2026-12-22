@@ -104,6 +104,8 @@ export interface Kept {
   readonly signedOut: boolean;
   /** It was stopped before it was posted (pages/-/sent.astro): nothing went wrong. */
   readonly stopped?: true;
+  /** A comment into its writer's own pending review (Sending.draft): it's added there, not posted. */
+  readonly draft?: boolean | undefined;
   /** It had been posted before its words were changed: what, and where it is. */
   readonly posted?:
     | { readonly href: string; readonly made: string }

@@ -54,7 +54,8 @@ It's told by name about those chosen for it that it doesn't get, and why, so it 
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
-start or wake on, wherever it runs. The secret's variable may still be there then, but empty. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
+start or wake on, wherever it runs. The secret's variable may still be there then, but empty. An agent whose session is still running keeps the old value, even while it rests between turns.
+To give the agent the new value now, end its session and start it again. A copy the agent saved works until you change the secret's value.
 A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
 ![Agents you started](../shots/settings-agents.webp)
@@ -313,7 +314,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   **Full size** makes a wide one large enough to read. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
-  The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
+  The agent's own page says it has an app running too, with **See it**. Once it has stopped, **Start it
+  again** there puts the request in the message box, for you to send.
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.

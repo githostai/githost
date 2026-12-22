@@ -452,7 +452,7 @@ of your agents runs, from its next start. An organization's owners use
   other, the start is refused: 422 `no-codespace`. One the person stopped comes up only for a start they make; anyone
   else's goes to another with room, or waits there until the person lets it go on. An organization's agents can't be kept there. For a single
   codespace, use `computer` with its id as `runner`. One start can go there too, with `"runner": "codespaces"`.
-- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. Removing that computer ends the choice
+- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. A start of yours in a codespace that's shut to you, because your access to its repository ended or it's locked, is refused with why: 422 `codespace-shut`. Removing that computer ends the choice
   of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
   `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
@@ -1358,7 +1358,8 @@ started, funded, or opened again on its machine.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
-  for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
+  for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its
+  person starts it; `access-ended`, to that person alone: their access to its repository ended, and anyone else reads `locked`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
 - **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
   by itself then, and nothing wakes it before. Null when it isn't waiting on one.

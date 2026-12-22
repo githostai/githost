@@ -31,7 +31,7 @@ import {
   reachedWhileOpen,
 } from "../lib/limit-words";
 import type * as Session from "@githost/auth/session";
-import { heldOnWords } from "@githost/lib/held-words";
+import { heldOnWords, heldView } from "@githost/lib/held-words";
 import {
   type AgentThere,
   answeredBy,
@@ -965,14 +965,16 @@ function Starting({
       </h1>
       <p>{rest} This page looks again by itself.</p>
       <div className="mc-acts">
-        {held.on === "codespace" && held.machine !== null && (
-          <a
-            className="btn btn-primary"
-            href={`${ownCodespacePath(held.machine.name)}?view=terminal`}
-          >
-            Open {held.machine.displayName}
-          </a>
-        )}
+        {held.on === "codespace" &&
+          held.machine !== null &&
+          held.reason !== "access-ended" && (
+            <a
+              className="btn btn-primary"
+              href={ownCodespacePath(held.machine.name) + heldView(held.reason)}
+            >
+              Open {held.machine.displayName}
+            </a>
+          )}
         {backLink}
       </div>
     </>

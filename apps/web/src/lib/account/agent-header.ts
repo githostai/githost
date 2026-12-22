@@ -1,5 +1,6 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
+import type { MachineNamed } from "../machine-view";
 import { agentPath, ownCodespacePath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
@@ -9,6 +10,7 @@ import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
   asksNobody,
+  heldView,
   heldOnWords,
   heldWords,
   neverTaken,
@@ -486,6 +488,8 @@ export interface HeldShown {
   readonly place?: { readonly name: string; readonly href: string } | undefined;
   /** A limit for the month keeps the codespace asleep: the page asks which, and who can raise it. */
   readonly limited?: true | undefined;
+  /** The viewer's own codespace it waits in, which is locked: pressing for it puts it back as it was. */
+  readonly putBack?: MachineNamed | undefined;
   /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
   readonly elsewhere?: "githost" | undefined;
 }
@@ -603,11 +607,12 @@ export function askedOf(
     yours: mine && !asksNobody(held.reason),
     didnt: false,
     ...(held.reason === "limit" ? { limited: true } : {}),
+    ...(mine && held.reason === "locked" ? { putBack: machine } : {}),
     ...(held.on === "codespace" && !asksNobody(held.reason)
       ? {
           place: {
             name,
-            href: `${ownCodespacePath(machine.name)}?view=terminal`,
+            href: ownCodespacePath(machine.name) + heldView(held.reason),
           },
         }
       : {}),

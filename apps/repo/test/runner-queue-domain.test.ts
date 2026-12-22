@@ -722,8 +722,8 @@ describe("jobs", () => {
     });
     // a-1 running fills the place.
     expect(await take()).toBeNull();
-    // Queuing ann's stop has a-1 stopping, which frees its place: the stop goes first, though bob's
-    // start was queued earlier, and his start after it.
+    // Ann's stop goes first, though bob's start was queued earlier, and his start only once a-1 has ended: until
+    // then it runs there, and its runner would refuse another (githost/program#474).
     await ok(RN1, "POST", "/jobs", session("session"), {
       spec: {
         kind: "stop",
@@ -740,10 +740,11 @@ describe("jobs", () => {
     });
     const stop = await take();
     expect(stop?.kind).toBe("stop");
-    expect((await take())?.session).toBe("b-1");
+    expect(await take()).toBeNull();
     await ok(RN1, "POST", "/jobs/" + (stop?.id ?? "") + "/ack", runnerSeal, {
       ok: true,
     });
+    expect((await take())?.session).toBe("b-1");
     expect(await take()).toBeNull();
     await drain();
     expect(f.sent.map((m) => [m.session, m.state])).toEqual([
@@ -5455,6 +5456,37 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
   });
 
+  it("says a start in a codespace that's shut to its person waits for that, and why, before anything they'd do there (githost#851)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "limit" } });
+    const last = async (): Promise<unknown> => {
+      await later(0);
+      return Reflect.get(Object(f.helds.at(-1)), "ask");
+    };
+    await putOk({ locked: true, shut: "locked", press: false });
+    expect(await last()).toMatchObject({ reason: "locked" });
+    // Shut for another reason since.
+    await putOk({ locked: true, shut: "access-ended" });
+    expect(await last()).toMatchObject({ reason: "access-ended" });
+    // Its Account says that it's locked, and not why.
+    await putOk({ locked: true });
+    expect(await last()).toMatchObject({ reason: "locked" });
+    const boots = f.boots.length;
+    await enqueue("b-1", 902);
+    expect(await last()).toMatchObject({ reason: "locked" });
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 902 });
+    expect(f.boots).toHaveLength(boots);
+    // Open again: what holds it is what did before.
+    await putOk({ locked: false });
+    expect(await last()).toMatchObject({ reason: "limit" });
+    expect((await put({ locked: false, shut: "locked" })).status).toBe(400);
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
@@ -6400,6 +6432,20 @@ describe("a person's own codespace", () => {
       await putOk({ locked: true, start: true });
       await later(60 * 60_000);
       expect(f.boots).toHaveLength(boots);
+    });
+
+    it("says a wake asked of an agent asleep there waits for that, and why (githost#851)", async () => {
+      const f = await running();
+      await putOk({ locked: true, shut: "access-ended", press: false });
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      await ask(wake("a-1", 901));
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({
+        agentId: 901,
+        ask: { on: "codespace", reason: "access-ended" },
+      });
     });
 
     it("comes up for what githost keeps of it", async () => {
@@ -9468,10 +9514,14 @@ describe("the queue's other messages, within their declared rows", () => {
       native_id: "n",
     });
     await agree("the start answered");
-    // Every lease run out: each is offered again, and taken and answered in turn.
+    // Every lease run out: each is offered again, and taken and answered in turn. The retire goes back in line first:
+    // it's never taken before what its agent has waiting, and taken it would keep the one place that waits for.
     await runInDurableObject(
       stub,
       (_i: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE jobs SET state = 'queued', lease_until = NULL WHERE job_id = 'm-4'",
+        );
         state.storage.sql.exec(
           "UPDATE jobs SET lease_until = ? WHERE state = 'leased'",
           Date.now() - 1_000,

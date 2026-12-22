@@ -25,7 +25,7 @@ import LostComputer from "./LostComputer.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
-import { agentPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespacesPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
@@ -248,6 +248,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {state.trying === true && stateKnown && <p class="ah-need">{state.why}. githost tries again {state.until != null && state.until > Date.now() ? <Time at={state.until} /> : "now"}.</p>}
       {heldHere?.limited === true && limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
+      {heldHere?.putBack !== undefined && (
+        <form method="post" action={codespacesPath()} class="ah-put-back">
+          <input type="hidden" name="name" value={heldHere.putBack.name} />
+          <input type="hidden" name="said" value={heldHere.putBack.displayName} />
+          {/* It comes up for this agent, whether or not it was up before. */}
+          <input type="hidden" name="up" value="1" />
+          <Button type="submit" size="sm" variant="primary" name="action" value="put-back">Put {heldHere.putBack.displayName} back</Button>
+        </form>
+      )}
       {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
       {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {/* Why isn't theirs to know, so whom to ask is what they get (githost#835). */}
@@ -387,6 +396,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
   .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }
+  .ah-put-back { margin: 0; }
   .ah-need { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-takes { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-unheard { color: var(--fg-attention); }

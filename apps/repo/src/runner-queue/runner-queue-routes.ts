@@ -67,9 +67,10 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     // Measured with a start (runner-queue-domain.test.ts, "costs what its route says"): 24 R, 6 W, for its row,
     // its settings, choice and count of crashes, the jobs held there, and the boot's mark and message, and a fifth more. A start that
     // lets held jobs go writes each and its index, one at most for an agent asleep there. The tables come with the object.
-    // Unlocked and started at once, 28 R and 10 W, however many ends waited (one message sees to them all).
+    // Unlocked and started at once, 28 R and 13 W, however many ends waited (one message sees to them all), what its
+    // starts waited for being over too.
     // And its live sessions, once: how many of its places are taken is counted after any write (said/said-actor.ts).
-    rows: { read: 34 + PLACES_READ, written: 12 },
+    rows: { read: 34 + PLACES_READ, written: 15 },
   },
   {
     aspect: "codespace",
