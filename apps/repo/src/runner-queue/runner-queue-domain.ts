@@ -95,6 +95,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.cutMigrations,
   ...OutboxSql.stopMigrations,
   ...OutboxSql.causeMigrations,
+  ...SessionsSql.askingMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
   ...HeldSql.migrations,

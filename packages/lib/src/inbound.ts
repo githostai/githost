@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -246,6 +247,8 @@ interface InboundSessionMovedMessage {
    * Absent from a RunnerQueue older than it.
    */
   readonly remoteControlLink?: RemoteControlLink | null | undefined;
+  /** The question Claude Code has open in it as of the move; null for none. Absent from a RunnerQueue older than it. */
+  readonly asking?: SessionAsking | null | undefined;
   /**
    * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
    * RunnerQueue older than it.
@@ -1074,6 +1077,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["remoteControlLink"] === undefined ||
       v["remoteControlLink"] === null ||
       remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
+    (v["asking"] === undefined ||
+      v["asking"] === null ||
+      sessionAskingOf(v["asking"]) !== undefined) &&
     (v["ran"] === undefined ||
       v["ran"] === null ||
       ranOnOf(v["ran"]) !== undefined) &&

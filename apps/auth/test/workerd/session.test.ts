@@ -5418,6 +5418,33 @@ describe("a session's Remote Control link", () => {
   });
 });
 
+describe("a question open in a session (githost#760)", () => {
+  it("says to whoever reads the session that it waits, and what kind it is only to the person who may answer", async () => {
+    await world();
+    const id = await started();
+    const read = async (who: "agent" | "person"): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          (await call(AGENT, await seal(who), "GET", "/session", null)).body,
+        ),
+        "asking",
+      );
+    const open = { for: "permission prompt", since: 1_000 };
+    await move(moveOf(id, 1, "running", { asking: open }));
+    expect(await read("person")).toEqual(open);
+    expect(await read("agent")).toEqual({ for: null, since: 1_000 });
+    // A move from a queue that says nothing of it leaves it, and so does a sleep: nobody answered.
+    await move(moveOf(id, 2, "asleep"));
+    expect(await read("person")).toEqual(open);
+    await move(moveOf(id, 3, "running", { asking: null }));
+    expect(await read("person")).toBeNull();
+    // An ended session waits for nobody.
+    await move(moveOf(id, 4, "running", { asking: open }));
+    await move(moveOf(id, 5, "ended"));
+    expect(await read("person")).toBeNull();
+  });
+});
+
 describe("whether a session's Remote Control link is live", () => {
   it("is as its runner last said, to whoever reads the session, while it runs", async () => {
     await world();

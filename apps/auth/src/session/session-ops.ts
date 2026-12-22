@@ -5812,19 +5812,26 @@ async function getSession(
 /**
  * The view with its Remote Control link, for the one person it opens for: the person whose Claude
  * login it runs on (loginPersonOf). Anyone else reads `remoteControl` alone, so the link of a
- * session of that person's own claude.ai account goes no further than them.
+ * session of that person's own claude.ai account goes no further than them. So does what kind of question
+ * is open in it (githost#760): anyone else reads that it waits, and since when.
  */
 function withLink<V extends Session.View>(
   access: Account.ContextAccess,
   view: V,
   session: Session.Val,
 ): V {
-  if (session.link === null) return view;
+  if (session.link === null && session.asking === null) return view;
   const principal = AccountOps.principalOf(access);
   const theirs =
     principal?.kind === "user" &&
     principal.id === loginPersonOf(access.context);
-  return theirs ? { ...view, remoteControlUrl: session.link } : view;
+  return theirs
+    ? {
+        ...view,
+        remoteControlUrl: session.link,
+        asking: view.asking && session.asking,
+      }
+    : view;
 }
 
 /**
@@ -7354,6 +7361,9 @@ async function sessionMoved(
     // Whether its link is live, likewise.
     if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
       noteLink(context, ref, body.remoteControlLink, now);
+    // The question open in it, or that it's gone, likewise.
+    if (body.asking !== undefined)
+      SessionSql.setAsking(context.sql, ref, body.asking);
     // Its link, which only the login's person reads (withLink), likewise.
     if (typeof body.remoteControlUrl === "string")
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);

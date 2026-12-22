@@ -32,6 +32,7 @@ const VIEW: Session.View = {
   remoteControl: true,
   remoteControlUrl: "https://claude.ai/code/made-up",
   remoteControlLink: null,
+  asking: null,
   model: null,
   effort: null,
   modelFrom: null,
