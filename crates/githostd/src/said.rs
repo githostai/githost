@@ -10,7 +10,7 @@
 //!
 //! The same line always gives the same bytes, so where githost's copy ends can be found again.
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
@@ -28,8 +28,6 @@ pub struct Rules {
     pub now: RulesNow,
     /// The conversation file `spans` is of, without `.jsonl`.
     pub file: String,
-    /// Where the file ended when this was first kept of it.
-    begins: usize,
     /// Where Claude Code said none applied, each from a place in the file to another, in order.
     spans: Vec<(usize, usize)>,
 }
@@ -45,12 +43,11 @@ pub enum RulesNow {
 }
 
 impl Rules {
-    /// Where nothing was said of `file`, as long as it is now.
-    pub fn unsaid(file: &str, len: usize) -> Rules {
+    /// Where nothing was said of `file`.
+    pub fn unsaid(file: &str) -> Rules {
         Rules {
             now: RulesNow::Unknown,
             file: file.into(),
-            begins: len,
             spans: Vec::new(),
         }
     }
@@ -71,33 +68,44 @@ impl Rules {
             _ => None,
         }
     }
-
-    /// Whether what was said just before `from` stayed here too, so githost's copy says so already.
-    fn told(&self, whole: &[u8], from: usize) -> bool {
-        let gap = self
-            .spans
-            .iter()
-            .map(|s| s.1)
-            .filter(|&to| to <= from)
-            .fold(self.begins, usize::max)
-            .min(from);
-        let mut at = whole[..gap]
-            .iter()
-            .rposition(|&b| b == b'\n')
-            .map_or(0, |i| i + 1);
-        whole[at..from].split_inclusive(|&b| b == b'\n').any(|l| {
-            let start = at;
-            at += l.len();
-            !self.cover(start, at) && parsed(l).as_ref().and_then(conversation).is_some()
-        })
-    }
 }
 
-/// `Rules`, and the line that has waited long enough for them (`Said::waits`).
+/// A line that says, in githost's copy, that what was said from a place in the conversation stayed here. githostd
+/// keeps it in its record before it's sent, since the reason can be another by the next try, and githost may
+/// have it though its answer was lost.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// The conversation file, without `.jsonl`, and where in it the first line that stayed starts.
+    pub file: String,
+    pub at: usize,
+    /// `data-rule` or `rules-unknown`.
+    pub why: String,
+}
+
+/// `Rules`, with what's known of the lines they don't cover.
 #[derive(Clone, Copy, Debug)]
 pub struct Under<'a> {
     pub rules: &'a Rules,
+    /// Where the line that has waited long enough for them starts (`Said::waits`).
     pub waited: Option<usize>,
+    /// Those already said, or about to be, in any file.
+    pub kept: &'a [Kept],
+}
+
+impl Under<'_> {
+    fn said_at(&self, at: usize) -> Option<&Kept> {
+        self.kept
+            .iter()
+            .find(|k| k.at == at && k.file == self.rules.file)
+    }
+
+    /// Whether what was said just before `from` stayed here too, and githost's copy says so.
+    fn told(&self, from: usize) -> bool {
+        self.kept
+            .iter()
+            .filter(|k| k.file == self.rules.file && k.at < from)
+            .any(|k| !self.rules.spans.iter().any(|s| s.0 < from && s.1 > k.at))
+    }
 }
 
 /// What's sent of a stretch of a conversation file.
@@ -109,6 +117,8 @@ pub struct Said {
     read: usize,
     /// Where the line starts, in the whole file, that waits for Claude Code to say whether a data rule covers it.
     pub waits: Option<usize>,
+    /// The lines in `text` that say something stayed here.
+    pub kept: Vec<Kept>,
 }
 
 impl Said {
@@ -118,7 +128,7 @@ impl Said {
     pub fn of(whole: &[u8], from: usize, last: bool, home: &str, under: Option<Under<'_>>) -> Said {
         let home = Home::new(home);
         let mut said = Said::default();
-        let mut told = under.is_some_and(|u| u.rules.told(whole, from));
+        let mut told = under.is_some_and(|u| u.told(from));
         for line in whole[from..].split_inclusive(|&b| b == b'\n') {
             if !line.ends_with(b"\n") && !last {
                 break;
@@ -127,14 +137,21 @@ impl Said {
             let goes = parsed(line).as_ref().and_then(conversation);
             let mut kept = None;
             if let Some(u) = under {
-                if u.rules.cover(start, start + line.len()) {
+                if let Some(k) = u.said_at(start) {
+                    kept = Some(k.clone());
+                    told = true;
+                } else if u.rules.cover(start, start + line.len()) {
                     told = false;
                 } else if goes.is_some() && !told {
-                    kept = u.rules.kept(start, u.waited == Some(start), last);
-                    if kept.is_none() {
+                    let Some(why) = u.rules.kept(start, u.waited == Some(start), last) else {
                         said.waits = Some(start);
                         break;
-                    }
+                    };
+                    kept = Some(Kept {
+                        file: u.rules.file.clone(),
+                        at: start,
+                        why: why.into(),
+                    });
                     told = true;
                 } else {
                     said.read += line.len();
@@ -143,7 +160,11 @@ impl Said {
             }
             said.read += line.len();
             let goes = match (kept, goes) {
-                (Some(why), _) => json!({ "type": "githost", "kept": why }),
+                (Some(k), _) => {
+                    let line = json!({ "type": "githost", "kept": k.why });
+                    said.kept.push(k);
+                    line
+                }
                 (None, Some(goes)) => masked(goes, &home),
                 (None, None) => continue,
             };

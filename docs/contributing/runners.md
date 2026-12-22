@@ -163,7 +163,8 @@ just before each answer. githostd sends what's inside them and nothing else (`sa
   answer within a minute of a launch covers what that launch said before it.
 - Once a rule has applied, no more of that session goes.
 - Where something stayed, githost's copy has a line instead, `{"type":"githost","kept":"data-rule"}` or `"rules-unknown"`,
-  and the page says why. It's sent once what was said has waited about a minute, or as the session ends.
+  and the page says why. It's sent once what was said has waited about a minute, or as the session ends. githostd
+  puts it in its record first (`Kept`), so a try after a lost answer says the same, whatever Claude Code says by then.
 - The spans outlive a launch, and the file goes with the session's folder. Lost, what they covered and wasn't sent stays.
 
 In githost's own containers the transcript is kept nowhere else, so nothing is asked.

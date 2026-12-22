@@ -3719,8 +3719,6 @@ export interface RulesNote {
   readonly now: Rules;
   /** The conversation file `spans` is of, without `.jsonl`. */
   readonly file: string;
-  /** Where the file ended when this was first kept of it. */
-  readonly begins: number;
   /** Where Claude Code said none applied, each from a place in the file to another, in order. */
   readonly spans: readonly (readonly [number, number])[];
 }
@@ -3738,7 +3736,6 @@ export function rulesNote(text: string): RulesNote | undefined {
     !isObj(v) ||
     (v.now !== "clear" && v.now !== "held" && v.now !== "unknown") ||
     typeof v.file !== "string" ||
-    !at(v.begins) ||
     !Array.isArray(v.spans)
   )
     return undefined;
@@ -3747,7 +3744,7 @@ export function rulesNote(text: string): RulesNote | undefined {
     if (!Array.isArray(s) || !at(s[0]) || !at(s[1])) return undefined;
     spans.push([s[0], s[1]]);
   }
-  return { now: v.now, file: v.file, begins: v.begins, spans };
+  return { now: v.now, file: v.file, spans };
 }
 
 /** What RulesSaid needs of the session. */
@@ -3772,6 +3769,9 @@ export class RulesSaid {
   /** When `from` was last so: this launch's start, then each answer of clear. Undefined before the first look. */
   private since: number | undefined;
   private answered = false;
+  private readonly launched: number;
+  /** How long the file was at the last look. */
+  private size = 0;
   private running: Promise<void> | undefined;
   private readonly dock: RulesDock;
   private readonly say: (note: RulesNote) => Promise<void>;
@@ -3783,6 +3783,7 @@ export class RulesSaid {
     say: (note: RulesNote) => Promise<void>,
   ) {
     this.dock = dock;
+    this.launched = dock.now();
     this.note = before;
     this.say = say;
   }
@@ -3809,21 +3810,25 @@ export class RulesSaid {
     const { name, size, first } = await this.dock.file();
     const answer = await this.dock.rules().catch(() => undefined);
     const same = this.note?.file === name ? this.note : undefined;
-    let begins = Math.min(same?.begins ?? size, size);
+    // Claude Code only adds to it. Shorter, it was read wrong, and this look says nothing.
+    if (this.since !== undefined && same !== undefined && size < this.size)
+      return;
+    this.size = size;
     // Shorter than a span where the machine went back to an older save: what's written there again is new.
     const spans = (same?.spans ?? [])
       .map(([a, b]): [number, number] => [a, Math.min(b, size)])
       .filter(([a, b]) => a < b);
+    // A conversation first seen now, this launch's or another in the same process: begun since, all of it is ours.
+    const begun =
+      same === undefined && (await first()) >= (this.since ?? this.launched);
     if (this.since === undefined) {
-      this.from = size;
-      this.since = at;
-    } else if (same === undefined) {
-      // Another conversation in this process. Begun since, all of it is this one's.
-      const fresh = this.from !== undefined && (await first()) >= this.since;
-      this.from = fresh ? 0 : undefined;
-      if (fresh) begins = 0;
-    }
-    if (answer === "clear") {
+      this.from = begun ? 0 : size;
+      this.since = this.launched;
+    } else if (same === undefined)
+      this.from = begun && this.from !== undefined ? 0 : undefined;
+    const held = this.note?.now === "held" || answer === "held";
+    if (held) this.from = undefined;
+    else if (answer === "clear") {
       const from = Math.min(this.from ?? size, size);
       const last = spans.at(-1);
       if (last !== undefined && last[1] >= from) last[1] = size;
@@ -3832,22 +3837,11 @@ export class RulesSaid {
       this.since = at;
       this.answered = true;
     } else if (
-      this.answered
-        ? answer !== undefined
-        : answer === "held" || at - this.since > FIRST_ANSWER_MS
+      this.answered ? answer !== undefined : at - this.since > FIRST_ANSWER_MS
     )
       this.from = undefined;
-    const now =
-      this.note?.now === "held"
-        ? "held"
-        : (answer ?? this.note?.now ?? "unknown");
-    const note: RulesNote = {
-      now,
-      file: name,
-      begins,
-      // Held for good: no span grows.
-      spans: now === "held" ? (same?.spans ?? []) : spans,
-    };
+    const now = held ? "held" : (answer ?? this.note?.now ?? "unknown");
+    const note: RulesNote = { now, file: name, spans };
     if (JSON.stringify(note) === JSON.stringify(this.note)) return;
     this.note = note;
     await this.say(note);
@@ -3859,42 +3853,43 @@ const bytesOf = (read: string | { base64: string }): Uint8Array =>
     c.charCodeAt(0),
   );
 
-/** How much of a file is read for its first dated line, which is among the first few. */
-const HEAD_BYTES = 256 * 1024;
+/** What an earlier launch of this session left in `path`, where it can be read. */
+async function rulesBefore(
+  $: Host,
+  path: string,
+): Promise<RulesNote | undefined> {
+  try {
+    const read = await $.fs.read(path, { as: "bytes" });
+    return rulesNote(new TextDecoder().decode(bytesOf(read)));
+  } catch {
+    return undefined;
+  }
+}
 
 const rulesDock = ($: Host): RulesDock => ({
   file: async () => {
     const path = (await $.session.info()).transcriptPath ?? "";
-    // Not written yet, it's empty.
-    const size =
-      path === ""
-        ? 0
-        : await $.fs.stat(path).then(
-            (s) => s.size,
-            () => 0,
-          );
+    if (path === "") throw new Error("no conversation yet");
+    const size = await $.fs.stat(path).then(
+      (s) => s.size,
+      async (e: unknown) => {
+        // Not written yet, it's empty. One that's there and can't be read isn't.
+        if (await $.fs.exists(path)) throw e;
+        return 0;
+      },
+    );
     return {
       name: (path.split(/[\\/]/).at(-1) ?? "").replace(/\.jsonl$/, ""),
       size,
-      first: async () => {
-        if (size === 0) return Infinity;
-        const head = new TextDecoder().decode(
-          bytesOf(
-            await $.fs.read(path, {
-              as: "bytes",
-              offset: 0,
-              length: Math.min(size, HEAD_BYTES),
-            }),
-          ),
-        );
-        for (const l of head.split("\n")) {
-          const line = parsedLine(l);
-          if (isObj(line) && typeof line.timestamp === "string")
-            return Date.parse(line.timestamp);
-        }
-        // No date to go by: it may be from any time.
-        return -Infinity;
-      },
+      // With no date to go by, it may be from any time.
+      first: async () =>
+        size === 0
+          ? Infinity
+          : ((await beganAt({
+              size,
+              read: async (offset, length) =>
+                bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
+            })) ?? -Infinity),
     };
   },
   rules: () => dock($).rules(),
@@ -6824,10 +6819,7 @@ export function register(on: On): void {
       if (rules !== "")
         rulesSaid = new RulesSaid(
           rulesDock($),
-          await $.fs
-            .read(rules, { as: "bytes" })
-            .then((read) => rulesNote(new TextDecoder().decode(bytesOf(read))))
-            .catch(() => undefined),
+          await rulesBefore($, rules),
           newestIn<RulesNote>($, rules).say,
         );
       await rulesSaid?.look();

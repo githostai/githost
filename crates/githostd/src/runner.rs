@@ -8,7 +8,7 @@ use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
-use crate::said::{Rules, Said, Under};
+use crate::said::{Kept, Rules, Said, Under};
 use crate::socket::Reach;
 use crate::util::Real;
 use crate::util::{now, record, stamp};
@@ -98,6 +98,10 @@ pub struct Session {
     /// and what's between them is as many bytes of the file (`sent_to`).
     #[serde(default)]
     pub transcript_at_base: u64,
+    /// The lines that say where something of its conversation stayed here: the last githost has, and any on
+    /// their way to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transcript_kept: Vec<Kept>,
     /// The conversation `transcript_base` is a place in, once anything was sent from it.
     #[serde(default)]
     pub transcript_file: String,
@@ -4993,6 +4997,7 @@ impl Runner {
             transcript_at_base: 0,
             transcript_file: String::new(),
             stood: None,
+            transcript_kept: Vec::new(),
             transcript_note: None,
             files_of: None,
             plugin: self.budget_plugin().is_ok(),
@@ -5895,6 +5900,7 @@ impl Runner {
             transcript_at_base: 0,
             transcript_file: String::new(),
             stood: None,
+            transcript_kept: Vec::new(),
             transcript_note: None,
             files_of: files_of.or(job.resumes.clone()),
             plugin,
@@ -7646,7 +7652,7 @@ impl Runner {
     /// What this session's plugin says of its data rules, for the conversation in `file`. None where they aren't
     /// asked about: it's a person's own account an agent works on, on their computer and in their codespace, and in
     /// githost's containers there's nowhere else the conversation is kept.
-    fn data_rules(&self, s: &Session, file: &str, len: usize) -> Option<Rules> {
+    fn data_rules(&self, s: &Session, file: &str) -> Option<Rules> {
         if !self.cfg.persons() {
             return None;
         }
@@ -7654,7 +7660,7 @@ impl Runner {
             .ok()
             .and_then(|b| serde_json::from_slice::<Rules>(&b).ok())
             .filter(|r| r.file == file);
-        Some(said.unwrap_or_else(|| Rules::unsaid(file, len)))
+        Some(said.unwrap_or_else(|| Rules::unsaid(file)))
     }
 
     /// What's new of the conversation in `path`, to githost (said.rs says what of it).
@@ -7687,6 +7693,26 @@ impl Runner {
             x.stood = None;
             Some(x.clone())
         })
+    }
+
+    /// Before `said` goes, what it says stayed here, so the next try says the same whatever its answer. With the
+    /// last such line before `from`, which githost has, as nothing after it is told twice.
+    fn keep_kept(&self, s: &Session, said: &Said, from: usize) {
+        if said.kept.is_empty() {
+            return;
+        }
+        let before = s
+            .transcript_kept
+            .iter()
+            .rfind(|k| k.at < from && k.file == said.kept[0].file);
+        let kept: Vec<Kept> = before.into_iter().chain(&said.kept).cloned().collect();
+        if kept != s.transcript_kept {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.transcript_kept = kept;
+                }
+            });
+        }
     }
 
     /// `whole`, what's read of the conversation in `path`, from where githost's copy ends. `standing`: it's what
@@ -7725,15 +7751,20 @@ impl Runner {
         let home = home.to_string_lossy();
         let mut from = (from as usize).min(whole.len());
         // A session's conversation goes as far as no data rule covers it.
-        let rules = self.data_rules(s, &file, whole.len());
+        let rules = self.data_rules(s, &file);
         let waited = self
             .rules_waits
             .lock()
             .unwrap()
             .get(&s.session)
             .and_then(|(at, since)| (since.elapsed() >= RULES_WAIT).then_some(*at));
-        let under = rules.as_ref().map(|rules| Under { rules, waited });
+        let under = rules.as_ref().map(|rules| Under {
+            rules,
+            waited,
+            kept: &s.transcript_kept,
+        });
         let mut said = Said::of(whole, from, last, &home, under);
+        self.keep_kept(s, &said, from);
         // Where the machine went back is said before what came after it. Behind its own record it went back
         // again, and only that is said, unless githost has this already.
         let note = s.transcript_note.as_deref().filter(|_| !short);
@@ -7783,6 +7814,7 @@ impl Runner {
                         // It was sent by 0.2.0 or before, as the file was: so many bytes of that.
                         from += more;
                         said = Said::of(whole, from, last, &home, under);
+                        self.keep_kept(s, &said, from);
                         had = have;
                         off = 0;
                     } else if standing {
@@ -7855,6 +7887,8 @@ impl Runner {
                 x.transcript_offset = went_back.unwrap_or(had + sent as u64);
                 if went_back.is_some() {
                     x.transcript_note = Some(went_back_line(whole));
+                    // What's written where they were is something else.
+                    x.transcript_kept.clear();
                 } else if note.is_some_and(|n| sent >= n.len()) {
                     x.transcript_note = None;
                 }
@@ -7977,6 +8011,7 @@ impl Runner {
                 transcript_at_base: 0,
                 transcript_file: String::new(),
                 stood: None,
+                transcript_kept: Vec::new(),
                 transcript_note: None,
                 files_of: None,
                 plugin: false,
@@ -11007,12 +11042,20 @@ mod tests {
         had: &str,
         lost: usize,
     ) -> (String, Arc<Mutex<Vec<u8>>>, Arc<tiny_http::Server>) {
+        takes_transcripts_losing(had, move |nth| nth < lost)
+    }
+
+    /// The same, where the answers `lost` says are, by which request they're to.
+    fn takes_transcripts_losing(
+        had: &str,
+        lost: impl Fn(usize) -> bool + Send + 'static,
+    ) -> (String, Arc<Mutex<Vec<u8>>>, Arc<tiny_http::Server>) {
         let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
         let host = format!("http://{}", server.server_addr().to_ip().unwrap());
         let copy = Arc::new(Mutex::new(had.as_bytes().to_vec()));
-        let (answering, to, mut lost) = (server.clone(), copy.clone(), lost);
+        let (answering, to) = (server.clone(), copy.clone());
         std::thread::spawn(move || {
-            for mut rq in answering.incoming_requests() {
+            for (nth, mut rq) in answering.incoming_requests().enumerate() {
                 let url = rq.url().to_string();
                 let offset = url.split_once("offset=").unwrap().1;
                 let offset: usize = offset.split('&').next().unwrap().parse().unwrap();
@@ -11025,8 +11068,7 @@ mod tests {
                 } else {
                     (json!({ "have": copy.len() }), 409)
                 };
-                let status = if lost > 0 { 502 } else { status };
-                lost = lost.saturating_sub(1);
+                let status = if lost(nth) { 502 } else { status };
                 let answer = tiny_http::Response::from_string(said.to_string());
                 let _ = rq.respond(answer.with_status_code(status));
             }
@@ -11072,6 +11114,18 @@ mod tests {
         }
         fn send(&self, last: bool) {
             self.r.send_conversation(&self.session(), &self.file, last);
+        }
+        /// As `note_stood` leaves it when githostd starts, with what only its process knew gone.
+        fn starts_again(&self) {
+            self.r.rules_waits.lock().unwrap().clear();
+            let len = std::fs::metadata(&self.file).unwrap().len();
+            self.r.with_state(|st| {
+                let s = st.sessions.get_mut("s1").unwrap();
+                s.stood.get_or_insert(Stood {
+                    file: "n1".into(),
+                    len,
+                });
+            });
         }
         fn write(&self, more: &str) {
             let whole = std::fs::read_to_string(&self.file).unwrap() + more;
@@ -11181,7 +11235,7 @@ mod tests {
     fn says(h: &Holding, now: &str, spans: &[(usize, usize)]) {
         let dir = h.r.files_dir(&h.session());
         std::fs::create_dir_all(&dir).unwrap();
-        let rules = json!({ "now": now, "file": "n1", "begins": 0, "spans": spans });
+        let rules = json!({ "now": now, "file": "n1", "spans": spans });
         std::fs::write(dir.join(DATA_RULES), rules.to_string()).unwrap();
     }
 
@@ -11200,16 +11254,27 @@ mod tests {
     fn only_what_no_data_rule_covers_goes_and_the_rest_stays_whatever_is_said_later() {
         let [one, two, three, four] = ["one", "two", "three", "four"].map(said_line);
         let to = one.len();
-        // At every place an answer of githost's is lost, and with githostd started again before each send.
-        for lost in 0..6 {
-            let (host, copy, server) = takes_transcripts("", lost);
-            let h = holding(&format!("data-rules-{lost}"), &host, json!({}), &one);
+        // Each of githost's answers lost in turn, and with githostd started again before every send.
+        let tries = (0..12)
+            .map(|n| (n, false))
+            .chain((0..36).map(|n| (n, true)));
+        for (lost, again) in tries {
+            let (host, copy, server) = takes_transcripts_losing("", move |nth| nth == lost);
+            let h = holding(
+                &format!("data-rules-{lost}-{again}"),
+                &host,
+                json!({}),
+                &one,
+            );
             let got = || String::from_utf8(copy.lock().unwrap().clone()).unwrap();
-            let send = || {
-                for _ in 0..=lost {
-                    h.send(false);
+            let once = |last| {
+                if again {
+                    h.starts_again();
                 }
+                h.send(last);
             };
+            let send = || (0..3).for_each(|_| once(false));
+            let at = format!("answer {lost} lost, started again: {again}");
             // Nothing said yet, by a plugin that isn't there or one that has no answer: nothing goes.
             std::fs::remove_file(h.r.files_dir(&h.session()).join(DATA_RULES)).unwrap();
             send();
@@ -11220,31 +11285,84 @@ mod tests {
             // Written after the plugin looked, so it waits.
             h.write(&two);
             send();
-            assert_eq!(got(), one, "{lost}");
+            assert_eq!(got(), one, "{at}");
             says(&h, "unknown", &[(0, to)]);
             send();
-            assert_eq!(got(), one, "{lost}");
+            assert_eq!(got(), one, "{at}");
             // The page says so once, however much more there is.
             has_waited(&h);
+            h.send(false);
             send();
             h.write(&three);
             send();
             let all = one.clone() + &kept("rules-unknown");
-            assert_eq!(got(), all, "{lost}");
+            assert_eq!(got(), all, "{at}");
+            assert_eq!(h.session().transcript_note, None, "{at}");
             // Clear again: what comes from here goes, and what stayed stays.
             let start = to + two.len() + three.len();
             h.write(&four);
             says(&h, "clear", &[(0, to), (start, start + four.len())]);
             send();
-            assert_eq!(got(), format!("{all}{four}"), "{lost}");
+            assert_eq!(got(), format!("{all}{four}"), "{at}");
             says(&h, "held", &[(0, to), (start, start + four.len())]);
             h.write(&one);
             send();
             h.write(&two);
-            h.send(true);
-            assert_eq!(got(), format!("{all}{four}{}", kept("data-rule")), "{lost}");
+            (0..3).for_each(|_| once(true));
+            let all = format!("{all}{four}{}", kept("data-rule"));
+            assert_eq!(got(), all, "{at}");
             server.unblock();
         }
+    }
+
+    #[test]
+    fn what_githosts_copy_says_stayed_stays_so_though_the_reason_changed_before_it_answered() {
+        let [one, two, three] = ["one", "two", "three"].map(said_line);
+        let both = one.len() + two.len();
+        // Said as nothing was known, and its answer lost. Then a rule applies, or a look that came late covers it.
+        for (now, spans, then) in [
+            ("held", vec![], String::new()),
+            ("clear", vec![(0, both + three.len())], two.clone() + &three),
+        ] {
+            for again in [false, true] {
+                let (host, copy, server) = takes_transcripts_losing("", |nth| nth == 0);
+                let name = format!("data-rules-reason-{now}-{again}");
+                let h = holding(&name, &host, json!({}), &(one.clone() + &two));
+                says(&h, "unknown", &[]);
+                h.send(false);
+                has_waited(&h);
+                h.send(false);
+                says(&h, now, &spans);
+                h.write(&three);
+                for _ in 0..2 {
+                    if again {
+                        h.starts_again();
+                    }
+                    h.send(false);
+                }
+                let got = String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+                assert_eq!(got, kept("rules-unknown") + &then, "{name}");
+                assert_eq!(h.session().transcript_note, None, "{name}");
+                server.unblock();
+            }
+        }
+    }
+
+    #[test]
+    fn with_no_plugin_to_say_the_page_is_told_once_however_long_it_goes_on() {
+        let (host, copy, server) = takes_transcripts("", 0);
+        let h = holding("data-rules-no-plugin", &host, json!({}), &said_line("one"));
+        std::fs::remove_file(h.r.files_dir(&h.session()).join(DATA_RULES)).unwrap();
+        for n in 0..5 {
+            h.send(false);
+            has_waited(&h);
+            h.send(false);
+            h.write(&said_line(&n.to_string()));
+        }
+        h.send(true);
+        let got = String::from_utf8(copy.lock().unwrap().clone()).unwrap();
+        assert_eq!(got, kept("rules-unknown"));
+        server.unblock();
     }
 
     #[test]
@@ -11307,18 +11425,6 @@ mod tests {
         fn got(&self) -> String {
             String::from_utf8(self.copy.lock().unwrap().clone()).unwrap()
         }
-
-        /// As `note_stood` leaves it when githostd starts.
-        fn starts_again(&self) {
-            let len = std::fs::metadata(&self.h.file).unwrap().len();
-            self.h.r.with_state(|st| {
-                let s = st.sessions.get_mut("s1").unwrap();
-                s.stood.get_or_insert(Stood {
-                    file: "n1".into(),
-                    len,
-                });
-            });
-        }
     }
 
     impl Drop for CameUp {
@@ -11359,7 +11465,7 @@ mod tests {
                 for _ in 0..=lost {
                     c.h.send(false);
                     if again {
-                        c.starts_again();
+                        c.h.starts_again();
                     }
                 }
                 c.h.send(false);
@@ -11383,7 +11489,7 @@ mod tests {
         let sent = json!({ "transcript_offset": one.len(), "transcript_base": one.len(),
             "transcript_at_base": one.len(), "transcript_file": "n1" });
         let h = holding("data-rules-older", &host, sent, &(one.clone() + &two));
-        let rules = json!({ "now": "unknown", "file": "n1", "begins": one.len(), "spans": [] });
+        let rules = json!({ "now": "unknown", "file": "n1", "spans": [] });
         std::fs::create_dir_all(h.r.files_dir(&h.session())).unwrap();
         std::fs::write(
             h.r.files_dir(&h.session()).join(DATA_RULES),

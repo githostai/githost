@@ -17,7 +17,7 @@ import { bareHost } from "./stub.ts";
 function session(size = 0, before?: RulesNote) {
   const at = {
     name: "n1",
-    size,
+    size: size as number | Error,
     first: 0,
     now: 1_000_000,
     answer: "unknown" as Rules | Error,
@@ -27,13 +27,13 @@ function session(size = 0, before?: RulesNote) {
   let told: RulesNote | undefined;
   const it = new RulesSaid(
     {
-      file: async () => ({
-        name: at.name,
-        size: at.size,
-        first: async () => at.first,
-      }),
+      file: async () => {
+        if (at.size instanceof Error) throw at.size;
+        const first = at.size === 0 ? Infinity : at.first;
+        return { name: at.name, size: at.size, first: async () => first };
+      },
       rules: async () => {
-        at.size += at.meanwhile;
+        if (!(at.size instanceof Error)) at.size += at.meanwhile;
         if (at.answer instanceof Error) throw at.answer;
         return at.answer;
       },
@@ -49,7 +49,7 @@ function session(size = 0, before?: RulesNote) {
       { wrote = 0, ms = 1000, meanwhile = 0 } = {},
     ): Promise<RulesNote | undefined> {
       Object.assign(at, { answer, meanwhile });
-      at.size += wrote;
+      if (!(at.size instanceof Error)) at.size += wrote;
       at.now += ms;
       await it.look();
       return told;
@@ -66,7 +66,6 @@ void test("a first answer within the minute covers what this launch wrote, and i
   assert.deepEqual(s.told(), {
     now: "unknown",
     file: "n1",
-    begins: 110,
     spans: [],
   });
   await s.look("clear", { wrote: 10 });
@@ -108,20 +107,18 @@ void test("what was said while Claude Code didn't say stays out, however soon it
 
 void test("the next launch keeps what was covered, and covers nothing else from before it", async () => {
   // The one before never had an answer.
-  const s = session(80, { now: "unknown", file: "n1", begins: 0, spans: [] });
+  const s = session(80, { now: "unknown", file: "n1", spans: [] });
   await s.look("clear");
   await s.look("clear", { wrote: 10 });
   assert.deepEqual(s.told(), {
     now: "clear",
     file: "n1",
-    begins: 0,
     spans: [[80, 90]],
   });
   // Covered to its end: one span.
   const t = session(80, {
     now: "clear",
     file: "n1",
-    begins: 0,
     spans: [[0, 80]],
   });
   await t.look("clear", { wrote: 0 });
@@ -131,7 +128,6 @@ void test("the next launch keeps what was covered, and covers nothing else from 
   const u = session(50, {
     now: "clear",
     file: "n1",
-    begins: 0,
     spans: [
       [0, 30],
       [40, 80],
@@ -157,6 +153,63 @@ void test("once held it stays held, in the next launch too", async () => {
   assert.deepEqual([t.at.size, t.told() ?? held], [60, held]);
 });
 
+void test("a look that can't read the file changes nothing", async () => {
+  const s = session();
+  await s.look("clear");
+  await s.look("clear", { wrote: 10 });
+  await s.look("unknown", { wrote: 500 });
+  await s.look("clear");
+  const was = await s.look("clear", { wrote: 10 });
+  assert.deepEqual(was?.spans, [
+    [0, 10],
+    [510, 520],
+  ]);
+  const { size } = s.at;
+  // Can't be read, or read as shorter than it is.
+  for (const wrong of [new Error("away"), 0, 15]) {
+    s.at.size = wrong;
+    await s.look("clear");
+    assert.deepEqual(s.told(), was);
+  }
+  s.at.size = size;
+  await s.look("clear", { wrote: 5 });
+  assert.deepEqual(s.told()?.spans, [
+    [0, 10],
+    [510, 525],
+  ]);
+});
+
+void test("held, a conversation that came back shorter is covered no further than it is", async () => {
+  const s = session(30, {
+    now: "held",
+    file: "n1",
+    spans: [
+      [0, 20],
+      [25, 90],
+    ],
+  });
+  await s.look("clear");
+  await s.look("clear", { wrote: 100 });
+  assert.deepEqual(s.told(), {
+    now: "held",
+    file: "n1",
+    spans: [
+      [0, 20],
+      [25, 30],
+    ],
+  });
+});
+
+void test("a session whose file wasn't known at first is covered from its start", async () => {
+  const s = session();
+  s.at.size = new Error("no conversation yet");
+  await s.look("clear");
+  assert.equal(s.told(), undefined);
+  Object.assign(s.at, { size: 40, first: s.at.now });
+  await s.look("clear");
+  assert.deepEqual(s.told()?.spans, [[0, 40]]);
+});
+
 void test("another conversation in the same process is covered from its start if it began here", async () => {
   const s = session();
   await s.look("clear", { wrote: 10 });
@@ -165,7 +218,6 @@ void test("another conversation in the same process is covered from its start if
   assert.deepEqual(s.told(), {
     now: "clear",
     file: "n2",
-    begins: 0,
     spans: [[0, 30]],
   });
   // One from before isn't.
@@ -184,7 +236,6 @@ void test("a session writes it where its runner named, as it starts", async () =
   const before: RulesNote = {
     now: "clear",
     file: "n1",
-    begins: 0,
     spans: [[0, 7]],
   };
   const files = new Map([["/s/rules.json", JSON.stringify(before)]]);

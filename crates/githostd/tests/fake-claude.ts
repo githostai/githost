@@ -564,7 +564,6 @@ async function session(id: string): Promise<void> {
       JSON.stringify({
         now: "clear",
         file: row.sessionId,
-        begins: 0,
         spans: [[0, Number.MAX_SAFE_INTEGER]],
       }),
     );
