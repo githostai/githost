@@ -894,39 +894,6 @@ describe("an agent's secrets beyond its goal's repository (githost#755)", () => 
     );
   });
 
-  it("is asked for again while an object still runs the version before a deploy", async () => {
-    const old: Answer = {
-      status: 404,
-      body: { type: "not-found", message: "Not Found" },
-    };
-    const worlds = [
-      fakeWorld({
-        account: account({ repo: null }),
-        keys: (s) => (s.path === "/codespaces/chosen" ? old : keys(s)),
-        tenant: nowhere,
-      }),
-      fakeWorld({
-        account: account({ repo: null }),
-        keys,
-        tenant: (s) => (s.path.startsWith("/views/writes") ? old : undefined),
-      }),
-    ];
-    for (const w of worlds) {
-      const start = await call(w, "POST", PATH, {
-        auth: CLAIM,
-        headers: HEADERS,
-      });
-      // The engine takes a 4xx as final, and asks again after a 503.
-      expect(start.status).toBe(503);
-      const use = await call(w, "POST", PATH + "/use", {
-        auth: CLAIM,
-        headers: HEADERS,
-        body: { secret: "a101:MINE" },
-      });
-      expect(use.status).toBe(503);
-    }
-  });
-
   it("uses a held-back one at the key door by the same rule", async () => {
     const use = async (t: There) => {
       const w = started(t);

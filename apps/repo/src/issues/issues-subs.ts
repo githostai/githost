@@ -313,8 +313,8 @@ interface SubLinkDropMessage {
   readonly end: "parent" | "sub";
   /** Our issue, as the other end names it. */
   readonly from: Issues.Elsewhere;
-  /** Who dropped it here, that end's actor too (absent in a message queued before it was kept). */
-  readonly actor?: Repo.Actor | null;
+  /** Who dropped it here, that end's actor too. */
+  readonly actor: Repo.Actor | null;
 }
 
 /** Tell the other end, after this transaction, that the link is gone here. */
@@ -606,7 +606,7 @@ async function subLinkDropStep(
     message.to,
     message.end,
     message.from,
-    message.actor ?? null,
+    message.actor,
   );
 }
 

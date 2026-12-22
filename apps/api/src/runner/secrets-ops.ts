@@ -559,17 +559,15 @@ async function useKeyThere(
       message:
         "this key's owner isn't this codespace's repository's, so it can't be used here",
     };
-  const { answers } = await StartKeys.keysAgain(
-    KeysClient.use(
-      {
-        KeysDomain: call.env.KeysDomain,
-        token: await StartKeys.keyClaim(call.env, start.agentId),
-      },
-      id.scope.startsWith("r")
-        ? { repoId: Number(id.scope.slice(1)) }
-        : { accountId: Number(id.scope.slice(1)) },
-      { uses: [use], repoId, homeId: start.ownerId },
-    ),
+  const { answers } = await KeysClient.use(
+    {
+      KeysDomain: call.env.KeysDomain,
+      token: await StartKeys.keyClaim(call.env, start.agentId),
+    },
+    id.scope.startsWith("r")
+      ? { repoId: Number(id.scope.slice(1)) }
+      : { accountId: Number(id.scope.slice(1)) },
+    { uses: [use], repoId, homeId: start.ownerId },
   );
   const [answer] = answers;
   if (answer === undefined) throw new Error("keys/use: no answer for a use");

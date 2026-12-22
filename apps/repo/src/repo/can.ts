@@ -266,7 +266,7 @@ const saidIn = (
   reach,
   latest: reach.version,
   ended: reach.ended,
-  stopped: base.stopped ?? reach.stopped ?? null,
+  stopped: base.stopped ?? reach.stopped,
 });
 
 /** A locked branch's refusal, which an admin lifts: what queued work waits out (merge-actor.ts). */
@@ -1787,7 +1787,7 @@ async function canAs(
     action.endsWith(":read")
   ) {
     // A stopped agent reads nothing, what's public included, whichever repositories its token names.
-    if (f.stopped != null) checkStopped(f, f.stopped, action, params);
+    if (f.stopped !== null) checkStopped(f, f.stopped, action, params);
     // As the visitor, not as the caller with the role "read": the caller's account, role and
     // standing here aren't this credential's to use. No call: a visitor's facts are the row's.
     return {
@@ -1858,8 +1858,7 @@ async function canAs(
       lacks.code,
       acceptedPermissions([rule.token]),
     );
-  // A home or reach answer without a stop (a person's, or one from before stops were carried) is no stop.
-  if (f.stopped != null) checkStopped(f, f.stopped, action, params);
+  if (f.stopped !== null) checkStopped(f, f.stopped, action, params);
   const through =
     asMaintainer && rank(role) < rank(rule.min)
       ? ((await throughPull(access, f, params)) ?? null)
