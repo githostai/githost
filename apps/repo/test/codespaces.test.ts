@@ -584,6 +584,42 @@ describe("a held-back secret goes somewhere new, or into machines, only with its
   });
 });
 
+describe("a secret held back for githost itself is refused as it's saved: no agent would ever get it (#772)", () => {
+  it.each([
+    ["a person's", "auth", "codespaces-user", "a"],
+    ["an organization's", "auth", "codespaces", "a"],
+    ["a repository's", "repo", "codespaces", "r"],
+  ] as const)("%s", async (_level, iss, purpose, prefix) => {
+    const id = fresh();
+    const token = await claim(iss, purpose, id);
+    const own = "githost.example.com";
+    await runInDurableObject(
+      env.KeysDomain.getByName(prefix + String(id)),
+      (held) => {
+        Object.defineProperty(held, "env", {
+          value: {
+            ...env,
+            PUBLIC_ORIGIN: "https://" + own,
+            OWN_HOSTS: own + ",api." + own,
+          },
+        });
+      },
+    );
+    const put = (hosts: readonly string[]) =>
+      call(prefix + String(id), token, "PUT", "/secrets/CLOUDFLARE_API_TOKEN", {
+        value: { value: VALUE },
+        place: { ...WHERE, hosts },
+      });
+    for (const hosts of [[own], ["api.example.com", "api." + own]])
+      expect(await put(hosts)).toMatchObject({
+        status: 422,
+        body: { type: "own-address" },
+      });
+    // Another githost beside it is a service like any other.
+    expect((await put(["try." + own])).status).toBe(201);
+  });
+});
+
 describe("a new model login is held back to Anthropic's API unless its setter says otherwise", () => {
   it.each([
     ["an organization's", "auth", "a"],

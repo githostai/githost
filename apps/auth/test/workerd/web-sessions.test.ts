@@ -25,10 +25,13 @@ const IDENTITY = "i".repeat(43);
 async function listed(
   bearer: string,
   cookie: string | null = null,
-  after: string | null = null,
+  page: Readonly<Record<string, string>> = {},
 ): Promise<Credential.WebSessionList> {
   const r = await stubOf("person").fetch(
-    "https://auth/web-sessions" + (after === null ? "" : "?after=" + after),
+    "https://auth/web-sessions" +
+      (Object.keys(page).length === 0
+        ? ""
+        : "?" + String(new URLSearchParams(page))),
     {
       headers: {
         Authorization: "Bearer " + bearer,
@@ -69,8 +72,20 @@ async function opened(token: string): Promise<string> {
   return String(body["session"]);
 }
 
-const ids = (list: Credential.WebSessionList): readonly string[] =>
-  [...list.signedIn, ...list.opened].map((b) => b.id);
+const ids = (list: Credential.WebSessionList): readonly string[] => [
+  ...list.signedIn.map((b) => b.id),
+  ...(list.opened.by === null ? list.opened.tokens : []).map((t) => t.id),
+];
+
+/** A page of the browsers one token opened. */
+async function openedBy(bearer: string, by: string, after?: string | null) {
+  const { opened } = await listed(bearer, null, {
+    by,
+    ...(typeof after === "string" ? { after } : {}),
+  });
+  if (opened.by === null) throw new Error("the tokens, not one's browsers");
+  return opened;
+}
 
 const end = async (bearer: string, id: string): Promise<number> =>
   (await call("DELETE", "/web-sessions/" + id, bearer, undefined)).status;
@@ -109,14 +124,35 @@ describe("the browsers a person is signed in on", () => {
     const token = await fullToken(phone);
     const script = await opened(token.text);
     const bySignIn = await listed(await sealFor(phone));
-    expect(bySignIn.opened).toMatchObject([
-      {
-        agent: SAFARI,
-        near: "Portland, US",
-        provider: null,
-        openedBy: { id: token.id, name: "laptop script" },
-      },
-    ]);
+    expect(bySignIn.opened).toMatchObject({
+      by: null,
+      tokens: [
+        {
+          id: token.id,
+          name: "laptop script",
+          browsers: 1,
+          more: false,
+          current: false,
+        },
+      ],
+      next: null,
+    });
+    expect(await openedBy(await sealFor(phone), token.id)).toMatchObject({
+      by: { id: token.id, name: "laptop script" },
+      browsers: [
+        {
+          agent: SAFARI,
+          near: "Portland, US",
+          provider: null,
+          openedBy: { id: token.id, name: "laptop script" },
+        },
+      ],
+      next: null,
+    });
+    // Asked from the browser it opened, its token says so.
+    expect((await listed(await sealFor(script), script)).opened).toMatchObject({
+      tokens: [{ id: token.id, current: true }],
+    });
     for (const credential of [token.text, script])
       expect(ids(await listed(await sealFor(credential)))).toEqual(
         ids(bySignIn),
@@ -193,21 +229,68 @@ describe("the browsers a person is signed in on", () => {
     expect(await verifies(phone)).toBe(200);
   });
 
-  it("pages those its tokens opened, each once, and drops them with their token", async () => {
+  it("has a row for each token with browsers open, and pages one's browsers, each once", async () => {
     const phone = await onAPhone();
     const token = await fullToken(phone);
+    const other = await fullToken(phone);
+    await fullToken(phone);
     for (let i = 0; i < 13; i++) await opened(token.text);
+    await opened(other.text);
     const seal = await sealFor(phone);
-    const first = await listed(seal);
-    expect(first.opened).toHaveLength(10);
-    const second = await listed(seal, null, first.next);
-    expect(second.signedIn).toEqual(first.signedIn);
-    expect(second.opened).toHaveLength(3);
+    const { opened: tokens } = await listed(seal);
+    // The third token opened none, so it isn't there.
+    expect(tokens).toMatchObject({
+      tokens: [
+        { id: token.id, browsers: 13 },
+        { id: other.id, browsers: 1 },
+      ].toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+      next: null,
+    });
+    const first = await openedBy(seal, token.id);
+    expect(first.browsers).toHaveLength(10);
+    const second = await openedBy(seal, token.id, first.next);
+    expect(second.browsers).toHaveLength(3);
     expect(second.next).toBeNull();
     expect(
-      new Set([...first.opened, ...second.opened].map((b) => b.id)).size,
+      new Set([...first.browsers, ...second.browsers].map((b) => b.id)).size,
     ).toBe(13);
     await revoke(token.id);
-    expect((await listed(await sealFor(phone))).opened).toEqual([]);
+    expect((await listed(await sealFor(phone))).opened).toMatchObject({
+      tokens: [{ id: other.id }],
+    });
+  });
+
+  it("pages the tokens, and counts no more than 200 of one's browsers", async () => {
+    const phone = await onAPhone();
+    const seal = await sealFor(phone);
+    const now = Date.now();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const add = (n: number, by: string, expiresAt: number) =>
+        state.storage.sql.exec(
+          "INSERT INTO Token (accountId, tokenId, kind, hash, name, full, permissions, repositories, createdAt, expiresAt, openedBy) VALUES (?, ?, 's', ?, '', 1, '{}', 'null', ?, ?, ?)",
+          ACCOUNTS.person,
+          crypto.randomUUID(),
+          crypto.randomUUID(),
+          now - n,
+          expiresAt,
+          by,
+        );
+      const by = (i: number) =>
+        `00000000-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`;
+      for (let n = 0; n < 230; n++) add(n, by(1), now + 60_000);
+      for (let i = 2; i <= 12; i++) add(i, by(i), now + 60_000);
+      // Every one of its browsers has expired.
+      add(0, by(13), now - 1);
+    });
+    const first = (await listed(seal)).opened;
+    if (first.by !== null) throw new Error("one token's browsers");
+    expect(first.tokens).toHaveLength(10);
+    expect(first.tokens[0]).toMatchObject({ browsers: 200, more: true });
+    const second = (await listed(seal, null, { after: first.next ?? "" }))
+      .opened;
+    expect(second).toMatchObject({
+      tokens: [{ browsers: 1, more: false }, { browsers: 1 }],
+      next: null,
+    });
   });
 });
