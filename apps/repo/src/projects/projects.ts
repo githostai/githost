@@ -55,10 +55,15 @@ interface StandingAnswer {
    */
   readonly unasked: readonly number[];
   /**
-   * The highest Project role an agent's grant and token let a collaborator's role give it, by their
+   * The highest Project role an agent's token lets a collaborator's role give it, by their
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
   readonly cap: "read" | "write" | "none" | null;
+  /**
+   * For an agent outside only because no owner has made it a member, what tells it so (TenantAuth.membersOnly):
+   * a Project the owner's members see answers it with this, and not a stranger's 404. Null otherwise.
+   */
+  readonly membersOnly: string | null;
   /**
    * Of the teams asked about (the Project's own, ≤ MAX_TEAM_COLLABORATORS), those the caller is in,
    * as a person: an agent is in none, and a person's Tenant has no teams.

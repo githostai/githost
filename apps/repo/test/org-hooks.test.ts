@@ -549,7 +549,11 @@ it("costs what its routes declare, with one webhook and with the most there can 
     const uses = [
       ["GET", "/webhooks", "/webhooks"],
       ["GET", "/webhooks/:webhook_id(\\d+)", path],
-      ["GET", "/webhooks/:webhook_id(\\d+)/deliveries", path + "/deliveries"],
+      [
+        "GET",
+        "/webhooks/:webhook_id(\\d+)/deliveries",
+        path + "/deliveries?limit=100",
+      ],
       [
         "GET",
         "/webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)",
@@ -580,13 +584,13 @@ it("costs what its routes declare, with one webhook and with the most there can 
   const fill = (hooks: number) =>
     exec(
       tenant(ORG),
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(KEEP_DELIVERIES)})
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(2 * KEEP_DELIVERIES)})
         INSERT INTO webhook_deliveries (webhook_id, repo_id, guid, event, action, event_seq, redelivery, status_code, status,
           duration_ms, attempt, delivered_at, request, response)
-        SELECT w.webhook_id, 1, 'g' || n.i, 'push', NULL, n.i, 0, 200, 'OK', 1, 1, ${String(Date.now())},
+        SELECT w.webhook_id, 1, 'g' || n.i, 'push', NULL, n.i, 0, iif(n.i % 2, 200, 503), 'OK', 1, 1, ${String(Date.now())},
           '{"headers":{},"payload":"{}","cut":null}', '{"headers":{},"payload":"","cut":null}'
         FROM n, (SELECT webhook_id FROM webhooks ORDER BY webhook_id LIMIT ${String(hooks)}) w`,
-      `UPDATE webhooks SET logged = (SELECT count(*) FROM webhook_deliveries d WHERE d.webhook_id = webhooks.webhook_id)`,
+      `UPDATE webhooks SET (logged, logged_failed) = (SELECT count(*), coalesce(sum(d.failed), 0) FROM webhook_deliveries d WHERE d.webhook_id = webhooks.webhook_id)`,
     );
   await hook();
   await fill(1);

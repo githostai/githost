@@ -150,6 +150,24 @@ export function filling(part: Element): boolean {
 }
 
 /**
+ * The part somebody acts on that has become about something else since they read it, such as a merge box whose branch
+ * was pushed to: it says in `data-live-gone` what to tell them, and its part's name says what it was drawn for. The page
+ * then stays whole as they read it.
+ */
+export function movedOn(shown: Document, read: Document): Element | undefined {
+  const from = read.querySelector("[data-live-page]");
+  if (from === null) return undefined;
+  const names = new Set(
+    [...from.querySelectorAll("[data-live-part]")].map((p) =>
+      p.getAttribute("data-live-part"),
+    ),
+  );
+  return [...shown.querySelectorAll("[data-live-part][data-live-gone]")].find(
+    (p) => !names.has(p.getAttribute("data-live-part")),
+  );
+}
+
+/**
  * The page as just read, written into the one shown. A part only one of them has is left for the
  * next load. Returns whether the page is still moving (`data-live` on it), or null when what came
  * back isn't this page (signed out meanwhile, gone): nothing is written then.

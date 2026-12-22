@@ -16,7 +16,9 @@ import {
   type WhereCodespace,
   type WhereRunner,
 } from "../src/lib/where.ts";
+import { CANNOT_START } from "@githost/lib/cannot-start";
 import {
+  type ComputerWaits,
   didntStartWords,
   heldWords,
   inCodespacesWords,
@@ -32,6 +34,7 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   online,
   conditions: [],
   claudeSignedIn: null,
+  cannotStart: null,
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
@@ -157,7 +160,7 @@ void describe("what a form offers", () => {
         ["githost", "On githost"],
         [
           "computer-or-githost",
-          "On any of your computers, or on githost when they're off or full",
+          "On any of your computers, or on githost when they're off, full or can't start agents",
         ],
         ["r2", "On laptop"],
         ["r1", "On studio"],
@@ -169,7 +172,7 @@ void describe("what a form offers", () => {
         ["githost", "On githost"],
         [
           "computer-or-githost:r1",
-          "On studio, or on githost when it's off or full",
+          "On studio, or on githost when it's off, full or can't start agents",
         ],
         ["r1", "On studio"],
       ],
@@ -316,13 +319,29 @@ void describe("a choice", () => {
     );
     assert.equal(
       words("computer-or-githost:r1"),
-      "on studio, or on githost when it's off or full",
+      "on studio, or on githost when it's off, full or can't start agents",
     );
     assert.equal(overflowWords("full"), "because its computer was full");
+    assert.equal(
+      overflowWords("claude-missing"),
+      "because Claude Code was missing or too old on its computer",
+    );
   });
 });
 
 void describe("heldWords", () => {
+  void it("on a computer where no agent can start, says what's wrong and what its person does (githost#639)", () => {
+    const words = (waits: ComputerWaits, mine: boolean) =>
+      heldWords({ on: "computer", name: "studio", waits, mine });
+    assert.deepEqual(words("not-trusted", true), {
+      head: "Waiting for you to trust the agents' folder on studio",
+      line: "Waiting for you to trust the agents' folder on studio: run githost-runner trust there. It starts by itself then.",
+    });
+    for (const waits of CANNOT_START) {
+      assert.match(words(waits, true).line, /starts by itself/);
+      assert.doesNotMatch(words(waits, false).line, /\byou\b/i);
+    }
+  });
   const cs = {
     on: "codespace",
     name: "wren",

@@ -80,8 +80,8 @@ async function repository(repoId: number): Promise<Engine> {
             paths: [],
             countsAs: null,
             cappedBy: null,
-            grantVersion: null,
-            grant: null,
+            version: null,
+            ended: false,
             stopped: null,
             teams: [],
           }),
@@ -449,6 +449,7 @@ describe("a broken index", () => {
         forId: null,
         repo: { owner: "acme", name: "search" },
         pull: null,
+        access: { context: c, claims: undefined, iss: undefined },
       },
       "search",
       { q: "parseCsv" },
@@ -623,6 +624,7 @@ describe("the search action", () => {
     forId: null,
     repo: { owner: "acme", name: "search" },
     pull: null,
+    access: { context: c, claims: undefined, iss: undefined },
   });
 
   it("searches the index's segments, says when it's behind, and asks for a build once", async () => {

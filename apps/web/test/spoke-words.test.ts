@@ -29,6 +29,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   waiting: false,
   asleep: false,
   asks: null,
+  wroteBack: null,
   retired: false,
   trouble: null,
   goal: null,
@@ -335,6 +336,15 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
     at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
   });
+  // Theirs to put right; to somebody else, the same computer says only what's wrong (githost#639).
+  assert.equal(
+    heldAsk(held("computer", "signing-in"), 7)?.head,
+    "Waiting for you to sign in to Claude on garden",
+  );
+  assert.equal(
+    heldAsk(held("computer", "signing-in"), 8)?.head,
+    "Waiting for garden",
+  );
   assert.equal(
     heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",

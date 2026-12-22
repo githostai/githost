@@ -124,7 +124,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
       word: "Waiting for you to sign in",
     },
     standing_by: { v: "success", icon: "dot-fill", word: "Standing by" },
-    working: { v: "success", icon: "dot-fill", word: "Agents working" },
+    // One that has finished can stay up a while, for a build or an app it left running, so it isn't said to work.
+    working: { v: "success", icon: "dot-fill", word: "Agents awake" },
     awake: { v: "default", icon: "dot-fill", word: "Awake" },
     stopping: { v: "default", icon: "clock", word: "Going to sleep" },
     asleep: { v: "default", icon: "moon", word: "Asleep" },

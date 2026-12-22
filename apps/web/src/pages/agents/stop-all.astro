@@ -10,6 +10,7 @@ import { HttpError } from "@githost/lib/http-error";
 import Blankslate from "../../components/Blankslate.astro";
 import Confirm from "../../components/Confirm.astro";
 import Flash from "../../components/Flash.astro";
+import Follow from "../../components/Follow.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import StoppedTogether from "../../components/agents/StoppedTogether.astro";
 import Layout from "../../layouts/Layout.astro";
@@ -48,9 +49,8 @@ const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
 ---
 <Layout title="All of your agents" section="agents" narrow>
   <BackLink href="/agents" to="Agents" />
-  <div class="tg" data-live-page data-live={at === null || at.done ? undefined : ""}>
+  <Follow on={at !== null && !at.done}><div class="tg">
     <PageHeader title="All of your agents" />
-    <p class="sr-only" role="status" data-live-say></p>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {at !== null && <StoppedTogether at={at} top={null} viewer={me.name} here={here} all={all} next={next} />}
     {would !== null && (would.under === 0 ? (
@@ -67,12 +67,8 @@ const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
         {would.working !== null && would.working > 0 && `${agents(would.working)} ${would.working === 1 ? "is" : "are"} working now. `}Every agent you started, and every agent those started, does nothing on githost until you start them again, and those working save their work first. What each remembers, may reach and has left to spend stays. Any working outside githost are named once you've stopped the rest.
       </Confirm>
     ))}
-  </div>
+  </div></Follow>
 </Layout>
-<script>
-  import { keepAsking } from "../../lib/live-ask";
-  keepAsking((state) => `${state}.`);
-</script>
 <style>
   .tg { display: grid; gap: var(--gap-rows); }
 </style>

@@ -30,6 +30,7 @@ import migration0036 from "../../../migrations/reach/0036-team-ranks-refreshing.
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
+import migration0037 from "../../../migrations/reach/0037-agent-standing.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -114,6 +115,12 @@ const reachMigrations: readonly Migration[] = [
     version: 36,
     name: "team-ranks-refreshing",
     sql: migration0036,
+  },
+  {
+    aspect: "reach",
+    version: 37,
+    name: "agent-standing",
+    sql: migration0037,
   },
   // After reach 0034's: it redefines the audit triggers that one made last.
   {
@@ -2637,27 +2644,38 @@ function removeInvitation(
  * at most one to the org and one to each repository (invitations_target), and MAX_INVITATIONS here in all. Their ids,
  * so their home hears that each is gone.
  */
-function removeInvitationsOf(sql: SqlStorage, inviteeId: number): number[] {
+function removeInvitationsOf(
+  sql: SqlStorage,
+  inviteeId: number,
+): EndedInvitation[] {
   return sql
-    .exec<{ readonly inviteId: number }>(
-      "DELETE FROM invitations WHERE invitee_id = ? RETURNING invite_id AS inviteId",
+    .exec<EndedInvitation>(
+      "DELETE FROM invitations WHERE invitee_id = ? RETURNING " + ENDED_COLUMNS,
       inviteeId,
     )
-    .toArray()
-    .map((r) => r.inviteId);
+    .toArray();
 }
+
+/** An invitation just removed: its repository, null for one to the organization. A type, so it is a row. */
+type EndedInvitation = {
+  readonly inviteId: number;
+  readonly repoId: number | null;
+};
+
+const ENDED_COLUMNS = "invite_id AS inviteId, repo_id AS repoId";
 
 /** Remove `inviteeId`'s invitation to the org, if any: its id. */
 function removeOrgInvitationOf(
   sql: SqlStorage,
   inviteeId: number,
-): number | undefined {
+): EndedInvitation | undefined {
   return sql
-    .exec<{ readonly inviteId: number }>(
-      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'org' RETURNING invite_id AS inviteId",
+    .exec<EndedInvitation>(
+      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'org' RETURNING " +
+        ENDED_COLUMNS,
       inviteeId,
     )
-    .toArray()[0]?.inviteId;
+    .toArray()[0];
 }
 
 /** Remove `inviteeId`'s invitation to a repository, if any, live or expired: its id. */
@@ -2665,15 +2683,15 @@ function removeRepoInvitationOf(
   sql: SqlStorage,
   repoId: number,
   inviteeId: number,
-): number | undefined {
+): EndedInvitation | undefined {
   return sql
-    .exec<{ readonly inviteId: number }>(
-      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'repo' AND repo_id = ? " +
-        "RETURNING invite_id AS inviteId",
+    .exec<EndedInvitation>(
+      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'repo' AND repo_id = ? RETURNING " +
+        ENDED_COLUMNS,
       inviteeId,
       repoId,
     )
-    .toArray()[0]?.inviteId;
+    .toArray()[0];
 }
 
 /** Take back up to `limit` of `inviteeId`'s invitations to repositories here made by `by`: their ids. */
@@ -2682,18 +2700,18 @@ function removeRepoInvitationsBy(
   inviteeId: number,
   by: number,
   limit: number,
-): number[] {
+): EndedInvitation[] {
   return sql
-    .exec<{ readonly inviteId: number }>(
+    .exec<EndedInvitation>(
       "DELETE FROM invitations WHERE invite_id IN (SELECT invite_id FROM invitations " +
         "WHERE invitee_id = ? AND kind = 'repo' AND created_at <= ? LIMIT ?) " +
-        "RETURNING invite_id AS inviteId",
+        "RETURNING " +
+        ENDED_COLUMNS,
       inviteeId,
       by,
       limit,
     )
-    .toArray()
-    .map((r) => r.inviteId);
+    .toArray();
 }
 
 /**
@@ -2749,12 +2767,12 @@ function listInvitations(
     .toArray();
 }
 
-// ---- agent grants ----
+// ---- agent standing ----
 
-/** An agent's grant row: its version, and its limits as JSON (null: unrestricted). */
-interface GrantRow {
+/** Whether an agent homed here may act (reach 0037). */
+interface StandingRow {
   readonly version: number;
-  readonly limits: string | null;
+  readonly state: Reach.AgentState;
   readonly stopped: Reach.AgentStop | null;
   /** Who stopped it last, kept once it begins again; null when it was revoked or retired. */
   readonly stoppedBy: string | null;
@@ -2762,138 +2780,70 @@ interface GrantRow {
   readonly resumedAt: number | null;
   /** When it was retired, as heard here, if it might act until then; null otherwise. */
   readonly retiredAt: number | null;
-  /** When it last had no grant at all; null: never. */
+  /** When it last ended; null: never. */
   readonly endedAt: number | null;
-  /** Heard before its turn (narrowTo): a cap, until what the agent is given follows it. */
+  /** Heard before its turn (narrowTo): what it takes away holds, until its turn applies it whole. */
   readonly early: boolean;
-  /** While this one allows nothing, the last that did (reach-grant.ts beforeOf), as lastInTurn reads it; null otherwise. */
-  readonly before: string | null;
 }
 
-type StoredGrantRow = {
+type StoredStandingRow = {
   version: number;
-  limits: string | null;
+  state: Reach.AgentState;
   stoppedAt: number | null;
   stoppedBy: string | null;
   resumedAt: number | null;
   retiredAt: number | null;
   endedAt: number | null;
   early: number;
-  before: string | null;
 };
 
-const GRANT_COLUMNS =
-  "version, limits, stopped_at AS stoppedAt, stopped_by AS stoppedBy, resumed_at AS resumedAt, " +
-  "retired_at AS retiredAt, ended_at AS endedAt, in_turn IS NOT NULL AS early, before_end AS before";
+const STANDING_COLUMNS =
+  "version, state, stopped_at AS stoppedAt, stopped_by AS stoppedBy, resumed_at AS resumedAt, " +
+  "retired_at AS retiredAt, ended_at AS endedAt, early";
 
-function grantRowOf(row: StoredGrantRow): GrantRow {
-  const {
-    version,
-    limits,
-    stoppedAt,
-    stoppedBy,
-    resumedAt,
-    retiredAt,
-    endedAt,
-    early,
-    before,
-  } = row;
+function standingRowOf(row: StoredStandingRow): StandingRow {
+  const { stoppedAt, early, ...rest } = row;
   return {
-    version,
-    limits,
-    endedAt,
+    ...rest,
     early: early === 1,
-    before,
     stopped:
-      stoppedAt === null || stoppedBy === null
+      stoppedAt === null || row.stoppedBy === null
         ? null
-        : { at: stoppedAt, by: stoppedBy },
-    stoppedBy,
-    resumedAt,
-    retiredAt,
+        : { at: stoppedAt, by: row.stoppedBy },
   };
 }
 
 /**
- * Keep the newest grant delivered for an agent: a delivery at its row's version or newer replaces
- * it (a repeat is the same grant), an older one changes nothing. Returns the row as it stands.
+ * Keep the newest standing delivered for an agent: a delivery at its row's version or newer replaces it (a
+ * repeat is the same one), an older one changes nothing.
  */
-function putGrant(
+function putStanding(
   sql: SqlStorage,
   accountId: number,
-  grant: Omit<GrantRow, "retiredAt" | "early"> & {
-    /** The grant as auth sent it, when `limits` adds what the agent made; null: the same. */
-    readonly given: string | null;
-    /** The last grant in turn (selectInTurn), where this one was heard early; null otherwise. */
-    readonly inTurn: string | null;
-  },
-): GrantRow {
-  const { version, limits, given, stopped, stoppedBy, resumedAt, endedAt } =
-    grant;
-  sql
-    .exec(
-      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at, in_turn, before_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (account_id) DO UPDATE SET version = excluded.version, limits = excluded.limits, given = excluded.given, " +
-        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, in_turn = excluded.in_turn, before_end = excluded.before_end, " +
-        "ended_at = COALESCE(excluded.ended_at, agent_grants.ended_at) " +
-        "WHERE excluded.version >= agent_grants.version RETURNING account_id",
-      accountId,
-      version,
-      limits,
-      given,
-      stopped?.at ?? null,
-      stoppedBy,
-      resumedAt,
-      endedAt,
-      grant.inTurn,
-      grant.before,
-    )
-    .toArray();
-  return grantRowOf(
-    sql
-      .exec<StoredGrantRow>(
-        "SELECT " + GRANT_COLUMNS + " FROM agent_grants WHERE account_id = ?",
-        accountId,
-      )
-      .one(),
-  );
-}
-
-/**
- * The last grant of an agent's that came in turn, where a newer one was heard early: its JSON as auth
- * sent it, "null" for no grant. Undefined where none was: then it's the one held.
- */
-function selectInTurn(sql: SqlStorage, accountId: number): string | undefined {
-  return (
-    sql
-      .exec<{ inTurn: string | null }>(
-        "SELECT in_turn AS inTurn FROM agent_grants WHERE account_id = ?",
-        accountId,
-      )
-      .toArray()[0]?.inTurn ?? undefined
-  );
-}
-
-/** A grant's turn came while a newer one heard early stands: it's the last in turn now (`before`: beforeOf). */
-function setInTurn(
-  sql: SqlStorage,
-  accountId: number,
-  grant: string,
-  before: string | null,
+  next: Omit<StandingRow, "retiredAt">,
 ): void {
   sql
     .exec(
-      "UPDATE agent_grants SET in_turn = ?, before_end = ? WHERE account_id = ? RETURNING account_id",
-      grant,
-      before,
+      "INSERT INTO agent_standing (account_id, version, state, early, stopped_at, stopped_by, ended_at, resumed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (account_id) DO UPDATE SET version = excluded.version, state = excluded.state, early = excluded.early, " +
+        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, " +
+        "ended_at = COALESCE(excluded.ended_at, agent_standing.ended_at) " +
+        "WHERE excluded.version >= agent_standing.version RETURNING account_id",
       accountId,
+      next.version,
+      next.state,
+      next.early ? 1 : 0,
+      next.stopped?.at ?? null,
+      next.stoppedBy,
+      next.endedAt,
+      next.resumedAt,
     )
     .toArray();
 }
 
 /**
- * An agent's stop or end at `at`, heard after a newer grant (reach-ops.ts overtaken): what it was doing,
- * or given, until then isn't its again. Only ever later, and the grant in force stays.
+ * An agent's stop or end at `at`, heard after a newer standing (reach-ops.ts overtaken): what it was doing,
+ * or given, until then isn't its again. Only ever later, and the standing in force stays.
  */
 function putOvertaken(
   sql: SqlStorage,
@@ -2906,7 +2856,7 @@ function putOvertaken(
 ): void {
   sql
     .exec(
-      "UPDATE agent_grants SET resumed_at = MAX(COALESCE(resumed_at, 0), ?), " +
+      "UPDATE agent_standing SET resumed_at = MAX(COALESCE(resumed_at, 0), ?), " +
         "ended_at = CASE WHEN ? THEN MAX(COALESCE(ended_at, 0), ?) ELSE ended_at END, " +
         // Whoever holds it stopped now stays named.
         "stopped_by = CASE WHEN stopped_at IS NULL THEN ? ELSE stopped_by END " +
@@ -2924,18 +2874,18 @@ function putOvertaken(
 function setRetired(sql: SqlStorage, accountId: number, at: number): void {
   sql
     .exec(
-      "UPDATE agent_grants SET retired_at = ? WHERE account_id = ? AND retired_at IS NULL RETURNING account_id",
+      "UPDATE agent_standing SET retired_at = ? WHERE account_id = ? AND retired_at IS NULL RETURNING account_id",
       at,
       accountId,
     )
     .toArray();
 }
 
-/** The agent's grant goes to version 0, so whichever it's told next replaces it. */
-function rewindGrant(sql: SqlStorage, accountId: number): void {
+/** The agent's standing goes to version 0, so whichever it's told next replaces it. */
+function rewindStanding(sql: SqlStorage, accountId: number): void {
   sql
     .exec(
-      "UPDATE agent_grants SET version = 0 WHERE account_id = ? RETURNING account_id",
+      "UPDATE agent_standing SET version = 0 WHERE account_id = ? RETURNING account_id",
       accountId,
     )
     .toArray();
@@ -2945,7 +2895,7 @@ function rewindGrant(sql: SqlStorage, accountId: number): void {
 function clearRetired(sql: SqlStorage, accountId: number): void {
   sql
     .exec(
-      "UPDATE agent_grants SET retired_at = NULL WHERE account_id = ? AND retired_at IS NOT NULL RETURNING account_id",
+      "UPDATE agent_standing SET retired_at = NULL WHERE account_id = ? AND retired_at IS NOT NULL RETURNING account_id",
       accountId,
     )
     .toArray();
@@ -2967,12 +2917,7 @@ function insertAgentKeys(
     .toArray();
 }
 
-/** The agent is gone for good, so it's never given a key again: nobody is above it on its account. */
-/**
- * `repoId` was made by `agentIds` (the maker, when it's an agent homed here): recorded for each,
- * and added to the list of each whose grant makes repositories and names its repositories, its
- * grant as auth sent it kept beside (given). Two statements however long the chain.
- */
+/** `repoId` was made by `agentIds` (the maker, when it's an agent homed here): recorded for each. */
 function insertMadeRepo(
   sql: SqlStorage,
   agentIds: readonly number[],
@@ -2982,16 +2927,6 @@ function insertMadeRepo(
   sql
     .exec(
       "INSERT OR IGNORE INTO agent_made_repos (agent_id, repo_id) SELECT value, ? FROM json_each(?) RETURNING agent_id",
-      repoId,
-      ids,
-    )
-    .toArray();
-  sql
-    .exec(
-      "UPDATE agent_grants SET given = COALESCE(given, limits), limits = json_set(limits, '$.repos[#]', CAST(?1 AS INTEGER)) " +
-        "WHERE account_id IN (SELECT value FROM json_each(?2)) AND json_extract(limits, '$.makesRepos') = 1 " +
-        "AND json_type(limits, '$.repos') = 'array' " +
-        "AND NOT EXISTS (SELECT 1 FROM json_each(limits, '$.repos') r WHERE r.value = ?1) RETURNING account_id",
       repoId,
       ids,
     )
@@ -3018,60 +2953,17 @@ function deleteMadeRepos(sql: SqlStorage, agentId: number): void {
     .toArray();
 }
 
-/** `repoId` left this home (purged, or moved away): the agents that made it, whose rows went. */
-function deleteMadeRepo(sql: SqlStorage, repoId: number): number[] {
-  return sql
-    .exec<{ agentId: number }>(
-      "DELETE FROM agent_made_repos WHERE repo_id = ? RETURNING agent_id AS agentId",
-      repoId,
-    )
-    .toArray()
-    .map((r) => r.agentId);
-}
-
-/** An agent's grant as auth sent it (`given`, else `limits`); undefined without a row. */
-function selectGiven(
-  sql: SqlStorage,
-  agentId: number,
-): string | null | undefined {
-  return sql
-    .exec<{ given: string | null }>(
-      "SELECT COALESCE(given, limits) AS given FROM agent_grants WHERE account_id = ?",
-      agentId,
-    )
-    .toArray()[0]?.given;
-}
-
-/**
- * Set an agent's effective limits, its grant as given with what it made, keeping its version. The
- * grant as given is kept beside them first (`given`, where it was the same as `limits`), so what it
- * made is never taken for what it was given.
- */
-function updateLimits(
-  sql: SqlStorage,
-  agentId: number,
-  limits: string | null,
-): void {
+/** `repoId` left this home (purged, or moved away): which agents made it goes with it. */
+function deleteMadeRepo(sql: SqlStorage, repoId: number): void {
   sql
     .exec(
-      "UPDATE agent_grants SET given = COALESCE(given, limits), limits = ? WHERE account_id = ? RETURNING account_id",
-      limits,
-      agentId,
+      "DELETE FROM agent_made_repos WHERE repo_id = ? RETURNING agent_id",
+      repoId,
     )
     .toArray();
 }
 
-/** The repositories here `agentId` made, or an agent it started did. */
-function selectMadeRepos(sql: SqlStorage, agentId: number): number[] {
-  return sql
-    .exec<{ repoId: number }>(
-      "SELECT repo_id AS repoId FROM agent_made_repos WHERE agent_id = ? ORDER BY repo_id",
-      agentId,
-    )
-    .toArray()
-    .map((r) => r.repoId);
-}
-
+/** The agent is gone for good, so it's never given a key again: nobody is above it on its account. */
 function deleteAgentKeys(sql: SqlStorage, agentId: number): void {
   sql
     .exec(
@@ -3159,18 +3051,24 @@ function selectKeyReposBy(
   return repos;
 }
 
-/** An agent's grant row here; undefined when none was delivered. */
-function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
+/** An agent's standing here; undefined when none was delivered. */
+function selectStanding(
+  sql: SqlStorage,
+  accountId: number,
+): StandingRow | undefined {
   const row = sql
-    .exec<StoredGrantRow>(
-      "SELECT " + GRANT_COLUMNS + " FROM agent_grants WHERE account_id = ?",
+    .exec<StoredStandingRow>(
+      "SELECT " +
+        STANDING_COLUMNS +
+        " FROM agent_standing WHERE account_id = ?",
       accountId,
     )
     .toArray()[0];
-  return row === undefined ? undefined : grantRowOf(row);
+  return row === undefined ? undefined : standingRowOf(row);
 }
 
 export type {
+  EndedInvitation,
   BroughtCount,
   BroughtEnded,
   WritersBring,
@@ -3182,7 +3080,6 @@ export type {
   AccessRow,
   HeldAccessRow,
   HeldAllRow,
-  GrantRow,
   InvitationRow,
   ListedRow,
   MemberRow,
@@ -3195,10 +3092,7 @@ export {
   MAX_BROUGHT,
   deleteMadeRepo,
   deleteMadeRepos,
-  selectGiven,
-  updateLimits,
   insertMadeRepo,
-  selectMadeRepos,
   limitsInForce,
   listAccess,
   reachMigrations as migrations,
@@ -3295,18 +3189,16 @@ export {
   selectRepoInvitations,
   listInvitations,
   liveInvitations,
-  putGrant,
+  putStanding,
   putOvertaken,
-  selectInTurn,
-  setInTurn,
   hasAgentKeysBelow,
   deleteAgentKeys,
   insertAgentKeys,
   selectAgentKeys,
   selectKeyReposBy,
-  selectGrant,
+  selectStanding,
   clearRetired,
-  rewindGrant,
+  rewindStanding,
   setRetired,
 };
 
@@ -3327,6 +3219,33 @@ function heldRows(
     )
     .toArray()
     .map((r) => r.repoId);
+}
+
+/**
+ * Whether agent `accountId` holds a role here past `most`, or on a repository not in `repos` (null: any is
+ * within). One statement however many it holds, and its first answers.
+ */
+function holdsBeyond(
+  sql: SqlStorage,
+  accountId: number,
+  repos: readonly number[] | null,
+  most: Reach.Role,
+): boolean {
+  const list = repos === null ? null : JSON.stringify(repos);
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM agent_all al WHERE al.account_id = ?1 AND (?2 IS NOT NULL OR " +
+          roleRank("al.role") +
+          " > ?3) UNION ALL SELECT 1 FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = ?1 AND (" +
+          roleRank("a.role") +
+          " > ?3 OR (?2 IS NOT NULL AND a.repo_id NOT IN (SELECT value FROM json_each(?2)))) LIMIT 1",
+        accountId,
+        list,
+        rankOf(most),
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -3512,6 +3431,7 @@ export {
   exceptionsMissing,
   heldAll,
   heldRows,
+  holdsBeyond,
   limitsOver,
   removeRepoInvitationsBy,
 };

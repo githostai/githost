@@ -1,6 +1,8 @@
 import { strictEqual } from "node:assert";
 import { test } from "node:test";
 import {
+  goOn,
+  whoWentOn,
   heldLine,
   letAgentsWords,
   letGoWords,
@@ -29,5 +31,19 @@ void test("one whose name can't be read is still counted", () => {
   strictEqual(
     heldLine({ count: 1, names: [] }),
     "1 agent waits, since you stopped this codespace",
+  );
+});
+
+void test("who went on is read back out of the line that answers the press", () => {
+  const held = { count: 2, names: ["ada/scout", "ada/bell"] };
+  strictEqual(whoWentOn(`${goOn(held)} in harbor.`), "2 agents go on");
+  strictEqual(
+    whoWentOn("Agents may work in harbor now, and scout goes on."),
+    "scout goes on",
+  );
+  // A line that names nobody still answers the press.
+  strictEqual(
+    whoWentOn("Something else."),
+    "The agents you stopped here go on",
   );
 });

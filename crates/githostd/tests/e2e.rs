@@ -214,7 +214,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     fake.agent("alice", "unused-until-minted");
     let url = fake.repo("work");
     // A dirty daemon: another session's environment, which the session would take as its own.
-    let r = start_runner(
+    let mut r = start_runner(
         &fake,
         json!({}),
         json!({ "daemonEnv": {
@@ -590,14 +590,15 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     fake.push_job(json!({ "id": "j3y", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-3", "by": "owner" }));
     assert_eq!(ack_of(&fake, "j3y", 60)["ok"], true);
 
-    // Retire: the folder is removed, with a record.
+    // Retire: on a person's computer the folder stays, since what's in it is theirs to delete.
     fake.push_job(
         json!({ "id": "j4", "kind": "retire", "agent": { "login": "alice" }, "by": "owner" }),
     );
     let a = ack_of(&fake, "j4", 60);
     assert_eq!(a["ok"], true, "{a}");
-    assert!(a["reclaimed"]["bytes"].as_u64().unwrap() > 0, "{a}");
-    assert!(!folder.exists());
+    assert!(a["reclaimed"].is_null(), "{a}");
+    assert!(a["note"].as_str().unwrap().contains("stays at"), "{a}");
+    assert!(folder.join("env-seen.txt").exists());
 
     // The reconcile reported to githost.
     let rep = fake.wait_call(10, |c| c.1 == "/api/runner/report");
@@ -620,6 +621,83 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         String::from_utf8_lossy(&v.stdout).trim(),
         me.replace('/', " ")
     );
+
+    // Short of disk, it still deletes none of it, and says which folders its person can.
+    killed(&mut r, &fake);
+    let home = r.home.clone();
+    r.home = PathBuf::from("/nonexistent-kept-for-the-restart");
+    let full = json!({ "min_free_bytes": u64::MAX / 2, "reclaim_grace_secs": 0 });
+    let r = start_runner_in(home, &fake, full, json!({}));
+    fake.push_job(
+        json!({ "id": "j6", "kind": "start", "agent": { "login": "bea" }, "session": "s-bea-1" }),
+    );
+    let a = ack_of(&fake, "j6", 60);
+    assert_eq!(a["ok"], false, "{a}");
+    // Whoever may read bea reads this, so it names none of the person's other agents.
+    let why = a["error"].as_str().unwrap();
+    assert!(
+        why.contains("The folders of agents that ended take") && !why.contains("alice"),
+        "{a}"
+    );
+    let log = std::fs::read_to_string(r.home.join("runner.log")).unwrap();
+    assert!(
+        log.contains("you can delete once") && log.contains("agents/alice ("),
+        "{log}"
+    );
+    assert!(folder.join("env-seen.txt").exists());
+}
+
+/// Before it says the agents' folders can go, `leave` says what only they have: an agent's files in no
+/// repository, which no end saves.
+#[test]
+fn leaving_names_the_files_only_this_computer_has() {
+    let fake = Fake::start();
+    fake.agent("fay", "unused-until-minted");
+    let url = fake.repo("work");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/fay");
+    std::fs::create_dir_all(folder.join("notes")).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({
+            "waitFor": ["work"],
+            "write": { "a.txt": "1\n", "b.txt": "2\n", "notes/c.txt": "3\n" },
+            "idleMs": 500
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "fay", "name": "Fay", "email": "8+fay@noreply.githost.test" }, "session": "s-fay-1", "message": "Go.", "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-fay-1/state" && c.2["state"] == "asleep"
+    });
+    killed(&mut r, &fake);
+
+    let out = Command::new(program())
+        .args(["leave", "--home"])
+        .arg(&r.home)
+        .env("CLAUDE_CONFIG_DIR", r.home.join("claude"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}{err}");
+    assert!(
+        said.contains("ended fay's session: its repositories had nothing left to push"),
+        "{said}{err}"
+    );
+    assert!(
+        said.contains("fay: 4 files in no repository: .fake-claude.json, a.txt, b.txt and 1 more"),
+        "{said}{err}"
+    );
+    // Before it says they can go.
+    let (named, go) = (said.find("a.txt"), said.find("Delete them once"));
+    assert!(named.is_some() && named < go, "{said}");
+    assert!(folder.join("notes/c.txt").exists());
 }
 
 #[test]

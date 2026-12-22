@@ -293,11 +293,13 @@ const handle = async (
   const image =
     ctx.request.method === "GET" &&
     /^\/[^/]+\/[^/]+\/images\/[^/]+$/.test(path);
-  // A repository's downloads (raw files, archives, images): bytes only, so the answer never sets,
+  // A repository's downloads (raw files, archives, images, and a web page as its frame loads it): bytes only, so the answer never sets,
   // refreshes or drops a cookie, whatever the session did.
   const download =
     image ||
-    /^\/[^/]+\/[^/]+\/(?:raw$|archive\/|releases\/download\/)/.test(path);
+    /^\/[^/]+\/[^/]+\/(?:raw$|frame$|archive\/|releases\/download\/)/.test(
+      path,
+    );
   // A download takes any credential the API takes: with no session cookie, the
   // token in Authorization (curl, an agent, a CI job's script), verified on `core`.
   const bearer =
@@ -538,7 +540,7 @@ const handle = async (
     // what a page embeds (a README's images): charged on RawLimiter, under its own key, so a
     // stranger's images don't spend their page views. Archives and release downloads are bytes a
     // script fetches, not pages, so they stay on AnonLimiter.
-    const raw = image || (download && /\/raw$/.test(path));
+    const raw = image || (download && /\/(?:raw|frame)$/.test(path));
     const env = await boundEnv();
     const limiter = raw
       ? "RawLimiter"
@@ -712,7 +714,9 @@ const handle = async (
   );
   res.headers.set("x-content-type-options", "nosniff");
   res.headers.set("referrer-policy", "same-origin");
-  res.headers.set("x-frame-options", "DENY");
+  // An HTML file as it runs (pages/[owner]/[repo]/frame.ts) says itself that only githost's own pages may frame it.
+  if (!/^\/[^/]+\/[^/]+\/frame$/.test(path))
+    res.headers.set("x-frame-options", "DENY");
   // A cached render's page is kept for STRANGER_TTL_S when it's a 200 page with no cookie.
   if (rendering) res.headers.set("cache-control", keptControl(res));
   if (!res.headers.has("cache-control"))

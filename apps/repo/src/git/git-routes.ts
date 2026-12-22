@@ -36,7 +36,9 @@ import {
   subjectOf,
 } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
+import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as SavedOps from "../refs/saved-ops.ts";
 import * as CoverOps from "../packs/cover-ops.ts";
 import { LINES } from "./git-lines.ts";
 import {
@@ -344,6 +346,15 @@ async function refs(
     return refusal;
   }
   const { sql, entity } = access.context;
+  // git signs in only once it's challenged, which a public repository never does. So a signed-out read
+  // that names saved work is, whether or not it's there: whoever can write here then gets it by name.
+  if (
+    !push &&
+    entity.visibility === "public" &&
+    anonymous(access) &&
+    req.refPrefixes?.some(isEnded) === true
+  )
+    return { refused: "auth", message: "authentication required" };
   const target = "refs/heads/" + entity.defaultBranch;
   // A codespace's keep (can.ts keepRole) pushes for someone who can no longer read here: it's shown the
   // tips as `.have` lines, which keep its push thin, and not one name.
@@ -367,6 +378,7 @@ async function refs(
           req.refPrefixes,
           req.peel,
           true,
+          await SavedOps.hidesSaved(access),
         ),
     capabilities: push ? [...RECEIVE_CAPABILITIES] : [],
   };

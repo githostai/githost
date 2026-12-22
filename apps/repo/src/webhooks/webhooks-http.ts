@@ -176,7 +176,11 @@ function parseResult(
 }
 
 /** `?limit`: 1 to MAX_DELIVERY_PAGE; `?cursor`: the last delivery id a page gave. */
-function pageOf(url: URL): { limit: number; before: number | null } {
+function pageOf(url: URL): {
+  limit: number;
+  before: number | null;
+  kind: Webhooks.DeliveryKind | undefined;
+} {
   const l = url.searchParams.get("limit");
   const c = url.searchParams.get("cursor");
   const limit = l === null ? DEFAULT_PAGE : Number(l);
@@ -189,7 +193,14 @@ function pageOf(url: URL): { limit: number; before: number | null } {
     });
   if (c !== null && !/^\d{1,15}$/.test(c))
     Parse.contract("cursor must be a delivery id");
-  return { limit, before: c === null ? null : Number(c) };
+  const kind = url.searchParams.get("status") ?? undefined;
+  if (kind !== undefined && kind !== "success" && kind !== "failure")
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "status must be success or failure",
+    });
+  return { limit, before: c === null ? null : Number(c), kind };
 }
 
 /**
@@ -241,6 +252,7 @@ async function routeKept(
       const items = WebhooksSql.listDeliveries(
         k.storage.sql,
         id,
+        page.kind,
         page.before,
         page.limit,
         now,

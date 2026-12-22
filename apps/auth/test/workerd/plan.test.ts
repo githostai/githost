@@ -303,7 +303,7 @@ describe("the agents limit", () => {
         name,
         displayName: null,
         budget: null,
-        grant: null,
+        given: null,
       });
     // The world's agent is the first of ten.
     for (let i = 1; i < 10; i++)

@@ -160,10 +160,9 @@ function withheldFrom(
   context: Tenant.Context,
   reader: Directory.Reader,
   repoId: number | null,
-  now: number,
 ): { readonly withheld?: readonly string[] } {
   const lacks = EventPermissions.missing(
-    DirectoryOps.readerOn(context, reader, repoId, now),
+    DirectoryOps.readerOn(context, reader, repoId),
   );
   return lacks.size === 0 ||
     (repoId !== null &&
@@ -181,7 +180,6 @@ function events(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Feed.EventsQuery,
-  now: number,
 ): Feed.EventsAnswer {
   let before = q.cursor === null ? null : seqOf(q.cursor);
   if (before !== null && before <= FeedSql.selectLowSeq(context.sql))
@@ -191,9 +189,9 @@ function events(
       message:
         "That page of the feed is older than its window; start again from the newest.",
     });
-  const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
+  const as = DirectoryOps.readerOn(context, reader, q.repoId);
   const rank = DirectoryOps.readerRank(as, q.repoId !== null);
-  const granted = DirectoryOps.readerGrants(as, now);
+  const granted = DirectoryOps.readerGrants(as);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
@@ -239,7 +237,6 @@ function tail(
     readonly actorId: number | null;
     readonly repoId: number | null;
   },
-  now: number,
 ): { events: Feed.Item[]; cursor: string | null; head: number } {
   if (q.after < FeedSql.selectLowSeq(context.sql) - 1)
     throw new HttpError({
@@ -248,9 +245,9 @@ function tail(
       message:
         "Events after that position were pruned from the feed; start again from the newest.",
     });
-  const as = DirectoryOps.readerOn(context, reader, q.repoId, now);
+  const as = DirectoryOps.readerOn(context, reader, q.repoId);
   const rank = DirectoryOps.readerRank(as, q.repoId !== null);
-  const granted = DirectoryOps.readerGrants(as, now);
+  const granted = DirectoryOps.readerGrants(as);
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
@@ -313,15 +310,13 @@ function agents(
     agents: rows.map((a) => {
       const made = MadeOps.of(context, a.accountId);
       const from = made?.anchorId ?? a.accountId;
-      const only = made?.repos ?? null;
-      const here = FeedSql.grantedRepos(context.sql, from, only, REPOS_COUNTED);
+      const here = FeedSql.grantedRepos(context.sql, from, REPOS_COUNTED);
       return {
         agentId: a.accountId,
         ...ViewsSql.latestActed(context.sql, a.accountId),
         repos: Math.min(
           REPOS_COUNTED,
-          here +
-            ViewsSql.countGrants(context.sql, from, only, REPOS_COUNTED - here),
+          here + ViewsSql.countGrants(context.sql, from, REPOS_COUNTED - here),
         ),
         now: reads(a.accountId)
           ? TimelineSql.selectAgentNow(context.sql, a.accountId)
@@ -337,9 +332,9 @@ const SIG_TEAMS = 100;
 /**
  * The reader's role signature here: a hash of every input of the rule its pages depend on, so two
  * readers with one signature see the same pages (org-views-design.md, "Pages by role signature").
- * Of the reader and the person at its chain's root, the member role and sorted teams; the org's base role; an agent grant's
- * repositories and a token's. A reader the inputs don't describe gets NO_SIG: an owner here (the
- * owner term reads the account itself), a direct grant, an expiring grant, or too many teams.
+ * Of the reader and the person at its chain's root, the member role and sorted teams; the org's base role; whether it's an agent; and a
+ * token's repositories. A reader the inputs don't describe gets NO_SIG: an owner here (the
+ * owner term reads the account itself), a direct grant, or too many teams.
  */
 async function signature(
   context: Tenant.Context,
@@ -354,7 +349,6 @@ async function signature(
       break;
   }
   const { sql } = context;
-  if (reader.grant !== null && reader.grant.expiresAt !== null) return NO_SIG;
   const links: {
     readonly m: string | null;
     readonly t: readonly number[];
@@ -377,12 +371,8 @@ async function signature(
     v: 1,
     base: ReachSql.selectBase(sql),
     links,
-    grant:
-      reader.grant === null
-        ? null
-        : reader.grant.repos === "all" || reader.grant.repos === "roles"
-          ? reader.grant.repos
-          : sorted(reader.grant.repos),
+    // An agent's own lists leave out a public repository it has no role on (DirectoryOps.rankSql).
+    agent: reader.accounts.slice(0, 1).some(isAgentId),
     token: reader.tokenRepos === null ? null : sorted(reader.tokenRepos),
     // Which events a narrowed reader is shown; the same for two who lack the same.
     lacks: [...EventPermissions.missing(reader)],
@@ -405,7 +395,6 @@ async function pull(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Feed.PullQuery,
-  now: number,
 ): Promise<Feed.PullAnswer> {
   const ranked = {
     sig: await signature(context, reader),
@@ -413,18 +402,13 @@ async function pull(
   };
   switch (q.kind) {
     case "repos": {
-      const page = await DirectoryOps.listRepos(
-        context,
-        reader,
-        {
-          ownerId: null,
-          sort: q.order?.sort ?? "name",
-          direction: q.order?.direction ?? "asc",
-          cursor: q.cursor,
-          limit: q.limit,
-        },
-        now,
-      );
+      const page = await DirectoryOps.listRepos(context, reader, {
+        ownerId: null,
+        sort: q.order?.sort ?? "name",
+        direction: q.order?.direction ?? "asc",
+        cursor: q.cursor,
+        limit: q.limit,
+      });
       return { repos: page.repos, cursor: page.next, ...ranked };
     }
     case "search": {
@@ -437,7 +421,6 @@ async function pull(
         q.search ?? {},
         q.cursor,
         q.limit,
-        now,
       );
       return {
         repos: page.repos,
@@ -454,7 +437,6 @@ async function pull(
           q.q ?? "",
           q.wikis ?? {},
           q.limit,
-          now,
         ),
         cursor: null,
         ...ranked,
@@ -462,22 +444,17 @@ async function pull(
     case "reviews":
     case "waiting": {
       const filter = q.filter ?? "all";
-      const page = ReviewsOps.list(
-        context,
-        reader,
-        {
-          filter,
-          state: q.state ?? "open",
-          repoId: q.repoId,
-          kind: q.reviewKind,
-          q: q.q,
-          sort: q.kind === "waiting" ? "waiting" : "updated",
-          narrow: q.narrow ?? undefined,
-          cursor: q.cursor,
-          limit: q.limit,
-        },
-        now,
-      );
+      const page = ReviewsOps.list(context, reader, {
+        filter,
+        state: q.state ?? "open",
+        repoId: q.repoId,
+        kind: q.reviewKind,
+        q: q.q,
+        sort: q.kind === "waiting" ? "waiting" : "updated",
+        narrow: q.narrow ?? undefined,
+        cursor: q.cursor,
+        limit: q.limit,
+      });
       // The reader's own reviews are theirs alone.
       return {
         reviews: page.reviews,
@@ -490,32 +467,22 @@ async function pull(
       };
     }
     case "events": {
-      const withheld = withheldFrom(context, reader, q.repoId, now);
+      const withheld = withheldFrom(context, reader, q.repoId);
       if (q.after !== null) {
-        const t = tail(
-          context,
-          reader,
-          {
-            after: q.after,
-            limit: q.limit,
-            actorId: q.actorId,
-            repoId: q.repoId,
-          },
-          now,
-        );
-        return { ...t, ...withheld, ...ranked };
-      }
-      const page = events(
-        context,
-        reader,
-        {
-          cursor: q.cursor,
+        const t = tail(context, reader, {
+          after: q.after,
           limit: q.limit,
           actorId: q.actorId,
           repoId: q.repoId,
-        },
-        now,
-      );
+        });
+        return { ...t, ...withheld, ...ranked };
+      }
+      const page = events(context, reader, {
+        cursor: q.cursor,
+        limit: q.limit,
+        actorId: q.actorId,
+        repoId: q.repoId,
+      });
       return {
         events: page.events,
         cursor: page.cursor,

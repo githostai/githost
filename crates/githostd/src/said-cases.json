@@ -305,6 +305,77 @@
         ],
         ["npm_short $STANDIN", "npm_short $MASKEDSTANDIN"]
       ]
+    },
+    {
+      "what": "a picture is named by its bytes' SHA-256, with its size, and one githost can't show is only said to have been there",
+      "lines": [
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "content": [
+                  {
+                    "type": "image",
+                    "source": {
+                      "type": "base64",
+                      "media_type": "image/jpeg",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAABQAAAALQ"
+                    }
+                  },
+                  {
+                    "type": "image",
+                    "source": {
+                      "type": "base64",
+                      "media_type": "image/png",
+                      "data": "PHN2Zy8+"
+                    }
+                  },
+                  {
+                    "type": "image",
+                    "source": {
+                      "type": "url",
+                      "url": "STAYS"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "sends": [
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "is_error": false,
+                "content": [
+                  {
+                    "type": "image",
+                    "picture": "9f809bacbe97f103e999ed87c9dd5c2dd941714a97d2b24ff4bdecc854dfe491",
+                    "media_type": "image/png",
+                    "bytes": 24,
+                    "width": 1280,
+                    "height": 720
+                  },
+                  {
+                    "type": "image"
+                  },
+                  {
+                    "type": "image"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

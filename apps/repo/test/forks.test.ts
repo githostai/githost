@@ -68,7 +68,7 @@ function user(id: number, login: string): Principal {
 const tenant: Tenant.Port = {
   role: () => Promise.reject(new Error("an owner's reads ask no role")),
   roles: () => Promise.reject(new Error("no roles batch here")),
-  grant: () => Promise.reject(new Error("no grant reads here")),
+  standing: () => Promise.reject(new Error("no standing reads here")),
   reserve: async (_t, body) => ({
     ok: true,
     reservationId: "res-" + String(body.repoId),
@@ -309,6 +309,16 @@ describe("forks", () => {
     const first = `r${String(parentId)}/p1.pack`;
     // 1,005 branches and main: the snapshot carries 1,000 names, the copy the rest.
     await seed(parentId, 1005, first);
+    // An agent's saved work, which stays where it was saved: no fork's refs count it (githost#776).
+    await runInDurableObject(
+      domain(parentId),
+      (_: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          "refs/heads/ended/helper/20261221T000000Z",
+          oid(7),
+        ),
+    );
 
     const forked = await service("/forks", claim, {
       parent: { id: parentId },
@@ -814,8 +824,8 @@ describe("forks", () => {
             ],
             countsAs: null,
             cappedBy: null,
-            grantVersion: null,
-            grant: null,
+            version: null,
+            ended: false,
             stopped: null,
             teams: [],
           }),
@@ -838,8 +848,8 @@ describe("forks", () => {
             paths: [],
             countsAs: null,
             cappedBy: null,
-            grantVersion: null,
-            grant: null,
+            version: null,
+            ended: false,
             stopped: null,
             teams: [],
           }),
@@ -1639,8 +1649,8 @@ describe("forks", () => {
               paths: [],
               countsAs: null,
               cappedBy: null,
-              grantVersion: q.accountId === HELPER ? 3 : null,
-              grant: null,
+              version: q.accountId === HELPER ? 3 : null,
+              ended: false,
               stopped: null,
               teams: [],
             }),
