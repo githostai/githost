@@ -817,6 +817,16 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("following a link to sessions you can't see says so, not that there are none", async () => {
+    const page = await (
+      await fetch(`${base}/agents/ada/x-sync?tab=sessions`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(page, /You can(?:'|&#39;)t see \S+(?:'|&#39;)s sessions/);
+    assert.doesNotMatch(page, /No sessions yet/);
+  });
+
   void test("a repository's labels and milestones: listed, made, changed and deleted from their own pages, reached from Issues and Pull requests", async () => {
     const headers = { cookie: `githost_session=${SESSION}`, origin: base };
     const get = (path: string) =>

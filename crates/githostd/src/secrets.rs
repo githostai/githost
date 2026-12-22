@@ -16,6 +16,9 @@ const AGENTS_ENV: &str = "GITHOST_SECRET_ENV";
 /// never rests on what else githostd knows of the machine it's on.
 const PERSONS_ENV: &str = "GITHOST_PERSONS_SECRET_ENV";
 
+/// What the agent isn't given and is told of, as JSON (`Left`).
+const LEFT_ENV: &str = "GITHOST_SECRETS_LEFT";
+
 /// Secrets by name, in the order named.
 type Secrets = Vec<(String, String)>;
 
@@ -37,6 +40,9 @@ const RESERVED: &[&str] = &[
 
 /// The secrets `take` read: the agent's, and its person's.
 static TAKEN: std::sync::OnceLock<(Secrets, Secrets)> = std::sync::OnceLock::new();
+
+/// What `take` read of those the agent isn't given.
+static LEFT: std::sync::OnceLock<Vec<Left>> = std::sync::OnceLock::new();
 
 /// Whether `name` is a shell variable's name, as GitHub requires a secret's to be.
 pub fn valid(name: &str) -> bool {
@@ -60,6 +66,15 @@ pub fn reserved(name: &str, pass_env: &[String]) -> bool {
 /// sound.
 pub fn take() {
     let _ = TAKEN.set((take_named(AGENTS_ENV), take_named(PERSONS_ENV)));
+    let left = std::env::var(LEFT_ENV).unwrap_or_default();
+    let _ = LEFT.set(serde_json::from_str(&left).unwrap_or_default());
+    // SAFETY: as in `take_named`.
+    unsafe { std::env::remove_var(LEFT_ENV) };
+}
+
+/// What the agent whose own machine this is isn't given.
+pub fn left() -> Vec<Left> {
+    LEFT.get().cloned().unwrap_or_default()
 }
 
 /// The secrets `list` names, taken out of the environment with it. A name that isn't a variable's is
@@ -112,12 +127,14 @@ pub struct OfAgent {
     pub left: Vec<Left>,
 }
 
-/// A secret chosen for an agent that it isn't given in a person's codespace, and why, as githost
-/// says it: `held-back`, `other-owner` or `unreadable`.
-#[derive(serde::Deserialize)]
+/// A secret an agent isn't given, and why, as githost says it (api's secrets-ops.ts `LeftSecret`), or
+/// `unreadable`. With `goal`, `repo` is where its goal would bring it.
+#[derive(Clone, serde::Deserialize)]
 pub struct Left {
     pub name: String,
     pub why: String,
+    #[serde(default)]
+    pub repo: Option<String>,
 }
 
 /// What an agent is told of the secrets it isn't given, so it doesn't look for them or take one for
@@ -144,13 +161,43 @@ pub fn left_words(left: &[Left]) -> Option<String> {
     let unread = of(&["unreadable"]).map(|names| {
         format!("These couldn't be read to set them, so setting them again may help: {names}.")
     });
-    let said: Vec<String> = [held, elsewhere, unread].into_iter().flatten().collect();
-    (!said.is_empty()).then(|| {
+    let nowhere = of(&["no-write"]).map(|names| {
         format!(
-            "Some secrets chosen for you aren't set in this codespace. {}",
-            said.join(" ")
+            "Chosen for you, but you can't write in any repository they're chosen for: {names}."
         )
-    })
+    });
+    let no_repository = of(&["no-repository"]).map(|names| {
+        format!("Chosen for you, but for no repository, which whoever set them can add: {names}.")
+    });
+    let unasked = of(&["not-asked"]).map(|names| {
+        format!(
+            "Chosen for more repositories than githost looks at as you start, so you get them when you start with a goal in one of those: {names}."
+        )
+    });
+    let goals: Vec<String> = left
+        .iter()
+        .filter(|l| l.why == "goal")
+        .filter_map(|l| Some(format!("`{}` is {}'s", l.name, l.repo.as_deref()?)))
+        .collect();
+    let goals = (!goals.is_empty()).then(|| {
+        format!(
+            "You can write in several repositories, and get one's own secrets when you start with a goal there: {}.",
+            goals.join(", ")
+        )
+    });
+    let said: Vec<String> = [
+        held,
+        elsewhere,
+        nowhere,
+        no_repository,
+        unasked,
+        goals,
+        unread,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!said.is_empty()).then(|| format!("Some secrets aren't set for you here. {}", said.join(" ")))
 }
 
 /// Those of `all` that aren't reserved (`reserved`), each said by name when dropped.
@@ -178,6 +225,7 @@ mod tests {
         let left = |name: &str, why: &str| Left {
             name: name.into(),
             why: why.into(),
+            repo: None,
         };
         assert_eq!(left_words(&[]), None);
         assert_eq!(
@@ -188,11 +236,27 @@ mod tests {
                 left("OLD", "unreadable"),
             ])
             .unwrap(),
-            "Some secrets chosen for you aren't set in this codespace. Held back, so not set for \
+            "Some secrets aren't set for you here. Held back, so not set for \
              agents in a person's codespace: `NPM_TOKEN`, `PYPI`. If your work needs one, tell the \
              person you answer to, and that an agent working on githost's own machines can use it. Of a \
              repository or an organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
              These couldn't be read to set them, so setting them again may help: `OLD`."
+        );
+    }
+
+    #[test]
+    fn an_agent_with_several_repositories_is_told_where_a_goal_brings_each_secret() {
+        let left: Vec<Left> = serde_json::from_str(
+            r#"[{"name":"DEPLOY_KEY","why":"goal","repo":"harbor/site"},
+                {"name":"DEPLOY_KEY","why":"goal","repo":"harbor/app"},
+                {"name":"MINE","why":"no-write"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            left_words(&left).unwrap(),
+            "Some secrets aren't set for you here. Chosen for you, but you can't write in any repository \
+             they're chosen for: `MINE`. You can write in several repositories, and get one's own secrets \
+             when you start with a goal there: `DEPLOY_KEY` is harbor/site's, `DEPLOY_KEY` is harbor/app's."
         );
     }
 
