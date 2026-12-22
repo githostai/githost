@@ -18,6 +18,7 @@ import type * as Credential from "../../src/credential/credential.ts";
 import * as EndingOps from "../../src/credential/ending-ops.ts";
 import * as EndingSql from "../../src/credential/ending-sql.ts";
 import * as NoticeSql from "../../src/notice/notice-sql.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
@@ -1464,6 +1465,29 @@ describe("a token whose end has moved closer since its seal was made", () => {
     const restored = await call(gone.id, seal, "POST", "/restore");
     expect(restored.status).toBe(200);
     expect(endIn(restored, "token")).toBe(at);
+  });
+
+  it("is looked up a fixed few times as it makes a person's own agent, within the route's rows", async () => {
+    const person = ACCOUNTS.person;
+    const seal = await sealFor(person, (await fullToken()).token);
+    // The first takes a block of ids.
+    for (const name of ["first", "second"]) {
+      const count = await countRowsAt("person");
+      const made = await call(
+        person,
+        seal,
+        "POST",
+        "/agents",
+        agentBody(name, null),
+      );
+      expect(made.status).toBe(201);
+      const rows = count();
+      const looked = rows.statements.filter(
+        ({ query }) => query.startsWith("SELECT") && / FROM Token /.test(query),
+      );
+      expectWithinRoute("POST /agents", rows);
+      expect(looked.length).toBeLessThanOrEqual(2);
+    }
   });
 
   it("holds an agent's own token to its row, for an agent it makes", async () => {

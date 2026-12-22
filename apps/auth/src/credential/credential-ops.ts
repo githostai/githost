@@ -288,8 +288,15 @@ function endToGive(
   tokenId: string,
   now: number,
 ): number | null {
-  if (isEnded(context, tokenId, now)) throw badCredentials();
-  return endOf(context, tokenId);
+  const { accountId } = context.entity;
+  const token = CredentialSql.select(context.sql, { accountId, tokenId });
+  if (
+    token === undefined
+      ? isEnded(context, tokenId, now)
+      : !Credential.isLive(token, now)
+  )
+    throw badCredentials();
+  return token?.expiresAt ?? null;
 }
 
 /**
