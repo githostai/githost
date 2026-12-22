@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   IMAGE_TOOLS,
+  type Hook,
   withRun,
   MAX_IMAGE_FILES_BYTES,
   namesImageFile,
@@ -15,6 +16,7 @@ import {
   sendWithImages,
   withImageFiles,
 } from "../hooks/register.ts";
+import { bareHost } from "./stub.ts";
 
 const PNG = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2,
@@ -169,13 +171,8 @@ const CALL = {
 };
 
 void test("a file is read only once the call is allowed: before that, a comment passes with its file's name and nothing touched", async () => {
-  type Handler = (
-    $: unknown,
-    e: unknown,
-    next: (e: unknown) => Promise<unknown>,
-  ) => Promise<unknown>;
-  const hooked: { event: string; handler: Handler }[] = [];
-  register((event: string, matcher: unknown, handler?: Handler) => {
+  const hooked: { event: string; handler: Hook }[] = [];
+  register((event: string, matcher: unknown, handler?: Hook) => {
     if (
       handler !== undefined &&
       typeof matcher === "object" &&
@@ -190,13 +187,10 @@ void test("a file is read only once the call is allowed: before that, a comment 
     "tool.call",
     "tool.run",
   ]);
-  const untouched = new Proxy(
-    {},
-    {
-      get: (_t, key) =>
-        assert.fail(`$.${String(key)} was used before the call was allowed`),
-    },
-  );
+  const untouched = new Proxy(bareHost(), {
+    get: (_t, key) =>
+      assert.fail(`$.${String(key)} was used before the call was allowed`),
+  });
   const passed: unknown[] = [];
   await hooked
     .find(({ event }) => event === "tool.call")
