@@ -96,6 +96,12 @@ async function start(
       const shut = Codespace.shutBy(c);
       if (shut === "access-ended" || (shut === "locked" && !how.evenIfLocked))
         return shut;
+      // Until its queue has heard of the stop, a start would take that stop's place.
+      if (
+        shut === "locked" &&
+        CodespaceSql.selectAsk(context.sql, c.id)?.up === false
+      )
+        return shut;
       if (shut === "locked") {
         CodespaceOps.requireStillIn(access, now);
         CodespaceSql.release(context.sql, c.id);

@@ -5306,6 +5306,28 @@ describe("a person's own codespace", () => {
       expect(f.boots).toHaveLength(boots);
     });
 
+    it("ends before it comes up again, when it's started as it goes down", async () => {
+      const f = await running();
+      await putOk({ locked: true, press: false });
+      await enter("down", A.person, A.person);
+      const boots = f.boots.length;
+      await putOk({ locked: false, press: true, letGo: true, start: true });
+      await ask(job("b-1", 902));
+      await later(0);
+      // Asked for, but not in a way that calls the stop off, however long that takes; and it's handed nothing.
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(f.boots.at(-1)).not.toHaveProperty("pressed");
+      expect(await takeOne()).toBeNull();
+      await later(60 * 60_000);
+      expect(f.machines.at(-1)).not.toMatchObject({ state: "Failed" });
+      const before = f.boots.length;
+      await gone();
+      await later(0);
+      expect(f.boots).toHaveLength(before + 1);
+      expect(f.boots.at(-1)).toMatchObject({ pressed: true });
+      expect(await takeOne()).not.toBeNull();
+    });
+
     it("isn't started again by itself when it stops unexpectedly", async () => {
       const f = await running();
       await putOk({ locked: true, press: false });

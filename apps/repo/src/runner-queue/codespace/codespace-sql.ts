@@ -12,6 +12,7 @@ import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpus
 import migration0008 from "../../../migrations/runner-queue/codespace/0008-stopped.sql";
 import migration0009 from "../../../migrations/runner-queue/codespace/0009-crashes.sql";
 import migration0010 from "../../../migrations/runner-queue/codespace/0010-locked.sql";
+import migration0011 from "../../../migrations/runner-queue/codespace/0011-ending.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -30,6 +31,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 8, name: "stopped", sql: migration0008 },
   { aspect: "codespace", version: 9, name: "crashes", sql: migration0009 },
   { aspect: "codespace", version: 10, name: "locked", sql: migration0010 },
+  { aspect: "codespace", version: 11, name: "ending", sql: migration0011 },
 ];
 
 interface CodespaceVal {
@@ -41,6 +43,8 @@ interface CodespaceVal {
   /** Whether it's locked (auth's codespace.ts), and when it last stopped being, ms. */
   readonly locked: boolean;
   readonly unlockedAt: number | null;
+  /** Whether the machine that was up as it was locked is still to end (standing-by.ts). */
+  readonly ending: boolean;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
   /** Why Claude Code's sandbox can't start there, in its own words; null: it runs, or githostd hasn't said. */
@@ -64,6 +68,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly stoppedAt: number | null;
       readonly locked: number;
       readonly unlockedAt: number | null;
+      readonly ending: number;
       readonly signedIn: number | null;
       readonly sandboxRefused: string | null;
       readonly standingBy: number;
@@ -72,7 +77,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, ending, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -80,6 +85,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
     : {
         ...row,
         locked: row.locked === 1,
+        ending: row.ending === 1,
         signedIn: row.signedIn === null ? null : row.signedIn === 1,
         standingBy: row.standingBy === 1,
         setup:
@@ -157,14 +163,27 @@ function setStopped(sql: SqlStorage, at: number | null): void {
   else sql.exec("UPDATE codespace SET stopped_at = ? WHERE k = 1", at);
 }
 
-/** It's locked; or isn't any more, from `at`. */
-function setLocked(sql: SqlStorage, locked: boolean, at: number): void {
-  if (locked) sql.exec("UPDATE codespace SET locked = 1 WHERE k = 1");
+/** It's locked, with its machine `ending` or off already; or isn't locked any more, from `at`. */
+function setLocked(
+  sql: SqlStorage,
+  locked: { readonly ending: boolean } | null,
+  at: number,
+): void {
+  if (locked !== null)
+    sql.exec(
+      "UPDATE codespace SET locked = 1, ending = ? WHERE k = 1",
+      locked.ending ? 1 : 0,
+    );
   else
     sql.exec(
       "UPDATE codespace SET locked = 0, unlocked_at = ? WHERE k = 1",
       at,
     );
+}
+
+/** Its machine has ended. */
+function setEnded(sql: SqlStorage): void {
+  sql.exec("UPDATE codespace SET ending = 0 WHERE k = 1 AND ending = 1");
 }
 
 function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
@@ -237,6 +256,7 @@ export {
   selectCrashes,
   selectKeep,
   setCrashes,
+  setEnded,
   setKeep,
   setLocked,
   setSandboxRefused,

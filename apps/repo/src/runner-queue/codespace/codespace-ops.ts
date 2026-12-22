@@ -50,16 +50,20 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
     if (CodespaceSql.select(sql)?.locked === locked) return;
-    CodespaceSql.setLocked(sql, locked, now);
+    CodespaceSql.setLocked(
+      sql,
+      locked ? { ending: !MachineOps.isOff(context) } : null,
+      now,
+    );
     if (locked) unwant(context);
     else UnansweredActor.queueOverdue(context, now);
     BootActor.queueAsk(context, now);
   });
 }
 
-/** Its machine has ended: what waited for that is seen to, if it's locked. */
+/** Its machine has ended: what waited for that is seen to, if it's locked or was unlocked meanwhile. */
 function isOff(context: Ctx.Context, now: number): void {
-  if (StandingBy.isLocked(context))
+  if (StandingBy.isLocked(context) || wanted(context))
     context.storage.transactionSync(() => {
       BootActor.queueAsk(context, now);
     });
@@ -85,6 +89,7 @@ async function start(context: Ctx.Context): Promise<void> {
     CodespaceSql.setCrashes(context.sql, 0);
     want(context, now);
   });
+  if (StandingBy.isEnding(context)) return;
   // Up already, it takes what goes on now.
   LinkOps.offer(context, now);
   await MachineOps.noteStillUp(context, now);
@@ -187,6 +192,8 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
 
 /** In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. */
 function isUp(context: Ctx.Context): void {
+  // The one that was up as it was locked: they wait for the next.
+  if (StandingBy.isEnding(context)) return;
   if (wanted(context)) CodespaceSql.setStopped(context.sql, null);
   unwant(context);
 }

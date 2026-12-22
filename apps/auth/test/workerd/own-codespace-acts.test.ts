@@ -581,6 +581,7 @@ describe("locked, once the token that made it is revoked", () => {
 
   it("isn't started by the token that was revoked", async () => {
     const { c } = await locked();
+    await settle();
     const body = { names: [c.name], evenIfLocked: true };
     const seal = await principalSeal(
       "person",
@@ -627,6 +628,18 @@ describe("locked, once the token that made it is revoked", () => {
     // And after that as any other.
     await send("POST", "/codespaces/stop", { names });
     expect((await send("POST", "/codespaces/start", { names })).body).toEqual([
+      { name: c.name, done: true },
+    ]);
+  });
+
+  it("isn't started before its queue has heard of the stop", async () => {
+    const { c } = await locked();
+    const body = { names: [c.name], evenIfLocked: true };
+    expect((await send("POST", "/codespaces/start", body)).body).toEqual([
+      { name: c.name, done: false, why: "locked" },
+    ]);
+    await settle();
+    expect((await send("POST", "/codespaces/start", body)).body).toEqual([
       { name: c.name, done: true },
     ]);
   });
@@ -875,6 +888,7 @@ describe("locked, once its person signs out everywhere", () => {
     const before = await principalSeal("person", "session");
     await new Promise((done) => setTimeout(done, 5));
     await signOut();
+    await settle();
     const body = { names: [c.name], evenIfLocked: true };
     expect((await send("POST", "/codespaces/start", body, before)).status).toBe(
       401,

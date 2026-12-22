@@ -28,7 +28,7 @@ import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
-import { isHeld, isLocked } from "../codespace/standing-by.ts";
+import { isEnding, isHeld, isLocked } from "../codespace/standing-by.ts";
 import { unwant, userOf, wanted } from "../codespace/wanted.ts";
 import * as RunnerQueue from "../runner-queue.ts";
 import * as BootSql from "./boot-sql.ts";
@@ -141,7 +141,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
       await MachineOps.noteGone(context, false, now);
     return;
   }
-  if (asked.since !== null && now - asked.since >= GIVE_UP_MS) {
+  // The machine before is still saving its disk, however long that takes.
+  const ending = isEnding(context);
+  if (ending)
+    storage.transactionSync(() => {
+      BootSql.restartWait(sql, now);
+    });
+  else if (asked.since !== null && now - asked.since >= GIVE_UP_MS) {
     await giveUp(context, asked.lastError ?? NEVER_ASKED, false, now);
     return;
   }
@@ -174,7 +180,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     ...user,
     ...(size === null ? {} : { size }),
     ...(image === null ? {} : { image }),
-    ...(pressed ? { pressed } : {}),
+    ...(pressed && !ending ? { pressed } : {}),
   });
   const after = Date.now();
   if (answer.kind === "refused") {
@@ -182,7 +188,8 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     await giveUp(context, answer.error, true, after, false, answer.cause);
     return;
   }
-  if (answer.kind === "up") await MachineOps.noteAsked(context, after);
+  if (answer.kind === "up" && !ending)
+    await MachineOps.noteAsked(context, after);
   storage.transactionSync(() => {
     if (!JobsSql.anyOpen(sql) && !wanted(context) && !keeping(context)) return;
     BootSql.recordAnswer(sql, answer.error);
