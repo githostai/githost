@@ -43,6 +43,8 @@ storage [counts](billing.md#plan-and-usage-plans-a-githost-extension). Then it's
 | `POST /api/v3/deleted-repos/:id/restore`, `POST /api/v3/repos/:owner/:repo/restore` | Its owner, an owner of its organization (for an agent's repository, the agent's owner), or whoever deleted it, an agent too, while they could still delete it. Anyone else gets 404, another administrator included. `{id, name, full_name}`. 409 for the few seconds a delete takes to settle, 403 with `plan_limit` when the plan has no room for another repository |
 | `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), themselves: signed in, on their full-access token or in an app they connected. 403 for an agent and a fine-grained token. 202, and nothing brings it back                                                                                                                   |
 
+A private repository's [private forks](../using/repositories.md#deleting-a-repository-that-has-forks) are deleted with it, come back with it, and go for good with it. Restoring such a fork while the repository it was forked from is deleted answers 409, type `parent-deleted`.
+
 Settings › Repositories, yours or an organization's, restores them and deletes them for good: Delete for good… asks for the name typed, and only its owner, or an owner of its organization, may.
 
 They go by `id`, from the list, because a deleted repository answers to no name. Restoring one takes the
