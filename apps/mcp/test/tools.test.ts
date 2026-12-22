@@ -878,6 +878,7 @@ function accountAnswer(s: Sent): Answer {
         text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
         final: false,
+        pluginOld: false,
       } satisfies Session.TranscriptPage,
     };
   if (s.path.startsWith("/budget?"))

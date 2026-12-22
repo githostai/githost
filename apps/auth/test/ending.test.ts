@@ -263,6 +263,26 @@ void describe("ending: a session that isn't running", () => {
     assert.equal(e.next, "fund");
   });
 
+  void it("held by its account's limit for the month, waits until the month turns", () => {
+    const now = Date.UTC(2026, 11, 21, 9);
+    for (const [wakeRefused, cause] of [
+      [
+        "failed: githost couldn't run it: ann has used 2,100 minutes of machine time and CI in December",
+        "machine-minutes",
+      ],
+      [
+        "failed: its account's cloud machines reached their limit for the month",
+        "machine-limit",
+      ],
+    ] as const)
+      for (const named of [cause, null]) {
+        const e = endingOf(asleep({ wakeRefused, cause: named }), now);
+        assert.equal(e?.cause, cause);
+        assert.equal(e.until, Date.UTC(2027, 0, 1));
+        assert.equal(e.next, "wait");
+      }
+  });
+
   void it("a refused wake says why, plainly", () => {
     assert.equal(
       endingOf(

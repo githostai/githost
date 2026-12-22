@@ -8,6 +8,7 @@ import migration0004 from "../../migrations/session-machines/0004-asked-always.s
 import migration0005 from "../../migrations/session-machines/0005-earlier.sql";
 import migration0006 from "../../migrations/session-machines/0006-live.sql";
 import migration0007 from "../../migrations/session-machines/0007-mark.sql";
+import migration0008 from "../../migrations/session-machines/0008-old-plugin.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -41,6 +42,12 @@ const machineMigrations: readonly Migration[] = [
     version: 7,
     name: "mark",
     sql: migration0007,
+  },
+  {
+    aspect: "session-machines",
+    version: 8,
+    name: "old-plugin",
+    sql: migration0008,
   },
 ];
 
@@ -247,6 +254,40 @@ function upsertSessionMachine(
   );
 }
 
+/** Whether the plugin on the session's computer was too old for githost when it last sent something. */
+function selectPluginOld(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+): boolean {
+  return (
+    sql
+      .exec<{ pluginOld: number }>(
+        "SELECT pluginOld FROM SessionMachine WHERE accountId = ? AND session = ?",
+        accountId,
+        session,
+      )
+      .toArray()[0]?.pluginOld === 1
+  );
+}
+
+/** Whether it is, as it sends something (1 W when that changed). */
+function setPluginOld(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+  old: boolean,
+): void {
+  const value = old ? 1 : 0;
+  sql.exec(
+    "UPDATE SessionMachine SET pluginOld = ? WHERE accountId = ? AND session = ? AND pluginOld <> ?",
+    value,
+    accountId,
+    session,
+    value,
+  );
+}
+
 /** The generation at which the session last became the agent's live one; 0 for none (githost#315). */
 function selectLive(
   sql: SqlStorage,
@@ -434,6 +475,7 @@ export {
   deleteSessionMachines,
   makeLive,
   selectLive,
+  selectPluginOld,
   selectChoice,
   selectChoices,
   setChoice,
@@ -445,5 +487,6 @@ export {
   selectSessionMachine,
   setAnswer,
   setMachineAnswer,
+  setPluginOld,
   upsertSessionMachine,
 };

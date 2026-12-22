@@ -273,4 +273,12 @@ async function templates(
   return templatesOf(commit, names, tree.ok && tree.value.truncated, texts);
 }
 
-export { configOf, templateOf, templates, templatesOf, FOLDER, MAX_TEMPLATES };
+export {
+  configOf,
+  isTemplate,
+  templateOf,
+  templates,
+  templatesOf,
+  FOLDER,
+  MAX_TEMPLATES,
+};
