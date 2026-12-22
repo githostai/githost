@@ -1717,16 +1717,26 @@ describe("an organization's agent on a member's own machine (requirements §7)",
     token: string,
     session: string,
     start: number,
-  ): Promise<unknown> =>
-    (
+  ): Promise<unknown> => {
+    // As the plugin does: which yes stands is asked with no text, and named with the text.
+    const now = await call(
+      id,
+      await sealFor(id, token),
+      "PUT",
+      "/transcripts/" + session,
+      { start, length: 0 },
+    );
+    const yes = (now.body as { yes?: string }).yes ?? "";
+    return (
       await call(
         id,
         await sealFor(id, token),
         "POST",
-        "/transcripts/" + session + "?start=" + String(start),
+        "/transcripts/" + session + `?start=${String(start)}&yes=${yes}`,
         { a: 1 },
       )
     ).body;
+  };
   const asked = async (as: "person" | "stranger"): Promise<unknown> =>
     field(
       (await call(ACCOUNTS[as], await signedIn(as), "GET", "/machines")).body,

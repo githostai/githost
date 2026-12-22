@@ -2391,8 +2391,14 @@ describe("the record of who changed whether a repository can be reached", () => 
     expect(await telling()).toEqual({ telling: false });
     const told = f.sent.slice(from);
     // Each once, though it was asked twice, and nothing that a feed, an inbox or a webhook hears.
-    expect(told.map((e) => e.type)).toEqual(["review/upsert", "review/upsert"]);
+    expect(told.map((e) => e.type)).toEqual([
+      "repo/facts",
+      "review/upsert",
+      "review/upsert",
+    ]);
+    // The repository's own facts first, as they are (githost#748), then what it holds.
     expect(told).toMatchObject([
+      { type: "repo/facts", archived: false, hasIssues: true },
       { entry: { number: 1, updatedAt: 7, blocked: true, blocking: false } },
       { entry: { number: 2, updatedAt: 9, blocked: false, blocking: false } },
     ]);

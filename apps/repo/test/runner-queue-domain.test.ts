@@ -583,6 +583,18 @@ async function drain(): Promise<void> {
   );
 }
 
+/** What a use cost is within what it declares. */
+function within(
+  type: string,
+  used: { read: number; written: number },
+  rows: { read: number; written: number } | undefined,
+): void {
+  console.log(type, used, "declared", rows);
+  if (rows === undefined) throw new Error(type + " declares no rows");
+  expect(used.read).toBeLessThanOrEqual(rows.read);
+  expect(used.written).toBeLessThanOrEqual(rows.written);
+}
+
 /** As many copies of a table's first row as `many`, each changed by `change`. */
 function copies(
   sql: SqlStorage,
@@ -4035,6 +4047,7 @@ describe("a person's own codespace", () => {
     size: "standard-2",
     idleMinutes: 30,
     start: false,
+    locked: false,
     standing: { on: false, choice: 0 },
   };
   const MACHINE = { codespace: "harbor-3", size: "standard-2" };
@@ -5165,6 +5178,278 @@ describe("a person's own codespace", () => {
     await ok(CS, "POST", "/revoke", person);
     await later(0);
     expect(f.forgets).toHaveLength(1);
+  });
+
+  describe("locked", () => {
+    const wake = (id: string, agentId: number): RunnerQueue.EnqueueBody => ({
+      ...job(id, agentId),
+      spec: { ...job(id, agentId).spec, kind: "wake" },
+    });
+    const end = (
+      kind: "stop" | "retire",
+      id: string,
+      agentId: number,
+    ): RunnerQueue.EnqueueBody => ({
+      ...job(id, agentId),
+      spec: { ...job(id, agentId).spec, kind },
+    });
+    const ask = (body: RunnerQueue.EnqueueBody) =>
+      ok(CS, "POST", "/jobs", session("session"), body);
+    /** Its machine has ended, as the engine says it. */
+    const gone = () => {
+      const t = Date.now() - 60_000;
+      return ok(CS, "POST", "/ended", seal, {
+        ran: { start: t, from: t, to: t + 30_000 },
+      });
+    };
+    /** Up, with agent 901's session running there. */
+    const running = async (): Promise<Fakes> => {
+      const f = await fresh(CS);
+      await ready();
+      await putOk({ start: true, standing: { on: true, choice: 0 } });
+      await ask(job("a-1", 901));
+      await later(0);
+      const id = String(Reflect.get(Object(await takeOne()), "id"));
+      await ok(CS, "POST", `/jobs/${id}/ack`, seal, { ok: true });
+      return f;
+    };
+    /** Locked, as its Account does it: told so, then asked to stop; and its machine has ended. */
+    const lockedAndDown = async (): Promise<Fakes> => {
+      const f = await running();
+      await putOk({ locked: true, press: false });
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      return f;
+    };
+    const ends = (f: Fakes, id: string) =>
+      f.sent.filter((m) => m.session === id && m.state === "ended");
+
+    it("isn't brought up by a wake, a start, an end, or its person's own start", async () => {
+      const f = await lockedAndDown();
+      const boots = f.boots.length;
+      await ask(wake("a-1", 901));
+      await ask(job("b-1", 902));
+      await ask(end("retire", "a-1", 901));
+      await later(0);
+      await putOk({ locked: true, start: true });
+      await later(60 * 60_000);
+      expect(f.boots).toHaveLength(boots);
+    });
+
+    it("comes up for what githost keeps of it", async () => {
+      const f = await lockedAndDown();
+      const boots = f.boots.length;
+      await ok(CS, "PUT", "/codespace/keep", acting("codespace", A.person), {
+        id: "k-1",
+        ref: "refs/heads/ended/harbor-3",
+        token: "t",
+        author: { name: "a", email: "a@example.com" },
+      });
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(await takeOne()).toMatchObject({ kind: "keep" });
+    });
+
+    it("has a stop done once its machine is off, and not before", async () => {
+      const f = await running();
+      await putOk({ locked: true, press: false });
+      await ask(end("stop", "a-1", 901));
+      await later(0);
+      expect(ends(f, "a-1")).toEqual([]);
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      expect(ends(f, "a-1")).toMatchObject([{ why: "stopped" }]);
+    });
+
+    it("has a retire wait, past its bound, for its person to start it, and then has its bound again", async () => {
+      const f = await lockedAndDown();
+      await ask(end("retire", "a-1", 901));
+      const age = (ms: number) =>
+        runInDurableObject(
+          env.RunnerQueueDomain.getByName(CS),
+          (_: RunnerQueueDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(
+              "UPDATE jobs SET created_at = created_at - ?",
+              ms,
+            );
+            state.storage.sql.exec(
+              "UPDATE codespace SET unlocked_at = unlocked_at - ?",
+              ms,
+            );
+          },
+        );
+      await age(JobsOps.STOP_BOUND_MS + 60_000);
+      await later(JobsOps.STOP_BOUND_MS + 60_000);
+      // Asked again past its bound, it's the same one, still waiting.
+      await ask(end("retire", "a-1", 901));
+      expect(ends(f, "a-1")).toEqual([]);
+
+      const boots = f.boots.length;
+      await putOk({ locked: false, start: true });
+      await ask(end("retire", "a-1", 901));
+      expect(ends(f, "a-1")).toEqual([]);
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      await age(JobsOps.STOP_BOUND_MS + 60_000);
+      await later(JobsOps.STOP_BOUND_MS + 60_000);
+      expect(ends(f, "a-1")).toHaveLength(1);
+    });
+
+    it("stays as it was when a settings change doesn't say", async () => {
+      const f = await lockedAndDown();
+      const boots = f.boots.length;
+      await putOk({ locked: undefined, start: true });
+      await ask(wake("a-1", 901));
+      await later(0);
+      expect(f.boots).toHaveLength(boots);
+    });
+
+    it("isn't started again by itself when it stops unexpectedly", async () => {
+      const f = await running();
+      await putOk({ locked: true, press: false });
+      const boots = f.boots.length;
+      const t = Date.now() - 60 * 60_000;
+      await ok(CS, "POST", "/ended", seal, {
+        cut: "exit 137",
+        failed: true,
+        crash: { savedAt: t + 5 },
+        ran: { start: t, from: t, to: t + 40 * 60_000 },
+      });
+      await later(0);
+      expect(f.boots).toHaveLength(boots);
+      expect(f.machines.at(-1)).toMatchObject({ state: "Failed" });
+    });
+
+    /** 45 sessions, each with a `kind` queued before the unlock, and what's past its keeping. */
+    const many = (kind: "stop" | "retire") =>
+      runInDurableObject(
+        env.RunnerQueueDomain.getByName(CS),
+        (_: RunnerQueueDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          pastKeeping(sql);
+          copies(sql, "sessions", 45, (i) => ({
+            session_id: "n-" + String(i),
+            agent_id: 7000 + i,
+            state: "stopping",
+          }));
+          for (let i = 0; i < 45; i++) {
+            const { spec, agentId } = end(kind, "n-" + String(i), 7000 + i);
+            JobsSql.insertJob(
+              sql,
+              { id: "n-" + String(i), agentId, spec },
+              Date.now(),
+            );
+          }
+        },
+      );
+    const stillOpen = () =>
+      runInDurableObject(
+        env.RunnerQueueDomain.getByName(CS),
+        (_: RunnerQueueDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM jobs WHERE job_id LIKE 'n-%' AND state != 'done'",
+            )
+            .one().n,
+      );
+    const contextOf = async (
+      act: (context: Ctx.Context) => Promise<void>,
+    ): Promise<{ read: number; written: number }> => {
+      const stub = env.RunnerQueueDomain.getByName(CS);
+      return rowsOf(stub, () =>
+        runInDurableObject(stub, async (instance: RunnerQueueDomain) => {
+          const context = instance.initContext();
+          if (context === undefined) throw new Error("no queue");
+          await act(context);
+        }),
+      );
+    };
+
+    it("has every stop done a page at a time, each within its rows", async () => {
+      await lockedAndDown();
+      await many("stop");
+      const used = await contextOf((context) =>
+        BootActor.receive({ context }, { type: "boot/ask" }),
+      );
+      expect(await stillOpen()).toBe(25);
+      within("boot/ask, stops", used, BootActor.policies["boot/ask"].rows);
+      await later(0);
+      await later(0);
+      expect(await stillOpen()).toBe(0);
+    });
+
+    it("has every end that waited settled a page at a time once unlocked, and the unlock costs no more for them", async () => {
+      await lockedAndDown();
+      await many("retire");
+      const unlocked = await rowsOf(env.RunnerQueueDomain.getByName(CS), () =>
+        putOk({ locked: false, start: true }),
+      );
+      const declared = RUNNER_QUEUE_ROUTES.find(
+        (r) => r.path === "/codespace",
+      )?.rows;
+      within("PUT /codespace, unlocked", unlocked, declared);
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName(CS),
+        (_: RunnerQueueDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(
+            "UPDATE jobs SET created_at = created_at - ?1",
+            JobsOps.STOP_BOUND_MS,
+          );
+          state.storage.sql.exec(
+            "UPDATE codespace SET unlocked_at = unlocked_at - ?1",
+            JobsOps.STOP_BOUND_MS,
+          );
+        },
+      );
+      const used = await contextOf((context) =>
+        UnansweredActor.receive({ context }, { type: "jobs/overdue" }),
+      );
+      expect(await stillOpen()).toBe(25);
+      within(
+        "jobs/overdue",
+        used,
+        UnansweredActor.policies["jobs/overdue"].rows,
+      );
+      await contextOf((context) =>
+        UnansweredActor.receive({ context }, { type: "jobs/overdue" }),
+      );
+      await contextOf((context) =>
+        UnansweredActor.receive({ context }, { type: "jobs/overdue" }),
+      );
+      expect(await stillOpen()).toBe(0);
+    });
+
+    it("costs what its route says as it's locked", async () => {
+      await running();
+      const locked = await rowsOf(env.RunnerQueueDomain.getByName(CS), () =>
+        putOk({ locked: true, press: false }),
+      );
+      const declared = RUNNER_QUEUE_ROUTES.find(
+        (r) => r.path === "/codespace",
+      )?.rows;
+      within("PUT /codespace, locked", locked, declared);
+    });
+
+    it("isn't offered to its agents from inside it", async () => {
+      await running();
+      const { choice } = (await putOk({ locked: true, press: false })) as {
+        choice: number;
+      };
+      const said = await report({ standing_by: { on: true, saw: choice } });
+      expect(said).toMatchObject({ standing_by: { on: false, choice } });
+    });
+
+    it("says a retire that waited in it ended with the codespace, once that's deleted", async () => {
+      const f = await lockedAndDown();
+      await ask(end("retire", "a-1", 901));
+      await ok(CS, "POST", "/revoke", person);
+      await later(0);
+      expect(ends(f, "a-1")).toMatchObject([
+        { why: "retired; its codespace was deleted" },
+      ]);
+    });
   });
 
   it("asks its forget again until the engine takes it", async () => {
@@ -7072,17 +7357,6 @@ describe("the queue's other messages, within their declared rows", () => {
       }),
     );
   };
-  const within = (
-    type: string,
-    used: { read: number; written: number },
-    rows: { read: number; written: number } | undefined,
-  ): void => {
-    console.log(type, used, "declared", rows);
-    if (rows === undefined) throw new Error(type + " declares no rows");
-    expect(used.read).toBeLessThanOrEqual(rows.read);
-    expect(used.written).toBeLessThanOrEqual(rows.written);
-  };
-
   it("boot/forget costs no more than its declared rows, when the engine doesn't take it and it asks again", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
