@@ -2059,7 +2059,7 @@ describe("an agent asks for a key it lacks", () => {
     const near = [who(OWNER), who(WRITER)];
     const named = async (id: number, saver: number | null) => {
       const { told } = await AsksTell.tellAsk(
-        env as never,
+        env,
         {
           repo: null,
           scope: "r" + String(repoId),

@@ -102,7 +102,10 @@ export async function askPage(
   const form = await Astro.request.formData();
   if (formText(form, "action") === "decline") {
     const because = formText(form, "because").replace(/\s+/g, " ").trim();
-    await at.decline(ask.id, because === "" ? null : because.slice(0, MAX_BECAUSE));
+    await at.decline(
+      ask.id,
+      because === "" ? null : because.slice(0, MAX_BECAUSE),
+    );
     return Astro.redirect(here, 303);
   }
   const until = formText(form, "until");
@@ -145,7 +148,8 @@ export async function askPage(
           /\.?\s*Send it again with sure: true.*$/s,
           ".",
         );
-      else problems = { ...problems, ...at.refusal(e, { key: ask.name, agent }) };
+      else
+        problems = { ...problems, ...at.refusal(e, { key: ask.name, agent }) };
     }
   }
   if (saved === null) problems.key ??= PASTE_AGAIN;
