@@ -58,7 +58,10 @@ function queueAnswer(
   );
 }
 
-/** In the caller's transaction: a key's job finished with `result`. One set there already isn't said again. */
+/**
+ * In the caller's transaction: a key's job finished with `result`. An agent that didn't ask hears only of what changed:
+ * not of one that was there already, nor of one its next start sets, which it may have had since its last.
+ */
 function queueKeyAnswer(
   context: Ctx.Context,
   job: JobsSql.JobRow,
@@ -66,7 +69,13 @@ function queueKeyAnswer(
   now: number,
 ): void {
   const { key } = JobsSql.stored(job).spec;
-  if (key === undefined || (result.key === "already" && !key.asked)) return;
+  if (key === undefined) return;
+  // Said nothing of: never up, never answered, or a githostd from before these jobs.
+  const notSet = result.ok
+    ? null
+    : (Inbound.keyNotSetOf(result.key) ?? "next-start");
+  if (!key.asked && (result.key === "already" || notSet === "next-start"))
+    return;
   QueueSql.enqueue<AnswerMessage>(
     context.sql,
     {
@@ -78,10 +87,7 @@ function queueKeyAnswer(
         job: job.id,
         name: key.name,
         asked: key.asked,
-        // Said nothing of: never up, never answered, or a githostd from before these jobs.
-        notSet: result.ok
-          ? null
-          : (Inbound.keyNotSetOf(result.key) ?? "next-start"),
+        notSet,
         hosts: result.hosts ?? [],
       },
     },

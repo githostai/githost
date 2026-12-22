@@ -3214,15 +3214,17 @@ impl Runner {
             return Err(format!("{} can't be set here", key.name));
         }
         let given = self.api.agent_key(session, key, WITHIN)?;
-        if given.already {
-            return Ok(json!({ "ok": true, "key": "already" }));
-        }
         let Some(stand_in) = given.stand_in else {
             let why = given.not_set.unwrap_or_default();
             return Ok(
                 json!({ "ok": false, "key": why, "error": format!("{} isn't set", key.name) }),
             );
         };
+        // From its start, or a job taken twice. Only what's here says so: an answer can be lost on its way.
+        let there = (key.name.clone(), stand_in.clone());
+        if self.secrets.contains(&there) || self.given_to(session).contains(&there) {
+            return Ok(json!({ "ok": true, "key": "already", "hosts": given.hosts }));
+        }
         {
             let mut all = self.given.lock().unwrap_or_else(PoisonError::into_inner);
             let mine = all.entry(self.given_as(session).to_string()).or_default();

@@ -161,6 +161,9 @@ void describe("CodespaceSecrets.oneSaved, a key given to an agent at work", () =
     const had = { SHIP_KEY: "r12.3" };
     assert.equal((await one(had, { key, kept: true })).got, "name-taken");
     assert.notEqual((await one(had, { key, kept: false })).got, "name-taken");
+    // The one it has, asked for again: its stand-in is made again, as the answer that time may have been lost.
+    const same = await one({ SHIP_KEY: key.key }, { key, kept: false });
+    assert.deepEqual(same.got, { ...key, repoId: 12 });
     // A plain secret, or one held back, keeps its name until the next start, and nobody is asked.
     for (const set of ["", "a101:SHIP_KEY"])
       assert.deepEqual(await one({ SHIP_KEY: set }, { key, kept: false }), {

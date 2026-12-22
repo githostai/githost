@@ -151,7 +151,7 @@ pub struct JobKey {
     pub name: String,
 }
 
-/// What the engine made of one (container-domain.ts `give`): a stand-in to set, or it's set already, or why not.
+/// What the engine made of one (container-domain.ts `give`): its stand-in, the same each time it's asked, or why not.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyGiven {
@@ -160,8 +160,6 @@ pub struct KeyGiven {
     /// The hosts it's for.
     #[serde(default)]
     pub hosts: Vec<String>,
-    #[serde(default)]
-    pub already: bool,
     #[serde(default)]
     pub not_set: Option<String>,
 }

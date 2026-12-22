@@ -6651,7 +6651,7 @@ async function runnerKey(
           name +
           " is set in each command you run from now on. It's a stand-in, not the key: use it as you would the key, and githost puts the real one in on the way to " +
           (hosts.length === 0 ? "the hosts it's for" : listed(hosts)) +
-          ", and nowhere else. A program you started before, such as an MCP server, has it once you start it again"
+          ", and nowhere else. What you started before doesn't have it"
       : name + " was given to you, but isn't set here" + KEY_NOT_SET[notSet],
     asked,
     body.job,

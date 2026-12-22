@@ -8619,8 +8619,10 @@ describe("a container runner", () => {
       key: { id: "a5.7", name: "ONE" },
     });
     await answer({ ok: false, key: "name-taken" });
-    // There as its session started, and nobody waits to hear of it.
+    // There as its session started, or from its next start: it didn't ask, so it hears of neither.
     await answer({ ok: true, key: "already" });
+    expect((await give("FOUR", false)).status).toBe(201);
+    await answer({ ok: false, key: "next-start" });
     expect(f.keys.map((k) => [k.agentId, k.name, k.notSet])).toEqual([
       [901, "ONE", null],
       [901, "TWO", "name-taken"],

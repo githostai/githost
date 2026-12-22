@@ -175,10 +175,9 @@ function savedOf(
 /** Why a key given to an agent at work isn't in its machine (lib's Inbound.KeyNotSet). */
 type NotSet = "next-start" | "name-taken" | "no-room" | "no-host" | "not-given";
 
-/** What became of a key given to an agent at work (ContainerDomain's give): set just now, there already, or why not. */
+/** What became of a key given to an agent at work (ContainerDomain's give): its stand-in, the same each time, or why not. */
 type Given =
   | (StandInOf & { readonly standIn: string })
-  | { readonly already: true }
   | { readonly notSet: NotSet };
 
 /**
@@ -202,7 +201,8 @@ async function oneSaved(
   const response = await AgentGithost.callAs(githost, of, "POST", path, {
     key: id,
     repoId,
-    instead: had ?? null,
+    // Given already, and asked for again: the answer that time may never have reached the machine.
+    instead: had === undefined || had === id ? null : had,
     ...(session === null ? {} : { session }),
   });
   if (!response.ok) {
@@ -214,7 +214,8 @@ async function oneSaved(
   const key = AgentKeys.heldOf(answer.key);
   if (key === undefined || key.key !== id || key.name !== name)
     return "not-given";
-  if (had !== undefined && answer.kept !== false) return "name-taken";
+  if (had !== undefined && had !== id && answer.kept !== false)
+    return "name-taken";
   const hosts = key.hosts.filter((h) => !elsewhere.has(h.toLowerCase()));
   return hosts.length === 0 ? "no-host" : { ...key, hosts, repoId };
 }

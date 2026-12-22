@@ -174,8 +174,7 @@ An agent that needs a key it hasn't been given asks for it, with the [MCP server
 
 Declined, the agent hears it on the same `KeyAsk` subject, `reason` `state_change`, with who answered. Given, it hears
 once the key is in its machine, which also wakes it if it's asleep, or why it isn't there yet.
-A key given works from the agent's container's next start, which is when a container takes its keys, and the
-notification says so. Each person told has their notification marked read, still showing who answered.
+Each person told has their notification marked read, still showing who answered.
 
 When the repository changes hands, its asks end along with every use.
 

@@ -515,7 +515,6 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       env.KEYS_PRIVATE_KEYS === undefined
     )
       return { notSet: "next-start" };
-    if (settled.names[asked.name] === asked.id) return { already: true };
     const key = await CodespaceSecrets.oneSaved(
       githostOf(env),
       of,
@@ -537,7 +536,11 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
     const standIn = keys.env[key.name];
     if (standIn === undefined) return { notSet: "no-room" };
-    kv.put(HELD_THERE, HeldThere.given(now() ?? there, whose, key, keys));
+    // And once more: its session may have been launched again, or ended, and the machine stopped.
+    const last = now();
+    if (last === undefined || HeldThere.settledFor(last, whose) === undefined)
+      return { notSet: "next-start" };
+    kv.put(HELD_THERE, HeldThere.given(last, whose, key, keys));
     await this.openAgain(container, caller, keys);
     return { name: key.name, hosts: key.hosts, standIn };
   }

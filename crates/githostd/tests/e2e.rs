@@ -3849,8 +3849,6 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
             "a5.7".into(),
             json!({ "name": "LATER_KEY", "standIn": "stand-in-for-later" }),
         );
-        g.agent_keys
-            .insert("a5.8".into(), json!({ "already": true }));
         g.standing_by = Some(json!({ "on": true, "choice": 1 }));
         g.codespace = Some(json!({
             "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
@@ -3929,7 +3927,8 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
     };
     let set = give("k1", "a5.7", "LATER_KEY");
     assert_eq!((&set["ok"], &set["key"]), (&json!(true), &json!("set")));
-    assert_eq!(give("k2", "a5.8", "HAD")["key"], "already");
+    // Given again, as when the answer that time was lost: it says so of what it has.
+    assert_eq!(give("k2", "a5.7", "LATER_KEY")["key"], "already");
     let refused = give("k3", "a5.9", "OTHER");
     assert_eq!(
         (&refused["ok"], &refused["key"]),

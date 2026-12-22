@@ -132,6 +132,15 @@ void describe("held-there", () => {
       SHIP_KEY: "a5.2",
     });
 
+    // Given again, since the answer that time may have been lost: there once.
+    const again = HeldThere.given(
+      mine,
+      null,
+      later,
+      await keysOf(HeldThere.fitting(mine, null, [later])),
+    );
+    assert.deepEqual(again, mine);
+
     // In a codespace, one session's: the other's stay as they were, and nothing is settled for one launched before
     // this was kept.
     const there = HeldThere.launched(

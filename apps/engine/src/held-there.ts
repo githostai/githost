@@ -122,6 +122,7 @@ function launched(
 /**
  * With `keys`, just given, beside what `session` has (null: the agent whose own machine it is). A stand-in it had
  * under the same name stays on the door until the machine stops, since a program started before may still send it.
+ * Given again, the same key is there once.
  */
 function given(
   there: HeldThere,
@@ -134,11 +135,22 @@ function given(
       ? undefined
       : { ...settled, names: { ...settled.names, [key.name]: key.key } };
   const opened = [...new Set([...there.opened, ...keys.hosts.keys()])];
+  const beside = (hosts: Hosts): Hosts => [
+    ...hosts,
+    ...[...keys.hosts].filter(
+      ([host, standIns]) =>
+        !standIns.every((s) =>
+          hosts.some(
+            ([h, there]) => h === host && there.some((t) => t.key === s.key),
+          ),
+        ),
+    ),
+  ];
   return session === null
     ? {
         ...there,
         opened,
-        persons: [...there.persons, ...keys.hosts],
+        persons: beside(there.persons),
         settled: settle(there.settled),
       }
     : {
@@ -148,7 +160,7 @@ function given(
           s.session === session
             ? {
                 ...s,
-                hosts: [...s.hosts, ...keys.hosts],
+                hosts: beside(s.hosts),
                 settled: settle(s.settled),
               }
             : s,

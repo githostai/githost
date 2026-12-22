@@ -608,7 +608,10 @@ function parseResult(body: Json): JobResult {
       body.key === "set" || body.key === "already"
         ? body.key
         : Inbound.keyNotSetOf(body.key),
-    hosts: body.key === "set" ? Inbound.keyHostsOf(body.hosts) : undefined,
+    hosts:
+      body.key === "set" || body.key === "already"
+        ? Inbound.keyHostsOf(body.hosts)
+        : undefined,
     work: Inbound.retiredWorkOf(body.work),
     save_failed: cutStr(body, "save_failed", MAX_WHY),
     ended: renewedOf(body.ended),
