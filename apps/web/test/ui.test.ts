@@ -495,6 +495,11 @@ void describe("server rendering", () => {
       /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?hasn(?:'|&#39;)t said anything yet[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
+    // One she has answered says so until it goes on (githost#666).
+    assert.match(
+      section("agents-h").replace(/<[^>]+>/g, ""),
+      /You wrote back\s+1\s+hour\s+ago\./,
+    );
     // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
     // asks her to review or merge it.
     assert.match(
@@ -810,6 +815,16 @@ void describe("server rendering", () => {
       await get("/agents/ada/builder-1"),
       /Couldn't read what builder-1 is on/,
     );
+  });
+
+  void test("following a link to sessions you can't see says so, not that there are none", async () => {
+    const page = await (
+      await fetch(`${base}/agents/ada/x-sync?tab=sessions`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(page, /You can(?:'|&#39;)t see \S+(?:'|&#39;)s sessions/);
+    assert.doesNotMatch(page, /No sessions yet/);
   });
 
   void test("a repository's labels and milestones: listed, made, changed and deleted from their own pages, reached from Issues and Pull requests", async () => {
@@ -5433,7 +5448,7 @@ void describe("server rendering", () => {
         allowed: String(2 ** 40 + 1),
         login: "ada/builder-1",
       }),
-      "ada/builder-1 can't start agents on this computer any more.",
+      "ada/builder-1 can't start agents on this computer anymore.",
     );
     // Removing it says first what it would leave there: who has a session, and work that wasn't saved.
     const leaving = (await get("/settings/runners/r1?confirm=remove"))
@@ -7079,6 +7094,11 @@ void describe("server rendering", () => {
       const end = mine.indexOf('id="a-', at + 5);
       return mine.slice(at, end === -1 ? undefined : end);
     };
+    // One she has answered says so (githost#666).
+    assert.match(
+      part("builder-1").replace(/<[^>]+>/g, ""),
+      /You wrote back\s+\d+\s+\w+\s+ago\./,
+    );
     assert.match(part("builder-1"), /Large files stream now\./);
     assert.match(
       part("builder-1"),
