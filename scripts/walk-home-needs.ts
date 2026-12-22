@@ -1,6 +1,7 @@
 // Home's heading says what needs its reader, by cause, in every organization (githost/githost#157), as mara on the
 // team seeded with SEED_MORNING=1. An agent her lead can put right is the lead's, so Home leaves it out. Then the lead
 // can't act, first by its own fault and then because she stopped it, and those under it come to her once, on its line.
+// Last, a lead of hers stops with its goal not done, until she writes to it (githost/githost#834).
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-home-needs.ts
 import type { Walk } from "./look.ts";
@@ -8,6 +9,8 @@ import type { Walk } from "./look.ts";
 /** An agent out of budget, and the lead that funds it, which alone is told of it while it can act. */
 const UNDER = "runner-pool";
 const LEAD = "runner-cloud";
+/** A lead of hers that stops with its goal not done. */
+const QUIET = "tide-lead";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -201,4 +204,94 @@ export default async function walk(w: Walk): Promise<void> {
       told: await told(),
     },
   );
+
+  // A lead of hers ends its turn with its goal not done and nothing it waits on, as githost's plugin says it does.
+  const made = await call("POST", "/api/v3/orgs/harbor/agents", seed.token, {
+    name: QUIET,
+    display_name: "Tide lead",
+    repositories: ["harbor/host"],
+    role: "write",
+  });
+  const token: unknown =
+    typeof made === "object" && made !== null
+      ? Reflect.get(made, "token")
+      : undefined;
+  if (typeof token !== "string") throw new Error(`${QUIET} has no token`);
+  const goalOf = `/api/v3/users/harbor%2F${QUIET}/goal`;
+  const goal = (sentence: string): Promise<unknown> =>
+    call("PUT", goalOf, seed.token, { sentence });
+  /** Its turn ends, and it rests as `as` says. */
+  const rests = async (as: "idle" | "waiting", on?: string): Promise<void> => {
+    const set = await call("GET", goalOf, token);
+    const now: unknown =
+      typeof set === "object" && set !== null
+        ? Reflect.get(set, "goal")
+        : undefined;
+    const version: unknown =
+      typeof now === "object" && now !== null
+        ? Reflect.get(now, "version")
+        : undefined;
+    const r = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "turn_rest",
+          arguments: { version, as, ...(on === undefined ? {} : { on: [on] }) },
+        },
+      }),
+    });
+    const text = await r.text();
+    if (!r.ok || text.includes('"isError":true') || text.includes('"error":'))
+      throw new Error(`turn_rest: ${String(r.status)} ${text.slice(0, 300)}`);
+  };
+  const says = /^tide-lead stopped with its goal not done$/m;
+  await goal("The tide tables are right for every harbor we list.");
+  await rests("idle");
+  const quiet = await until((h) => says.test(h));
+  check(
+    "a lead that stopped with its goal not done is said",
+    says.test(quiet),
+    {
+      quiet,
+      told: await told(),
+    },
+  );
+  await views("needs-lead-idle");
+
+  // She writes to it from there, and has answered: it goes, and isn't said again until it has worked and stopped anew.
+  await page.goto(`${base}/`);
+  const write = page.getByRole("link", { name: "Write to tide-lead" });
+  if (!(await write.isVisible()))
+    await page.locator("details.tr-more summary").click();
+  await write.click();
+  await page.locator("#write-text").fill("Please do the northern ones first.");
+  await shot("write-to-idle-lead");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.waitForTimeout(800);
+  const answered = await until((h) => !says.test(h));
+  check("once she writes to it, it's gone", !says.test(answered), {
+    answered,
+    told: await told(),
+  });
+  await rests("idle");
+  await page.waitForTimeout(6_000);
+  check("and stays gone", !says.test(await entries()), await told());
+  await rests("waiting", "check");
+  await rests("idle");
+  const again = await until((h) => says.test(h));
+  check("it's said again once it has worked and stopped", says.test(again), {
+    again,
+    told: await told(),
+  });
+  await goal("The tide tables are right for the northern harbors.");
+  const changed = await until((h) => !says.test(h));
+  check("a changed goal answers it too", !says.test(changed), await told());
 }
