@@ -6497,6 +6497,26 @@ describe("a person's own codespace", () => {
       expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "stopped" } });
     });
 
+    it("keeps what its person stopped where its machine didn't take githost's stop at first", async () => {
+      const f = await running();
+      await enter("down", A.person, A.person);
+      await gone();
+      await putOk({ locked: true, shut: "access-ended" });
+      f.downSays = () => new Response(null, { status: 503 });
+      await (await shutKept()).body?.cancel();
+      f.downSays = undefined;
+      await shutKept();
+      await gone();
+      // What comes after is held by their Stop too.
+      await ask(wake("a-1", 901));
+      await later(0);
+      const boots = f.boots.length;
+      await putOk({ locked: false });
+      await later(60_000);
+      expect(f.boots).toHaveLength(boots);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "stopped" } });
+    });
+
     it("goes on too where access is back before that stop is heard", async () => {
       const f = await running();
       await putOk({ locked: true, shut: "access-ended" });

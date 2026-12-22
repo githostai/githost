@@ -68,8 +68,8 @@ function setLocked(
 }
 
 /**
- * In the caller's transaction: unlocked, what its person's access ending stopped goes on, since nobody chose that. What
- * their own Stop held before it stays held, and that Stop stands.
+ * In the caller's transaction: what its person's access ending stopped goes on, since nobody chose that: it's unlocked,
+ * or its machine didn't take the stop. What their own Stop held before it stays held, and that Stop stands.
  */
 function goOn(context: Ctx.Context): void {
   const { sql } = context;
@@ -279,13 +279,18 @@ async function stopHeard(
     CodespaceSql.setEnded(context.sql);
 }
 
-/** Its machine didn't take the stop made at `at`: what that held goes on, and it's started again if it crashes. */
-function notStopped(context: Ctx.Context, at: number): void {
+/**
+ * Its machine didn't take the stop made at `at`: what that held goes on, and it's started again if it crashes. One
+ * nobody pressed takes only itself back (`goOn`), as its person's own Stop before it stands.
+ */
+function notStopped(context: Ctx.Context, at: number, pressed: boolean): void {
   context.storage.transactionSync(() => {
-    CodespaceSql.setStopped(context.sql, null);
+    if (pressed) {
+      CodespaceSql.setStopped(context.sql, null);
+      JobsSql.letGoFrom(context.sql, at);
+    } else goOn(context);
     CodespaceSql.setEnded(context.sql);
     CodespaceSql.setCrashes(context.sql, 0);
-    JobsSql.letGoFrom(context.sql, at);
     HeldOps.queueSweep(context);
   });
 }

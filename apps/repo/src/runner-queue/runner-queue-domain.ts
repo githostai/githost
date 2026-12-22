@@ -967,7 +967,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       // It goes on, so nothing there is held; their Account asks again.
       if (op === "down") {
         if (answer.ok) await CodespaceOps.stopHeard(context, answer);
-        else CodespaceOps.notStopped(context, now);
+        else CodespaceOps.notStopped(context, now, pressed);
       }
       return answer;
     }
