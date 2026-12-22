@@ -1025,8 +1025,10 @@ describe("an agent's session on a person's own machine", () => {
       ).body;
     const ended = await call(AGENT, await person(), "DELETE", "/session", null);
     expect(ended.status, JSON.stringify(ended.body)).toBeLessThan(300);
+    // Stored words a rule reads (ENDED_BY_HAND): reworded, a session already ended would begin again.
     expect((await sessionOf(a.session, await person())).body).toMatchObject({
       state: "ended",
+      endedWhy: "stopped; its session was ended on githost",
     });
     for (let turn = 0; turn < 2; turn++)
       expect(await back()).toMatchObject({ back: false, endedBy: PERSON });
