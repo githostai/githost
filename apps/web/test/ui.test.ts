@@ -1585,7 +1585,7 @@ void describe("server rendering", () => {
     assert.match(old, /href="\/agents\/ada\/old-bot\?confirm=retire#retire"/);
     assert.match(
       await (await get("/agents/ada/old-bot?confirm=retire")).text(),
-      /Retire old-bot\?[\s\S]*?It was revoked, so what it hadn(?:'|&#39;)t pushed isn(?:'|&#39;)t pushed\. It stays in its folder on harbor\./,
+      /Retire old-bot\?[\s\S]*?old-bot was revoked and can(?:'|&#39;)t push, so its unpushed files stay in its folder on harbor\./,
     );
     const toRestore = await (
       await get("/agents/ada/old-bot?confirm=restore")
