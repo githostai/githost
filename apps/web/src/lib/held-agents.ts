@@ -7,6 +7,9 @@ export interface HeldAgents {
   readonly names: readonly string[];
 }
 
+/** Nobody. */
+export const NOBODY_HELD: HeldAgents = { count: 0, names: [] };
+
 /** An agent as its person knows it: "ada/scout" is scout. */
 const nameOf = (login: string): string => login.split("/").at(-1) ?? login;
 
@@ -23,8 +26,16 @@ export const heldLine = (held: HeldAgents): string | undefined =>
     ? undefined
     : `${who(held)} ${held.count === 1 ? "was" : "were"} in the middle of something`;
 
-/** What Start's button says: "Start, and scout goes on". */
-export const startWords = (held: HeldAgents): string =>
+/**
+ * A press that lets them go on says so, since nothing else does: "Start, and scout goes on". Just `press` where
+ * nobody is held.
+ */
+const goesOn = (press: string, held: HeldAgents): string =>
   held.count === 0
-    ? "Start"
-    : `Start, and ${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
+    ? press
+    : `${press}, and ${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
+
+export const startWords = (held: HeldAgents): string => goesOn("Start", held);
+
+export const letAgentsWords = (held: HeldAgents): string =>
+  goesOn("Let agents work here", held);

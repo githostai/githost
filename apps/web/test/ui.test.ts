@@ -8829,6 +8829,23 @@ void describe("server rendering", () => {
     const docs = await ask("ask=stop&name=docs-7777777777777777");
     assert.match(docs, /Put docs to sleep\?/);
     assert.doesNotMatch(docs, /Until then/);
+    // One she stopped with scout at work: its row says so, and only the presses that name scout let it go on.
+    const list = await ask("");
+    assert.match(
+      list,
+      /scout was in the middle of something when you stopped it, and waits for you\./,
+    );
+    assert.match(
+      list,
+      /name="letGo" value="1"[^>]*><button name="action" value="start"[^>]*>(?:<svg.*?<\/svg>)Start, and scout goes on</s,
+    );
+    assert.match(list, />\s*Let agents work here, and scout goes on\s*</);
+    // Those two are the only forms that carry it: Select's Start, for several, names nobody.
+    assert.equal([...list.matchAll(/name="letGo"/g)].length, 2);
+    assert.doesNotMatch(
+      await ask("select=1"),
+      /name="letGo"[^>]*form="cs-many"/,
+    );
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {

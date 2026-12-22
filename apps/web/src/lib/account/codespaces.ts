@@ -17,6 +17,7 @@ import {
   type CodespaceStanding,
   whyAsSentence,
 } from "../codespace-words";
+import { type HeldAgents, NOBODY_HELD } from "../held-agents";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 
@@ -47,6 +48,8 @@ export interface OwnCodespace {
   readonly standingBy: boolean;
   /** How many agents have a place there now. */
   readonly agents: number;
+  /** Those cut off when its person stopped it, waiting until they let them go on. */
+  readonly held: HeldAgents;
   /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
   readonly unpushed: MachineUnpushed | null;
   /**
@@ -153,6 +156,7 @@ async function shown(
       expiresAt: c.expiresAt,
       standingBy: c.standingBy,
       agents: c.agents,
+      held: c.held ?? NOBODY_HELD,
       savedAs:
         c.savedAs === null ? null : c.savedAs.replace(/^refs\/heads\//, ""),
       saveFailed: c.save !== null && c.save.failed !== null,
@@ -327,11 +331,16 @@ const chunks = (names: readonly string[]): readonly (readonly string[])[] => {
     : [all.slice(0, Codespace.MAX_AT_ONCE), all.slice(Codespace.MAX_AT_ONCE)];
 };
 
-/** Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20). */
+/**
+ * Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20).
+ * `letGo`: with `start`, the agents their Stop cut off there go on too. Otherwise those wait (program#474, 1570),
+ * so only a button that names them passes it.
+ */
 export function actOnOwn(
   s: Services,
   act: CodespaceAct,
   names: readonly string[],
+  letGo = false,
 ): Promise<number> {
   return s.withSeal(async (on) => {
     const at = await access(s, on);
@@ -346,7 +355,9 @@ export function actOnOwn(
               some,
               act === "stand-by",
             )
-          : await CodespaceClient.act(at, viewerRef(s), act, some);
+          : act === "start" && letGo
+            ? await CodespaceClient.letGo(at, viewerRef(s), some)
+            : await CodespaceClient.act(at, viewerRef(s), act, some);
       done += each.filter((a) => a.done).length;
     }
     return done;

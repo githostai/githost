@@ -100,6 +100,7 @@ function ownCodespaces(
       save: null,
       git: null,
       unpushed: null,
+      held: null,
       ...rest,
     };
   };
@@ -151,6 +152,8 @@ function ownCodespaces(
           used: 20,
           on: on(7, "week-numbers"),
           size: "standard-3",
+          // She stopped it with an agent in the middle of something.
+          held: { count: 1, names: ["ada/scout"] },
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
           // Work in its own repository and in another cloned beside it, and one githost couldn't read.
           unpushed: {

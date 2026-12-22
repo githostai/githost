@@ -25,6 +25,7 @@ import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type CodespaceAct } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
+import { letAgentsWords, startWords } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { keyAt, keyLinks } from "../../lib/paging";
 
@@ -50,7 +51,7 @@ if (Astro.request.method === "POST") {
   if (!isAct(act)) return back({ failed: "That isn't something this page does." });
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
-    const done = await actOnOwn(services, act, names);
+    const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
     return back({ done: SAID[act](what, done) });
@@ -157,14 +158,15 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
-                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work here, in ${c.displayName}`}>Let agents work here</Button>
+                          {c.held.count > 0 && <input type="hidden" name="letGo" value="1" />}
+                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`${letAgentsWords(c.held)}, in ${c.displayName}`}>{letAgentsWords(c.held)}</Button>
                         </form>
                       )}
                       {c.accessEnded === null && c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
                           {c.accessEnded === null && c.state === "Shutdown" && (
-                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
+                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} />{c.held.count > 0 && <input type="hidden" name="letGo" value="1" />}<button name="action" value="start"><Icon name="play" />{startWords(c.held)}</button></form></li>
                           )}
                           {([["stop-agents", c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (
                             c.agents > 0
