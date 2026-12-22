@@ -21,6 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-repo-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
+import type { AskedKey, KeyAsk } from "../keys-asked";
 import type { KeyAct, KeyTaken, UsedIn } from "../keys-held";
 import type { FoundRepo } from "./page";
 
@@ -529,26 +530,6 @@ export const removeKey = (
     ),
   );
 
-/** An agent's ask for a key it lacks, as a person answers it. */
-export interface KeyAsk {
-  readonly id: number;
-  /** `owner/name`; undefined when the directory has it no more. */
-  readonly agent: string | undefined;
-  readonly name: string;
-  /** Where the agent would have it go: its suggestion, never what's saved. */
-  readonly place: KeyPlace.Place;
-  /** Why, in the agent's words. */
-  readonly why: string;
-  readonly askedAt: number;
-  /** The service githost knows by this name, and the hosts its keys go to; null for a name it doesn't know. */
-  readonly usual: {
-    readonly service: string;
-    readonly hosts: readonly string[];
-  } | null;
-  /** Every asked host is one of the usual ones, compared whole. */
-  readonly usualHosts: boolean;
-}
-
 /** The asks waiting here, latest first, their agents named (2: the asks, then the names). */
 export async function keyAsks(
   s: Services,
@@ -574,8 +555,49 @@ const askOf = (n: Named, x: Keys.AskView): KeyAsk => ({
   why: x.why,
   askedAt: x.askedAt,
   usual: x.usual,
+  in: undefined,
   usualHosts: x.usualHosts,
 });
+
+/** One ask, waiting or over (2: the ask, then the names); undefined for one that isn't kept (any more). */
+export async function keyAsked(
+  s: Services,
+  r: FoundRepo,
+  id: number,
+): Promise<AskedKey | undefined> {
+  const a = await onRepo(s, "repo key ask", (access) =>
+    KeysClient.askAnswer(access, r.repoId, id),
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError && e.status === 404) return undefined;
+    throw e;
+  });
+  if (a === undefined) return undefined;
+  const { ask, over, key } = a;
+  const by = over?.by ?? null;
+  const n = await names(s, [ask.agentId, ...(by === null ? [] : [by])]);
+  const has = key?.users.find((u) => u.agentId === ask.agentId);
+  return {
+    ask: askOf(n, ask),
+    over:
+      over === null
+        ? null
+        : {
+            at: over.at,
+            by: by === null ? undefined : loginOf(n, by),
+            byViewer: by !== null && by === s.viewerId,
+            given: over.given,
+            because: over.because,
+          },
+    key:
+      key === null
+        ? null
+        : {
+            number: key.number,
+            hosts: key.where.hosts,
+            has: has === undefined ? undefined : { there: has.there },
+          },
+  };
+}
 
 /**
  * Give the agent what it asked for: with `value`, a key of that name saved at `where` (the person's,

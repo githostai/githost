@@ -1,9 +1,9 @@
-// What Settings › Keys does, for a person's keys and an organization's alike: the list, the form that saves one, and
-// one key's own page, each change opening in place (?edit=, ?give=1, ?confirm=). The route files find whose keys these
+// What Settings › Keys does, for a person's keys and an organization's alike: the list, the form that saves one, the
+// page that answers an agent's ask for one, and one key's own page, each change opening in place (?edit=, ?give=1, ?confirm=). The route files find whose keys these
 // are and lay out the page; this owns the reads, the POST and what it comes to. A refused save shows the form again
 // as it was typed, but for the key, which is never sent back.
 //
-// Calls, past the route's own, with each function's in keys.ts: the list 5; the form 2, a save 1 (and 2 for the form
+// Calls, past the route's own, with each function's in keys.ts: the list 8, its asks among them; an ask 3, and 1 to answer it; the form 2, a save 1 (and 2 for the form
 // again, 1 when the name is taken); a key 3, with the form that gives it 2 more and 7 for who can have an agent use it,
 // or with the record 3 more; a change 2, then a redirect, or the page again.
 import type { AstroGlobal } from "astro";
@@ -26,14 +26,20 @@ import {
   type KeyProblems,
   type KeyTyped,
 } from "../keys-form";
+import { askPage, type AskView } from "../keys-ask-page";
+import type { KeyAsk } from "../keys-asked";
 import type { KeyUses } from "../repo/keys";
 import {
+  accountAsked,
+  accountAsks,
   accountKey,
   accountKeyNumbered,
   accountKeys,
   accountKeyUses,
+  answerAccountAsk,
   changeAccountKey,
   claudeKept,
+  declineAccountAsk,
   giveToAgent,
   giveToRepository,
   keyChoices,
@@ -50,12 +56,15 @@ import { whoSteers, type Steerer } from "./who-steers";
 export type Mode =
   | { readonly kind: "list" }
   | { readonly kind: "new" }
-  | { readonly kind: "key"; readonly number: number };
+  | { readonly kind: "key"; readonly number: number }
+  | { readonly kind: "ask"; readonly id: number };
 
 /** Which page `path` is, under Keys; undefined for none. */
 export function modeOf(path: string | undefined): Mode | undefined {
   if (path === undefined || path === "") return { kind: "list" };
   if (path === "new") return { kind: "new" };
+  const ask = /^asks\/([1-9]\d{0,8})$/.exec(path)?.[1];
+  if (ask !== undefined) return { kind: "ask", id: Number(ask) };
   return /^[1-9]\d{0,8}$/.test(path)
     ? { kind: "key", number: Number(path) }
     : undefined;
@@ -63,11 +72,15 @@ export function modeOf(path: string | undefined): Mode | undefined {
 
 export interface ListView {
   readonly mode: "list";
+  readonly asks: readonly KeyAsk[];
   readonly keys: readonly AccountKeyRow[];
   readonly canSave: boolean;
   readonly claude: Awaited<ReturnType<typeof claudeKept>>;
   readonly did:
-    | { readonly what: "removed" | "gone"; readonly key: string | undefined }
+    | {
+        readonly what: "removed" | "gone" | "ask-gone";
+        readonly key: string | undefined;
+      }
     | undefined;
 }
 
@@ -114,7 +127,11 @@ export interface KeyView {
     | undefined;
 }
 
-export type KeysView = ListView | NewView | KeyView;
+export interface AnswerView extends AskView {
+  readonly mode: "ask";
+}
+
+export type KeysView = ListView | NewView | KeyView | AnswerView;
 
 /** What the page answers, or throws where nobody can say what happened. */
 function refused(e: unknown): HttpError {
@@ -144,27 +161,57 @@ export async function keysPage(
       return newView(Astro, p);
     case "key":
       return keyView(Astro, p, mode.number);
+    case "ask":
+      return answerView(Astro, p, mode.id);
   }
 }
 
 async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   const { services, me } = Astro.locals;
-  const [{ keys, canSave }, claude] = await Promise.all([
+  const [{ keys, canSave }, asks, claude] = await Promise.all([
     accountKeys(services, p),
+    accountAsks(services, p),
     claudeKept(services, p, me?.admin === true),
   ]);
   const q = Astro.url.searchParams;
   const what = q.get("did");
   return {
     mode: "list",
+    asks,
     keys,
     canSave,
     claude,
     did:
-      what === "removed" || what === "gone"
+      what === "removed" || what === "gone" || what === "ask-gone"
         ? { what, key: q.get("key") ?? undefined }
         : undefined,
   };
+}
+
+async function answerView(
+  Astro: AstroGlobal,
+  p: KeysPlace,
+  id: number,
+): Promise<AnswerView | Response> {
+  const { services } = Astro.locals;
+  const view = await askPage(
+    Astro,
+    {
+      list: keysPath(p),
+      read: (n) => accountAsked(services, p, n),
+      answer: (n, body) => answerAccountAsk(services, p, n, body),
+      decline: (n, because) => declineAccountAsk(services, p, n, because),
+      refusal: (e, at) =>
+        accountRefusal(e, {
+          owner: p.login,
+          yours: p.kind === "user",
+          ...at,
+          login: () => undefined,
+        }),
+    },
+    id,
+  );
+  return view instanceof Response ? view : { mode: "ask", ...view };
 }
 
 /** What a link fills in: the key's name, beside the agents it chooses. Where the key goes is its person's to type. */
