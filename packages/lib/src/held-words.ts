@@ -121,7 +121,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.limited === true)
     return {
       head: `Waiting for ${n}`,
-      line: `Waiting for ${n}, which can't start: your cloud machines have reached a limit for the month. It can start once that's raised or the month turns.`,
+      line: `Waiting for ${n}, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.`,
     };
   if (h.stopped === true)
     return {

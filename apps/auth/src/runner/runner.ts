@@ -498,6 +498,8 @@ type RunnerPick =
       readonly waits?: InCodespaces.Waits | "stopped";
       /** It runs in its person's codespaces, and this one isn't up: the start wakes it. */
       readonly wakes?: boolean;
+      /** A codespace whose machine isn't up, whatever else a start there waits for. */
+      readonly asleep?: true;
       /**
        * The codespace its conversation is in (`resumes`), by the name its person gave it, when they had stopped
        * it as this start came: one that names another place leaves it (githost/program#474).

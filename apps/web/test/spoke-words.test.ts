@@ -357,7 +357,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   // A limit keeps it asleep, so that's said and not what it would need of them once it's up (githost#163).
   assert.deepEqual(heldAsk(held("codespace", "limit"), 7), {
     head: "Waiting for garden",
-    line: "Waiting for garden, which can't start: your cloud machines have reached a limit for the month. It can start once that's raised or the month turns.",
+    line: "Waiting for garden, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.",
     at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
   });
   assert.equal(heldAsk(held("codespace", "limit"), 8)?.head, "Waiting");

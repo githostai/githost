@@ -163,7 +163,10 @@ function lookAtLimit(
   );
 }
 
-/** Its Tenant has refused the codespace its start, for a limit. In the caller's transaction. */
+/**
+ * Its Tenant has refused the codespace its start, for a limit: what's held there is held for that from now, though
+ * the last answer let it start. In the caller's transaction.
+ */
 function limited(context: Ctx.Context): void {
   if (isAsleep(context)) setLimited(context, true);
 }

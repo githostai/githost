@@ -4000,8 +4000,7 @@ async function pickRunner(
   }
   // Asleep, a limit for the month keeps it so, and what its person would do there waits for that (githost#163).
   if (
-    codespace &&
-    !picked.online &&
+    picked.asleep === true &&
     picked.waits !== "stopped" &&
     (await MachineLimitOps.isReached(context, agent.ownerId, access.rid))
   )

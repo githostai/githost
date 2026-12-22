@@ -5294,6 +5294,29 @@ describe("a person's own codespace", () => {
     );
   });
 
+  it("holds it for the limit once its person is refused there, though it wasn't reached as the start was held", async () => {
+    const { spec, ...rest } = job("a-1", 901);
+    for (const press of [
+      () => put({ start: true }),
+      () =>
+        call(CS, "POST", "/jobs", session("machine"), {
+          ...rest,
+          spec: { kind: "open", agent: spec.agent, session: "a-1", by: "mona" },
+        }),
+    ]) {
+      const f = await fresh(CS);
+      await putOk();
+      await enqueue("a-1", 901);
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "runner" } });
+      f.minutesRefused = "The month's machine time is used up";
+      f.limited = true;
+      expect((await press()).status).toBe(403);
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "limit" } });
+    }
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
