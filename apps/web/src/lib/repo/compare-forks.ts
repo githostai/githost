@@ -11,7 +11,7 @@ import { headIn } from "@githost/rest/commits";
 import type { Services } from "../services/request";
 import { ACCEPTANCE, refName } from "../format";
 import { onRepo } from "./collab";
-import { forkOf, forksOf } from "./forks";
+import { forkOf, forksOf, opens } from "./forks";
 import type { FoundRepo } from "./page";
 import { REFS_LISTED } from "./read";
 
@@ -143,7 +143,8 @@ export async function choices(
   ]);
   return {
     parent: parent?.parent ?? null,
-    forks: forks.items.map((f) => f.full_name),
+    // One the viewer is only told of has nothing they could compare.
+    forks: forks.items.filter(opens).map((f) => f.full_name),
     capped: forks.next !== null,
   };
 }

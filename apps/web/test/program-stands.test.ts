@@ -1,0 +1,130 @@
+// What a started program's page says of where it stands (src/lib/program-stands.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type * as Goal from "@githost/auth/goal";
+import {
+  restsWithPerson,
+  standsOf,
+  type LeadIs,
+  waitsOn,
+} from "../src/lib/program-stands.ts";
+
+const ME = 101;
+type Read = Pick<Goal.Read, "goal" | "met" | "rest">;
+
+const held = (state: "working" | "says_done" | "idle"): Read => ({
+  goal: {
+    sentence: "Three friends pack from one page",
+    body: "",
+    issue: null,
+    state,
+    stateAt: 1,
+    setBy: ME,
+    setAt: 1,
+    version: 1,
+    claim: null,
+    started: true,
+  },
+  met: null,
+  rest: null,
+});
+const met: Read = {
+  goal: null,
+  met: { sentence: "Three friends pack from one page", issue: null },
+  rest: null,
+};
+const resting = (
+  on: string,
+  account: number | null,
+  answeredAt?: number,
+  asks: { readonly asks?: true } = { asks: true },
+): Read => ({
+  ...held("working"),
+  rest: {
+    as: "waiting",
+    on: [on],
+    what: [{ on, account, repoId: null, thing: null, ...asks, answeredAt }],
+    personOnly: true,
+    at: 1,
+    wakeAt: null,
+    lookAt: null,
+  },
+});
+const stands = (is: LeadIs, goal: Read | null) =>
+  standsOf({ is, goal, viewerId: ME, started: false, question: false });
+
+void test("an asleep lead is never said to be working", () => {
+  assert.equal(stands("asleep", held("working")), "asleep");
+  assert.equal(stands("asleep", held("idle")), "asleep");
+  assert.equal(stands("asleep", null), "asleep");
+  assert.equal(stands("working", held("working")), "working");
+});
+
+void test("one that says it's done waits for its person, its session over or not", () => {
+  for (const is of ["working", "asleep", "ended"] as const)
+    assert.equal(stands(is, held("says_done")), "says-done");
+});
+
+void test("called done it's finished, until it's at work again", () => {
+  assert.equal(stands("asleep", met), "finished");
+  assert.equal(stands("ended", met), "finished");
+  assert.equal(stands("working", met), "working");
+});
+
+void test("a question to its person is theirs until they answer, and nobody else's is", () => {
+  assert.equal(stands("asleep", resting("mention", ME)), "asks");
+  assert.equal(stands("asleep", resting("message", ME)), "asks");
+  assert.equal(stands("asleep", resting("mention", ME, 5)), "asleep");
+  assert.equal(stands("asleep", resting("mention", 7)), "waits");
+  // It's at work again: what it said as its last turn ended isn't so now.
+  assert.equal(stands("working", resting("mention", ME)), "working");
+});
+
+void test("one that goes on by itself says what for, and one with nothing to wait for doesn't promise it", () => {
+  const check = resting("check", null);
+  assert.equal(stands("asleep", check), "waits");
+  assert.deepEqual(waitsOn(check.rest), ["a check to finish"]);
+  // Told something with no answer needed, as its page has it: waiting, and not a question.
+  const told = resting("mention", ME, undefined, {});
+  assert.equal(stands("asleep", told), "waits");
+  assert.deepEqual(waitsOn(held("idle").rest), []);
+  assert.equal(
+    standsOf({
+      is: "asleep",
+      goal: held("working"),
+      viewerId: ME,
+      started: true,
+      question: false,
+    }),
+    "waits",
+  );
+});
+
+void test("a question open in its session is theirs, though its turn goes on", () => {
+  const asked = (is: LeadIs) =>
+    standsOf({
+      is,
+      goal: held("working"),
+      viewerId: ME,
+      started: false,
+      question: true,
+    });
+  assert.equal(asked("working"), "asks");
+  assert.equal(asked("reading"), "asks");
+  assert.equal(asked("spent"), "spent");
+  assert.equal(restsWithPerson("working", "asks"), true);
+});
+
+void test("what stopped it is said before anything about its goal", () => {
+  for (const is of ["spent", "failed", "unread", "starting"] as const)
+    assert.equal(stands(is, held("says_done")), is);
+});
+
+void test("an open page stops asking once the next step is its reader's", () => {
+  assert.equal(restsWithPerson("asleep", "says-done"), true);
+  // It says it's done and still has its turn to end: its last words may be on their way.
+  assert.equal(restsWithPerson("working", "says-done"), false);
+  assert.equal(restsWithPerson("asleep", "asks"), true);
+  assert.equal(restsWithPerson("asleep", "asleep"), false);
+  assert.equal(restsWithPerson("working", "working"), false);
+});

@@ -45,8 +45,6 @@ const OWN: Readonly<Record<string, string>> = {
   "memory-failed": "stopped: its memory couldn't be restored or saved",
   "turn-refused": "stopped: Claude refused its last turn",
   unanswered: "didn't answer after its last start",
-  "sandbox-failed":
-    "stopped: every command failed, since Claude Code's sandbox can't run on its computer",
   "no-model": "stopped: its model wasn't found",
   "no-key": "stopped: there's no Claude secret for it to use",
   "wake-refused": "stopped, and couldn't be woken",
@@ -56,13 +54,13 @@ const OWN: Readonly<Record<string, string>> = {
 /** One incident in a person's words. `viewer` is the reader's login. */
 export function troubleOf(i: Incident, viewer: string | null): Trouble {
   const n = i.agents_count;
-  const who = agents(n);
+  // The one agent it stopped, where it stopped one and the read names it.
+  const one = n === 1 ? (i.agent?.login ?? null) : null;
+  const who = one !== null ? shortOf(one) : agents(n);
   const is = n === 1 ? "is" : "are";
   const it = n === 1 ? "it" : "they";
   const bot = i.about.type === "Bot" ? i.about.login : null;
   const until = i.until === null ? null : Date.parse(i.until);
-  // The one agent it stopped, where it stopped one and the read names it.
-  const one = n === 1 ? (i.agent?.login ?? null) : null;
   const base = { incident: i, until: null, agent: one };
   const many: Trouble["act"] = { kind: "agents" };
   switch (i.cause) {
@@ -71,7 +69,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
       // which, so this says only what holds for both.
       return {
         ...base,
-        title: `${one !== null ? shortOf(one) : who} ${is} out of budget`,
+        title: `${who} ${is} out of budget`,
         detail:
           bot !== null
             ? `The money comes from ${shortOf(bot)}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
@@ -146,7 +144,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "disk-full":
       return {
         ...base,
-        title: `${one !== null ? shortOf(one) : who} stopped on a full disk`,
+        title: `${who} stopped on a full disk`,
         detail: `The computer ${n === 1 ? "it's" : "they're"} on has no room left.`,
         act: many,
       };
@@ -309,8 +307,19 @@ export function answerOf(i: {
   readonly failing?: readonly Failing[] | undefined;
   /** Whether the viewer answers for any agent. */
   readonly anyAgents: boolean;
+  /** Those that wait for the viewer's word, by name, and whether the viewer has others (githost#388). */
+  readonly waiting?:
+    | { readonly names: readonly string[]; readonly others: boolean }
+    | undefined;
 }): Answer {
   const { stops, spend, troubles, anyAgents } = i;
+  const names = i.waiting?.names ?? [];
+  const waits =
+    names.length === 0
+      ? ""
+      : names.length === 1
+        ? `${names[0] ?? ""} is waiting for you.`
+        : `${String(names.length)} of your agents are waiting for you.`;
   const failing = i.failing ?? [];
   const usual = spend === null ? null : usualOf(spend);
   const costly = usual?.high === true ? timesWords(usual.times) : null;
@@ -351,16 +360,19 @@ export function answerOf(i: {
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;
     return {
       lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
-      rest: [gap].filter((x) => x !== "").join(" "),
+      rest: [gap, waits].filter((x) => x !== "").join(" "),
       bad: true,
     };
   }
+  // One that waits for the viewer can't go on, so it's never said that none is stuck.
   const fine =
-    gap !== ""
-      ? "None of the others is stuck."
-      : anyAgents
-        ? "None of your agents is stuck."
-        : "No agents at work yet.";
+    waits !== ""
+      ? waits
+      : gap !== ""
+        ? "None of the others is stuck."
+        : anyAgents
+          ? "None of your agents is stuck."
+          : "No agents at work yet.";
   if (costly !== null)
     return {
       lead: `Spend is ${costly}.`,
@@ -370,7 +382,14 @@ export function answerOf(i: {
   if (gap !== "") return { lead: gap, rest: fine, bad: true };
   return {
     lead: fine,
-    rest: anyAgents && usual !== null ? "Spend is within the usual." : "",
+    rest: [
+      waits !== "" && i.waiting?.others === true
+        ? "None of the others is stuck."
+        : "",
+      anyAgents && usual !== null ? "Spend is within the usual." : "",
+    ]
+      .filter((x) => x !== "")
+      .join(" "),
     bad: false,
   };
 }
