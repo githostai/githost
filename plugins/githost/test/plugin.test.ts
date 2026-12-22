@@ -739,6 +739,32 @@ void describe("the message", () => {
     assert.equal(flat("x".repeat(100), 10), `${"x".repeat(9)}…`);
   });
 
+  void test("what githost says of an account is given whole, its end being what's different now (githost#674)", () => {
+    const title =
+      "mona removed your role in a-long-organization/a-longer-repository-name, so you can't change anything there any more.";
+    const d = parseDelivery({
+      delivery: {
+        id: "n",
+        lines: [
+          {
+            thread: "12",
+            reason: "role",
+            subject: {
+              type: "accountnotice",
+              repo: "a-long-organization/a-longer-repository-name",
+              title,
+              url: "https://g.example/a-long-organization/a-longer-repository-name",
+            },
+            change: "role",
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.ok(render(d).split("\n")[1]?.startsWith(`- "${title}": `));
+  });
+
   void test("an issue by its number; a reason or type this version doesn't know, in githost's word", () => {
     const d = parseDelivery({
       delivery: {
