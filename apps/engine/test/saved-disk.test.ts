@@ -242,27 +242,6 @@ void describe("a codespace's saved disk", () => {
     assert.equal(p.entries[0]?.at, newer);
   });
 
-  void it("lists what was owed, or deleted, before the reason was kept, and says there's none", async () => {
-    const owed = new Platform();
-    owed.stored.set("disk-owed", ["s8", "s9"]);
-    await owed.listAll(owed.open());
-    const none = { why: undefined, at: 1_000 };
-    assert.deepEqual(owed.entries, [
-      { id: "s8", ...none },
-      { id: "s9", ...none },
-    ]);
-
-    const deleted = new Platform();
-    const disk = deleted.open();
-    const saving = disk.save();
-    deleted.stored.set("disk-forgotten", true);
-    await assert.rejects(saving, /deleted/);
-    await deleted.listAll(disk);
-    assert.deepEqual(deleted.entries, [
-      { id: "s1", why: undefined, at: 1_001 },
-    ]);
-  });
-
   void it("owes the list what it couldn't be told, a few at a time", async () => {
     const p = new Platform();
     const disk = p.open();

@@ -58,6 +58,8 @@ const SIGNIN_ERRORS = [
   "link",
   /** Whether the sign-in link still works couldn't be asked just now: nothing was used up. */
   "later",
+  /** The way to sign in was added from something that leaked, so it's paused until its person keeps it. */
+  "paused",
   /** An agent's browser sign-in code was wrong, used, or expired (browser-signin.ts). */
   "agent_code",
 ] as const;
@@ -233,6 +235,12 @@ interface ServiceInstanceVersionChange {
   readonly reading: boolean;
 }
 
+/**
+ * How a way to sign in stands: `paused`, what it was added from leaked, so it lets nobody in until its person keeps
+ * it; `leaked`, the same, but it still works, as they have no other that isn't in question.
+ */
+type ServiceIdentityStanding = "good" | "paused" | "leaked";
+
 /** A person's linked external identity. */
 interface ServiceIdentity {
   readonly provider: ServiceProvider;
@@ -242,6 +250,7 @@ interface ServiceIdentity {
   readonly email: string | null;
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
+  readonly standing: ServiceIdentityStanding;
 }
 
 /** GET /signin/identities: the signed-in person's linked identities. */
@@ -340,6 +349,7 @@ export type {
   ServiceInstanceVersionChange as InstanceVersionChange,
   ServiceNewerRelease as NewerRelease,
   ServiceIdentity as Identity,
+  ServiceIdentityStanding as IdentityStanding,
   ServiceIdentityList as IdentityList,
   ServiceAccountCreateBody as AccountCreateBody,
   ServiceAccountCreated as AccountCreated,

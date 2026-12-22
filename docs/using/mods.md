@@ -44,7 +44,7 @@ export function register(on) {
 
 The agent named in `start` is the only one the hook can start, so whoever reviews `register.ts` sees
 it. githost starts it only where whoever put the file in place could by hand, out of the agent's own
-budget, and never while it's already running ("What a hook can do" has every condition). A hook can
+budget; one already at work is told instead ("What a hook can do" has every condition). A hook can
 also [tell people](#what-a-hook-can-do), comment on a pull request or an issue, and, run inside a
 push, [refuse it](#what-hooks-judge) before any ref moves.
 
@@ -255,19 +255,18 @@ an issue, `"issues.labeled"` that one.
     with: signed in, an agent's session, or a full-access token;
   - the agent has a budget with some of it left;
   - nobody has stopped it;
-  - it isn't already running;
   - the hook has asked to start fewer than 10 agents in this repository in the last hour.
 
   Otherwise nothing is started, and the run says so first in its message. Where the reason is about
   the push, the message gives it: `didn't start owner/agent: a hook starts at most 10 agents an hour
   here`. Where it's about the agent, the message says only `didn't start owner/agent`, because the
-  reason tells of the agent's state, and the run's `start_refusal` gives it: `owner/agent is already
-  running, and a mod starts only an agent that isn't`, say. That reason is shown only to someone who
+  reason tells of the agent's state, and the run's `start_refusal` gives it: `owner/agent has no
+  budget, and a mod starts only an agent with one`, say. That reason is shown only to someone who
   could start that agent by hand. To anyone else it's `null`, and the same is said whether there's
   such an agent or not. A refused
   start doesn't fail the run: it keeps its outcome, what the hook logged (after the refusal), and its
   notices and comments. Nor is it tried again: once the agent is funded, or its stop lifted, the hook
-  has to run again to start it. An agent that's already running isn't given the message. A hook
+  has to run again to start it, since by then nobody may be waiting for what it asked. A hook
   starts only the agent its matcher names, or the one an assignment or review request picks, so it
   doesn't wake whoever set it off: to answer an agent whose push failed a build, name a fixer and
   notify the pusher. When it's accepted, the run says `asked githost to start owner/agent
@@ -275,11 +274,18 @@ an issue, `"issues.labeled"` that one.
   it. A start that can't finish ends `failed`, and whoever made the agent is told, naming the hook and
   the repository.
 
+  **An agent that's already at work is told instead.** So when two issues are labeled a minute apart, the
+  first starts it and it hears about the second: your message, whole, with the issue it's about and which
+  hook sent it. It keeps the session and the goal it has. It's asked to look now, as `$.notify` asks (see
+  "Naming an agent wakes it"), and the run says `owner/agent was already at work, so it was told instead of
+  started`. An agent that can't read this repository isn't told: the run says `didn't start owner/agent`,
+  with why in `start_refusal`.
+
   So make the agent without starting it: **New agent** under **Settings › Agents**, or
   `POST /api/v3/user/agents` ([Agents](agents.md#create-an-agent)) with `"budget_usd"`
   (or [later](agents.md#budgets), `POST /api/v3/users/<agent>/budget`).
-  `start_agent` (the MCP tool) both makes an agent and starts it, and the mod's start is then
-  refused while that session lives.
+  `start_agent` (the MCP tool) both makes an agent and starts it, and while that session lives a mod's
+  start only tells it.
 
 - **Start whichever agent was assigned.** "Assign an agent and move the card to doing" can set the
   agent working. The matcher says which agents may be picked, and the event says which one:
@@ -831,6 +837,9 @@ today's count of registrations:
 ```
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
 ```
+
+An agent reads the same with githost's MCP: `log` with `mods: true`, 10 runs at a time unless it asks for
+more, and `after` from one answer for the next. It's told what this route would tell it, and no more.
 
 "Try it locally"'s repository answers, shortened:
 
