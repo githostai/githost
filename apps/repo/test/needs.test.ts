@@ -262,8 +262,18 @@ describe("how a person's agents stand", () => {
               lead: null,
             },
           ],
-          counts: { stuck: 1, asks: 0, waits: 0, unheard: 0 },
-          waitsUntil: null,
+          groups: [
+            {
+              need: "stuck",
+              cause: "key-refused",
+              count: 1,
+              since: 7,
+              firstUntil: null,
+              lastUntil: null,
+              about: null,
+              lead: null,
+            },
+          ],
           more: false,
         },
       ],
@@ -390,7 +400,7 @@ describe("how a person's agents stand", () => {
     await say(ORG, WORKER, stoppedBy("limit", "runner:r1", 9_000));
     expect((await told(ADA)).standings[0]).toMatchObject({
       agents: [{ need: "waits", why: "limit", until: 9_000 }],
-      counts: { stuck: 0, waits: 1 },
+      groups: [{ need: "waits", cause: "limit", count: 1, lastUntil: 9_000 }],
     });
     await say(ORG, WORKER, stoppedBy("limit", "runner:r1"));
     expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "limit", null]]);
@@ -422,7 +432,9 @@ describe("how a person's agents stand", () => {
     expect(used).toBeLessThan(220);
     expect(policies["needs/tell"].rows?.read).toBeGreaterThan(3 * 200);
     const { standings } = await told(ADA);
-    expect(standings[0]?.counts.stuck).toBe(100);
+    expect(standings[0]?.groups).toMatchObject([
+      { need: "stuck", cause: "no-key", count: 100 },
+    ]);
     expect(standings[0]?.agents).toHaveLength(Needs.MAX_NAMED);
     const sent = () =>
       within(
@@ -529,8 +541,47 @@ describe("how a person's agents stand", () => {
     await say(ORG, OTHER, stoppedBy("limit", "account:1", 5_678));
     const { standings } = await told(ADA);
     expect(standings[0]?.agents.map((a) => a.need)).not.toContain("waits");
-    expect(standings[0]?.waitsUntil).toBe(1_234);
-    expect(standings[0]?.counts.waits).toBe(2);
+    expect(standings[0]?.groups).toMatchObject([
+      { need: "stuck", count: Needs.MAX_NAMED },
+      { need: "waits", count: 2, firstUntil: 1_234, lastUntil: 5_678 },
+    ]);
+  });
+
+  it("says a group by its cause, and counts it down as they start again, retire or are handed on", async () => {
+    const at = (i: number) => LEAD + 100 + i;
+    const group = async (id: number) =>
+      (await told(id)).standings.flatMap((s) =>
+        s.groups.map((g) => [g.need, g.cause, g.count, g.about, g.lead]),
+      );
+    await made(ORG, LEAD, ADA);
+    await say(ORG, LEAD, stands("bo"));
+    for (let i = 0; i < 30; i++) {
+      await made(ORG, at(i), LEAD, ADA);
+      await say(ORG, at(i), stoppedBy("budget", `account:${String(LEAD)}`));
+    }
+    expect(await group(ADA)).toEqual([["stuck", "budget", 30, LEAD, LEAD]]);
+    // One whose money is the person's own: they no longer share who can put it right.
+    await say(ORG, at(0), stoppedBy("budget", `account:${String(ADA)}`));
+    expect(await group(ADA)).toEqual([["stuck", "budget", 30, null, null]]);
+    // Started again, retired, and handed to somebody else, who hears of theirs.
+    await say(ORG, at(0), run({ state: "running" }));
+    await say(ORG, at(1), { type: "account/deleted" });
+    await say(ORG, at(2), chain(BO));
+    expect(await group(ADA)).toEqual([["stuck", "budget", 27, LEAD, LEAD]]);
+    // Whoever has it now isn't told of the agent that funds it, which isn't theirs.
+    expect(await group(BO)).toEqual([["stuck", "budget", 1, null, null]]);
+    for (let i = 3; i < 30; i++)
+      await say(ORG, at(i), run({ state: "running" }));
+    expect(await group(ADA)).toEqual([]);
+  });
+
+  it("doesn't say who else funds an agent, only that its budget is spent", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("budget", `account:${String(BO)}`));
+    const { standings } = await told(ADA);
+    expect(standings[0]?.groups).toMatchObject([
+      { cause: "budget", count: 1, about: null },
+    ]);
   });
 
   it("leaves it to a lead that's listed again, after a retirement that was taken back", async () => {

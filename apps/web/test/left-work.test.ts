@@ -57,7 +57,7 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
 
 void test("a retired agent's work in a codespace: waiting for its next start, tried again, staying there, or gone", () => {
   assert.deepEqual(said("later", null), {
-    line: "What it hadn't pushed isn't saved until harbor next starts.",
+    line: "What it hadn't pushed isn't saved until the codespace harbor next starts.",
     more: null,
     warn: false,
   });
@@ -91,7 +91,7 @@ void test("saved says where; a clone githost never had, or nothing left, says no
   // Its session ends only once the codespace answers: said before then too, asleep or not.
   assert.equal(
     said(null, null, "harbor", "codespace", "stopping")?.line,
-    "What it hadn't pushed isn't saved yet. If harbor is asleep, that's done when it next starts.",
+    "What it hadn't pushed isn't saved yet. If the codespace harbor is asleep, that's done when it next starts.",
   );
   // On githost's own machine nothing has to start for it.
   assert.equal(
@@ -155,6 +155,6 @@ void test("what a live agent left in a codespace it no longer runs in: only what
   assert.ok(one !== undefined);
   assert.equal(
     leftWorkWords(one, "harbor", "an earlier session")?.line,
-    "What an earlier session hadn't pushed isn't saved until harbor next starts.",
+    "What an earlier session hadn't pushed isn't saved until the codespace harbor next starts.",
   );
 });

@@ -126,7 +126,7 @@ function lineOf(
     case "held":
       return `${on.name} can't start. ${spent}. It can start on ${lift}, or ${sooner(l)}.`;
     case "all":
-      return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need."}`;
+      return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need while it's asleep."}`;
     case "new":
       return `${spent}, so a new codespace can't start until ${lift}.`;
     case "running":

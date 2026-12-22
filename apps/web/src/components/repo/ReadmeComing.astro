@@ -7,6 +7,7 @@
  * @example <ReadmeComing slot="fallback" files={treePath(name, "")} />
  */
 import Box from "../Box.astro";
+import Coming from "../Coming.astro";
 interface Props {
   files?: string | undefined;
 }
@@ -14,7 +15,7 @@ const { files } = Astro.props;
 ---
 <Box title="README" flush>
   <div class="rc" role="status">
-    <p class="muted">Reading the README…{files !== undefined && <> <a class="link" href={files}>See the files</a></>}</p>
+    <Coming what="the README"><p class="muted">Reading the README…{files !== undefined && <> <a class="link" href={files}>See the files</a></>}</p></Coming>
   </div>
 </Box>
 <style>

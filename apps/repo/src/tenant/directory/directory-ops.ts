@@ -24,6 +24,10 @@ import * as DirectoryNarrow from "./directory-narrow.ts";
 /** Most rows one listing scans to fill a page for a principal: a bounded read, never one that grows. */
 const MAX_SCAN = 2000;
 
+/** Whether a public repository is the reader's to list without their naming it or its owner: not an agent's. */
+const ranksPublic = (reader: Directory.Reader): boolean =>
+  reader.kind !== "account" || !reader.accounts.slice(0, 1).some(isAgentId);
+
 /**
  * The reader's rank as SQL per `repos` row: every repository for `all`, public ones signed out.
  * `visits` is a read a visitor could make too. On its own merged lists an agent has only the repositories
@@ -37,7 +41,7 @@ function rankSql(reader: Directory.Reader, visits: boolean): ReachSql.RankSql {
       return ReachSql.PUBLIC_RANK;
     case "account":
       return ReachSql.lowestRank(reader.accounts, {
-        public: visits || !reader.accounts.slice(0, 1).some(isAgentId),
+        public: visits || ranksPublic(reader),
         direct: true,
       });
   }
@@ -316,6 +320,63 @@ function readsAll(context: Tenant.Context, reader: Directory.Reader): boolean {
   const [id] = reader.accounts;
   if (id === undefined) return false;
   return !isAgentId(id) || ReachSql.agentReachesAll(context.sql, id);
+}
+
+/**
+ * Where every repository the reader holds a role on is to be found: null where that's anywhere. A token's
+ * own repositories; else what the reader is given or, for an agent given all, what its person is.
+ */
+function amongGiven(
+  context: Tenant.Context,
+  reader: Directory.Reader,
+): ReachSql.Among | null {
+  const none = ReachSql.these([]);
+  if (reader.kind !== "account") return reader.kind === "all" ? null : none;
+  if (reader.tokenRepos !== null) return ReachSql.these(reader.tokenRepos);
+  const [id] = reader.accounts;
+  if (id === undefined) return none;
+  if (isAgentId(id) && !ReachSql.givenAll(context.sql, id))
+    return ReachSql.givenTo(id);
+  const person = reader.accounts.find((a) => !isAgentId(a));
+  return person === undefined || seesAll(context, person)
+    ? null
+    : ReachSql.givenTo(person);
+}
+
+/**
+ * The repositories a list takes entries from, for a reader who doesn't read every one here: at most `limit`,
+ * the most recently pushed first. `visits`: public ones count, those a token leaves out too, as for a visitor.
+ */
+function readable(
+  context: Tenant.Context,
+  reader: Directory.Reader,
+  q: Pick<
+    DirectorySql.ReadableQuery,
+    "archived" | "isPublic" | "wikiOf" | "limit"
+  > & {
+    readonly visits: boolean;
+    /** This one alone, if they read it. */
+    readonly only?: number | undefined;
+  },
+): { readonly repoId: number; readonly isPublic: boolean }[] {
+  const { visits, only, ...rest } = q;
+  const granted = grantedIds(reader);
+  const rank = rankSql(reader, visits);
+  if (only !== undefined)
+    return DirectorySql.selectReadable(context.sql, {
+      ...rest,
+      rank,
+      among: ReachSql.these(
+        granted === null || granted.includes(only) ? [only] : [],
+      ),
+      orPublic: false,
+    });
+  return DirectorySql.selectReadable(context.sql, {
+    ...rest,
+    rank,
+    among: amongGiven(context, reader),
+    orPublic: visits || (ranksPublic(reader) && granted === null),
+  });
 }
 
 /**
@@ -709,6 +770,7 @@ export {
   standing,
   grantedIds as readerGrants,
   readerOn,
+  readable,
   readsAll,
   listRepos,
   rankSql as readerRank,
