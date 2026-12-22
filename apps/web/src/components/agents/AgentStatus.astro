@@ -16,6 +16,7 @@
  */
 import { causeWords } from "@githost/auth/cause-words";
 import { actOf, asksYou, heldAsk, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
@@ -148,7 +149,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           {trouble.kind === "unheard" ? (
             <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
-            <p><strong>Stopped by itself: {causeWords(trouble.cause, trouble.until)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
