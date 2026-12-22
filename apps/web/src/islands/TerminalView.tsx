@@ -204,6 +204,8 @@ export default function TerminalView({
   const foot = useId();
   const on = useRef({ onHere, onList, onEnded });
   on.current = { onHere, onList, onEnded };
+  /** It has been joined, so there's one there to join again. */
+  const [been, setBeen] = useState(false);
   const [state, setState] = useState<"opening" | "open" | "lost" | "ended">(
     "opening",
   );
@@ -329,6 +331,7 @@ export default function TerminalView({
       let first = true;
       ws.onopen = () => {
         setState("open");
+        setBeen(true);
         colors();
         // One joined has the size it was last given, which may have been another window's.
         send({ resize: [t.cols, t.rows] });
@@ -504,7 +507,9 @@ export default function TerminalView({
             {state === "opening"
               ? `Opening a terminal on ${place}…`
               : state === "lost"
-                ? LOST[reach](place)
+                ? !been && reach === "up"
+                  ? "It didn't open. This tries again by itself."
+                  : LOST[reach](place)
                 : (shut ?? endedWords(why))}
           </p>
         )}
