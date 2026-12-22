@@ -226,7 +226,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open(unknown);
   await says(
     "asks for the address",
-    /asked for api\.tides\.example ?\. Type it from where you got the key/,
+    /asked for api\.tides\.example ?\. githost doesn't know that service/,
   );
   check(
     "the address is its person's to type",
@@ -234,7 +234,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "whose words are whose",
-    /says it's for this: “read the tides”\. ?githost lets it make only this request there: GET \/v1\/tides\/\*\* ?\./,
+    /says it's for this: “read the tides”\. ?It asked for only this request there, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
   );
   await four("ask-unknown");
   await page.getByText("Change…", { exact: true }).click();

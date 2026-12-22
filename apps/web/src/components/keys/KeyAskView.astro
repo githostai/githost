@@ -35,14 +35,13 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
 ---
 <p class="key-meta key-up"><a href={list}>Keys</a></p>
 <PageHeader title={over === null ? `${agent} asks for ${ask.name}` : `${agent} asked for ${ask.name}`}>
-  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null && " Nothing is sent until you answer."}</Fragment>
+  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? " Nothing is sent until you answer." : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
 </PageHeader>
 <div class="stack-lg">
   {over !== null && over.given && <Flash variant="success" title={`${who} let it use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
   {over !== null && !over.given && (over.by === undefined && !over.byViewer
     ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself, and the agent has been told."}</Flash>
     : <Flash title={`${who} said no.`} focus>{over.because === null ? `${agent} has been told.` : `${agent} has been told why: “${over.because}”`}</Flash>)}
-  {over !== null && <p class="key-meta">Answered <Time at={over.at} />.</p>}
   {over === null && elsewhere && ask.usual !== null && saved === null && (
     <Flash variant="attention" title="Check where it goes.">
       {agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. That's what's filled in below. Change it only if you know the asked address is {ask.usual.service}'s.
@@ -76,7 +75,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
         ) : (
           <>
             {!elsewhere && ask.usual !== null && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>, which is {ask.usual.service}'s.</p>}
-            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Once it's saved, nobody can read it back here, you included. ${agent} uses it ${reach} without having it.`} />
+            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Get it from the service. Once it's saved, nobody can read it back, you included: githost adds it to the requests ${agent} makes ${reach}.`} />
             <KeyFields typed={typed} problems={problems} focus={focus} ask={{ agent, place: ask.place, known: ask.usual !== null, until }}><KeyUntil until={until} why={problems.until} /></KeyFields>
             {looksElsewhere !== undefined && (
               <div class="ask-sure" role="alert">
