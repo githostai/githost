@@ -58,15 +58,28 @@ async function whoAmI(
 async function getSiteAdmin(
   access: Client.AccountAccess,
   ref: Account.Ref,
-): Promise<Account.SiteAdmin> {
+  token?: string,
+): Promise<Account.SiteAdminView> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/site-admin",
+    "/site-admin" +
+      (token === undefined ? "" : "?token=" + encodeURIComponent(token)),
     null,
   );
-  return response.json<Account.SiteAdmin>();
+  return response.json<Account.SiteAdminView>();
+}
+
+/** `POST /site-admin/tokens`: at an administrator's own Account, a token they made for a stand-in (S(auth, "site-admin")). */
+async function recordStandInToken(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Account.StandInToken,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/site-admin/tokens", {
+    json: body,
+  });
 }
 
 /** `PUT /site-admin`: make or unmake a site administrator. */
@@ -128,5 +141,6 @@ export {
   updateProfile,
   whoAmI,
   getSiteAdmin,
+  recordStandInToken,
   setSiteAdmin,
 };
