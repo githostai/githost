@@ -96,13 +96,16 @@
 //!   `terminal=agent:<session>` into that one; leaving never stops the agent. `cols` and `rows` are a new one's size. `x-githost-by` names the
 //!   person, and a call that names nobody is refused. Closing the socket leaves the terminal running.
 //!   - Binary frames are what to draw, and what's typed. On joining, the first draws the whole screen.
-//!   - Text frames to the page: `{"terminal":id}`, the one joined; `{"terminals":[{id,title,agent,as}]}`, all of
+//!   - Text frames to the page: `{"terminal":id,"now":ms}`, the one joined, and this machine's own clock;
+//!     `{"took":bytes,"now":ms}`, all that's been taken of what this socket typed, or with `refused`, that nothing
+//!     since was, since the `now` it came with was over 10 s old (terminals.rs, `Typing`); `{"terminals":[{id,title,agent,as}]}`, all of
 //!     theirs, again at each change (`agent`: it shows an agent's session; `as`: the session it works
 //!     as, null when it's the machine's own); `{"size":[cols,rows]}`, the size to draw it at; `{"ended":true}`,
 //!     it's over, or isn't there, with `why` when there's no such session to step into or work as. A close without that is only the connection's.
 //!   - Text frames from the page: `{"resize":[cols,rows]}`; `{"ack":n}`, the bytes drawn so far on this
 //!     socket, without which it's sent only so many; `{"colors":{foreground,background}}`, `#rrggbb`,
-//!     for programs that ask; `{"end":true}`, end the terminal.
+//!     for programs that ask; `{"now":ms}`, the last one it was given, ahead of what's typed next, without which
+//!     typing is taken however old; `{"end":true}`, end the terminal.
 //! - `GET /used`: `{"acted_secs","stirred_secs"}`: how long since a person last clearly did something here, and
 //!   since the last sign of any use. Typing in a terminal or a file, opening a terminal, saving a file and
 //!   connecting over SSH are acts, and so is a read whose request says `asked=1`, or an app's page githost says
@@ -2536,7 +2539,7 @@ fn shell(
     mut r: BufReader<TcpStream>,
     mut w: TcpStream,
 ) -> std::io::Result<()> {
-    use crate::terminals::{Ask, Setup, Which, ask};
+    use crate::terminals::{Ask, Setup, Typing, Which, ask, clock};
     let upgrade = h
         .header("upgrade")
         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
@@ -2638,19 +2641,26 @@ fn shell(
         let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
         let _ = o.write_all(f);
     };
+    let mut typing = Typing::default();
     while let Ok(f) = read_frame(&mut r) {
         match f.opcode {
-            1 => {
-                if let Some(a) = ask(&f.payload) {
+            1 => match ask(&f.payload) {
+                Some(Ask::Knowing(now)) => typing.knows(now),
+                Some(a) => {
                     if a == Ask::End {
                         door.machine.ended(&t.id);
                     }
                     terminals.asked(&t, window, a);
                 }
-            }
+                None => {}
+            },
             2 => {
-                if !terminals.typed(&t, f.payload) {
+                let (taken, said) = typing.takes(f.payload.len(), clock());
+                if taken && !terminals.typed(&t, f.payload) {
                     break;
+                }
+                if let Some(said) = said {
+                    terminals.tell(&t, window, &said);
                 }
             }
             8 => {
@@ -3812,6 +3822,33 @@ mod tests {
         assert!(String::from_utf8_lossy(&w.seen).contains("hi k=none"));
         w.types("up\r");
         w.shows("got made-up");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_was_typed_long_ago_is_refused_and_then_taken_with_a_new_time() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("late");
+        let (_door, port) = door_on(&d);
+        let mut w = Win::open(port, "7", "");
+        w.id();
+        let now = w.last("now").as_u64().unwrap();
+        // As a computer reads it that slept between the two.
+        w.ask(&format!(r#"{{"now":{}}}"#, now - 11_000));
+        w.types("echo la\"\"te\r");
+        w.types("echo la\"\"ter\r");
+        w.until("the refusal", |w| w.last("refused") == true);
+        assert_eq!(w.last("took"), 0);
+        let now = w.last("now").as_u64().unwrap();
+        w.ask(&format!(r#"{{"now":{now}}}"#));
+        let typed = "echo in-\"\"time\r";
+        w.types(typed);
+        w.shows("in-time");
+        w.until("what it took", |w| w.last("took") == typed.len());
+        assert!(!w.shown().contains("echo la"), "{}", w.shown());
+        assert_eq!(w.told.iter().filter(|v| v["refused"] == true).count(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }
 
