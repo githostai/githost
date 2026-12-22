@@ -4750,11 +4750,17 @@ describe("a person's own codespace", () => {
       await ready();
       await enqueue("a-1", 901);
       await later(0);
-      const taken = Object(await takeOne());
-      await ok(CS, "POST", `/jobs/${Reflect.get(taken, "id")}/ack`, seal, {
-        ok: true,
-        native_id: "n-1",
-      });
+      const taken = await takeOne();
+      await ok(
+        CS,
+        "POST",
+        `/jobs/${String(Reflect.get(Object(taken), "id"))}/ack`,
+        seal,
+        {
+          ok: true,
+          native_id: "n-1",
+        },
+      );
       expect((await enter("down", A.person, A.person)).status).toBe(200);
       await report();
       const at = Date.now();
