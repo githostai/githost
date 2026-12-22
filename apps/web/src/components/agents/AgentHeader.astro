@@ -216,7 +216,7 @@ const low = budget !== null && !halted ? lowWords(budget, state.state === "runni
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
-const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds || willHold));
+const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (keys !== null || holds || willHold));
 const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah" data-live-part="header" data-state={heldHere?.words.head ?? state.label ?? state.state}>
@@ -331,7 +331,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
               {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="id-badge" />Its tokens…</a></li>}
               {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a><p class="ah-end-note">{inWindow ? "It can do nothing on githost until somebody starts it again. Its Claude Code window stays open." : "What's in its repositories is kept, and it spends nothing until somebody starts it again. Messages wait."}</p></li>}
               {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a><p class="ah-end-note">If somebody else may have its token: all its tokens end at once. You can restore the agent.</p></li>}
-              {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a><p class="ah-end-note">For good: nobody can start it again. What it did stays.</p></li>}
+              {mayRetire && !retired && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a><p class="ah-end-note">For good: nobody can start it again. What it did stays.</p></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
