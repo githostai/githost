@@ -82,8 +82,9 @@ async function open(
 }
 
 /**
- * GET /starts/pull/:number `?role=`: whether it's merged, closed or open, and who closed it. Merged, whether the role's
- * file is at the default branch's tip now: a reviewer may have changed the files, and the start goes on from what was merged.
+ * GET /starts/pull/:number `?role=`: whether it's merged, closed or open, and who closed it. Merged, whether a
+ * start in the role could be made from the default branch's tip now: a reviewer may have changed the files, and the start goes
+ * on from what was merged. Only a refused pulls:read, or no such pull request, is a refusal of the whole.
  */
 async function read(
   access: Repo.ContextAccess,
@@ -92,19 +93,12 @@ async function read(
 ): Promise<Starts.PullStands> {
   await canOrProgram(access, "pulls:read");
   const { merged, issue } = PullsOps.mustPull(access, number);
-  if (merged !== null) {
-    const here = await StartsGuide.roles(
-      access,
-      await canOrProgram(access, "contents:read"),
-    );
+  if (merged !== null)
     return {
       state: "merged",
       commit: merged.oid,
-      missing: here.roles.some((r) => r.role === role)
-        ? null
-        : here.folder + "/" + role + ".md",
+      wrong: await wrongFor(access, role),
     };
-  }
   if (issue.state === "open") return { state: "open" };
   const by = issue.closedBy?.accountId;
   return {
@@ -114,6 +108,22 @@ async function read(
         ? null
         : ((await access.context.ports.directory.logins([by])).get(by) ?? null),
   };
+}
+
+/** Why a start in `role` would be refused from what was merged, as the person it's for reads it; null: it wouldn't. */
+async function wrongFor(
+  access: Repo.ContextAccess,
+  role: string,
+): Promise<string | null> {
+  let answer: Awaited<ReturnType<typeof canOrProgram>>;
+  try {
+    answer = await canOrProgram(access, "contents:read");
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500)
+      return "you can't read the repository's files now";
+    throw error;
+  }
+  return await StartsGuide.wrongWith(access, answer, role);
 }
 
 export { open, read };

@@ -437,7 +437,6 @@ async function openPull(
           lead: plan.repository.owner + "/" + plan.lead,
           words: plan.words,
           files: plan.files,
-          amount: amountWords(plan.budget),
         }),
         files: plan.files.map((path) => ({
           path,
@@ -489,10 +488,10 @@ async function merged(
       "closed",
       `${named} was closed${stands.by === null ? "" : ` by ${stands.by}`} without being merged, so nothing was started`,
     );
-  if (stands.missing !== null)
+  if (stands.wrong !== null)
     throw new Refused(
       "files",
-      `${named} was merged without ${stands.missing}, which says how your lead works. Add it to the default branch, then go on from here`,
+      `${named} is merged, but your lead can't start from it: ${stands.wrong.replace(/\.$/, "")}. Put that right on the default branch, then go on from here`,
     );
   return { commit: stands.commit };
 }

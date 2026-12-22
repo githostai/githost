@@ -50,14 +50,14 @@ interface PullMade {
   readonly number: number;
 }
 
-/** GET /starts/pull/:number: how it stands. `missing`: the role's file, where what was merged hasn't got it. */
+/** GET /starts/pull/:number: how it stands. `wrong`: why a start in the role would be refused, from what was merged. */
 type PullStands =
   | { readonly state: "open" }
   | { readonly state: "closed"; readonly by: string | null }
   | {
       readonly state: "merged";
       readonly commit: string;
-      readonly missing: string | null;
+      readonly wrong: string | null;
     };
 
 export type {

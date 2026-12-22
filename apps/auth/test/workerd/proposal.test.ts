@@ -22,6 +22,8 @@ import {
   setMembers,
   stubOf,
 } from "./replay.ts";
+import { closingReferences } from "../../../repo/src/issues/issues-closing.ts";
+import { pullWords } from "../../src/proposal/proposal-words.ts";
 import type { Answer } from "./worker.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -540,7 +542,7 @@ describe("the press", () => {
     };
     const MERGED: Answer = {
       status: 200,
-      body: { state: "merged", commit: "c".repeat(40), missing: null },
+      body: { state: "merged", commit: "c".repeat(40), wrong: null },
     };
     /** Pressed there, its pull request #12 answered so. */
     const waiting = async (stands: readonly Answer[]): Promise<void> => {
@@ -572,6 +574,34 @@ describe("the press", () => {
           .map((r) => r.scheduled - Date.now()),
       );
 
+    it("a start's pull request closes no issue its person's words name, says no amount, and keeps their words whole (program#493)", () => {
+      const of = {
+        person: "ada",
+        lead: "ada/lead",
+        files: ["AGENTS.md", "roles/worker.md"],
+      };
+      for (const words of [
+        "Fix #12 and close #15.",
+        // Code of their own among them, an odd number of fences.
+        "Like this:\n```js\nrun()\n```\nFix #12, then\n```\nCloses #15",
+        "`one` ````` Fixes #12 ` resolves #15",
+      ]) {
+        const { title, body } = pullWords({ ...of, words });
+        expect(closingReferences(title), words).toEqual([]);
+        expect(closingReferences(body), words).toEqual([]);
+        expect(body).toContain("#12");
+        expect(body).toContain("#15");
+        expect(body).not.toContain("$");
+      }
+      const long = "word ".repeat(60).trim();
+      const { body } = pullWords({ ...of, words: long });
+      const shown = /```text\n([\s\S]*?)\n```/.exec(body)?.[1] ?? "";
+      expect(shown.replaceAll("\n", " ")).toBe(long);
+      expect(
+        Math.max(...shown.split("\n").map((l) => l.length)),
+      ).toBeLessThanOrEqual(72);
+    });
+
     it("opens one, starts nothing until it's merged, and then goes on by itself", async () => {
       await waiting([OPEN, OPEN, MERGED]);
       // One run of the queue: up to the first look at the pull request, whose next is a while away.
@@ -586,9 +616,10 @@ describe("the press", () => {
       expect(asked).toMatchObject({ branch: "githost/start-" + ID });
       // It says to somebody who never heard of it what it is and what merging it does.
       const says = String(at(asked, "body"));
-      expect(says).toContain("> A site where people can look up old street");
+      expect(says).toContain("A site where people can look up old street");
       expect(says).toContain("mona/street-names-lead");
-      expect(says).toContain("$20");
+      // What the lead may spend is for those above it, and not for everyone who can read the repository.
+      expect(says).not.toContain("$");
       // Looked at again within a minute; somebody asking brings that forward, and there's still one.
       const [later = 0, ...more] = await queued();
       expect(more).toEqual([]);
@@ -641,7 +672,7 @@ describe("the press", () => {
           body: {
             state: "merged",
             commit: "c".repeat(40),
-            missing: "roles/program-lead.md",
+            wrong: "there's no roles/program-lead.md on main",
           },
         },
       ]);

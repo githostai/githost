@@ -96,9 +96,9 @@ const STARTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/starts/pull/:number(\\d+)",
     accepts: [PROGRAM],
-    subrequests: 6,
+    subrequests: 4,
     summary:
-      "?role=: how that pull request stands, as the person the claim acts for may read it (pulls:read, 1): open; closed, and by whom (1); or merged, with its commit and the role's file if the default branch's tip hasn't got it (contents:read 1, and what GET /starts/roles reads, 3). Starts.PullStands.",
+      "?role=: how that pull request stands, as the person the claim acts for may read it (pulls:read, 1): open; closed, and by whom (1); or merged, with its commit and why a start in the role would be refused at the default branch's tip, if it would (contents:read 1, the engine's config and the role's file, 2). Starts.PullStands.",
     rows: { read: 30, written: 0 },
   },
 ];
