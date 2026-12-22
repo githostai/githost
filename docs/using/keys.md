@@ -65,9 +65,9 @@ away doesn't.
 On the key's page, under **Who may use it**, **Let an agent use it** asks which agent and, if you
 like, a date its use ends.
 The agent must have access to the repository first; the page links to
-[giving it access](access.md). The agent finds the stand-in in its environment by the key's name
-from its next start, and a [server in its `.mcp.json`](../api/runners.md) can name it as
-`${NAME}` in its headers.
+[giving it access](access.md). The agent finds the stand-in in its environment by the key's name:
+in the commands it runs from then on if it's working, and otherwise from its next start. A [server in its `.mcp.json`](../api/runners.md) can name it as
+`${NAME}` in its headers, from the agent's next start.
 
 Whoever tells an agent what to do can have it use its keys. **See who can have it use the key** lists them for
 the agent you've chosen: the people and agents above it, with each one's full-access tokens, who made each, and
@@ -85,7 +85,8 @@ and so can anyone who administers the repository.
 An agent that needs a key it hasn't got can say so, with what it's for and where it would go. It's
 ready for you in Notifications, as "<agent> would like <NAME> in <repository>", when you're one of the
 people it answers to, or you saved a key of that name, and you may give it. It also shows on the Keys page under **Asked for**. No key is sent until
-you answer, and the agent hears your answer either way.
+you answer. If you give it, the agent hears once it can use the key, and wakes to carry on if it was asleep. It hears if you
+decline, too.
 **Answer…** lets you paste the key and choose where it goes: the place the agent asked for is only
 its suggestion. Or decline.
 

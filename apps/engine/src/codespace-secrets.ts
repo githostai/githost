@@ -25,6 +25,7 @@ import { openBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
 import * as AgentKeys from "./agent-keys.ts";
 import * as ContainerLife from "./container-life.ts";
+import type * as HeldThere from "./held-there.ts";
 import * as SecretUse from "./secret-use.ts";
 
 /** The names that take Remote Control's place in Claude Code, so a container under it never has them. */
@@ -68,6 +69,8 @@ interface StartSecrets {
   readonly held: readonly AgentKeys.HeldKey[];
   /** What the agent is told it isn't given (leftEnv). */
   readonly left: readonly Left[];
+  /** Where the agent works, as githost says; null: in no one repository, or a person's own codespace. */
+  readonly repoId: number | null;
 }
 
 const NONE: StartSecrets = {
@@ -76,6 +79,7 @@ const NONE: StartSecrets = {
   userOf: null,
   held: [],
   left: [],
+  repoId: null,
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -143,7 +147,11 @@ function entriesOf(answer: unknown): {
 function savedOf(
   answer: unknown,
   elsewhere: ReadonlySet<string>,
-): { readonly saved: AgentKeys.HeldKey[]; readonly left: Left[] } {
+): {
+  readonly saved: AgentKeys.HeldKey[];
+  readonly left: Left[];
+  readonly repoId: number | null;
+} {
   if (!isRecord(answer) || !Array.isArray(answer.keys))
     throw new Error("/api/runner/secrets: no keys");
   const repoId =
@@ -156,11 +164,59 @@ function savedOf(
     repoId,
   }));
   return {
+    repoId,
     saved: saved.filter((key) => key.hosts.length > 0),
     left: saved
       .filter((key) => key.hosts.length === 0)
       .map(({ name }) => ({ name, why: "no-host" })),
   };
+}
+
+/** Why a key given to an agent at work isn't in its machine (lib's Inbound.KeyNotSet). */
+type NotSet = "next-start" | "name-taken" | "no-room" | "no-host" | "not-given";
+
+/** What became of a key given to an agent at work (ContainerDomain's give): set just now, there already, or why not. */
+type Given =
+  | (StandInOf & { readonly standIn: string })
+  | { readonly already: true }
+  | { readonly notSet: NotSet };
+
+/**
+ * The saved key `id` for an agent at work, as githost lists it at a start, asked for where it works (`settled`).
+ * `name` is what it was given as. Throws when githost doesn't answer.
+ */
+async function oneSaved(
+  githost: AgentGithost.Githost,
+  of: AgentGithost.MachineOf,
+  session: string | null,
+  { id, name }: { readonly id: string; readonly name: string },
+  settled: HeldThere.Settled,
+  elsewhere: ReadonlySet<string>,
+): Promise<AgentKeys.HeldKey | NotSet> {
+  const had = settled.names[name];
+  // A plain secret's, or one held back: its own, whatever becomes of it, until the next start.
+  if (had !== undefined && (had === "" || SecretUse.isSecretId(had)))
+    return "name-taken";
+  const { repoId } = settled;
+  const path = "/api/runner/secrets/key";
+  const response = await AgentGithost.callAs(githost, of, "POST", path, {
+    key: id,
+    repoId,
+    instead: had ?? null,
+    ...(session === null ? {} : { session }),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(path + ": " + String(response.status));
+  }
+  const answer: unknown = await response.json();
+  if (!isRecord(answer)) throw new Error(path + ": no answer of a known form");
+  const key = AgentKeys.heldOf(answer.key);
+  if (key === undefined || key.key !== id || key.name !== name)
+    return "not-given";
+  if (had !== undefined && answer.kept !== false) return "name-taken";
+  const hosts = key.hosts.filter((h) => !elsewhere.has(h.toLowerCase()));
+  return hosts.length === 0 ? "no-host" : { ...key, hosts, repoId };
 }
 
 /**
@@ -204,7 +260,24 @@ interface AgentsSecrets {
    * `held-back` when there's no stand-in for it.
    */
   readonly left: readonly Left[];
+  /** Which of `secrets` are stand-ins. */
+  readonly standIns: readonly StandInOf[];
 }
+
+/** A stand-in an agent is given, which it's told of: its variable, and the hosts where the real one goes in its place. */
+interface StandInOf {
+  readonly name: string;
+  readonly hosts: readonly string[];
+}
+
+/** Those of `held` with a stand-in in `made`. */
+const standInsOf = (
+  held: readonly AgentKeys.HeldKey[],
+  made: Readonly<Record<string, string>>,
+): StandInOf[] =>
+  held
+    .filter(({ name }) => name in made)
+    .map(({ name, hosts }) => ({ name, hosts }));
 
 /** One it isn't given, and why; `repo`: where its goal would bring it. */
 interface Left {
@@ -242,10 +315,13 @@ async function forAgent(
   /** The codespace's own object makes the stand-ins: each by its secret's name, and none for one it can't. */
   hold: (
     held: readonly AgentKeys.HeldKey[],
+    /** The plain secrets it's given beside them, by name, and where it works. */
+    plain: readonly string[],
+    repoId: number | null,
   ) => Promise<Readonly<Record<string, string>>>,
 ): Promise<AgentsSecrets> {
   if (opens === undefined || opens.trim() === "")
-    return { secrets: {}, left: [] };
+    return { secrets: {}, left: [], standIns: [] };
   const unread = (status: number, said: string): HttpError =>
     new HttpError({
       status,
@@ -311,13 +387,15 @@ async function forAgent(
         ": " +
         unopened.join(" "),
     );
-  const standIns = held.length === 0 ? {} : await hold(held);
+  // Called with none held too: a key given to it later is set beside what's noted now.
+  const standIns = await hold(held, Object.keys(secrets), keys.repoId);
   for (const { name } of held) {
     const standIn = standIns[name];
     if (standIn !== undefined) secrets[name] = standIn;
   }
   return {
     secrets,
+    standIns: standInsOf(held, standIns),
     left: [
       ...leftOf(notGiven),
       ...keys.left,
@@ -360,7 +438,9 @@ async function forStart(
     read = entriesOf(answer);
     // None is an api on the version before a deploy: asked again, since nothing would say a key is missing.
     keys =
-      "agentId" in of ? savedOf(answer, elsewhere) : { saved: [], left: [] };
+      "agentId" in of
+        ? savedOf(answer, elsewhere)
+        : { saved: [], left: [], repoId: null };
     // An api from before `left` says nothing of it.
     notGiven =
       isRecord(answer) && Array.isArray(answer.left) ? leftOf(answer.left) : [];
@@ -415,8 +495,9 @@ async function forStart(
   const secretNames = Object.keys(env).sort();
   const told = [...notGiven, ...keys.left, ...unreadable(left)];
   return secretNames.length === 0 && held.length === 0 && told.length === 0
-    ? NONE
+    ? { ...NONE, repoId: keys.repoId }
     : {
+        repoId: keys.repoId,
         env:
           secretNames.length === 0
             ? {}
@@ -440,19 +521,33 @@ const naming = (
   left: [...secrets.left, ...unheldOf(secrets.held, made?.env)],
 });
 
-/** What githostd tells the agent it isn't given, as JSON (crates/githostd secrets.rs Left); nothing without any. */
-function leftEnv(secrets: StartSecrets): Readonly<Record<string, string>> {
-  const said: Left[] = [];
+/** The first of `items` that fit in MAX_LEFT_BYTES, as JSON; undefined for none. */
+function fitting(items: readonly (Left | StandInOf)[]): string | undefined {
+  const said: (Left | StandInOf)[] = [];
   let bytes = 2;
-  for (const l of secrets.left) {
-    // Names are ASCII, and so are repositories'.
-    bytes += JSON.stringify(l).length + 1;
+  for (const item of items) {
+    // Names are ASCII, and so are repositories' and hosts'.
+    bytes += JSON.stringify(item).length + 1;
     if (bytes > MAX_LEFT_BYTES) break;
-    said.push(l);
+    said.push(item);
   }
-  return said.length === 0
-    ? {}
-    : { GITHOST_SECRETS_LEFT: JSON.stringify(said) };
+  return said.length === 0 ? undefined : JSON.stringify(said);
+}
+
+/**
+ * What githostd tells the agent, as JSON (crates/githostd secrets.rs): what it isn't given, and which of what it has
+ * are stand-ins, those in `made`. Nothing where there are none.
+ */
+function leftEnv(
+  secrets: StartSecrets,
+  made: Readonly<Record<string, string>> = {},
+): Readonly<Record<string, string>> {
+  const left = fitting(secrets.left);
+  const standIns = fitting(standInsOf(secrets.held, made));
+  return {
+    ...(left === undefined ? {} : { GITHOST_SECRETS_LEFT: left }),
+    ...(standIns === undefined ? {} : { GITHOST_STAND_INS: standIns }),
+  };
 }
 
 /**
@@ -499,7 +594,7 @@ function ofPerson(
     : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") };
 }
 
-export type { AgentsSecrets, StartSecrets };
+export type { AgentsSecrets, Given, StartSecrets };
 export {
   NONE,
   NOT_UNDER_REMOTE_CONTROL,
@@ -510,4 +605,5 @@ export {
   forStart,
   leftEnv,
   naming,
+  oneSaved,
 };

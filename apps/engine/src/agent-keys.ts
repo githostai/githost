@@ -525,6 +525,7 @@ export {
   TRUST_ENV,
   askUse,
   callerOf,
+  heldOf,
   isKeyName,
   keysFor,
   listedKeys,

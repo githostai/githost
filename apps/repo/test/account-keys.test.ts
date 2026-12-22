@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
@@ -657,6 +657,45 @@ describe("what a page says of a nearer key", () => {
     );
     await sendKeys(repoId);
     expect(await instead()).toEqual([]);
+  });
+
+  it("tells an agent's account of a key given to it, once, and of one taken back and given again", async () => {
+    const sent: unknown[] = [];
+    const queue = vi
+      .spyOn(env.SessionMovedQueue, "sendBatch")
+      .mockImplementation(async (batch) => {
+        sent.push(...[...batch].map((message) => message.body));
+        return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } };
+      });
+    try {
+      const agent = await makeAgent(await makeRepo());
+      const { body: key } = await save(OWNER, { agents: [agent] });
+      const heard = async (): Promise<unknown[]> => {
+        await sendAll(OWNER);
+        for (let i = 0; i < 20; i++)
+          if (!(await runDurableObjectAlarm(tenantOf(OWNER) as never))) break;
+        return sent.splice(0).filter((m) => JSON.stringify(m).includes(key.id));
+      };
+      const given = {
+        kind: "key/given",
+        agentId: agent.id,
+        key: key.id,
+        name: key.name,
+        asked: false,
+      };
+      expect(await heard()).toEqual([given]);
+      // The same leave written again is no news.
+      const give = () =>
+        ok(at(OWNER, "PUT", usersPath(key, agent), { ownerId: agent.ownerId }));
+      await give();
+      expect(await heard()).toEqual([]);
+      await ok(at(OWNER, "DELETE", usersPath(key, agent)));
+      expect(await heard()).toEqual([]);
+      await give();
+      expect(await heard()).toEqual([given]);
+    } finally {
+      queue.mockRestore();
+    }
   });
 
   it("says when an agent is stopped", async () => {

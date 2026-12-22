@@ -18,6 +18,7 @@ import {
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire } from "@githost/lib/causes";
+import * as KeyPlace from "@githost/lib/key-place";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import {
   contract,
@@ -45,6 +46,7 @@ import {
   type EnqueueBody,
   type Goal,
   type JobKind,
+  type JobKey,
   type JobKit,
   type JobResult,
   type JobSpec,
@@ -313,6 +315,20 @@ function removePathOf(v: unknown): string {
   return parts.join("/");
 }
 
+/** A key job's: a saved key's id, and a variable's name. */
+function jobKeyOf(v: unknown): JobKey {
+  if (
+    !isObject(v) ||
+    !isText(v.id) ||
+    KeyPlace.parseKeyId(v.id) === undefined ||
+    !isText(v.name) ||
+    !/^[A-Z_][A-Z0-9_]{0,127}$/.test(v.name) ||
+    typeof v.asked !== "boolean"
+  )
+    return contract("spec.key must be {id, name, asked}: a saved key's");
+  return { id: v.id, name: v.name, asked: v.asked };
+}
+
 function specOf(v: unknown): JobSpec {
   if (!isObject(v)) return contract("spec must be an object");
   if (!isJobKind(v.kind))
@@ -360,6 +376,7 @@ function specOf(v: unknown): JobSpec {
     kit: kitOf(v.kit),
     devcontainer: devcontainerOf(v.devcontainer),
     path: v.kind === "remove" ? removePathOf(v.path) : undefined,
+    key: v.kind === "key" ? jobKeyOf(v.key) : undefined,
     by_id:
       v.kind === "remove" && typeof v.by_id === "number" && isCount(v.by_id)
         ? v.by_id
@@ -587,6 +604,11 @@ function parseResult(body: Json): JobResult {
         ? { bytes: reclaimed.bytes, path: reclaimed.path }
         : undefined,
     saved: typeof body.saved === "boolean" ? body.saved : undefined,
+    key:
+      body.key === "set" || body.key === "already"
+        ? body.key
+        : Inbound.keyNotSetOf(body.key),
+    hosts: body.key === "set" ? Inbound.keyHostsOf(body.hosts) : undefined,
     work: Inbound.retiredWorkOf(body.work),
     save_failed: cutStr(body, "save_failed", MAX_WHY),
     ended: renewedOf(body.ended),

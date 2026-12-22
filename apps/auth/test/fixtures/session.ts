@@ -359,6 +359,56 @@ const claudeSaved = {
   match: [],
 } satisfies Fixture<Inbound.ClaudeSavedMessage, null>;
 
+const keyGiven = {
+  name: "the session-moved consumer tells an agent it was given a saved key",
+  method: "POST",
+  route: "/session/key-given",
+  path: "/session/key-given",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "key/given",
+    agentId: ACCOUNTS.agent,
+    key: "a101.7",
+    name: "SHIP_KEY",
+    asked: false,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.KeyGivenMessage, null>;
+
+const runnerKey = {
+  name: "the session-moved consumer tells an agent what became of a key given while it worked",
+  method: "POST",
+  route: "/session/runner-key",
+  path: "/session/runner-key",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "runner/key",
+    agentId: ACCOUNTS.agent,
+    job: "j1",
+    name: "SHIP_KEY",
+    asked: true,
+    notSet: null,
+    hosts: ["api.example.com"],
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerKeyMessage, null>;
+
 const repoStands = {
   name: "the session-moved consumer tells an agent a repository was deleted",
   method: "POST",
@@ -1156,6 +1206,8 @@ const SESSION_FIXTURES = {
   removed,
   back,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   repoStands,
   removeStranger,
   wakeCheck,

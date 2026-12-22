@@ -3845,6 +3845,12 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         );
         g.agents_secrets
             .insert("s-mara".into(), (503, json!({ "message": "away" })));
+        g.agent_keys.insert(
+            "a5.7".into(),
+            json!({ "name": "LATER_KEY", "standIn": "stand-in-for-later" }),
+        );
+        g.agent_keys
+            .insert("a5.8".into(), json!({ "already": true }));
         g.standing_by = Some(json!({ "on": true, "choice": 1 }));
         g.codespace = Some(json!({
             "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
@@ -3912,6 +3918,41 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
     for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
         assert!(of_agent.lines().any(|l| l == own), "{of_agent}");
     }
+    // A saved key given to it while it works is in the next command it runs, and one it isn't given is said so.
+    let give = |job: &str, id: &str, name: &str| {
+        fake.push_job(json!({
+            "id": job, "kind": "key", "session": "s-wren",
+            "agent": { "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" },
+            "key": { "id": id, "name": name, "asked": true }
+        }));
+        ack_of(&fake, job, 60)
+    };
+    let set = give("k1", "a5.7", "LATER_KEY");
+    assert_eq!((&set["ok"], &set["key"]), (&json!(true), &json!("set")));
+    assert_eq!(give("k2", "a5.8", "HAD")["key"], "already");
+    let refused = give("k3", "a5.9", "OTHER");
+    assert_eq!(
+        (&refused["ok"], &refused["key"]),
+        (&json!(false), &json!("not-given"))
+    );
+    let sourced = of_agent
+        .lines()
+        .find_map(|l| l.strip_prefix("CLAUDE_ENV_FILE="))
+        .unwrap();
+    let next = Command::new("sh")
+        .args([
+            "-ec",
+            ". \"$1\"; echo \"$MINE $LATER_KEY $OTHER\"",
+            "sh",
+            sourced,
+        ])
+        .env_remove("OTHER")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(next.stdout).unwrap(),
+        "wren's stand-in-for-later \n"
+    );
     // What it was told, as its conversation has it.
     let until = Instant::now() + Duration::from_secs(60);
     loop {

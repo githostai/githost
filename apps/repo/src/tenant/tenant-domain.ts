@@ -1445,12 +1445,14 @@ class TenantDomain extends DurableObject<Env> {
         ReachKeysOps.nameAgentKeys(context, {
           scope: named,
           keys: keys.map((k: unknown): Reach.AgentKeyName => {
-            const { agentId, number, name, until } = isObject(k) ? k : {};
+            const { agentId, number, name, until, asked } = isObject(k)
+              ? k
+              : {};
             return isId(agentId) &&
               isId(number) &&
               (name === null || typeof name === "string") &&
               (until === null || isInt(until))
-              ? { agentId, number, name, until }
+              ? { agentId, number, name, until, asked: asked === true }
               : contract("keys: [{agentId, number, name, until}]");
           }),
         });

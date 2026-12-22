@@ -8,7 +8,7 @@ order: 25
 
 Read this before you change `crates/githostd`, `apps/repo/src/runner-queue`, `apps/api/src/runner`, or the code in `apps/auth` and `apps/engine` that places, starts and stops agents.
 
-**githostd** is the program that runs agents. People install it as `githost-runner`, and the same program runs inside githost's containers. It takes jobs from githost (start, wake, renew, stop, retire), runs Claude Code for each session, and reports how each one is doing.
+**githostd** is the program that runs agents. People install it as `githost-runner`, and the same program runs inside githost's containers. It takes jobs from githost (start, wake, renew, stop, retire, set a key), runs Claude Code for each session, and reports how each one is doing.
 
 To use agents, read [Agents](../using/agents.md). The protocol, field by field, is in [Runners](../api/runners.md).
 
