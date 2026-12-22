@@ -96,9 +96,11 @@ interface MachineEndBody {
   readonly how: "ended" | "away";
 }
 
-/** POST /machines/ask, at the person's object: one of their agents connected from a machine. */
+/** POST /machines/ask, at the person's object: their answer for a machine one of their agents ran on. */
 interface MachineAskBody {
   readonly machine: MachineRef;
+  /** Only reads the answer. Without it an agent is on the machine now, so one that isn't kept is kept and asked about. */
+  readonly look?: true | undefined;
 }
 
 interface MachineAsked {

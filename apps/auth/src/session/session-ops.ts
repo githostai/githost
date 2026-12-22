@@ -2181,14 +2181,27 @@ async function startAs(
     on,
     stoppedIn,
   } = await pickRunner(access, agent, by, {
-    runner: body.runner ?? renewed?.runner ?? null,
-    renews: renewed !== undefined,
-    resumes: resumes?.runner ?? null,
+    // One in place of the start a message made is picked as any start, so a place chosen since is never passed over;
+    // with none, it stays where that one is.
+    runner:
+      body.runner ??
+      (was.first === undefined ? (renewed?.runner ?? null) : null),
+    renews: renewed !== undefined && was.first === undefined,
+    resumes:
+      (was.first === undefined ? resumes?.runner : renewed?.runner) ?? null,
     asked: was.asked,
     leaves: inCodespace !== undefined,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
-    if (was.first !== undefined) throw begunAsWritten(agent.login);
+    // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
+    if (was.first !== undefined)
+      throw new HttpError({
+        status: 409,
+        type: "busy",
+        message:
+          agent.login +
+          " was started already, by a message to it, and hasn't come up yet. To run it somewhere else, cancel that start, then start it there",
+      });
     throw new HttpError({
       status: 422,
       type: "wrong-runner",

@@ -64,6 +64,15 @@ async function putAnswer(
   );
 }
 
+/** DELETE /machines/:id. */
+function deleteMachine(
+  access: Account.ContextAccess,
+  machineId: string,
+): Response {
+  MachineOps.removeMachine(access, machineId, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** GET /machine-choices. */
 async function getChoices(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await MachineOps.listChoices(access));
@@ -82,6 +91,7 @@ async function putChoice(
 }
 
 export {
+  deleteMachine,
   getChoices,
   getMachines,
   postAsk,

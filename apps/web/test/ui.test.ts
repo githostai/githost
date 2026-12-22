@@ -1956,6 +1956,22 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("an agent's page says it has an app, and the way to see it (program#474)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const page = async (login: string) =>
+      (await fetch(`${base}/agents/${login}`, { headers })).text();
+    // On ada's own computer, which githost can't open: its address there.
+    assert.match(
+      await page("ada/builder-1"),
+      /It has an app running on laptop\. In a browser there, open localhost:5173\./,
+    );
+    // Stopped as it went to sleep in her codespace: its place there, which offers to start it again.
+    assert.match(
+      await page("ada/ledger-bot"),
+      /Its app stopped when it went to sleep\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>Start it again<\/a>/,
+    );
+  });
+
   void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const html = await (
@@ -8480,15 +8496,16 @@ void describe("server rendering", () => {
       "TenantDomain",
       "githost-web",
     );
-    const yours = async (sources: readonly object[]) => {
+    const put = async (path: string, body: unknown) => {
       const r = await ns
         .get(ns.idFromName("t1"))
-        .fetch("https://tenant/__yours", {
+        .fetch(`https://tenant${path}`, {
           method: "PUT",
-          body: JSON.stringify(sources),
+          body: JSON.stringify(body),
         });
       assert.equal(r.status, 204);
     };
+    const yours = (sources: readonly object[]) => put("/__yours", sources);
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await (await fetch(`${base}${path}`, { headers: { cookie } })).text())
@@ -8558,6 +8575,15 @@ void describe("server rendering", () => {
       /You're the only owner of acceptance\. To leave it, make somebody else an owner first\./,
     );
     assert.doesNotMatch(only, /id="leave"/);
+    // With another owner she may, and she has codespaces on its repositories, so the question says they close.
+    await put("/__grace-owns", true);
+    try {
+      const leaving = words(await get("/orgs/acceptance/people?confirm=leave"));
+      assert.match(leaving, /Leave acceptance\?/);
+      assert.match(leaving, /Your codespaces on its private and internal/);
+    } finally {
+      await put("/__grace-owns", false);
+    }
   });
 
   void test("deleted repositories are listed to their owner and restored on the Repo object", async () => {
@@ -8582,6 +8608,11 @@ void describe("server rendering", () => {
     // ada's own: old-notes, with Restore… behind its confirmation.
     const mine = await get("/settings/repositories");
     assert.match(mine, /ada\/old-notes/);
+    // What others shared with her comes first; how long deleted ones are kept is said with them.
+    assert.match(
+      mine,
+      /id="shared-h"[\s\S]*id="deleted-h"[\s\S]*restorable for 90 days/,
+    );
     assert.match(mine, /Restorable until<\/dt><dd[^>]*><time/);
     assert.doesNotMatch(mine, /acceptance\/retired/);
     // It says who gets access back before anybody presses, by role.
@@ -9903,6 +9934,42 @@ void describe("server rendering", () => {
       },
     );
     assert.equal(nobody.status, 404);
+  });
+
+  void test("a computer you no longer use is taken off your list, once you've read what stays (githost#830)", async () => {
+    const page = `${base}/settings/runners/computers/laptop-0001`;
+    const cookie = `githost_session=${SESSION}`;
+    const read = async (url: string): Promise<string> =>
+      (await fetch(url, { headers: { cookie } })).text();
+    const html = await read(page);
+    assert.match(html, /confirm=remove#danger"[^>]*>\s*Remove computer…/);
+    assert.doesNotMatch(html, /value="remove"/);
+    const asked = await read(`${page}?confirm=remove`);
+    assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
+    assert.match(asked, /githost asks you again/);
+    assert.match(asked, /One agent's own answer stays:/);
+    assert.match(asked, /Agents there keep their access\./);
+    assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
+    const remove = (of: string): Promise<Response> =>
+      fetch(`${base}/settings/runners/computers/${of}`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "remove" }),
+        headers: { cookie, origin: base },
+        redirect: "manual",
+      });
+    const gone = await remove("laptop-0001");
+    assert.equal(gone.status, 303);
+    assert.match(
+      decodeURIComponent(gone.headers.get("location") ?? ""),
+      /^\/settings\/runners\?done=Ada.s\+laptop\+is\+off\+your\+list\./,
+    );
+    // Pressed twice, or never theirs: the same words, which say nothing of anyone else's.
+    const again = await remove("someone-elses");
+    assert.equal(again.status, 303);
+    assert.match(
+      decodeURIComponent(again.headers.get("location") ?? ""),
+      /\?done=That\+computer\+isn't\+on\+your\+list\.$/,
+    );
   });
 
   void test("a yes from before the question named pictures sends none, and nor what subagents do, and its page offers to (githost#764, #612)", async () => {
