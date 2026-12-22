@@ -6,7 +6,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
-import * as BudgetSpendOps from "../../src/budget/budget-spend-ops.ts";
+import * as Budget from "../../src/budget/budget.ts";
 import * as Money from "./money.ts";
 import * as Machine from "../../src/machine/machine.ts";
 import type * as Session from "../../src/session/session.ts";
@@ -75,7 +75,7 @@ describe("GET /session/reach", () => {
     const row = ACCOUNT_ROUTES.find(
       (r) => r.method === "GET" && r.path === "/session/reach",
     );
-    expect(row?.subrequests).toBe(BudgetSpendOps.MAX_PASSES + 2);
+    expect(row?.subrequests).toBe(Budget.MAX_PASSES + 2);
   });
 
   it("says its live session, its spent budget and who manages it; a retired agent is gone", async () => {

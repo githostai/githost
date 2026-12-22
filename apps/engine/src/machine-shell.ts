@@ -1,6 +1,8 @@
 // A shell's WebSocket relayed through the object that holds it (machine-door.ts's ShellPipe; auth's
 // session-ops relays the same way): both ends accepted here, so an open shell keeps the object, and so its
 // Container, up (a socket only passed through doesn't), and its end is seen.
+//
+// Unasked calls: none. A shell passes messages between two sockets.
 import type {
   CloseEvent,
   MessageEvent,

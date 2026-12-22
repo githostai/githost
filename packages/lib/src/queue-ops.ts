@@ -281,7 +281,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
             QueueSql.ack(context.sql, message);
           },
           policy.rows,
-          { type: message.type, key: message.key },
+          { type: message.type, key: message.key, cost },
         );
         done++;
       } catch (error) {
@@ -417,18 +417,25 @@ async function runNow<C extends Queue.Context, M extends Queue.Message>(
   message: M | undefined,
   policies: Queue.Policies<M>,
   receive: (access: Queue.ReceiveAccess<C>, message: M) => Promise<void>,
+  /** What a message may make past its type's cost, as the drain's. */
+  perMessage: number,
 ): Promise<void> {
   const memory = QueueSql.memory(context.sql);
   memory.armed = null;
   if (message === undefined) return;
   memory.draining = true;
   context.activeStream = new AbortController();
+  const policy = policies[message.type as M["type"]];
   try {
     await meterPart(
       "message " + message.type,
       () => receive({ context }, message),
-      policies[message.type as M["type"]].rows,
-      { type: message.type, key: JSON.stringify(message) },
+      policy.rows,
+      {
+        type: message.type,
+        key: JSON.stringify(message),
+        cost: charged(policy.cost, perMessage),
+      },
     );
   } finally {
     context.activeStream = undefined;

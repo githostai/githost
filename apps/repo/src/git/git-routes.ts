@@ -16,6 +16,8 @@
 // - `POST /git/receive/start` (ReceiveStart → ReceiveStarted) and `POST /git/receive/commit`
 //   (ReceiveCommit → ReceiveCommitted): S(git, push), a push's two halves (git-receive.ts). Start ≤ 2 (the
 //   reach, the reservation); commit 0 (its settle goes by queue).
+//
+// Unasked calls: none by its timer, which writes a clone's progress. The wait plans again at most MAX_BUILDS times.
 import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";

@@ -30,8 +30,8 @@ const own: BudgetToTake = {
   funded: [{ by: null, part: 8 }],
 };
 const FROM_MAKER =
-  "scribe spends from keeper's budget from then on, which has $17.00 left now.";
-const NO_LIMIT = "Nothing limits what keeper spends from then on.";
+  "Once this budget is gone, scribe spends from keeper's, which has $17.00 left now.";
+const NO_LIMIT = "Nothing limits what keeper spends once this budget is gone.";
 
 void test("one an agent made: whose budget is next, and what goes back", () => {
   assert.equal(
@@ -41,7 +41,7 @@ void test("one an agent made: whose budget is next, and what goes back", () => {
   assert.equal(takingItAway({ ...made, left: 0 }), FROM_MAKER);
   assert.equal(
     takingItAway({ ...made, left: 0, out: true, over: 1.5 }),
-    `${FROM_MAKER} It has run out now, so it goes on at once. The $1.50 it's over by counts there.`,
+    `${FROM_MAKER} scribe's own budget has run out, so scribe goes on at once. The $1.50 scribe has overspent counts against keeper's budget.`,
   );
 });
 
@@ -49,15 +49,15 @@ void test("one an agent made says which of the three is so now: its maker's, one
   const nothing = { ...made, left: 0, out: true, over: 1 };
   assert.equal(
     takingItAway({ ...nothing, next: { whose: "lead", left: 0.5 } }),
-    "scribe spends from lead's budget from then on, which has $0.50 left now. The $1.00 it's over by counts there.",
+    "Once this budget is gone, scribe spends from lead's, which has $0.50 left now. The $1.00 scribe has overspent counts against lead's budget.",
   );
   assert.equal(
     takingItAway({ ...nothing, over: 0, next: { whose: "keeper", left: 0 } }),
-    "scribe spends from keeper's budget from then on, which has nothing left now.",
+    "Once this budget is gone, scribe spends from keeper's, which has nothing left now.",
   );
   assert.equal(
     takingItAway({ ...made, left: 0, next: null }),
-    "Nothing above scribe has a budget, so nothing limits what it spends from then on.",
+    "Nothing above scribe has a budget, so nothing limits what scribe spends once this one is gone.",
   );
 });
 
@@ -66,7 +66,7 @@ void test("one a person made: that nothing limits it comes first", () => {
   assert.equal(takingItAway({ ...own, funded: [] }), NO_LIMIT);
   assert.equal(
     takingItAway({ ...own, left: 0, out: true, funded: [] }),
-    `${NO_LIMIT} It has run out now, so it goes on at once.`,
+    `${NO_LIMIT} keeper's own budget has run out, so keeper goes on at once.`,
   );
 });
 

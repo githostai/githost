@@ -121,6 +121,37 @@ void describe("a request beside an alarm", () => {
   });
 });
 
+void describe("a queued message", () => {
+  const ran = (
+    at: readonly number[],
+    messages: Invocation["messages"],
+  ): Invocation => ({
+    ...alarm(0, 100, 0),
+    callsAt: at,
+    subrequests: at.length,
+    messages,
+  });
+
+  void it("is held to its own cost, though the alarm is within its budget", () => {
+    const a = ran([11, 12, 13], [{ type: "x/y", from: 10, to: 20, cost: 2 }]);
+    deepStrictEqual(
+      holdCount([a]).over.map((e) => [e.invocation, e.bound]),
+      [[a, 2]],
+    );
+  });
+
+  void it("isn't held to the calls of the one before or after it", () => {
+    const a = ran(
+      [10, 11, 20, 21],
+      [
+        { type: "x/y", from: 10, to: 20, cost: 2 },
+        { type: "x/z", from: 20, to: 30, cost: 2 },
+      ],
+    );
+    deepStrictEqual(overOf([a]), []);
+  });
+});
+
 /** One of an Account's reads that ask its organization's Tenant once: `GET /runners` or `GET /claude`. */
 function read(
   path: string,
