@@ -186,7 +186,16 @@ describe("RepoService POST /git/refs", () => {
     ]);
     expect(await names(false)).toEqual(["refs/heads/main", "refs/tags/v1"]);
     expect(await names(true, [saved])).toEqual([saved]);
-    expect(await names(false, [saved])).toEqual([]);
+    // git gives its credential only when it's challenged: a signed-out read naming one is, there or not.
+    for (const name of [saved, saved.replace("helper", "nobody")]) {
+      const got = await postRefs(
+        await gitClaim("fetch", false),
+        refsRequest("saves", "upload-pack", {
+          refPrefixes: ["refs/tags/" + name, name],
+        }),
+      );
+      expect(got.body).toMatchObject({ refused: "auth" });
+    }
   });
 
   it("narrows to ls-refs' prefixes, finds the repository by any case, and leaves tags unpeeled when asked", async () => {
