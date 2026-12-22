@@ -244,6 +244,8 @@ interface Own {
   readonly paths: ReadonlySet<string>;
   /** A proposal's: it changes something whoever pushed it may not, so none of its files does. */
   readonly outside: boolean;
+  /** Someone with no write here pushed it, through a pull request (Acts.Credential through): none does. */
+  readonly through: boolean;
 }
 
 /**
@@ -274,6 +276,8 @@ interface Judged {
   readonly may: (path: string) => boolean;
   /** It's a proposal, which a push limited to some folders isn't refused for leaving. */
   readonly beyond: boolean;
+  /** What put it here came through a pull request elsewhere, by someone with no write here. */
+  readonly through: boolean;
 }
 
 function judgedBy(context: Repo.Context, body: Dispatch.Body): Judged | null {
@@ -288,6 +292,7 @@ function judgedBy(context: Repo.Context, body: Dispatch.Body): Judged | null {
     beyond:
       act.credential.paths.length > 0 &&
       body.pr?.headRef === Pulls.proposalRef(body.pr?.number ?? 0),
+    through: act.credential.through !== undefined,
   };
 }
 
@@ -297,7 +302,9 @@ function judgedBy(context: Repo.Context, body: Dispatch.Body): Judged | null {
  * (its act). So a push is never refused for a workflow file it holds, and one can't read a secret
  * through a file its pusher couldn't write, however it came to be there: an old commit of the default
  * branch, or one in the middle of someone's push. A proposal by someone held to some folders may
- * change files outside them, which its jobs would run: then none does. At most 1 subrequest, the
+ * change files outside them, which its jobs would run: then none does. Nor does any of a commit that
+ * someone with no write here pushed through a pull request (#800), even with its workflow files
+ * unchanged: what they run may not be. At most 1 subrequest, the
  * default branch's files, when there's one to compare.
  */
 async function ownFiles(
@@ -306,10 +313,12 @@ async function ownFiles(
   files: Dispatch.Workflows["files"],
   changed: readonly string[] | null,
 ): Promise<Own> {
-  if (judged === null) return { paths: new Set(), outside: false };
+  const none = { paths: new Set<string>(), outside: false, through: false };
+  if (judged === null) return none;
   const { may } = judged;
+  if (judged.through && !judged.all) return { ...none, through: true };
   if (judged.all || (!judged.beyond && files.every((f) => may(f.path))))
-    return { paths: new Set(files.map((f) => f.path)), outside: false };
+    return { ...none, paths: new Set(files.map((f) => f.path)) };
   const ref = "refs/heads/" + context.entity.defaultBranch;
   const tip = RefsSql.select(context.sql, ref)?.oid;
   const found =
@@ -332,12 +341,12 @@ async function ownFiles(
     judged.beyond &&
     (changed === null || changed.some((p) => !may(p) && !same.has(p)))
   )
-    return { paths: new Set(), outside: true };
+    return { ...none, outside: true };
   return {
+    ...none,
     paths: new Set(
       files.filter((f) => same.has(f.path) || may(f.path)).map((f) => f.path),
     ),
-    outside: false,
   };
 }
 
@@ -360,6 +369,8 @@ function noSecretsWhy(
   if (run !== undefined && run.approved !== null)
     return "This run needed approval to start";
   if (own.paths.has(path)) return null;
+  if (own.through)
+    return "Whoever pushed the commit can't write to this repository: a pull request's author let its maintainers push to the branch";
   return own.outside
     ? "This proposal changes files whoever pushed it may not"
     : "Its workflow file isn't the default branch's, and whoever pushed the commit may not change workflows";

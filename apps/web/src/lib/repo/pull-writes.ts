@@ -340,6 +340,21 @@ export function repoPullWrites(
         PullsClient.edit(a, repoId, number, { draft }),
       );
     },
+    allowMaintainers: async (allow) => {
+      const { maintainerCanModify } = await onRepo(
+        s,
+        "repo pull maintainers",
+        (a) =>
+          PullsClient.edit(a, repoId, number, { maintainerCanModify: allow }),
+      );
+      if (maintainerCanModify !== allow)
+        throw new HttpError({
+          status: 422,
+          type: "validation",
+          message:
+            "Maintainers can't be let into this branch: it's the fork's default branch, or an organization owns the fork, or the fork wasn't made from this repository",
+        });
+    },
     updateBranch: async ({ method, head }) => {
       const expected = sha40(head);
       await onRepo(s, "repo update branch", (a) =>

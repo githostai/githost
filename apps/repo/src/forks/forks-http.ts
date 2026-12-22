@@ -193,6 +193,26 @@ async function routeForks(
         );
       return json(await ForksOps.readersOf(access.context, readers, branch));
     }
+    case "/forks/maintained": {
+      const body = await readObject(request);
+      const { fork, branch } = body;
+      const caller = parsePrincipalClaims(body["caller"]);
+      if (
+        !isId(fork) ||
+        typeof branch !== "string" ||
+        branch === "" ||
+        caller === undefined
+      )
+        return Parse.contract("maintained takes {fork, branch, caller}");
+      return json(await ForksOps.maintained(access, { fork, branch, caller }));
+    }
+    case "/forks/allowed": {
+      const fork = Number(url.searchParams.get("fork"));
+      if (!isId(fork)) return Parse.contract("allowed takes ?fork=");
+      return json(ForksOps.allowed(access.context, fork));
+    }
+    case "/forks/allowing":
+      return json(await ForksOps.allowing(access));
     case "/forks/upstream": {
       const branch = url.searchParams.get("branch");
       if (branch === null || branch === "")
