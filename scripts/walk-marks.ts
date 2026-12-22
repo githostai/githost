@@ -133,7 +133,7 @@ export default async function walk(w: Walk): Promise<void> {
     path: "src/tides.ts",
     side: "RIGHT",
     line: 7,
-    body: "Name the limit's unit:\n\n```suggestion\n  const found = compare(port.base, port.head, { onto: port.onto, files: limit });\n```",
+    body: "Name the limit's unit:\n\n```suggestion\n  const found = compare(port.base, port.head, { onto: port.onto, files: limit });\n```\n\n| Port | Limit |\n|---|---|\n| tide | 3000 |\n| gate | 100 |",
   });
   const marks = (): Promise<string[]> =>
     page.evaluate<string[]>(
@@ -183,6 +183,19 @@ export default async function walk(w: Walk): Promise<void> {
     `document.querySelector("tr.note").scrollIntoView({ block: "center", behavior: "instant" })`,
   );
   await shot("marks-split-thread-1440-light");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.evaluate(
+    `document.querySelector("tr.note").scrollIntoView({ block: "start", behavior: "instant" })`,
+  );
+  // A suggestion's table is its own: its sign stands beside its line on a phone too.
+  check(
+    "a suggestion's sign stands beside its line",
+    await page.evaluate<boolean>(
+      `[...document.querySelectorAll(".suggestion tr")].every((r) => r.cells[0].getBoundingClientRect().top === r.cells[1].getBoundingClientRect().top)`,
+    ),
+  );
+  await shot("marks-split-thread-390-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${files}?diff=unified&w=1`);
   const hidden = await marks();
   check(
