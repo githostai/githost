@@ -3,7 +3,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
-import { json, openedOf } from "../issues/issues-http.ts";
+import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { can, canNow, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -11,6 +11,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as StartsConfig from "./starts-config.ts";
 import * as StartsDevcontainer from "./starts-devcontainer.ts";
 import * as StartsGuide from "./starts-guide.ts";
+import * as StartsPull from "./starts-pull.ts";
 import { STARTS_ROUTES } from "./starts-routes.ts";
 import type * as Starts from "./starts.ts";
 
@@ -92,8 +93,25 @@ async function routeStarts(
   routing: Routing<Env>,
 ): Promise<Response> {
   const { request, url } = routing;
-  const { route } = matchRoute(STARTS_ROUTES, request.method, url.pathname);
+  const { route, params } = matchRoute(
+    STARTS_ROUTES,
+    request.method,
+    url.pathname,
+  );
   requireAccepted(route, openedOf(access));
+  if (route.path === "/starts/pull")
+    return json(
+      await StartsPull.open(access, await readBody(request), Date.now()),
+      201,
+    );
+  if (route.path === "/starts/pull/:number(\\d+)")
+    return json(
+      await StartsPull.read(
+        access,
+        Number(params["number"]),
+        url.searchParams.get("role") ?? "",
+      ),
+    );
   if (route.path === "/starts/transcripts")
     return json(await transcripts(access));
   if (route.path === "/starts/roles")

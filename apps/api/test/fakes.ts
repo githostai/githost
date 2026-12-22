@@ -2535,6 +2535,7 @@ async function fakeTenant(
             mayCall: false,
             creatorLeft: false,
             asks: null,
+            wroteBack: null,
           },
         ],
         next: null,
@@ -3708,6 +3709,7 @@ function checkRun(headOid: string, name: string): Ci.CheckVal {
     cause: null,
     waitsFor: null,
     ranOn: null,
+    environment: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -3913,6 +3915,7 @@ function fakeCi(s: Sent): Answer | undefined {
         cause: null,
         waitsFor: null,
         ranOn: null,
+        environment: null,
         createdAt: 1000,
         updatedAt: 1000,
       } satisfies Ci.CheckVal,
@@ -4390,6 +4393,7 @@ function fakePulls(s: Sent): Answer | undefined {
   // and a thread (7, line 7 its only comment); any other id is the Repo's 404.
   const review: Pulls.ReviewVal = {
     ...COLLAB_FIXTURES.theOwnerApproves.answer,
+    pull: Number(/^\/pulls\/(\d+)\//.exec(path)?.[1] ?? 5),
     author: person,
   };
   const missing = {
@@ -4513,9 +4517,12 @@ function fakePulls(s: Sent): Answer | undefined {
     return ok({
       items: [thread],
       next: null,
-    } satisfies Repo.Page<Pulls.ReviewThreadVal>);
+      canResolve: true,
+    } satisfies Pulls.ReviewThreadsPage);
   if (s.method === "GET" && /^\/pulls\/\d+\/threads\/\d+$/.test(path))
-    return path.endsWith("/threads/7") ? ok(thread) : missing;
+    return path.endsWith("/threads/7")
+      ? ok({ ...thread, canResolve: true } satisfies Pulls.ReviewThreadRead)
+      : missing;
   const entry: MergeQueue.EntryVal = {
     number: 5,
     title: pull.issue.title,

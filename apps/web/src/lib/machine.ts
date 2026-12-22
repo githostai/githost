@@ -50,7 +50,8 @@
 //   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
-// reached, or will be this month as it's going: the machine stops ten minutes after.
+// reached, or will be this month as it's going: the machine stops ten minutes after. One from a computer of the
+// viewer's own names it: `x-computer-id`, and `x-computer-name` percent-encoded.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
 // login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs; `codespace` says which of the person's codespaces holds it, and why), 409 `in-codespace` (it works in a codespace of the viewer's own, which `codespace` names), 404 (no such agent, or not yours to open).
@@ -63,7 +64,7 @@ import { tunnelAccountOf } from "@githost/auth/tunnel-token";
 import { isOwnName } from "@githost/rest/own-codespaces";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
-import type { MachinePort, MachinePorts } from "./machine-view";
+import type { MachinePort, MachinePorts, StoppedApp } from "./machine-view";
 import { appOrigin, appsApart } from "@githost/lib/app-address";
 import type { DirectoryAgent } from "@githost/directory/read";
 import { codespaceName } from "@githost/rest/codespaces";
@@ -216,6 +217,8 @@ async function withAddresses(
   if (!res.ok) return res;
   const door = (await res.json()) as {
     readonly ports: readonly Omit<MachinePort, "address">[];
+    // A githostd from before it said so (a codespace not started since the deploy, a computer not updated).
+    readonly stopped?: readonly StoppedApp[];
     readonly computer?: string;
   };
   const answer: MachinePorts = {
@@ -225,6 +228,7 @@ async function withAddresses(
       since: p.since,
       address: address(p.port),
     })),
+    stopped: door.stopped ?? [],
     codespace,
     computer: door.computer ?? null,
   };

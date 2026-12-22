@@ -35,11 +35,9 @@ const withQ = (q: Record<string, string>) => `${settingsPath("tokens")}?${new UR
 const whose = agent ?? "your account";
 // A full-access token is a person's own: an agent's tokens, and an agent signed in, have no choice.
 const mayFull = agent === null && Astro.locals.me?.kind === "user";
-// Their own tokens are made only by a person signed in themselves (auth refuses any token, 403).
-const mayMake = !mayFull || Astro.locals.me?.signedIn === true;
-// An agent's browser was opened by a token, and a session a token opened makes no token (auth's
-// refuseOpenedMaking, 403): it makes its own with the token itself, from the API, so the page offers none.
-const agentBrowser = agent === null && Astro.locals.me?.kind === "agent" && Astro.locals.me.signedIn !== true;
+// An agent's browser makes no token (auth refuses it, 403): it makes its own with the token itself, from the
+// API, so the page offers none.
+const agentBrowser = agent === null && Astro.locals.me?.kind === "agent";
 const DAYS = [7, 30, 90, 365] as const;
 const NEVER = "never";
 /** What no expiration means for whoever keeps the token, beside the choice and where it's checked. */
@@ -188,7 +186,7 @@ try {
   Astro.response.status = 403;
 }
 const showForm = !ownersOnly && !reviewing && ((Astro.url.searchParams.get("new") === "1" && !agentBrowser) || formError !== null || editing) && created === null;
-if (showForm && mayMake && orgs.length === 0) orgs = await ownedOrgs();
+if (showForm && orgs.length === 0) orgs = await ownedOrgs();
 const confirmId = Astro.url.searchParams.get("confirm") === "revoke" ? Astro.url.searchParams.get("id") : null;
 const confirming = confirmId ? tokens.find((t) => t.id === confirmId && !t.revokedAt) : undefined;
 /** Whether a token could make agents, register runners or let people in: what to look at if it leaked. */
@@ -206,8 +204,8 @@ const theirs = ofToken !== undefined ? await tokenAgents(services, owner, ofToke
 const LEAKED = "/docs/using/access#if-a-token-leaks";
 const note = flash(Astro.url);
 const now = Date.now();
-// Changing and renewing need the authority making does: a browser a token signed in has none.
-const mayChange = mayMake && !agentBrowser;
+// Changing and renewing need the authority making does.
+const mayChange = !agentBrowser;
 const changeId = mayChange && !showForm && created === null ? (changeTyped?.id ?? Astro.url.searchParams.get("change")) : null;
 const changing = changeId !== null ? tokens.find((t) => t.id === changeId && !t.revokedAt && !(t.expiresAt !== null && t.expiresAt <= now)) : undefined;
 // Its repositories and permissions are a person's fine-grained token's to change; an agent's access is its role on each repository.
@@ -223,7 +221,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
       {agent !== null ? (
         <>Tokens for git and the API. Those you make here are fine-grained: each reaches only the repositories and permissions you give it, never more than <a href={agentPath(agent)}>{agent}</a> may do.</>
       ) : agentBrowser ? (
-        <>Your tokens for git and the API. A browser a token signed in makes no token, so a leaked one leads to nothing more: make one with your token itself, from the API (<a href="/docs/using/access#personal-access-tokens-pats">how</a>).</>
+        <>Your tokens for git and the API. An agent makes its own with its token itself, from the API (<a href="/docs/using/access#personal-access-tokens-pats">how</a>).</>
       ) : mayFull ? (
         "Tokens for git and the API. A fine-grained token reaches only the repositories and permissions you give it; a full-access token can do everything you can."
       ) : (
@@ -309,16 +307,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
       </section>
     )}
 
-    {showForm && !mayMake && (
-      <section class="set-sec" aria-labelledby="new-h" id="new">
-        <h2 id="new-h">New token</h2>
-        <div class="set-sheet"><div class="set-body">
-          <p>You signed in with a token, and a token can't make another: that way, revoking one that leaked ends every token it could have led to. Sign out, then sign in with one of your <a href={settingsPath("sign-in")}>sign-in methods</a> to make one here.</p>
-        </div></div>
-      </section>
-    )}
-
-    {showForm && mayMake && (
+    {showForm && (
       <section class="set-sec" aria-labelledby="new-h" id="new">
         <h2 id="new-h">New token</h2>
         <form method="post" action={here} class="set-sheet">

@@ -104,6 +104,7 @@ async function wakeOne(
     also: message.also,
     count: message.count,
     asked: message.asked,
+    wrote: message.wrote,
     newest: message.newest,
     at: message.at,
   });

@@ -50,6 +50,7 @@ function agent(
     },
     stop: null,
     asks: null,
+    wroteBack: null,
     incident: null,
     spend: null,
     choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },

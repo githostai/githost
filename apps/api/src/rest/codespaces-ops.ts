@@ -9,6 +9,7 @@
 //   POST /api/v3/user/codespaces/:name/start              one of their own started; an agent's machine woken, the agent left asleep
 //   POST /api/v3/user/codespaces/:name/stop               one of their own stopped; an asleep agent's machine down, 409 while it works
 //   DELETE /api/v3/user/codespaces/:name                  one of their own deleted, 202; an agent's machine goes with its agent
+//   PATCH /api/v3/user/codespaces/:name                   {display_name, machine}: one of their own changed; an agent's machine takes its size from its agent
 //   GET  /api/v3/user/codespaces/:name/machines           {total_count, machines}
 //   GET  /api/v3/repos/:owner/:repo/codespaces/machines   the same, for a repository the caller reads
 //   GET  /api/v3/repos/:owner/:repo/codespaces/devcontainers  ?ref=: {total_count, devcontainers}, what one there can be set up by
@@ -140,6 +141,26 @@ async function deleteCodespace(
   return new Response(null, { status: 202 });
 }
 
+/** @route PATCH /api/v3/user/codespaces/:name */
+async function patchCodespace(call: RestCall, name: string): Promise<Response> {
+  if (!OwnCodespaces.isOwnName(name))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        "An agent's machine takes its name and size from its agent: change the agent",
+    });
+  const { deps, narrowed } = await narrowedDeps(call, WRITE_METER);
+  return json(
+    await OwnCodespaces.changeOwnCodespace(
+      deps,
+      name,
+      await bodyOf(call.request),
+      narrowed,
+    ),
+  );
+}
+
 /** @route GET /api/v3/user/codespaces/:name */
 async function getCodespace(call: RestCall, name: string): Promise<Response> {
   // gh's `?internal=true`: with `connection`, the tunnel tokens minted for this reader.
@@ -216,6 +237,11 @@ async function postStop(call: RestCall, name: string): Promise<Response> {
 
 /** @route GET /api/v3/user/codespaces/:name/machines */
 async function getMachines(call: RestCall, name: string): Promise<Response> {
+  if (OwnCodespaces.isOwnName(name)) {
+    const { deps, narrowed } = await narrowedDeps(call, READ_METER);
+    await OwnCodespaces.getOwnCodespaceOf(deps, name, narrowed);
+    return json(Codespaces.machinesBody());
+  }
   return json(
     await Codespaces.codespaceMachines(await depsOf(call, READ_METER), name),
   );
@@ -276,6 +302,7 @@ async function routeUserCodespaces(
     return undefined;
   if (act === undefined) {
     if (method === "DELETE") return await deleteCodespace(call, name);
+    if (method === "PATCH") return await patchCodespace(call, name);
     if (method !== "GET") throw notAllowed();
     return await getCodespace(call, name);
   }
