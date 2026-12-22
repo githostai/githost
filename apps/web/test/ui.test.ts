@@ -9509,14 +9509,22 @@ void describe("server rendering", () => {
     assert.match(place.html, /<title>scout in harbor\b/);
     assert.match(place.html, /"as":\[0,"s1"\]/);
     // A link kept after the agent left says so, with who's there and the ways on.
-    const left = await read(`${C}?agent=acceptance/tide`);
+    const left = await read(`${C}?agent=acceptance/lookout`);
     assert.equal(left.status, 200);
-    assert.match(left.html, /tide isn't at work in harbor/);
-    assert.match(left.html, /href="\/agents\/acceptance\/tide"/);
+    assert.match(left.html, /lookout isn't at work in harbor/);
+    assert.match(left.html, /href="\/agents\/acceptance\/lookout"/);
     assert.match(
       left.html,
       /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
     );
+    assert.match(left.html, /Started in harbor again, it goes on from there/);
+    // Retired, it can't be started again, and the page says only what's true of it.
+    const retired = await read(`${C}?agent=ada/old-scribe`);
+    assert.match(retired.html, /It's retired\. If it worked there before/);
+    assert.doesNotMatch(retired.html, /it goes on from there/);
+    const nobody = await read(`${C}?agent=acceptance/tide`);
+    assert.match(nobody.html, /No agent is called acceptance\/tide now/);
+    assert.doesNotMatch(nobody.html, /its folder is still there/);
     // What isn't a name opens one's own files.
     const odd = await read(`${C}?agent=${encodeURIComponent("<b>x</b>")}`);
     assert.match(odd.html, /<title>Codespace harbor\b/);
