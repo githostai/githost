@@ -9,22 +9,22 @@ const held = (
 const vite = { port: 5173, program: "node vite" };
 const opens = { computer: null, opens: true };
 
-void test("an app it has running is named as its machine's page names it", () => {
+void test("an app it has running is told by its port", () => {
   assert.deepEqual(appLine(held(true, vite), "s2", opens), {
-    line: "It has an app running: node vite 5173.",
-    opens: true,
+    line: "It has an app running on port 5173.",
+    act: "See it",
   });
   assert.equal(
     appLine(held(true, vite, { port: 8000, program: null }), "s2", opens)?.line,
-    "It has 2 apps running: node vite 5173, port 8000.",
+    "It has 2 apps running, on ports 5173 and 8000.",
   );
 });
 
 void test("one that stopped as it went to sleep says so, where it can be started again", () => {
-  assert.equal(
-    appLine(held(false, vite), "s2", opens)?.line,
-    "Its app is stopped.",
-  );
+  assert.deepEqual(appLine(held(false, vite), "s2", opens), {
+    line: "Its app stopped when it went to sleep.",
+    act: "Start it again",
+  });
   assert.equal(
     appLine(held(false, vite), "s2", { computer: "studio", opens: false }),
     null,
@@ -36,7 +36,7 @@ void test("on a person's own computer, its address there", () => {
     appLine(held(true, vite), "s2", { computer: "studio", opens: false }),
     {
       line: "It has an app running on studio. In a browser there, open localhost:5173.",
-      opens: false,
+      act: null,
     },
   );
 });

@@ -4,49 +4,49 @@ import type * as SessionApps from "@githost/auth/session-apps";
 
 export interface AppLine {
   readonly line: string;
-  /** Whether its machine's page opens it, or offers to start it again. */
-  readonly opens: boolean;
+  /** The link's words, to its machine's page, which opens the app or starts it again; null: githost can't open it. */
+  readonly act:
+    | "See it"
+    | "See them"
+    | "Start it again"
+    | "Start them again"
+    | null;
 }
 
-/** "node vite 5173", as its tab on the machine's page is named. */
-const named = (a: SessionApps.App): string =>
-  a.program === null ? `port ${a.port}` : `${a.program} ${a.port}`;
+const and = (xs: readonly string[]): string =>
+  xs.length < 2
+    ? xs.join("")
+    : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`;
 
 /**
  * Null where nothing is said of its open session (`session`), or nothing can be done about it. `computer`: it runs on
  * a person's own, by name, whose browser opens it and githost can't. `opens`: the reader may open its machine's page.
+ * An app is told by its port: what the machine knows it by is the command that runs it, which few would know.
  */
 export function appLine(
   held: SessionApps.Held | null,
   session: string | undefined,
   at: { readonly computer: string | null; readonly opens: boolean },
 ): AppLine | null {
-  const [first] = held?.apps ?? [];
-  if (held === null || first === undefined || held.session !== session)
+  if (held === null || held.apps.length === 0 || held.session !== session)
     return null;
-  const n = held.apps.length;
-  if (!held.running)
-    return at.opens
-      ? {
-          line: n === 1 ? "Its app is stopped." : "Its apps are stopped.",
-          opens: true,
-        }
-      : null;
-  if (at.computer !== null)
+  const one = held.apps.length === 1;
+  const ports = held.apps.map((a) => String(a.port));
+  if (held.running && at.computer !== null)
     return {
-      line:
-        n === 1
-          ? `It has an app running on ${at.computer}. In a browser there, open localhost:${first.port}.`
-          : `It has ${n} apps running on ${at.computer}. In a browser there, open ${held.apps.map((a) => `localhost:${a.port}`).join(" or ")}.`,
-      opens: false,
+      line: `It has ${one ? "an app" : `${ports.length} apps`} running on ${at.computer}. In a browser there, open ${and(ports.map((p) => `localhost:${p}`))}.`,
+      act: null,
     };
-  return at.opens
+  if (!at.opens) return null;
+  return held.running
     ? {
-        line:
-          n === 1
-            ? `It has an app running: ${named(first)}.`
-            : `It has ${n} apps running: ${held.apps.map(named).join(", ")}.`,
-        opens: true,
+        line: one
+          ? `It has an app running on port ${and(ports)}.`
+          : `It has ${ports.length} apps running, on ports ${and(ports)}.`,
+        act: one ? "See it" : "See them",
       }
-    : null;
+    : {
+        line: `Its ${one ? "app" : "apps"} stopped when it went to sleep.`,
+        act: one ? "Start it again" : "Start them again",
+      };
 }

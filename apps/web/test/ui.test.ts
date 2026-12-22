@@ -1968,7 +1968,7 @@ void describe("server rendering", () => {
     // Stopped as it went to sleep in her codespace: its place there, which offers to start it again.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app is stopped\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>See it<\/a>/,
+      /Its app stopped when it went to sleep\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>Start it again<\/a>/,
     );
   });
 
