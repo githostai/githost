@@ -20,7 +20,7 @@ import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
-import { headerOf, waitsFor } from "../../lib/account/agent-header";
+import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
 import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
@@ -429,7 +429,6 @@ if (Astro.request.method === "POST") {
 }
 const tabParam = Astro.url.searchParams.get("tab");
 const tab: ProfileTab = tabParam === "repositories" || tabParam === "activity" || (tabParam === "sessions" && isAgent) ? tabParam : "overview";
-const note = flash(Astro.url);
 // The Activity tab pages back by cursor, and the Repositories tab by key: one read either way.
 const atParam = Astro.url.searchParams.get(tab === "repositories" ? "after" : "cursor");
 const at = tab === "overview" || tab === "sessions" || atParam === null || atParam === "" ? null : atParam;
@@ -464,8 +463,6 @@ const compact = sess?.compact ?? { state: "none" as const, since: null, session:
 const live = sess?.live;
 // A retired agent's page reads as it was left: nothing on it acts, and auth would refuse it anyway.
 const retired = a?.retired ?? null;
-// Right after retiring it, the Done note says so, with what its budget's left went to; later, one quiet line.
-const justRetired = retired !== null && note !== null && note.kind === "ok";
 // A placeholder for an identity from before githost: never an agent that worked here.
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
@@ -483,6 +480,12 @@ const now = Date.now();
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
+// Restored by somebody who isn't given its token (restore.astro): who can make it one.
+const note = head !== null && !head.revoked && Astro.url.searchParams.get("restored") === "1"
+  ? { kind: "ok" as const, text: `${name} is restored, with no token. ${tokenMaker(head)}` }
+  : flash(Astro.url);
+// Right after retiring it, the Done note says so, with what its budget's left went to; later, one quiet line.
+const justRetired = retired !== null && note !== null && note.kind === "ok";
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
@@ -859,7 +862,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
         <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
-          {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}It gets a new token, shown once, unless you're restoring it as a site administrator: then its person, or an owner of its organization, gives it one. Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
+          {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}{restoreGives(head)} Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
         </Confirm>
       )}
       <SinceLooked agent={login} />
@@ -1006,7 +1009,7 @@ const haltRunner = live === undefined ? null : (() => {
                 : <p>{agentsWord(stopCount)} {stopCount === 1 ? "is" : "are"} revoked with them, and {stopCount === 1 ? "its" : "their"} sessions stop: every agent they made, and every agent those made.{orgStops.length > 0 && ` Among them ${orgStops.length === 1 && orgStops[0]!.n === 1 ? "is" : "are"} ${orgStopNames}, so what ${orgStops.length === 1 ? `${orgStops[0]!.owner} uses` : "those organizations use"} them for stops too.`}</p>}
               {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name {alone.organizations.length === 1 && !alone.more ? "one" : "an owner for each"} straight after.</p>}
               {alone !== null && !alone.complete && <p>Some organizations may be missing from this: not all of them have said who their owners are yet. The page after lists any it left.</p>}
-              <p>A person's account can't be restored. Their agents can be, one at a time, by a site administrator.</p>
+              <p>A person's account can't be restored. A site administrator can restore their agents, one at a time. Their own come back without a token, and nobody can make them one while the account is revoked.</p>
             </Confirm>
           ) : confirm === "cut-off" && canCutOff ? (
             <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Sign ${login} out everywhere`} cancel={creds}>

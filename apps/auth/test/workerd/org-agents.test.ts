@@ -203,11 +203,15 @@ async function makeAgent(
 const live = async (id: number, token: string): Promise<boolean> =>
   (await verify(id, token)).status === 200;
 
-/** The agents recorded under the person's token `tokenId`. */
-async function recorded(tokenId: string): Promise<unknown[]> {
+/** The agents recorded under a person's token `tokenId`, read on `seal`: the person's own, signed in, by default. */
+async function recorded(
+  tokenId: string,
+  whose: "person" | "admin" = "person",
+  seal?: string,
+): Promise<unknown[]> {
   const page = await call(
-    ACCOUNTS.person,
-    await signedIn("person"),
+    ACCOUNTS[whose],
+    seal ?? (await signedIn("person")),
     "GET",
     "/tokens/" + tokenId + "/agents",
   );
@@ -1330,6 +1334,14 @@ describe("replacing an agent's token", () => {
     );
     expect(ended.status).toBe(204);
     expect(await live(id, token)).toBe(false);
+    // Restored on it, the agent comes back with no token, so it isn't one of those the token gave one.
+    expect((await call(id, admin, "POST", "/revoke")).status).toBe(200);
+    const restored = await call(id, admin, "POST", "/restore");
+    expect([restored.status, field(restored.body, "token")]).toEqual([
+      200,
+      null,
+    ]);
+    expect(await recorded("t-personal", "admin", admin)).not.toContain(id);
   });
 
   it("never restores: a revoked or a retired agent is 409", async () => {

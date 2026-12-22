@@ -942,8 +942,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
   only a site administrator can undo a site administrator's revocation. An administrator restores it without a
-  token, and its person or its organization's owner gives it one. When a person's account is
-  revoked, it stays revoked, and only a site administrator can restore their agents.
+  token, and its person or its organization's owner makes it one. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their
+  own then has nobody who can make it a token; one of an organization's gets it from an owner there.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60

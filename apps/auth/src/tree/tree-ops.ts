@@ -376,10 +376,10 @@ async function restore(
   const givesToken =
     AccountOps.isPersonOwner(access) || (await AccountOps.isOrgOwner(access));
   requireRevoked(context.entity);
-  // Under the token that restores it (their Account, 1): it's about to be given the agent's.
+  // Under the token that restores it (their Account, 1), when it's about to be given the agent's.
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);
-  if (principal?.kind === "user" && tokenId !== null)
+  if (givesToken && principal?.kind === "user" && tokenId !== null)
     await AgentsOps.recordTokenAgent(
       access,
       principal.id,

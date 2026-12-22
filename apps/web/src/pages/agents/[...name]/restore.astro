@@ -1,7 +1,7 @@
 ---
 // Restore… from an agent's page (its header, behind the page's confirmation): a revoked agent, that
 // agent only, live again with a new token, which this page shows once and puts in no address (a site
-// administrator who doesn't make its tokens gets none, and goes back to its page). auth
+// administrator who doesn't make its tokens gets none, and goes back to its page, which says who can). auth
 // decides who may (its person, an owner of its organization or a site administrator; only an
 // administrator where one revoked it), and a refusal goes back to the agent's page, said there. Its
 // own page, because the agent's is at web's whole budget already: drawing it again after the restore
@@ -33,7 +33,7 @@ try {
 const login = restored.agent.login;
 const short = login.slice(login.indexOf("/") + 1);
 if (restored.token === null)
-  return Astro.redirect(`${back}?${new URLSearchParams({ done: `${short} is restored, with no token. Its person, or an owner of its organization, gives it one.` })}`, 303);
+  return Astro.redirect(`${back}?restored=1`, 303);
 const { token } = restored;
 const { expiresAt } = token.view;
 ---

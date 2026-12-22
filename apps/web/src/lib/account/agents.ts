@@ -450,7 +450,7 @@ export async function agentsAction(
       if (back.token === null)
         return {
           redirect: flash({
-            done: `${back.agent.login} is restored, with no token: its person gives it one.`,
+            done: `${back.agent.login} is restored, with no token: ${at.org ? "an owner of " : ""}${at.owner.login} can make it one.`,
           }),
         };
       return {
