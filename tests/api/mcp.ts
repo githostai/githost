@@ -880,26 +880,23 @@ export async function run(t: Helpers): Promise<void> {
         `names from: ${missing.structuredContent.error}`,
       );
       const forkName = `mcp-fork-${base}`;
-      // A person forks it, and lets the agent write to the fork.
+      // A person forks it, and commits to the fork.
       const fern = await mk("mcp-fern", "user");
-      const allow = (at: string, who: string, role: string) =>
-        ok(
-          "PUT",
-          `/api/admin/repos/${encodeURIComponent(at)}/grants/${encodeURIComponent(who)}`,
-          { body: { role } },
-        );
-      await allow(repo, fern.name, "read");
+      await ok(
+        "PUT",
+        `/api/admin/repos/${encodeURIComponent(repo)}/grants/${encodeURIComponent(fern.name)}`,
+        { body: { role: "read" } },
+      );
       const forked = await call("POST", `${V}/forks`, {
         auth: bearer(fern),
         body: { name: forkName },
       });
       eq(forked.status, 202, `fork: ${forked.text}`);
       const forkRepo = (forked.json as { full_name: string }).full_name;
-      await allow(forkRepo, rd.name, "write");
       let only: string | undefined;
       let lastError = "";
       for (let i = 0; i < 100 && only === undefined; i++) {
-        const { out } = await tool<Made>(rd, "commit_files", {
+        const { out } = await tool<Made>(fern, "commit_files", {
           repo: forkRepo,
           message: "only in the fork",
           edits: [{ path: "fork-only.md", content: "fork\n", base: null }],

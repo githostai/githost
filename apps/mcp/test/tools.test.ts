@@ -2102,6 +2102,22 @@ describe("the tool table", () => {
     expect(said).not.toContain("no repository");
   });
 
+  it("says the Repo's own refusal, never to try again, to an agent whose person has no role there", async () => {
+    const why =
+      "ada/scout is capped by ada, who has no role here (whoever gives ada a role here unblocks it)";
+    const w = fakeWorld({
+      repo: () => ({ status: 403, body: { type: "forbidden", message: why } }),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "commit_files", {
+      repo: "mona/kiosk",
+      message: "a",
+      edits: [{ path: "a.md", content: "a", base: null }],
+    });
+    expect(at(r.body, "result", "structuredContent", "status")).toBe(403);
+    expect(JSON.stringify(r.body)).toContain(why);
+    expect(JSON.stringify(r.body)).not.toContain("try again");
+  });
+
   it("says a wiki has no page yet only to who reads its repository", async () => {
     const w = fakeWorld({
       repo: (x) => (x.path === "/" ? { status: 200, body: {} } : repoAnswer(x)),

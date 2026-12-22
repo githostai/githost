@@ -446,7 +446,10 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
     return (await readsRepo(ctx, repo.id))
       ? undefined
       : noRepository(repo.full);
-  } catch {
+  } catch (error) {
+    // A no that trying again won't change, as an agent whose person has no role there gets: its own words.
+    if (error instanceof HttpError && error.status === 403)
+      return failed(error.status, error.type, error.message, repo.full);
     // Not "no repository": someone who reads it would believe it gone.
     return failed(
       503,
