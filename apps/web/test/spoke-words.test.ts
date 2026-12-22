@@ -427,3 +427,22 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
     null,
   );
 });
+
+void test("a question open in its session waits for whoever may answer it, and a message is read after that (githost#760)", () => {
+  const asks = {
+    id: 1,
+    since: 5,
+    on: "session",
+    repoId: null,
+    thing: "question",
+    machine: null,
+  };
+  const open: Spoke = { ...of, asks };
+  assert.equal(asksYou(open, 1), true);
+  assert.equal(asksYou(open, 2), false);
+  // Never words for a start held on a machine, nor one it asked in a message.
+  assert.equal(heldAsk(asks, 1), null);
+  assert.match(whenRead(open, "ada"), /reads this after that/);
+  // One it fell asleep on is over: a message brings it back.
+  assert.match(whenRead({ ...open, asleep: true }, "ada"), /brings it back/);
+});

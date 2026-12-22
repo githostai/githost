@@ -446,6 +446,26 @@ function selectGrants(
     .toArray();
 }
 
+/** The repositories an agent has a row on here, and those `grantedId` was granted elsewhere, by id, at most `limit`. */
+function selectOwnRows(
+  sql: SqlStorage,
+  accountId: number,
+  grantedId: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "SELECT repoId FROM (SELECT * FROM (SELECT repo_id AS repoId FROM access WHERE account_id = ?1 ORDER BY repo_id LIMIT ?2) " +
+        "UNION SELECT * FROM (SELECT repo_id AS repoId FROM received_grants WHERE account_id = ?3 ORDER BY repo_id LIMIT ?2)) " +
+        "ORDER BY repoId LIMIT ?2",
+      accountId,
+      limit,
+      grantedId,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
 // ---- an agent's activity, at its home ----
 
 /** An event the agent acted in at `tenantId`, kept once by (at, tenant, seq): an event's `at` never changes. */
@@ -801,6 +821,7 @@ export {
   removeGrant,
   removeGrantsFrom,
   selectGrants,
+  selectOwnRows,
   patterns,
   viewsMigrations as migrations,
   ackThrough,

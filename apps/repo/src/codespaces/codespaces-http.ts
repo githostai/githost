@@ -7,7 +7,7 @@ import * as KeysParse from "../keys/keys-parse.ts";
 import type { Matched } from "../route-guard.ts";
 import { isAgentId } from "@githost/directory/read";
 import { readObject } from "../tenant/tenant-parse.ts";
-import type * as Codespaces from "./codespaces.ts";
+import * as Codespaces from "./codespaces.ts";
 import * as CodespacesOps from "./codespaces-ops.ts";
 
 const json = (body: unknown, status = 200): Response =>
@@ -198,6 +198,10 @@ function startOf(body: Record<string, unknown>): Codespaces.StartQuery {
   const agentId = body["agentId"];
   if (agentId !== undefined && agentId !== null && !isId(agentId))
     invalid("agentId is an agent's id, or null");
+  const alsoIn =
+    body["alsoIn"] === undefined ? undefined : idsOf(body["alsoIn"], "alsoIn");
+  if (alsoIn !== undefined && alsoIn.length > Codespaces.MAX_ASKED)
+    invalid("alsoIn is at most " + String(Codespaces.MAX_ASKED));
   const person = body["person"];
   if (person !== undefined && person !== true)
     invalid("person is true, or left out");
@@ -205,8 +209,19 @@ function startOf(body: Record<string, unknown>): Codespaces.StartQuery {
     repoId: repoId as number | null,
     private: body["private"] === true,
     agentId: (agentId as number | null | undefined) ?? null,
+    ...(alsoIn === undefined ? {} : { alsoIn }),
     ...(person === true ? { person } : {}),
   };
+}
+
+function chosenOf(body: Record<string, unknown>): Codespaces.ChosenQuery {
+  const { agentId, repoId, name } = body;
+  if (!isId(agentId)) return invalid("agentId is an agent's id");
+  if (repoId !== null && !isId(repoId))
+    return invalid("repoId is a repository's id, or null");
+  if (name !== null && typeof name !== "string")
+    return invalid("name is a secret's name, or null");
+  return { agentId, repoId, name };
 }
 
 function useOf(body: Record<string, unknown>): Codespaces.UseQuery {
@@ -225,7 +240,9 @@ async function answer(
   // A start's reads (its secrets, and the key door's per-use ask) answer nothing else, and nothing else
   // answers them.
   const isStart =
-    route.path === "/codespaces/start" || route.path === "/codespaces/use";
+    route.path === "/codespaces/start" ||
+    route.path === "/codespaces/chosen" ||
+    route.path === "/codespaces/use";
   if (
     (opened?.claims.kind === "service" &&
       (opened.claims.purpose === "codespaces-start" ||
@@ -249,6 +266,10 @@ async function answer(
     case "POST /codespaces/start":
       return json(
         CodespacesOps.forStart(context, startOf(await readObject(request))),
+      );
+    case "POST /codespaces/chosen":
+      return json(
+        CodespacesOps.chosenFor(context, chosenOf(await readObject(request))),
       );
     case "POST /codespaces/use":
       return json(
