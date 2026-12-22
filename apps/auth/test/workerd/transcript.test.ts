@@ -494,6 +494,76 @@ describe("reading", () => {
     expect(page.next).toBeNull();
     expect(page.from + new TextEncoder().encode(page.text).length).toBe(size);
   });
+
+  it("reads back from the latest page to the first kept byte, every line once (githost#801)", async () => {
+    await world();
+    const get = async (q: string) =>
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "GET",
+          "/transcripts/s1?" + q,
+          null,
+        )
+      ).body as {
+        from: number;
+        text: string;
+        next: number | null;
+        before: number | null;
+      };
+    const bytes = (s: string) => new TextEncoder().encode(s).length;
+    await append(0, LINE1);
+    const start = bytes(LINE1);
+    const lines = saidAt(1_001).repeat(2_500);
+    await append(start, lines, true);
+    let page = await get("latest=1");
+    let all = page.text;
+    let reads = 1;
+    while (page.before !== null) {
+      const earlier = await get("before=" + String(page.before));
+      // It ends where the one after it starts, and is never more than a page.
+      expect(earlier.next).toBe(page.from);
+      expect(bytes(earlier.text)).toBeLessThanOrEqual(Transcript.PAGE_BYTES);
+      all = earlier.text + all;
+      page = earlier;
+      reads++;
+    }
+    expect(all === LINE1 + lines).toBe(true);
+    expect([page.from, reads]).toEqual([0, 3]);
+    // Read on from a byte, the way back is from there; before the start, there's nothing, and the way on.
+    expect((await get("from=" + String(start))).before).toBe(start);
+    expect(await get("before=0")).toMatchObject({
+      from: 0,
+      text: "",
+      next: 0,
+      before: null,
+    });
+  });
+
+  it("goes on back past a line longer than a page, and never asks for the same page again", async () => {
+    await world();
+    const get = async (q: string) =>
+      (
+        await call(
+          await principalSeal("person", "session"),
+          "GET",
+          "/transcripts/s1?" + q,
+          null,
+        )
+      ).body as { before: number | null };
+    await append(0, LINE1);
+    const start = new TextEncoder().encode(LINE1).length;
+    await append(start, saidAt(Transcript.PAGE_BYTES * 2 + 7), true);
+    let { before } = await get("latest=1");
+    let reads = 1;
+    while (before !== null) {
+      const back = (await get("before=" + String(before))).before;
+      expect(back === null || back < before).toBe(true);
+      before = back;
+      reads++;
+    }
+    expect(reads).toBe(3);
+  });
 });
 
 describe("retention", () => {

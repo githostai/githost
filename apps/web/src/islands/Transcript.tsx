@@ -10,7 +10,8 @@
 // this reads the rest a chunk at a time, then, while the session is live, asks again from where it
 // got to every few seconds, as a job's log tails a running job. Each poll is one request. It holds
 // HOLD_BYTES from where the page starts (`?offset=`, or `?latest=1` for the newest words), then stops
-// and links what comes after, so a page never grows with its session.
+// and links what comes after, so a page never grows with its session. `?before=` is the part that ends
+// where another starts, opened at its end: reading back, a page takes up where the last one began.
 import { LIVE_MS, notLive, paceMs, refusedMs } from "../lib/live-page";
 import {
   createContext,
@@ -45,6 +46,7 @@ import { sessionActs } from "../lib/acts";
 import {
   agentNamed,
   agentPath,
+  between,
   moment,
   profilePath,
   timeOfDay,
@@ -80,6 +82,8 @@ interface Props {
   first: TranscriptRows;
   /** It starts past the conversation's start. */
   part: boolean;
+  /** The byte it ends before, opened at its end (`?before=`); null: it reads on. */
+  until: number | null;
   /** When the last row of the page before this one was, where this one goes on from it. */
   since: number | null;
   acts: ActRow[];
@@ -813,8 +817,19 @@ export default function Transcript(p: Props) {
   /** Refused for the hour's pages until then; null while it's live. */
   const [notLiveUntil, setNotLiveUntil] = useState<number | null>(null);
   /** The byte it stopped at, holding all it may, with more after it; null while it reads on. */
-  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
-  const stopped = useRef(false);
+  const { until } = p;
+  const [stoppedAt, setStoppedAt] = useState<number | null>(
+    until !== null && p.first.next !== null && p.first.next >= until
+      ? p.first.next
+      : null,
+  );
+  const stopped = useRef(stoppedAt !== null);
+  /** Reading back, it opens at its end, where the part they came from starts: until all of it is here. */
+  const landing = useRef(until !== null);
+  const foot = useRef<HTMLParagraphElement>(null);
+  /** Whether what starts at byte `at` is this page's to show. */
+  const mine = (at: number): boolean =>
+    until === null ? holds(p.first.from, at) : at < until;
   const line = useRef(p.first.line);
   const next = useRef<number | null>(p.first.next);
   const bytes = useRef(p.first.end);
@@ -860,6 +875,12 @@ export default function Transcript(p: Props) {
       }
       return;
     }
+    if (landing.current && foot.current !== null) {
+      foot.current.scrollIntoView({ block: "end", behavior: "instant" });
+      landing.current = stoppedAt === null;
+      setAway(!atBottom());
+      return;
+    }
     if ((live ? following.current : toEnd.current) && rows.length > 0)
       window.scrollTo({
         top: document.documentElement.scrollHeight,
@@ -867,7 +888,7 @@ export default function Transcript(p: Props) {
       });
     // It opens at its first words: the way to the last is offered before they scroll.
     else setAway(!atBottom());
-  }, [rows.length, acts.length, hydrated, live]);
+  }, [rows.length, acts.length, hydrated, live, stoppedAt]);
 
   useEffect(() => {
     let stop = false;
@@ -903,10 +924,13 @@ export default function Transcript(p: Props) {
         location.assign(`${p.page}?latest=1`);
     };
     const read = async (offset: number) => {
-      const res = await fetch(`${p.api}&from=${offset}&line=${line.current}`, {
-        credentials: "same-origin",
-        headers: { accept: "application/json" },
-      });
+      const res = await fetch(
+        `${p.api}&from=${offset}&line=${line.current}${until === null ? "" : `&to=${until}`}`,
+        {
+          credentials: "same-origin",
+          headers: { accept: "application/json" },
+        },
+      );
       if (!res.ok) {
         if (!refused(res)) failed = true;
         return false;
@@ -914,7 +938,7 @@ export default function Transcript(p: Props) {
       const pg = (await res.json()) as TranscriptRows;
       // Full, and there is more: it's the next page's.
       if (
-        !holds(p.first.from, offset) &&
+        !mine(offset) &&
         (pg.rows.length > 0 || pg.answers.length > 0 || pg.next !== null)
       ) {
         stopAt(offset);
@@ -947,7 +971,7 @@ export default function Transcript(p: Props) {
       try {
         // Catch up a chunk at a time, then ask from the end for what's new.
         while (!stop && !stopped.current && next.current !== null) {
-          if (!holds(p.first.from, next.current)) stopAt(next.current);
+          if (!mine(next.current)) stopAt(next.current);
           else if ((await read(next.current)) === false) break;
         }
         let ended = !live;
@@ -1071,6 +1095,7 @@ export default function Transcript(p: Props) {
   // Where the page after this one starts, and when this one's last row was: an act between the two
   // pages' rows shows on that one.
   const lastAt = rows.findLast((r) => r.at !== null)?.at ?? null;
+  const firstAt = rows.find((r) => r.at !== null)?.at ?? null;
   const after = (at: number): string =>
     `${p.page}?offset=${at}${lastAt === null ? "" : `&since=${lastAt}`}`;
   // What they came for (#c-<commit>, from the commit's page) is past what this page holds.
@@ -1200,6 +1225,17 @@ export default function Transcript(p: Props) {
         <div className="tx" ref={root}>
           {p.part && (
             <p className="tx-more-page">
+              {firstAt !== null && lastAt !== null && (
+                <>{between(firstAt, lastAt)} · </>
+              )}
+              {p.first.before !== null && (
+                <>
+                  <a href={`${p.page}?before=${p.first.before}`}>
+                    What came before this
+                  </a>{" "}
+                  ·{" "}
+                </>
+              )}
               <a href={p.page}>From the start of the conversation</a>
             </p>
           )}
@@ -1232,15 +1268,17 @@ export default function Transcript(p: Props) {
               )}
             </ol>
           )}
-          {next.current !== null && !hydrated && (
+          {next.current !== null && !hydrated && stoppedAt === null && (
             <p className="tx-more-page">
               <a href={after(next.current)}>More of the conversation</a> ·{" "}
               <a href={`${p.page}?latest=1`}>Its latest words</a>
             </p>
           )}
           {stoppedAt !== null && (
-            <p className="tx-more-page">
-              This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
+            <p className="tx-more-page" ref={foot}>
+              {until === null && (
+                <>This page holds {HOLD_BYTES >> 20} MB of the conversation. </>
+              )}
               <a href={after(stoppedAt)}>What comes next</a> ·{" "}
               <a href={`${p.page}?latest=1`}>Its latest words</a>
             </p>
