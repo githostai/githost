@@ -3,14 +3,16 @@
 // the lead understood, and what it's doing first. It moves by itself while the lead has something to answer. There are no empty
 // boards here, and nothing to set up: it can be closed.
 import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
+import FileNames from "../../../components/FileNames.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import Body from "../../../components/collab/Body.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { goOn, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
+import { giveUp, goOn, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
 import { amountWords } from "../../../lib/amounts";
-import { agentPath, issuePath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
+import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
 import { anotherName, startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
@@ -24,7 +26,7 @@ const viewer = { id: services.viewerId, login: me.name };
 const read = await load(Astro, () => startedPage(services, viewer, id));
 if (read instanceof Response) return read;
 if (read === null) return Astro.rewrite("/404");
-const { proposal, now } = read;
+const { proposal, now, pull } = read;
 const plan = proposal.plan!;
 
 let unsent: { readonly text: string; readonly why: string } | null = null;
@@ -32,7 +34,12 @@ const form = Astro.request.method === "POST" ? await Astro.request.formData() : 
 // Go on, where it stopped.
 let cannot: string | null = null;
 const typed = form === null ? null : String(form.get("name") ?? "").trim();
-if (form !== null && form.get("action") === "start") {
+let kept: string | null = null;
+if (form !== null && form.get("action") === "give-up") {
+  kept = await giveUp(services, viewer, id);
+  if (kept === null) return Astro.redirect(startProgramPath(), 303);
+  Astro.response.status = 422;
+} else if (form !== null && form.get("action") === "start") {
   if (proposal.state === "stopped") {
     const next = renamed(plan, proposal.stopped?.at, typed ?? "");
     cannot = typeof next === "string" ? next : await goOn(services, viewer, { ...proposal, plan: next });
@@ -73,8 +80,15 @@ const naming =
   : null;
 // One the start hasn't made yet has no page to open.
 const there = proposal.made.repoId !== undefined || plan.repository.repoId !== null;
+// Its files are in a pull request: nothing starts until somebody merges it.
+const number = proposal.made.commit === undefined ? proposal.made.pull : undefined;
+const waiting = number !== undefined && stopped === null;
+const files = number === undefined ? null : { name: `#${number}`, path: pullPath(full, number) };
+const giving = files !== null && Astro.url.searchParams.get("confirm") === "give-up";
 const progress =
-  proposal.made.agentId !== undefined ? "Your lead is made, and is being started."
+  // Its files aren't in yet, whatever it made before them.
+  number !== undefined ? null
+  : proposal.made.agentId !== undefined ? "Your lead is made, and is being started."
   : proposal.made.repoId !== undefined ? (plan.repository.repoId === null ? `${full} is made. Your lead is next.` : `${full} has its files. Your lead is next.`)
   : stopped !== null ? null
   : plan.repository.repoId === null ? `${full} is being made.` : `Files are being added to ${full}.`;
@@ -88,20 +102,39 @@ const progress =
 
     <div class="fm-cols">
     <div class="fm-main">
-    <div data-live-part="lead" class="fm-parts" aria-live="polite">
-      {now === null ? (
+    <div data-live-part="lead" class="fm-parts" aria-live="polite" data-standing={now === null ? `${stopped?.at ?? ""} ${Object.keys(proposal.made).join(" ")} ${pull?.merged === true ? "merged" : pull?.needs.map((n) => n.what).join() ?? ""}` : `${now.is} ${now.remarks.length}`}>
+      {now === null && waiting && files !== null ? (
+        <section class="set-sheet"><div class="set-body">
+          {pull?.merged === true ? (
+            <>
+              <h2><a href={files.path}>{files.name}</a> is merged</h2>
+              <p>Your lead is next.</p>
+            </>
+          ) : (
+            <>
+              <h2>Your program starts when <a href={files.path}>{files.name}</a> is merged</h2>
+              <p>{full} takes changes only by pull request, so what your agents read first is in one: <FileNames files={plan.files} />. Once it's merged, your lead starts by itself.</p>
+              {pull !== null && pull.needs.length > 0 && (
+                <div class="fm-needs">
+                  <h3>{pull.auto ? "It merges by itself after this" : "Before it can be merged"}</h3>
+                  <ul>{pull.needs.map((n) => <li><strong>{n.what}.</strong> {n.how}</li>)}</ul>
+                </div>
+              )}
+              {pull?.canMerge === true && <p>{pull.auto ? "It's about to merge by itself." : "Nothing stands in its way, and you can merge it."}</p>}
+              <div><Button href={files.path} variant={pull?.canMerge === true && !pull.auto ? "primary" : undefined}>Open {files.name}</Button></div>
+            </>
+          )}
+        </div></section>
+      ) : now === null ? (
         <section class="set-sheet"><div class="set-body">
           <h2>Setting it up</h2>
           {progress !== null && <p>{progress}</p>}
           {stopped !== null && (
-            <Flash variant="danger" title={progress === null ? "It stopped before anything was made." : "It stopped partway."} focus>{cannot ?? stopped.why}</Flash>
+            <Flash variant="danger" title={number !== undefined ? "It hasn't started." : progress === null ? "It stopped before anything was made." : "It stopped partway."} focus>{cannot ?? stopped.why}</Flash>
           )}
-          {stopped?.at === "files" && (
-            <p>
-              They're {plan.files.map((f, i) => <>{i === 0 ? "" : i === plan.files.length - 1 ? " and " : ", "}<code>{f}</code></>)}: what you asked for, and how its agents work.
-              {" "}<a href={`${repoPath(full)}/settings/branches`}>Open its branch settings</a>.
-            </p>
-          )}
+          {stopped?.at === "files" && files === null && <p>They're <FileNames files={plan.files} />: what you asked for, and how its agents work.</p>}
+          {files !== null && stopped?.at === "closed" && <p>To start it after all, reopen <a href={files.path}>{files.name}</a>, then go on from here: your program starts when it's merged.</p>}
+          {files !== null && stopped?.at === "unread" && <p>If you can open <a href={files.path}>{files.name}</a>, go on from here.</p>}
           {stopped !== null && (
             <form method="post" action={here} class="fm-go-on">
               {naming !== null && (
@@ -147,6 +180,17 @@ const progress =
       )}
     </div>
 
+    {now === null && files !== null && pull?.merged !== true && (giving ? (
+      <Confirm id="give-up" level={2} title="Give up this program?" action={here} value="give-up" confirm="Give it up" cancel={here}>
+        Nothing starts, whatever happens to {files.name}. What you asked for goes from here, and {files.name} stays as it is, with your words in it.
+      </Confirm>
+    ) : (
+      <div class="fm-give">
+        {kept !== null && <p class="fm-why" role="status">{kept}</p>}
+        <a href={`${here}?confirm=give-up`}>Give up this program</a>
+      </div>
+    ))}
+
     {now !== null && now.is !== "unread" && (
       <form method="post" action={here} class="set-sheet fm-tell"><div class="set-body">
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
@@ -164,7 +208,7 @@ const progress =
     {now === null ? (
       <div class="fm-end">
         {stopped === null
-          ? <p><strong>You can close this.</strong> It goes on by itself, and it's here when you come back.</p>
+          ? <p><strong>You can close this.</strong> {waiting && pull?.merged !== true ? "It starts by itself once that's merged" : "It goes on by itself"}, and it's here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
         <p class="hint">{stopped?.at === "lead" ? "Your lead" : `Your lead ${proposal.made.agentId === undefined ? "will be" : "is"} ${plan.repository.owner}/${lead}. It`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
@@ -180,14 +224,16 @@ const progress =
 </Layout>
 
 <script>
-  import { LIVE_MS, REFUSED_MS, update } from "../../../lib/live-page";
+  import { LIVE_MS, paceMs, REFUSED_MS, refusedMs, standing, update } from "../../../lib/live-page";
   const page = document.querySelector<HTMLElement>("[data-live-page]");
   if (page?.hasAttribute("data-live") === true) {
     let timer = 0;
+    // A start can wait days for somebody to merge its files: it asks less often the longer nothing changes.
+    let moved = Date.now();
     const ask = async (): Promise<void> => {
       window.clearTimeout(timer);
       if (document.hidden) return;
-      let wait = LIVE_MS;
+      let wait: number | undefined;
       try {
         const res = await fetch(location.pathname, { credentials: "same-origin", headers: { accept: "text/html" } });
         const read = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html") : null;
@@ -196,18 +242,22 @@ const progress =
           location.reload();
           return;
         }
+        const stood = standing(page);
         const moving = read === null ? null : update(document, read);
         if (moving === false) return;
-        if (moving === null) wait = REFUSED_MS;
+        if (moving === null) wait = refusedMs(res.headers.get("retry-after"));
+        else if (standing(page) !== stood) moved = Date.now();
       } catch {
         // Offline for a moment: the next ask catches up.
         wait = REFUSED_MS;
       }
-      timer = window.setTimeout(() => void ask(), wait);
+      timer = window.setTimeout(() => void ask(), wait ?? paceMs(Date.now() - moved));
     };
     timer = window.setTimeout(() => void ask(), LIVE_MS);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) void ask();
+      if (document.hidden) return;
+      moved = Date.now();
+      void ask();
     });
   }
 </script>
@@ -227,5 +277,9 @@ const progress =
   .fm textarea { width: 100%; field-sizing: content; min-height: 3.5rem; }
   .fm-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .fm-go-on { display: grid; justify-items: start; gap: var(--space-parts); }
+  .fm h3 { margin: 0; font-size: var(--text-base); }
+  .fm-needs { display: grid; gap: var(--space-inline); }
+  .fm-needs ul { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }
+  .fm-give { font-size: var(--text-sm); }
   .fm-end { display: grid; gap: var(--space-inline); }
 </style>

@@ -3,14 +3,18 @@
 // lead has written, the page says only that it's starting or reading.
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 7 (the proposal; the issue, the session and the budget together; the
-// comments' HTML 3); tellLead 2 (whom it names, the comment); goOn 1.
+// comments' HTML 3), or 4 while the start waits for its pull request (the proposal; that pull request and what stands before
+// its merge; the press that has it go on at once); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
+import * as ProposalClient from "@githost/auth/proposal-client";
 import * as BudgetClient from "@githost/auth/budget-client";
 import type * as Proposal from "@githost/auth/proposal";
 import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
+import * as MergeClient from "@githost/repo/merge-client";
+import * as PullsClient from "@githost/repo/pulls-client";
 import { bodies, onRepo } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
@@ -42,8 +46,22 @@ export type LeadIs =
   | "ended"
   | "unread";
 
+/** The pull request with the start's files, as its person reads it: what somebody has to do for the start to go on. */
+export interface FilesPull {
+  readonly number: number;
+  /** Merged already: the start goes on in a moment. */
+  readonly merged: boolean;
+  /** What stands between it and a merge by them, in the merge box's own words. */
+  readonly needs: readonly { readonly what: string; readonly how: string }[];
+  readonly canMerge: boolean;
+  /** Whether it merges by itself once nothing stands before it. */
+  readonly auto: boolean;
+}
+
 export interface StartedPage {
   readonly proposal: Proposal.View;
+  /** While its files wait to be merged; null when they don't, or when it can't be read now. */
+  readonly pull: FilesPull | null;
   /** Null while the start's steps are still going, or stopped partway. */
   readonly now: {
     readonly full: string;
@@ -77,6 +95,43 @@ function heardBy(
   return { toLead: m !== undefined, heardAt: m?.heard?.at ?? null };
 }
 
+/** The pull request a start waits for (2 calls), and, once it's merged, the start asked to go on at once (1). */
+async function filesPull(
+  s: Services,
+  me: { readonly id: number },
+  proposal: Proposal.View & { readonly plan: Proposal.Plan },
+  repoId: number,
+  number: number,
+): Promise<FilesPull | null> {
+  const [pull, box] = await Promise.all([
+    onRepo(s, "repo pull", (a) => PullsClient.get(a, repoId, number)).catch(
+      unreadable,
+    ),
+    onRepo(s, "repo merge box", (a) =>
+      MergeClient.readMergeBox(a, repoId, number),
+    ).catch(unreadable),
+  ]);
+  if (pull === null) return null;
+  const merged = pull.merged !== null;
+  // It goes on by itself in a while either way: where this can't ask for it sooner, that's all that's lost.
+  if (merged) await goOn(s, me, proposal);
+  const sentence = (words: string): string =>
+    `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
+  return {
+    number,
+    merged,
+    needs:
+      merged || box === null
+        ? []
+        : box.gate.blockers.map((b) => ({
+            what: sentence(b.reason).slice(0, -1),
+            how: sentence(b.hint),
+          })),
+    canMerge: !merged && box?.canMerge === true,
+    auto: !merged && box !== null && box.autoMerge !== null,
+  };
+}
+
 /** Started program `id` of the viewer's; null when there's none. */
 export async function startedPage(
   s: Services,
@@ -92,8 +147,20 @@ export async function startedPage(
     issue === undefined ||
     agentId === undefined ||
     sessionId === undefined
-  )
-    return { proposal, now: null };
+  ) {
+    const waits =
+      proposal.state === "starting" && made.commit === undefined
+        ? made.pull
+        : undefined;
+    return {
+      proposal,
+      pull:
+        repoId === undefined || waits === undefined
+          ? null
+          : await filesPull(s, me, { ...proposal, plan }, repoId, waits),
+      now: null,
+    };
+  }
   const full = `${plan.repository.owner}/${plan.repository.name}`;
   const login = `${plan.repository.owner}/${plan.lead}`;
   const ref = { accountId: agentId };
@@ -163,6 +230,7 @@ export async function startedPage(
                 : "reading";
   return {
     proposal,
+    pull: null,
     now: {
       full,
       lead: login,
@@ -215,6 +283,23 @@ export function renamed(
       }
     );
   return plan;
+}
+
+/** Gives the start up: null, or why it can't be (1 call). What it made stays. */
+export async function giveUp(
+  s: Services,
+  me: { readonly id: number },
+  id: string,
+): Promise<string | null> {
+  try {
+    await onAccount(s, "auth give up proposal", (a) =>
+      ProposalClient.giveUpProposal(a, { accountId: me.id }, id),
+    );
+    return null;
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return `${e.message.replace(/\.$/, "")}.`;
+  }
 }
 
 /** Goes on with a start that stopped, on the plan it has: null, or why it can't (1 call). */

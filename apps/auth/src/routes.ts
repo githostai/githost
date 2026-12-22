@@ -1519,6 +1519,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "proposal",
+    method: "DELETE",
+    path: "/proposals/:id",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "Given up: whoever may press it, themselves. What its start made stays theirs. 409 `proposal-pressed` while its steps are going, unless it waits for its pull request, and once it's started.",
+  },
+  {
+    aspect: "proposal",
     method: "PUT",
     path: "/proposals/:id/plan",
     accepts: [principal, service(["mcp"], "proposal")],

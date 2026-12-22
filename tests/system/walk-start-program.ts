@@ -4,8 +4,8 @@
 //   GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-start-program.ts
 //
 // It goes through what a person meets: nowhere to run yet, the key added, the press, the page a minute later before and
-// after the lead writes, a repository they have already with files of its own, a press that stops partway (its default
-// branch takes no direct commits) and the press after it, and the same form sent twice at once. After each it reads what was really made, through
+// after the lead writes, a repository they have already with files of its own, a repository whose default branch
+// takes changes only by pull request (the start waits for that to be merged, closed and reopened on the way), and the same form sent twice at once. After each it reads what was really made, through
 // the API. It prints what each press cost: web's own subrequests, and every Worker's and object's invocations below it.
 //
 // WALK_SHOTS=<dir>: pictures of each page at 390, 1024 (just above two columns, at their narrowest) and 1440, light and dark, by the browser at PROGRAM_BROWSER (a DevTools
@@ -493,21 +493,36 @@ try {
   );
   strictEqual(stopped.status, 303);
   const partway = stopped.to ?? "";
-  const shown = await settled(partway);
-  ok(
-    shown.html.includes("takes changes only by pull request") &&
-      shown.html.includes(">Go on<"),
-    "it says why it stopped, and goes on from there",
-  );
-  await shoot("7-stopped", partway);
-  // The form it came from says the same, with what's made settled.
-  const id = partway.split("/").at(-1) ?? "";
-  const form = await page(`/new/program?proposal=${id}`);
-  ok(form.html.includes("takes changes only by pull request"), "the form too");
-  await shoot("7-stopped-form", `/new/program?proposal=${id}`);
-  await rest("DELETE", `${theirs}/branches/main/protection`, token);
+  // Its files are in a pull request, and nothing starts until somebody merges that (program#493).
+  const until = async (text: string): Promise<string> => {
+    for (let i = 0; i < 40; i++) {
+      const { html } = await page(partway);
+      if (html.includes(text)) return html;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error(
+      `never said "${text}": ${said((await page(partway)).html)}`,
+    );
+  };
+  const waits = await until("Your program starts when");
+  const pull = /\/pull\/(\d+)"/.exec(waits)?.[1] ?? "";
+  ok(waits.includes("Approval required"), "it says what the merge needs");
+  await shoot("7-waits", partway);
+  await shoot("7-pull", `/${PERSON}/field-guide/pull/${pull}`);
+  // Closed unmerged, it stops and says who closed it; reopened, it waits again.
+  const patch = (state: string) =>
+    rest("PATCH", `${theirs}/pulls/${pull}`, token, { state });
+  strictEqual((await patch("closed")).status, 200);
+  await until("without being merged");
+  await shoot("7-closed", partway);
+  strictEqual((await patch("open")).status, 200);
   const again = await page(partway, { action: "start" });
   strictEqual(again.status, 303, said(again.html));
+  await until("Your program starts when");
+  await rest("DELETE", `${theirs}/branches/main/protection`, token);
+  const merged = await rest("PUT", `${theirs}/pulls/${pull}/merge`, token, {});
+  strictEqual(merged.status, 200, JSON.stringify(merged.body));
+  // Nothing more is pressed.
   ok((await settled(partway)).html.includes("Tell your lead"), "it went on");
   const kept = (await rest("GET", `${theirs}/contents/AGENTS.md`, token)).body;
   strictEqual(

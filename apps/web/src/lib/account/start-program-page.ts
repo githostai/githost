@@ -86,9 +86,9 @@ export interface ProgramPage {
   readonly status: number;
 }
 
-/** The field a stop is beside: a file that couldn't be added has none of its own. */
+/** The field a stop is beside: its files, and the pull request they're in, have none of their own. */
 const besideOf = (at: Proposal.StoppedAt): RefusedAt =>
-  at === "files" ? "form" : at;
+  at === "files" || at === "closed" || at === "unread" ? "form" : at;
 
 const text = (form: FormData, k: string): string => {
   const v = form.get(k);
@@ -241,7 +241,10 @@ export async function programPage(
   const plan = proposal?.plan ?? null;
   const settled: Settled = {
     repository: plan !== null && made.repoId !== undefined,
-    words: made.commit !== undefined || made.issue !== undefined,
+    words:
+      made.commit !== undefined ||
+      made.pull !== undefined ||
+      made.issue !== undefined,
     lead: made.agentId !== undefined,
   };
   // What a press made can't change here, whatever the form says.

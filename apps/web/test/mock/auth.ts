@@ -960,15 +960,19 @@ async function runnerRoutes(
       }),
     );
   // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
-  // yet, 2 its repository made, 3 stopped on a protected branch, 4 stopped on the lead's name.
-  const start = /^\/proposals\/([1-4])\1{31}$/.exec(path);
+  // yet, 2 its repository made, 3 stopped on its files, 4 stopped on the lead's name. Its files in a pull request
+  // (mock/repo.ts has them): 5 waiting and can't be merged yet, 6 merged a moment ago, 7 closed, 8 theirs to merge.
+  const start = /^\/proposals\/([1-8])\1{31}$/.exec(path);
   if (method === "GET" && start !== null) {
     const which = Number(start[1]);
-    const had = which === 3;
+    const had = which === 3 || which > 4;
+    const pull = { 5: 3, 6: 1, 7: 3, 8: 7 }[which];
     const why =
       which === 3
-        ? "The files couldn't be added to ada/field-guide, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here."
-        : "There's an agent named ada/lead already. Give this one another name.";
+        ? "The files couldn't be added to ada/field-guide: You can't write to roles/ there."
+        : which === 7
+          ? "ada/field-guide#3 was closed by hubot without being merged, so nothing was started."
+          : "There's an agent named ada/lead already. Give this one another name.";
     return json(
       JSON.stringify({
         id: path.split("/")[2],
@@ -1004,13 +1008,36 @@ async function runnerRoutes(
           place: { place: "githost", runner: null },
         },
         pressedAt: Date.now(),
-        made: which === 2 || which === 4 ? { repoId: 8, commit: "none" } : {},
-        stopped: which < 3 ? null : { at: which === 3 ? "files" : "lead", why },
+        made:
+          pull !== undefined
+            ? { repoId: 7, byPull: true, pull }
+            : which === 2 || which === 4
+              ? { repoId: 8, commit: "none" }
+              : {},
+        stopped:
+          which === 3 || which === 4 || which === 7
+            ? {
+                at: which === 3 ? "files" : which === 4 ? "lead" : "closed",
+                why,
+              }
+            : null,
         doneAt: null,
-        state: which < 3 ? "starting" : "stopped",
+        state:
+          which === 3 || which === 4 || which === 7 ? "stopped" : "starting",
       }),
     );
   }
+  // Given up, but the first: its steps are going.
+  if (method === "DELETE" && /^\/proposals\/[0-9a-f]{32}$/.test(path))
+    return path.endsWith("1")
+      ? json(
+          JSON.stringify({
+            type: "proposal-pressed",
+            message: "This one is being started now, so it can't be given up",
+          }),
+          409,
+        )
+      : json("{}");
   // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();

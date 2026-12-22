@@ -450,11 +450,18 @@ function giveUp(access: Account.ContextAccess, id: string, now: number): void {
   const { context } = access;
   context.storage.transactionSync(() => {
     const p = found(access, accountId, id);
-    if (Proposal.stateOf(p, now) === "starting" && !Proposal.waitsForPull(p))
+    const state = Proposal.stateOf(p, now);
+    if (
+      state === "started" ||
+      (state === "starting" && !Proposal.waitsForPull(p))
+    )
       throw new HttpError({
         status: 409,
         type: "proposal-pressed",
-        message: "This one is being started now, so it can't be given up",
+        message:
+          state === "started"
+            ? "This one has started. Stop its lead instead"
+            : "This one is being started now, so it can't be given up",
       });
     ProposalSql.remove(context.sql, accountId, id);
   });
