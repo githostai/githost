@@ -4043,6 +4043,78 @@ describe("the issue tools", () => {
     }
   });
 
+  it("a pending review submitted again with its sent_id answers with the review it submitted, though nothing's pending now (githost#787)", async () => {
+    const head = "a".repeat(40);
+    const run = async (more: Readonly<Record<string, unknown>>) => {
+      const w = fakeWorld({
+        repo: (s) => {
+          if (s.path === "/pulls/7/reviews/pending")
+            return {
+              status: 404,
+              body: {
+                type: "not-found",
+                message: "you have no pending review",
+              },
+            };
+          if (s.path === "/pulls/7/reviews/pending/events")
+            return {
+              status: 200,
+              body: {
+                reviewId: 9,
+                pull: 7,
+                author: { accountId: 101, ownerId: null },
+                authorRelation: "owner",
+                state: "COMMENTED",
+                body: "Done.",
+                commitOid: head,
+                revision: 1,
+                submittedAt: 1,
+                version: "v2",
+                sentBefore: { same: true },
+              },
+            };
+          return repoAnswer(s);
+        },
+      });
+      const r = await callTool(
+        w,
+        w.accounts.person.token,
+        "review_pull_request",
+        {
+          repo: "mona/kiosk",
+          number: 7,
+          event: "COMMENT",
+          body: "Done.",
+          ...more,
+        },
+      );
+      return {
+        r,
+        submitted: w
+          .repoCalls()
+          .filter((s) => s.path === "/pulls/7/reviews/pending/events")
+          .map((s) => s.body),
+      };
+    };
+    const again = await run({ review: 9, sent_id: "the-one-before" });
+    expect(at(again.r.body, "result", "structuredContent")).toMatchObject({
+      id: 9,
+      state: "COMMENTED",
+      sent_before: { same: true },
+    });
+    expect(again.submitted).toEqual([
+      { event: "COMMENT", body: "Done.", sentId: "the-one-before" },
+    ]);
+    // Without one, there's nothing to submit; and an id that submitted another review says which.
+    const without = await run({ review: 9 });
+    expect(at(without.r.body, "result", "isError")).toBe(true);
+    expect(without.submitted).toEqual([]);
+    const other = await run({ review: 8, sent_id: "the-one-before" });
+    expect(JSON.stringify(other.r.body)).toContain(
+      "that sent_id submitted review 9",
+    );
+  });
+
   it("comment sent again with images says it had been posted, and never that its words differ: they went up again under new ids (githost#787)", async () => {
     const run = async (extra: Readonly<Record<string, unknown>>) => {
       const w = fakeWorld({
@@ -4905,7 +4977,11 @@ describe("comments on a pull request's lines", () => {
     expect(
       w.repoCalls().find((s) => s.path === "/pulls/7/reviews/pending/events")
         ?.body,
-    ).toEqual({ event: "APPROVE", mentions: [SCOUT] });
+    ).toEqual({
+      event: "APPROVE",
+      mentions: [SCOUT],
+      sentId: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+    });
     // Another review's id, no event, or line comments at submission: refused, nothing submitted.
     for (const args of [
       { review: 8, event: "APPROVE", commit_id: HEAD },

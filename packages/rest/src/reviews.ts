@@ -32,6 +32,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { Deps } from "./deps.ts";
 import { count, invalid, oneOf, onlyFields, text, type Body } from "./body.ts";
 import { reactionContent, reactionShape } from "./issues.ts";
+import { sentBefore } from "./sent.ts";
 import { namesOf, notFound, repoAndMentions } from "./names.ts";
 import {
   cursorOf,
@@ -91,31 +92,36 @@ const submitted = (): HttpError =>
   invalid("this review has been submitted: only a pending one can change so");
 
 /**
- * The caller's own pending review, with its drafts, by the id the path names: 404 for one that
- * isn't there or is someone else's draft, 422 for a submitted one. 1 call, and 1 more to tell those
- * apart.
+ * Why a review that isn't the caller's pending one can't change so: 404 for one that isn't there or is someone
+ * else's draft, 422 for a submitted one. 1 call.
  */
-async function ownPending(
+async function whyNotPending(
   deps: Deps,
   d: DirectoryRepo,
   number: number,
   reviewId: number,
-): Promise<Pulls.PendingReviewVal> {
-  try {
-    const p = await pendingReview(deps.collab, d.id, number);
-    if (p.review.reviewId === reviewId) return p;
-  } catch (e) {
-    if (!(e instanceof HttpError && e.status === 404)) throw e;
-  }
+): Promise<HttpError> {
   await getReview(deps.collab, d.id, number, reviewId);
-  throw submitted();
+  return submitted();
+}
+
+/** What `asked` answers; undefined where the caller has no pending review (404). */
+async function unlessNone<T>(asked: Promise<T>): Promise<T | undefined> {
+  try {
+    return await asked;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return undefined;
+    throw e;
+  }
 }
 
 /**
  * `POST /repos/:owner/:repo/pulls/:number/reviews/:id/events {event, body?, reach?}`: the caller's pending
  * review sent with its verdict, as GitHub's. Whom its body and its comments mention is resolved here,
  * since nothing was told before; `reach` is ours, one ask for all of it. With the review, the texts it
- * told: its summary and every draft. 5 calls: the repository, the drafts, the names, the write, the author.
+ * told: its summary and every draft. Sent again with the same `sentId`, the caller has nothing pending any more,
+ * and the review it submitted is answered (githost#787). 5 calls: the repository, the drafts, the names, the write,
+ * the author; one sent again that nothing was submitted by, the repository, the drafts, the write, the review.
  */
 export async function submitReview(
   deps: Deps,
@@ -124,6 +130,8 @@ export async function submitReview(
   number: number,
   reviewId: number,
   b: Body,
+  /** The request's `Idempotency-Key`. */
+  sentId?: string,
 ) {
   onlyFields(b, ["event", "body"]);
   const event = oneOf(b, "event", [
@@ -135,7 +143,20 @@ export async function submitReview(
     throw invalid("event is required: APPROVE, REQUEST_CHANGES or COMMENT");
   const body = text(b, "body");
   const d = await repoNamed(deps, owner, name);
-  const draft = await ownPending(deps, d, number, reviewId);
+  const words = { event, ...(body === undefined ? {} : { body }) };
+  const draft = await unlessNone(pendingReview(deps.collab, d.id, number));
+  if (draft === undefined && sentId !== undefined) {
+    const before = await unlessNone(
+      submitPending(deps.collab, d.id, number, { ...words, sentId }),
+    );
+    if (before?.reviewId === reviewId)
+      return {
+        review: { ...(await reviewOf(deps, d, before)), ...sentBefore(before) },
+        said: [],
+      };
+  }
+  if (draft?.review.reviewId !== reviewId)
+    throw await whyNotPending(deps, d, number, reviewId);
   const said = [
     body ?? draft.review.body,
     ...draft.comments.map((c) => c.body),
@@ -147,12 +168,15 @@ export async function submitReview(
     ...new Set(told.flatMap((m) => m.mentionedTeams ?? [])),
   ];
   const v = await submitPending(deps.collab, d.id, number, {
-    event,
-    ...(body === undefined ? {} : { body }),
+    ...words,
     ...(mentions.length === 0 ? {} : { mentions }),
     ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
+    ...(sentId === undefined ? {} : { sentId }),
   });
-  return { review: await reviewOf(deps, d, v), said };
+  return {
+    review: { ...(await reviewOf(deps, d, v)), ...sentBefore(v) },
+    said,
+  };
 }
 
 /**
