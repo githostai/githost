@@ -2,7 +2,9 @@
 // between them, so two of the same that arrive together still make one, and one that's refused or fails
 // leaves no row: its id works once that's put right.
 import { HttpError } from "@githost/lib/http-error";
+import type { Claims } from "@githost/lib/claims";
 import * as Parse from "../issues/issues-parse.ts";
+import { decidingClaims } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Sends from "./sends.ts";
 import * as SendsSql from "./sends-sql.ts";
@@ -35,8 +37,18 @@ interface Sending {
   readonly said: string;
 }
 
+/**
+ * `id` as it's kept: a CI job's under the job, each attempt a job of its own. All of a repository's jobs write
+ * as one author, and a workflow that names its key once sends it in every run: none may be taken for another's.
+ */
+function keptAs(claims: Claims | undefined, id: string): string {
+  const c = decidingClaims(claims);
+  return c?.kind === "job" ? `${String(c.job)}/${id}` : id;
+}
+
 /** The id a request's `body` carries, with the digest of the `words` it sends; undefined for none. */
 async function sending(
+  { claims }: Pick<Repo.ContextAccess, "claims">,
   body: unknown,
   words: unknown,
 ): Promise<Sending | undefined> {
@@ -46,7 +58,7 @@ async function sending(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(words)),
   );
-  return { id: parseId(id), said: hex(digest) };
+  return { id: keptAs(claims, parseId(id)), said: hex(digest) };
 }
 
 /** How one kind is made, and read again. */

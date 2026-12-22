@@ -107,6 +107,23 @@ describe("code cache", () => {
     expect([late.asked.n, whole.asked.n]).toEqual([1, 1]);
   });
 
+  it("answers without waiting for the answer to be kept", async () => {
+    const e = engine({ ok: true, value: { total: 0 } });
+    let puts = 0;
+    const slow: CodeCacheKv = {
+      get: () => Promise.resolve(null),
+      put: () => {
+        puts++;
+        return new Promise(() => {});
+      },
+    };
+    expect(await cachedRead(slow, SCOPE, "commit", PARAMS, e.ask)).toEqual({
+      ok: true,
+      value: { total: 0 },
+    });
+    expect(puts).toBe(1);
+  });
+
   it("asks the engine when KV fails, and answers it", async () => {
     const e = engine({ ok: true, value: { total: 0 } });
     expect(

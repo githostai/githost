@@ -14,7 +14,7 @@ import type {
   Fetcher,
 } from "@cloudflare/workers-types";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   CodeAction,
   CodeActions,
@@ -481,24 +481,30 @@ describe("RepoService /code", () => {
       ok: true,
       value: {
         commit: MAIN,
-        path: "",
+        path: "docs",
         entries: [],
         truncated: false,
         total: 0,
       },
     }));
+    // A folder: the root's files are the front page's, kept in the repository (code-front.test.ts).
     const read = (claim: string) =>
       codeClient.read(access(claim, serviceEngine([])), {
         repo: { owner: "acme", name: "cached" },
         action: "tree",
-        params: {},
+        params: { path: "docs" },
       });
-    const first = await read(owner);
-    expect(await read(owner)).toEqual(first);
-    expect(calls).toHaveLength(1);
     const kept = async () =>
       (await env.reads.list({ prefix: "code/3120/" })).keys.map((k) => k.name);
-    expect(await kept()).toHaveLength(1);
+    // Kept after the answer has gone, which doesn't wait for it.
+    const isKept = (n: number) =>
+      vi.waitFor(async () => {
+        expect(await kept()).toHaveLength(n);
+      });
+    const first = await read(owner);
+    await isKept(1);
+    expect(await read(owner)).toEqual(first);
+    expect(calls).toHaveLength(1);
     // A swap dropped packs: what only they held may be gone, so the engine is asked again.
     await runInDurableObject(
       stub(3120),
@@ -508,7 +514,7 @@ describe("RepoService /code", () => {
     );
     expect(await read(owner)).toEqual(first);
     expect(calls).toHaveLength(2);
-    expect(await kept()).toHaveLength(2);
+    await isKept(2);
     // The gate comes first: a stranger is refused before the cache or the engine.
     expect(await read(stranger)).toMatchObject({ refused: "auth" });
     expect(calls).toHaveLength(2);

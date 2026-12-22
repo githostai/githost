@@ -97,13 +97,8 @@ async function answer(
         CodespacesClaudeOps.kept(context, idOf(b["agentId"], "agentId")),
       );
     case "/codespaces/claude/runtime":
-      // None named, as while a deploy has replaced this Worker and not yet its callers: only a credential
-      // that's for all the person's agents, so no running agent's call fails and none gets one it isn't for.
       return json(
-        CodespacesClaudeOps.runtime(
-          context,
-          b["agentId"] === undefined ? 0 : idOf(b["agentId"], "agentId"),
-        ),
+        CodespacesClaudeOps.runtime(context, idOf(b["agentId"], "agentId")),
       );
     case "/codespaces/claude/login/holder":
       return json(CodespacesClaudeOps.holder(context, now));

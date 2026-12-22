@@ -13,6 +13,8 @@
 // reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
 // repository's list and the queue's, in that order; a withdrawal the queue's then the repository's.
 
+import type { AgentFolders } from "@githost/lib/agent-folders";
+
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as AuthRunner from "@githost/auth/runner";
 import {
@@ -59,6 +61,8 @@ export interface RunnerPage extends Runner {
   readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
   readonly unsaved: readonly Unsaved[];
+  /** What the agents' folders hold; undefined for anyone but whoever added it, and until the computer has said. */
+  readonly looked: AgentFolders | undefined;
   /** What it does with workflow jobs, and for which repositories (githost#463). */
   readonly workflows: Omit<RunnerQueueClient.WorkflowsAnswer, "repos"> & {
     readonly repos: readonly OfferedRepo[];
@@ -349,6 +353,7 @@ export async function loadRunner(
       bytes: f.bytes,
       at: f.at,
     })),
+    looked: view.agentFolders,
     jobs: view.jobs.map((j) => ({
       id: j.id,
       kind: j.kind,

@@ -51,6 +51,7 @@ The form asks for:
   (see [Limits](limits.md)).
 - **How many.** Up to 20 in one go. Each gets a number after its name, so no two of yours share one: the first
   on harbor is `harbor-1`, ten at once are `harbor-1` to `harbor-10`, and the next one after those is `harbor-11`.
+  `gh codespace create -d "low tide"` makes one, called exactly that.
 - **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
   agents. You can do this later too.
 

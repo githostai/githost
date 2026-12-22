@@ -700,6 +700,10 @@ describe("removing a commit for good: confirming", () => {
         "UPDATE commit_removals SET clears = 199, rounds = 20 WHERE id = ?",
         id,
       );
+      // The front page as it was kept while a branch still had the commit.
+      c.sql.exec(
+        "INSERT INTO code_front (action, params, nonce, version, answer) VALUES ('readme', '{}', '', 1, '{}')",
+      );
     });
     await look(9406, id);
     const last = started.at(-1);
@@ -711,6 +715,7 @@ describe("removing a commit for good: confirming", () => {
       value: { ...holds(commit, []), holding_total: 2 },
     });
     await inRepo(9406, (c) => {
+      expect(c.sql.exec("SELECT 1 FROM code_front").toArray()).toEqual([]);
       expect(RemovalOps.state(c.sql, id)).toEqual({
         id,
         state: "removing",
