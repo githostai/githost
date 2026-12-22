@@ -257,8 +257,9 @@ const hd = q ?? { tone, headline, sub };
 // "Your approval would count" only where reviews are what stands in the way: under a draft, a
 // conflict or failing checks it's beside the point.
 const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changes.length > 0 || needMore !== undefined || reviewBlock.length > 0);
-// Just merged from here: the card's own sentence says so and takes the focus, with no notice above it repeating it.
-const landed = note?.kind === "ok" && note.text.startsWith("Merged into ");
+// Merged from here, just now or by the time this was pressed (githost#787): the card's own sentence says so and takes
+// the focus, with no notice above it repeating it.
+const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into /.test(note.text);
 ---
 {pull.merged ? (
   <section class:list={["merge-box merged", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
