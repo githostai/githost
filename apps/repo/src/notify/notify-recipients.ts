@@ -93,7 +93,6 @@ const NAMED_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
  * for being the author.
  */
 const TELLS_BY_NAME: ReadonlySet<Events.Type> = new Set<Events.Type>([
-  "record.file_changed",
   // Its agent's, when stopping it turned this off; anyone else's doing tells nobody.
   "merge.auto_merge_disabled",
   "merge_queue.removed",

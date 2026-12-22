@@ -228,6 +228,8 @@ async function show(
       bytes: f.bytes,
       at: iso(f.at),
     })),
+    // What each folder holds, for whoever added the computer alone (its queue decides). Absent for anyone else.
+    ...(v.agentFolders === undefined ? {} : { agent_folders: v.agentFolders }),
     jobs: jobs.map((j) => ({
       id: j.id,
       kind: j.kind,

@@ -7645,19 +7645,13 @@ describe("a container runner", () => {
       state: "asleep",
       until: "soon",
     });
-    // The limit said only in words, as a githostd that took it for a failure says it: a wait of an
-    // hour, never a failure for good (which nothing would wake). With an until, that until.
+    // A limit that names no reset: tried again in an hour, never a failure for good, which nothing would wake.
     await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
     const before = Date.now();
     await ok(CN, "PUT", "/sessions/c-1/state", seal, {
       state: "asleep",
-      why: "its last turn failed: You've hit your weekly limit",
-    });
-    await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
-    await ok(CN, "PUT", "/sessions/c-1/state", seal, {
-      state: "asleep",
-      why: "its last turn failed: Claude usage limit reached",
-      until,
+      why: "The model provider's usage limit was reached: it wakes when the limit resets.",
+      cause: "limit",
     });
     await later(0);
     const sent = f.sent.map((m) => [m.state, m.why, m.until]);
@@ -7667,70 +7661,30 @@ describe("a container runner", () => {
       ["running", null, null],
       [
         "asleep",
-        "failed: its last turn failed: Claude's API refused the turn (400)",
+        "failed: its last turn failed: Claude's API refused the turn",
         null,
       ],
       ["running", null, null],
       ["asleep", null, null],
     ]);
-    expect(sent[7]?.[0]).toBe("asleep");
-    expect(sent[7]?.[1]).toBeNull();
+    expect(sent.slice(7)).toEqual([["asleep", null, expect.any(Number)]]);
     const hour = Number(sent[7]?.[2]);
     expect(hour).toBeGreaterThanOrEqual(before + 3_600_000);
     expect(hour).toBeLessThan(before + 3_700_000);
-    expect(sent.slice(8)).toEqual([
-      ["running", null, null],
-      ["asleep", null, until],
-    ]);
-    // The reset in words, exactly as it came on githost.ai at 00:20Z: until the next 02:00 UTC.
-    await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
-    const at = Date.now();
-    await ok(CN, "PUT", "/sessions/c-1/state", seal, {
-      state: "asleep",
-      why: "its last turn failed: You've hit your weekly limit · resets 2am (UTC)",
-    });
-    await later(0);
-    const reset = f.sent.at(-1);
-    expect([reset?.state, reset?.why]).toEqual(["asleep", null]);
-    const resetAt = Number(reset?.until);
-    expect(new Date(resetAt).toISOString()).toMatch(/T02:00:00\.000Z$/);
-    expect(resetAt).toBeGreaterThan(at);
-    expect(resetAt).toBeLessThanOrEqual(at + 86_400_000);
   });
 
-  it("keeps a failure that only mentions a limit, and stops waiting on the usage limit after a day of tries", async () => {
+  it("stops waiting on the usage limit after a day of tries", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await later(0);
     const job = await takeAs();
     await ok(CN, "POST", "/jobs/" + idOf(job) + "/ack", seal, { ok: true });
-    for (const why of [
-      "its last turn failed: API Error: 400 prompt is too long: 210000 tokens > 200000 limit",
-      "its last turn failed: context limit reached",
-      "its last turn failed: API Error: 429 rate limit for this organization",
-    ]) {
-      await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
-      await ok(CN, "PUT", "/sessions/c-1/state", seal, {
-        state: "asleep",
-        why,
-      });
-    }
-    await later(0);
-    expect(
-      f.sent.filter((m) => m.state === "asleep").map((m) => m.why),
-    ).toEqual([
-      "failed: its last turn failed: Claude's API refused the turn (400)",
-      "failed: its last turn failed: Claude's API refused the turn",
-      "failed: its last turn failed: Claude was busy and asked it to wait",
-    ]);
+    const limited = { state: "asleep", cause: "limit" };
     // An hourly wake that meets the limit again, 24 times in a row: then its maker hears, once.
     f.sent.length = 0;
     for (let i = 0; i < 24; i++) {
       await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
-      await ok(CN, "PUT", "/sessions/c-1/state", seal, {
-        state: "asleep",
-        why: "its last turn failed: You've hit your limit",
-      });
+      await ok(CN, "PUT", "/sessions/c-1/state", seal, limited);
     }
     await later(0);
     const asleep = f.sent.filter((m) => m.state === "asleep");
@@ -7745,43 +7699,27 @@ describe("a container runner", () => {
     await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
     await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "asleep" });
     await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
-    await ok(CN, "PUT", "/sessions/c-1/state", seal, {
-      state: "asleep",
-      why: "its last turn failed: You've hit your weekly limit",
-    });
+    await ok(CN, "PUT", "/sessions/c-1/state", seal, limited);
     await later(0);
     const last = f.sent.at(-1);
     expect([last?.why, last?.until !== null]).toEqual([null, true]);
   });
 
-  it("passes on why a turn failed as a cause in githost's words, never the turn's own text", async () => {
+  it("passes on why a turn failed as a cause in githost's words, never anything else a runner says", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await later(0);
     const job = await takeAs();
     await ok(CN, "POST", "/jobs/" + idOf(job) + "/ack", seal, { ok: true });
     const turn = "its last turn failed: ";
-    const spent =
-      "this agent's budget is spent, so the call wasn't made: whoever is above it can raise it";
+    const refused = "Claude's API refused the turn";
+    const sentence =
+      "The model refused its last turn, and would refuse it again.";
     const cases = [
-      // As a githostd from before it kept the text to itself says it.
-      [
-        "API Error: 400 words-of-the-run",
-        "Claude's API refused the turn (400)",
-      ],
-      ["API Error: 401 words-of-the-run", "Claude refused its sign-in"],
-      ["API Error: 529 words-of-the-run", "Claude was unavailable (529)"],
-      ["words-of-the-run", "Claude's API refused the turn"],
-      ["API Error: 400 T" + spent.slice(1), spent],
-      // As one says it now: the same, unless something is added.
-      [
-        "Claude's API refused the turn (413)",
-        "Claude's API refused the turn (413)",
-      ],
-      [
-        "Claude's API refused the turn (413) words-of-the-run",
-        "Claude's API refused the turn",
-      ],
+      ["API Error: 400 words-of-the-run", refused],
+      ["words-of-the-run", refused],
+      [sentence, sentence],
+      [sentence + " words-of-the-run", refused],
     ] as const;
     for (const [why] of cases) {
       await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
@@ -7829,10 +7767,7 @@ describe("a container runner", () => {
     expect(f.sent.map((m) => [m.state, m.why])).toEqual([
       ["running", null],
       // Its last turn failed for good: it says so, and nothing wakes it.
-      [
-        "asleep",
-        "failed: its last turn failed: Claude's API refused the turn (400)",
-      ],
+      ["asleep", "failed: its last turn failed: Claude's API refused the turn"],
       ["ended", "stopped"],
     ]);
   });
@@ -9048,6 +8983,120 @@ describe("the queue's other messages, within their declared rows", () => {
   });
 });
 
+describe("what agents' folders hold on a person's computer", () => {
+  const holds = (name: string) => ({
+    folders: [
+      {
+        agent: "mona/scout",
+        path: "/work/mona/scout",
+        bytes: 4096,
+        last_used_at: 5,
+        looked_at: 7,
+        session: false,
+        retired: true,
+        loose: { files: 1, named: [name], whole: true },
+        unpushed: null,
+      },
+    ],
+    more: 0,
+  });
+  const orgRunner: Caller = { kind: "runner", runner: "rn1", owner: "org" };
+  const report = (caller: Caller, said: object): Promise<unknown> =>
+    ok(RN1, "POST", "/report", caller, { sessions: [], folders: [], ...said });
+  /** The whole answer `caller` gets, as text beside its folders: a name must be nowhere in it. */
+  async function seen(caller: Caller | Sealed): Promise<{
+    readonly has: boolean;
+    readonly folders: unknown;
+    readonly text: string;
+  }> {
+    const view = await ok(RN1, "GET", "/", caller);
+    if (typeof view !== "object" || view === null) throw new Error("no view");
+    return {
+      has: "agentFolders" in view,
+      folders: Reflect.get(view, "agentFolders"),
+      text: JSON.stringify(view),
+    };
+  }
+  const as = (sub: Partial<Principal>): Sealed => ({
+    kind: "claims",
+    claims: { ...user(A.person), ...sub },
+  });
+
+  it("are shown to the person who added it, as themselves, and to no other owner, token or the computer", async () => {
+    const f = await fresh(RN1);
+    f.orgOwners.set(A.org, [A.person, A.stranger]);
+    await ok(RN1, "POST", "/", joined("org"), {
+      runnerId: "rn1",
+      ownerId: A.org,
+      ownerType: "Organization",
+      name: "ci",
+      kind: "local",
+      capacity: 1,
+    });
+    expect((await seen(person)).has).toBe(false);
+    await report(orgRunner, {
+      agent_folders: holds("diary.txt"),
+      added_by: A.person,
+    });
+    expect((await seen(person)).folders).toEqual(holds("diary.txt"));
+    const token = { kind: "token", id: "t1", expiresAt: null } as const;
+    expect((await seen(as({ credential: token }))).folders).toEqual(
+      holds("diary.txt"),
+    );
+    // Another owner of the organization sees the computer without them, and so does the computer's own seal.
+    for (const other of [
+      { kind: "seal", as: "stranger" } as const,
+      orgRunner,
+    ]) {
+      const got = await seen(other);
+      expect(got.has).toBe(false);
+      expect(got.text).not.toContain("diary");
+    }
+    // A narrowed token of the person's own is refused the computer, or reads it without them.
+    const narrowed = await call(
+      RN1,
+      "GET",
+      "/",
+      as({
+        credential: token,
+        token: {
+          id: "t1",
+          scopes: { contents: "read" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      }),
+    );
+    expect(await narrowed.text()).not.toContain("diary");
+  });
+
+  it("stay as last said until they're said again, are kept only with who they're for, and go with the computer", async () => {
+    await fresh(RN1);
+    await register(RN1, 2);
+    // From an auth that doesn't say yet who added it.
+    await report(runnerSeal, { agent_folders: holds("a.txt") });
+    expect((await seen(person)).has).toBe(false);
+    const said = { agent_folders: holds("a.txt"), added_by: A.person };
+    await report(runnerSeal, said);
+    await report(runnerSeal, { added_by: A.person });
+    await report(runnerSeal, { agent_folders: "none", added_by: A.person });
+    expect((await seen(person)).folders).toEqual(holds("a.txt"));
+    const stub = env.RunnerQueueDomain.getByName(RN1);
+    expect((await rowsOf(stub, () => report(runnerSeal, said))).written).toBe(
+      0,
+    );
+    const none = { folders: [], more: 0 };
+    await report(runnerSeal, { agent_folders: none, added_by: A.person });
+    expect((await seen(person)).folders).toEqual(none);
+    await report(runnerSeal, said);
+    await ok(RN1, "POST", "/revoke", person);
+    expect((await seen(person)).has).toBe(false);
+  });
+});
+
 describe("a computer's routes, within their declared rows, beside little and at the caps", () => {
   /**
    * A computer with `live` sessions running (one an agent), `folders` folders and `open` jobs open,
@@ -9157,6 +9206,8 @@ describe("a computer's routes, within their declared rows, beside little and at 
         folders: [],
         budgets: true,
         capacity: 64,
+        agent_folders: { folders: [], more: 0 },
+        added_by: A.person,
       }),
     );
     rows["POST /jobs/:jobId/ack (socket open)"] = await rowsOf(stub(), () =>
