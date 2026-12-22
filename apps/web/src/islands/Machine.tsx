@@ -1424,7 +1424,9 @@ function Open({
                   // What a person would type, theirs to send or change: an agent answers it with a picture.
                   ask: () =>
                     following.propose(
-                      "Show me the app, as it looks on a phone.",
+                      window.matchMedia("(max-width: 47.99rem)").matches
+                        ? "Show me the app, as it looks on a phone."
+                        : "Show me the app.",
                     ),
                 }
           }

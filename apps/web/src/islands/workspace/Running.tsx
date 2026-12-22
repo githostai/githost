@@ -304,7 +304,7 @@ export function Running({
                 showApp.ask();
               }}
             >
-              Ask {showApp.short} to show you
+              Ask {showApp.short} to show you…
             </button>
           )}
           <p>
