@@ -21,6 +21,7 @@ import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import migration0016 from "../../migrations/codespace/0016-save.sql";
 import migration0017 from "../../migrations/codespace/0017-folders.sql";
 import migration0018 from "../../migrations/codespace/0018-unused.sql";
+import migration0019 from "../../migrations/codespace/0019-look.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -68,6 +69,7 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
   { aspect: "codespace", version: 17, name: "folders", sql: migration0017 },
   { aspect: "codespace", version: 18, name: "unused", sql: migration0018 },
+  { aspect: "codespace", version: 19, name: "look", sql: migration0019 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -275,10 +277,10 @@ function setExpiry(sql: SqlStorage, id: string): void {
 
 /**
  * When one asleep goes, as its person keeps it ([?1, ?2]: KEPT_LEAST_MS, KEPT_MS), and no sooner than KEPT_LEAST_MS
- * after it was locked; null while it's up.
+ * after it was locked, or after its person's access came back; null while it's up.
  */
 const ASLEEP_EXPIRY =
-  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(max(coalesce(lockedAt + ?1, 0), stateAt + " +
+  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(max(coalesce(lockedAt + ?1, 0), coalesce(backAt + ?1, 0), stateAt + " +
   "max(retentionMinutes * 60000, CASE WHEN state = 'Failed' OR stoppedBy IS NOT NULL OR limited = 1 " +
   "OR stateAt - wantedAt < idleMinutes * 60000 THEN ?1 ELSE 0 END)), upAt + ?2) END";
 
@@ -318,6 +320,7 @@ function setState(
 ): boolean {
   const up = told.state === "Available";
   const down = told.state === "Shutdown" || told.state === "Failed";
+  const look = told.at + (down ? Codespace.LOOK_DOWN_MS : Codespace.LOOK_MS);
   const kept =
     sql.exec(
       "UPDATE Codespace SET seq = seq + 1, state = ?, stateAt = ?, " +
@@ -327,7 +330,9 @@ function setState(
         "limited = CASE WHEN state = ? THEN max(limited, ?) ELSE ? END, " +
         // It was up until it said otherwise.
         "upAt = CASE WHEN ? OR state = 'Available' THEN max(upAt, ?) ELSE upAt END, " +
-        "lastUsedAt = CASE WHEN ? AND state <> 'Available' THEN max(lastUsedAt, ?) ELSE lastUsedAt END " +
+        "lastUsedAt = CASE WHEN ? AND state <> 'Available' THEN max(lastUsedAt, ?) ELSE lastUsedAt END, " +
+        // Coming up brings forward when its person's access is asked about.
+        "lookAt = CASE WHEN repoId IS NOT NULL THEN min(coalesce(lookAt, ?), ?) END " +
         "WHERE id = ? AND stateAt <= ?",
       told.state,
       told.at,
@@ -342,6 +347,8 @@ function setState(
       told.at,
       up ? 1 : 0,
       told.at,
+      look,
+      look,
       id,
       told.at,
     ).rowsWritten > 0;
@@ -551,6 +558,7 @@ function setAccess(
   sql.exec(
     "UPDATE Codespace SET seq = seq + 1, repoOwnerId = ?1, " +
       "orgSecrets = CASE WHEN repoOwnerId = ?1 THEN orgSecrets ELSE '[]' END, " +
+      "backAt = CASE WHEN ?2 AND accessEndedAt IS NOT NULL THEN ?3 ELSE backAt END, " +
       "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
       "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
     said.ownerId,
@@ -559,6 +567,48 @@ function setAccess(
     id,
   );
   setExpiry(sql, id);
+  setLook(sql, id, now);
+}
+
+/** It was just asked whether its person may still use it: again LOOK_MS on while it's up, LOOK_DOWN_MS while it isn't. */
+function setLook(sql: SqlStorage, id: string, now: number): void {
+  sql.exec(
+    "UPDATE Codespace SET lookAt = CASE WHEN state IN ('Shutdown', 'Failed') THEN ?1 ELSE ?2 END " +
+      "WHERE id = ?3 AND repoId IS NOT NULL",
+    now + Codespace.LOOK_DOWN_MS,
+    now + Codespace.LOOK_MS,
+    id,
+  );
+}
+
+/** When the next is to be asked about, ms; null: none is. */
+function nextLook(sql: SqlStorage): number | null {
+  return sql
+    .exec<{ readonly at: number | null }>(
+      "SELECT min(lookAt) AS at FROM Codespace WHERE lookAt IS NOT NULL",
+    )
+    .one().at;
+}
+
+/** The one that has waited longest to be asked about, if one is due; it's asked again at `again` if this can't be. */
+function takeLook(
+  sql: SqlStorage,
+  now: number,
+  again: number,
+): Codespace.Val | undefined {
+  const c = one(
+    sql
+      .exec<Codespace.Row>(
+        "SELECT " +
+          COLUMNS +
+          " FROM Codespace WHERE lookAt IS NOT NULL AND lookAt <= ? ORDER BY lookAt LIMIT 1",
+        now,
+      )
+      .toArray(),
+  );
+  if (c !== undefined)
+    sql.exec("UPDATE Codespace SET lookAt = ? WHERE id = ?", again, c.id);
+  return c;
 }
 
 /**
@@ -806,6 +856,26 @@ function takeWarned(sql: SqlStorage, now: number): Codespace.Val | undefined {
   if (c !== undefined)
     sql.exec("UPDATE Codespace SET warnAt = NULL WHERE id = ?", c.id);
   return c;
+}
+
+/** Whether its person's access came back only once its saved disk was past keeping. */
+function cameBackLate(sql: SqlStorage, id: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Codespace WHERE id = ? AND accessEndedAt IS NULL AND backAt >= upAt + ?",
+        id,
+        Codespace.KEPT_MS,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** One that's due to be deleted is left until `at`; its person hears nothing more of it. */
+function postpone(sql: SqlStorage, c: Codespace.Val, at: number): void {
+  sql.exec("UPDATE Codespace SET expiresAt = ? WHERE id = ?", at, c.id);
+  // The new time would have them told again that it goes in two days.
+  sql.exec("UPDATE Codespace SET warnAt = NULL WHERE id = ?", c.id);
 }
 
 /** Those asleep past the time they're kept, and the grace after it, the longest past first. */
@@ -1069,6 +1139,7 @@ export {
   setKeepToken,
   setSavedAs,
   ask,
+  cameBackLate,
   count,
   countTo,
   displayNamesTaken,
@@ -1083,7 +1154,9 @@ export {
   listExpired,
   migrations,
   nextExpiry,
+  nextLook,
   numberPast,
+  postpone,
   putSave,
   release,
   remove,
@@ -1111,5 +1184,6 @@ export {
   setStandingBy,
   setState,
   setTold,
+  takeLook,
   takeWarned,
 };

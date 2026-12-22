@@ -170,6 +170,22 @@ conversation (`transcript-pictures-sql.ts`), an agent's last 200. One githost wo
 names it either way, since a line has to come out the same each time it's built, and the page says it isn't kept where
 githost answers 404. Nothing can mask a picture, so a key shown in one is in it, for whoever may read the conversation.
 
+Claude Code keeps what each subagent did in a file of its own, `<session>/subagents/agent-<id>.jsonl`, and beside it a
+small one with the id of the call that started it. githostd sends each on its own (`subagents.rs`, githost#612), the same
+fields with the same masking, and githost keeps it under that call's id:
+
+- **When it goes:** once it has answered, whether or not the session's turn has ended. Claude Code writes `"finished": true`
+  beside it a moment before its last lines, so githostd waits until the file has been still for 5 seconds. The mark stays
+  when the subagent is sent another message and works again, so its last words decide: an answer that calls no tool, or
+  the `SubagentHandback` call that some answer with.
+- **Cut off:** as the session sleeps or ends, whatever hasn't gone is sent as `cut-off`.
+- **Once:** the session's record has the size of each as it was sent. One that has grown since goes again, in place of the
+  last.
+- **A long one,** past 4 MiB, keeps its first 1 MiB and its last 3, in whole lines, with
+  `{"type":"githost","left_out":<bytes>}` between them.
+- **Left out:** what was typed in the session, which Claude Code also puts at the start of a subagent's file, the bytes
+  of the pictures it looked at, which it only names, and the agents a workflow starts, which have no call of their own.
+
 On a person's computer, and in their codespace, only what no data rule covers goes, such as zero data retention on their
 Claude account. Only a mod inside Claude Code can ask, so githost's plugin does, every second (`RulesSaid`). It keeps, in
 the file `GITHOST_DATA_RULES` names, the spans of the conversation Claude Code said none applied to: how long the file was
@@ -179,6 +195,12 @@ just before each answer. githostd sends what's inside them and nothing else (`sa
   computer, and stays there when it says later that none applies, since the sign-in may be another by then. Only the first
   answer within a minute of a launch covers what that launch said before it.
 - Once a rule has applied, no more of that session goes.
+- Claude Code says nothing of a subagent's lines, and places in the session's file don't show what a subagent wrote
+  meanwhile. So the plugin also keeps `times`: each stretch from one answer that none applied to another, with no other
+  answer, or none, in between. What a subagent did goes only once all of the session's own conversation has been looked at
+  and none of it stayed, and only if every line, and the file's last change, is inside one of those stretches. Otherwise
+  none of it goes, as with a line whose time can't be read, or a plugin that keeps no times. Each subagent is judged on
+  its own, from the same reading of its file that's sent.
 - Where something stayed, githost's copy has a line instead, `{"type":"githost","kept":"data-rule"}` or `"rules-unknown"`,
   and the page says why. It's sent once what was said has waited about a minute, or as the session ends. githostd
   puts it in its record first (`Kept`), so a try after a lost answer says the same, whatever Claude Code says by then.

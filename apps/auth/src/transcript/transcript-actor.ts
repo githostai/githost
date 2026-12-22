@@ -40,14 +40,19 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
     // transcripts that go now, by the index of when each does (EXPIRE_PER_PASS at most), and none of
     // those that stay, however many an agent has.
     // Pictures: the agent's MAX_PICTURES (200) at most, moved to the gone list with their transcripts,
-    // for 603 written (transcript-pictures.test.ts).
+    // for 603 written (transcript-pictures.test.ts). What a session's subagents did are items too, all of a
+    // session's at once, each three rows written: its own, and its key's on the gone list with that list's index
+    // (transcript-subagents.test.ts).
     rows: {
       read: 600,
       written: 900,
       each: {
         read: 7,
-        written: 2,
-        most: Transcript.MOVE_PER_PASS + Transcript.GONE_PER_PASS,
+        written: 3,
+        most:
+          Transcript.MOVE_PER_PASS +
+          Transcript.MAX_SUBAGENTS +
+          Transcript.GONE_PER_PASS,
       },
     },
   },

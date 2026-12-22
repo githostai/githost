@@ -3,6 +3,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as Session from "../session/session.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
 import * as TranscriptOps from "./transcript-ops.ts";
@@ -217,7 +218,64 @@ async function getPicture(
   });
 }
 
+/** The path's call: an id as Claude's API gives one. */
+function callOf(call: string): string {
+  if (/^[A-Za-z0-9_-]{1,128}$/.test(call)) return call;
+  throw TranscriptOps.noSubagent();
+}
+
+/** PUT /transcripts/:session/subagents/:call?state=: its conversation's lines, at most MAX_PIECE. */
+async function putSubagent(
+  access: Account.ContextAccess,
+  session: string,
+  call: string,
+  url: URL,
+  request: Request,
+): Promise<Response> {
+  const callId = callOf(call);
+  const state = url.searchParams.get("state");
+  if (state !== "finished" && state !== "cut-off")
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "state is finished or cut-off",
+    });
+  const bytes = await readCapped(request, Transcript.MAX_PIECE);
+  return AccountOps.json(
+    await TranscriptOps.putSubagent(
+      access,
+      session,
+      callId,
+      state,
+      new Uint8Array(bytes),
+      Date.now(),
+    ),
+  );
+}
+
+/** GET /transcripts/:session/subagents/:call: the same lines, streamed from R2 (1). */
+async function getSubagent(
+  access: Account.ContextAccess,
+  session: string,
+  call: string,
+): Promise<Response> {
+  const { subagent, body } = await TranscriptOps.readSubagent(
+    access,
+    session,
+    callOf(call),
+  );
+  return new Response(body, {
+    headers: {
+      "content-type": "application/x-ndjson",
+      "content-length": String(subagent.bytes),
+      [Session.SUBAGENT_STATE]: subagent.state,
+    },
+  });
+}
+
 export {
+  getSubagent,
+  putSubagent,
   getPicture,
   putPicture,
   getChanges,

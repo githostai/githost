@@ -148,7 +148,7 @@ const gone = q.get("gone");
             <div class="field">
               <label for="cst-idle">Sleeps after</label>
               <span class="cst-unit"><input id="cst-idle" name="idleMinutes" type="number" min={IDLE_MINUTES.min} max={IDLE_MINUTES.max} value={c.idleMinutes} inputmode="numeric" aria-describedby="cst-idle-hint" /> quiet minutes</span>
-              <span class="hint" id="cst-idle-hint">Counted once you've stopped using it and its agents have finished. One that's waiting for a build, or left an app running for you to see, can stay up half an hour first.</span>
+              <span class="hint" id="cst-idle-hint">Counted once you've stopped using it and its agents have finished. One that left an app running for you to see can stay up half an hour first, and one waiting for a build or a test run stays up until that ends, two hours at most.</span>
             </div>
             <div class="field">
               <label for="cst-kept">Deleted after</label>
