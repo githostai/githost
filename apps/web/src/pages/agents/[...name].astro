@@ -622,7 +622,7 @@ const endsHow = (how: "stop" | "retire"): string => {
   if (live?.state === "asleep") {
     if (live.place !== "githost")
       return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
-    if (how === "stop") return "It's asleep, and its folder is kept as it is: what it hadn't pushed is there when it's started again.";
+    if (how === "stop") return "It's asleep, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
   }
   return `${live === undefined ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`;
 };
