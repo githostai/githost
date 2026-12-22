@@ -11,10 +11,7 @@ interface Said {
  * How a runner stands, by what somebody can do with it (states.ts `runner`): off, what stops every agent from
  * starting there, no Claude Code sign-in found, full, or standing by.
  */
-export const runnerState = (
-  r: Said,
-  full = false,
-): string =>
+export const runnerState = (r: Said, full = false): string =>
   !r.online
     ? "offline"
     : (r.cannotStart ??
