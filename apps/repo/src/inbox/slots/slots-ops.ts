@@ -1843,6 +1843,9 @@ function placed(
 /** A message's slot key, before its id: subjectKey's for a Message subject with no repository. */
 const MESSAGE_KEY = "0|Message|";
 
+/** The key of message `messageId`'s slot and thread. */
+const messageKey = (messageId: string): string => MESSAGE_KEY + messageId;
+
 /**
  * A session's end was heard (githost#279): what it acknowledged at or after it ended goes back to
  * waiting, so the next session is handed it and, while none runs, a wake is judged. Only a slot that
@@ -2357,7 +2360,7 @@ function messageState(
 ): Inbox.MessageState | undefined {
   const askerId = asker.id;
   // A message's slot and thread are keyed as subjectKey keys a Message subject with no repository.
-  const key = MESSAGE_KEY + messageId;
+  const key = messageKey(messageId);
   const slot = SlotsSql.select(context.sql, key);
   if (slot === undefined || slot.reason !== "message") return undefined;
   const sender = stored(slot.actor, actorOf);
@@ -2401,6 +2404,7 @@ export {
   quietSlot as quiet,
   lookSlot as look,
   mayWait,
+  messageKey,
   messageState,
   offer,
   pending,

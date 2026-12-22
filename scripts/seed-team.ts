@@ -2400,7 +2400,8 @@ at(6, "runner-cloud asks mara", async () => {
     asks: true,
   });
   const session = String(sessions.get("runner-cloud"));
-  const until = Date.now() + 60_000;
+  // What it asked reaches the lists through two queues, which a minute wasn't always enough for.
+  const until = Date.now() + 240_000;
   for (let turn = 0; ; turn++) {
     // A turn's end, as the plugin has it: idle now, then what it waits on.
     await mcpTool(t, "report_usage", {

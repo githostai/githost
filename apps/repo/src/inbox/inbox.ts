@@ -812,6 +812,12 @@ interface MessageBody {
    * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
    */
   readonly shownAt?: number | undefined;
+  /**
+   * The id of the recipient's message to them that this one was written under, for a person who wrote it
+   * where only that one is shown (its row in the Agents list): that one has been seen, and no other
+   * (githost#730). Absent elsewhere.
+   */
+  readonly answers?: string | undefined;
 }
 
 interface MessageAnswer {
@@ -879,6 +885,8 @@ interface AnsweredBody {
   readonly at: number;
   /** They wrote on a page that showed what `from` had sent them by then (MessageBody). */
   readonly shownAt?: number | undefined;
+  /** They wrote under this one message of `from`'s, by its id (MessageBody). */
+  readonly answers?: string | undefined;
 }
 
 /** `PUT /retired`. */

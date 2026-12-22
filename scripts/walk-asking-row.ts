@@ -1,5 +1,5 @@
 // The row of an agent that asked you something, through its life, on the team seeded with SEED_MORNING=1
-// (githost/githost#666, #681): it quotes the question on Home and the Agents list, keeps the words once the
+// (githost/githost#666, #681, #730): it quotes the question on Home and the Agents list, keeps the words once the
 // question has been read, and until the ask ends. Here that's never: an ask ends when its agent goes on, and a
 // seeded agent never wakes. Also that an agent's page and the list agree on
 // when it said its goal was done.
@@ -139,4 +139,68 @@ export default async function walk(w: Walk): Promise<void> {
     around(list, SCHEMA),
   );
   await shot("list-answered", true);
+
+  // Asked in a message, and answered from its row (githost#730): that question is read, and one sent since the
+  // box was drawn isn't.
+  const CLOUD = "harbor/runner-cloud";
+  const FUND = "Shall I fund it?";
+  const SINCE = "One more thing: the race's test is on the branch.";
+  const unread = async (): Promise<string> =>
+    fetch(`${base}/api/v3/notifications?per_page=100`, {
+      headers: { authorization: `Bearer ${seed.token}` },
+    }).then((r) => r.text());
+  const until = async (met: () => Promise<boolean>): Promise<boolean> => {
+    for (let n = 0; n < 30; n++) {
+      if (await met()) return true;
+      await page.waitForTimeout(2_000);
+    }
+    return false;
+  };
+  list = await words("/agents");
+  check(
+    "the list quotes what runner-cloud asked in a message",
+    list.includes(FUND),
+    around(list, "runner-cloud"),
+  );
+  const before = await unread();
+  check(
+    "and it's unread",
+    before.includes("runner-pool can finish on another $20"),
+  );
+  const row = page.locator(`[data-agent="${CLOUD}"]`);
+  await row.getByRole("link", { name: /^Answer/ }).click();
+  const box = row.locator("[data-row-box] textarea");
+  await box.waitFor();
+  await shot("list-answering");
+  const sent = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.agents[CLOUD] ?? ""}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "send", arguments: { to: "mara", text: SINCE } },
+    }),
+  });
+  check(
+    "it sends another meanwhile, unread too",
+    sent.ok && (await until(async () => (await unread()).includes(SINCE))),
+    sent.status,
+  );
+  await box.fill("Yes, $20 and no more.");
+  await row.getByRole("button", { name: /^Send/ }).click();
+  check(
+    "answered from its row, the question is read",
+    await until(
+      async () =>
+        !(await unread()).includes("runner-pool can finish on another $20"),
+    ),
+  );
+  check("and the newer one isn't", (await unread()).includes(SINCE));
+  await words("/agents");
+  await shot("list-answered-there", true);
 }

@@ -70,6 +70,8 @@ interface AnsweredMessage {
   readonly at: number;
   /** When the page they wrote on was drawn, if it showed them what the agent had sent. */
   readonly shownAt?: number | undefined;
+  /** The one message of the agent's they wrote under, if they were shown that one alone. */
+  readonly answers?: string | undefined;
 }
 
 const answeredPolicy: Queue.TypePolicy = {
@@ -91,6 +93,7 @@ async function tellAsker(
     from: entity.accountId,
     at: message.at,
     shownAt: message.shownAt,
+    answers: message.answers,
   });
 }
 
@@ -101,23 +104,43 @@ function answeredOf(
   if (
     !isInt(body.from) ||
     !isInt(body.at) ||
-    (body.shownAt !== undefined && !isInt(body.shownAt))
+    (body.shownAt !== undefined && !isInt(body.shownAt)) ||
+    (body.answers !== undefined && !isStr(body.answers))
   )
-    return contract("answered takes {from, at, shownAt?}");
-  return { from: body.from, at: body.at, shownAt: body.shownAt };
+    return contract("answered takes {from, at, shownAt?, answers?}");
+  return {
+    from: body.from,
+    at: body.at,
+    shownAt: body.shownAt,
+    answers: body.answers,
+  };
 }
 
 /**
  * `POST /answered`: the owner wrote to `from`, so what it had sent them is read. Only what a session
- * of theirs was handed, or the page they wrote on showed them: answering one question mustn't hide
- * another they never saw.
+ * of theirs was handed, or the page they wrote on showed them, or the one they wrote under: answering
+ * one question mustn't hide another they never saw.
  */
 function answered(
   context: Ctx.Context,
   body: Inbox.AnsweredBody,
   now: number,
 ): void {
-  readKeys(context, ThreadsSql.shownFrom(context.sql, body, READ_PAGE), now);
+  const keys = ThreadsSql.shownFrom(context.sql, body, READ_PAGE);
+  // By its key, so it's found however many unread lines are newer.
+  const under =
+    body.answers === undefined
+      ? undefined
+      : ThreadsSql.unreadFrom(
+          context.sql,
+          SlotsOps.messageKey(body.answers),
+          body.from,
+        );
+  readKeys(
+    context,
+    under === undefined || keys.includes(under) ? keys : [...keys, under],
+    now,
+  );
 }
 
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
@@ -320,11 +343,14 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     return contract("repoId must be an id or null");
   if (body.shownAt !== undefined && !isInt(body.shownAt))
     return contract("shownAt must be a time");
+  if (body.answers !== undefined && !isStr(body.answers))
+    return contract("answers must be a message's id");
   return {
     text: body.text,
     repoId: body.repoId,
     ...(body.asks === true ? { asks: true } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
+    ...(body.answers === undefined ? {} : { answers: body.answers }),
   };
 }
 
@@ -444,6 +470,7 @@ function message(
           personId: sender.id,
           at,
           shownAt: m.shownAt,
+          answers: m.answers,
         },
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
