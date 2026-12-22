@@ -252,6 +252,13 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
   };
 }
 
+function takenOverOf(v: unknown): JobSpec["taken_over"] {
+  if (v === undefined) return undefined;
+  if (!isObject(v) || !isText(v.by) || !isText(v.at))
+    return contract("taken_over must say by whom and when");
+  return { by: v.by, at: v.at };
+}
+
 function reposOf(
   v: unknown,
 ):
@@ -370,6 +377,7 @@ function specOf(v: unknown): JobSpec {
     message: optStr(v, "message"),
     moved_from: movedFromOf(v.moved_from),
     stopped_on: movedFromOf(v.stopped_on),
+    taken_over: takenOverOf(v.taken_over),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,

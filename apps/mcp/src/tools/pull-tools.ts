@@ -46,6 +46,7 @@ import {
 } from "./collab-kit.ts";
 import {
   READ,
+  RUN,
   badArguments,
   object,
   str,
@@ -442,6 +443,7 @@ const openPullRequest: Tool = {
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
       draft: { type: "boolean" },
+      session: RUN,
     },
     ["repo", "head", "base", "title"],
   ),
@@ -704,6 +706,7 @@ const reviewPullRequest: Tool = {
           "The head commit you reviewed: the head.sha pull_request answered with when you read it. APPROVE needs it, a pending review's too. Otherwise the default is the current head.",
       },
       sent_id: SENT_ID,
+      session: RUN,
     },
     ["repo", "number"],
   ),

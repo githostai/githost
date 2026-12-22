@@ -1442,7 +1442,7 @@ tr.ch-del {
   font-size: var(--text-xs);
   color: var(--fg-muted);
 }
-/* What it looked at, whole where it fits, and from its top where it's long. Pressed, it opens by itself. */
+/* What it looked at, whole where it fits, and from its top where it's long. Pressed, it opens over the page (picture-over.css). */
 .fw-pic {
   display: block;
   width: fit-content;

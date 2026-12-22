@@ -377,6 +377,12 @@ interface JobMovedFrom {
   readonly saves?: "now" | "next-start" | undefined;
 }
 
+/** Who the agent answers to now, by login, and since when, an ISO time. */
+interface JobTakenOver {
+  readonly by: string;
+  readonly at: string;
+}
+
 /** A saved key given to an agent whose machine runs: its id (`r12.7`), and the variable it's set as. */
 interface JobKey {
   readonly id: string;
@@ -402,6 +408,8 @@ interface Job {
   readonly moved_from?: JobMovedFrom | undefined;
   /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
   readonly stopped_on?: JobMovedFrom | undefined;
+  /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
+  readonly taken_over?: JobTakenOver | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
