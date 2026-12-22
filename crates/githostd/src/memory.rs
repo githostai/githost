@@ -286,13 +286,11 @@ impl crate::kept_zip::Out for Http {
         struct Stored {
             etag: String,
         }
-        let hash = sha256(bytes);
         self.tries(&format!("writing piece {n} of {name}"), || {
             let mut r = self
                 .http
                 .put(format!("{}/{name}/uploads/{upload}/{n}", self.url))
                 .header("Authorization", format!("Bearer {}", self.token))
-                .header(SHA256, &hash)
                 .send(bytes)
                 .map_err(|e| e.to_string())?;
             match r.status().as_u16() {
@@ -305,15 +303,15 @@ impl crate::kept_zip::Out for Http {
         })
     }
 
-    fn complete(&self, name: &str, upload: &str, tags: &[String]) -> Res<()> {
-        // A completion whose answer was lost finds its upload gone the next time: githost answers that as
-        // stored where the object is there and made of these pieces.
+    fn complete(&self, name: &str, upload: &str, tags: &[String], bytes: u64) -> Res<()> {
+        // One whose answer was lost finds its upload gone the next time: githost answers that as stored where the
+        // object is there, of this size.
         self.tries(&format!("finishing {name}"), || {
             let r = self
                 .http
                 .post(format!("{}/{name}/uploads/{upload}/complete", self.url))
                 .header("Authorization", format!("Bearer {}", self.token))
-                .send_json(tags)
+                .send_json(serde_json::json!({ "etags": tags, "bytes": bytes }))
                 .map_err(|e| e.to_string())?;
             match r.status().as_u16() {
                 200..=299 => Ok(()),

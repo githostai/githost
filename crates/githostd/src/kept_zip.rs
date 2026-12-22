@@ -65,7 +65,8 @@ pub trait Out {
     fn start(&self, name: &str) -> Res<String>;
     /// Piece `n`, from 1 → its tag, which `complete` takes.
     fn piece(&self, name: &str, upload: &str, n: usize, bytes: &[u8]) -> Res<String>;
-    fn complete(&self, name: &str, upload: &str, tags: &[String]) -> Res<()>;
+    /// `bytes`: the size of the whole.
+    fn complete(&self, name: &str, upload: &str, tags: &[String], bytes: u64) -> Res<()>;
     fn abort(&self, name: &str, upload: &str);
 }
 
@@ -123,7 +124,7 @@ impl<'a> Upload<'a> {
             self.send()?;
         }
         let id = self.id.take().ok_or("no upload")?;
-        if let Err(why) = self.out.complete(&self.name, &id, &self.tags) {
+        if let Err(why) = self.out.complete(&self.name, &id, &self.tags, self.bytes) {
             self.id = Some(id);
             return Err(why);
         }
@@ -388,9 +389,10 @@ mod tests {
             self.pieces.borrow_mut().push(bytes.into());
             Ok(n.to_string())
         }
-        fn complete(&self, name: &str, _upload: &str, tags: &[String]) -> Res<()> {
+        fn complete(&self, name: &str, _upload: &str, tags: &[String], bytes: u64) -> Res<()> {
             let pieces = self.pieces.borrow();
             assert_eq!(tags.len(), pieces.len());
+            assert_eq!(bytes as usize, pieces.concat().len());
             self.objects
                 .borrow_mut()
                 .insert(name.into(), pieces.concat());
