@@ -5,9 +5,10 @@
 // its own account's alone, so nobody else hears of it. An event with no facets of its own is news by
 // itself, under its reason. Reads are the transaction's own DO SQL, bounded by the item.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { isAgentId, isBuiltinBot } from "@githost/directory/read";
+import { isBuiltinBot } from "@githost/directory/read";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
+import { actorRef } from "../inbox/actor-ref.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import { APPROVAL, wroteKey, type Facets } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -86,9 +87,10 @@ function wroteFacet(sql: SqlStorage, event: Events.Val): NotifyChange {
  * value is where it was asked: the words' own facet, so they're quoted until then, or the event.
  */
 function awaits(event: Events.Val, id: string): NotifyChange {
-  const by = event.actor?.accountId;
-  if (by === undefined || isBuiltinBot(by)) return UNCHANGED;
-  if (isAgentId(by) && event.payload.asks !== true) return UNCHANGED;
+  const by = event.actor;
+  if (by === null || isBuiltinBot(by.accountId)) return UNCHANGED;
+  const isPerson = actorRef(by.accountId, by.ownerId).kind === "User";
+  if (!isPerson && event.payload.asks !== true) return UNCHANGED;
   const what = wroteWhat(event);
   return facet(
     "answer",

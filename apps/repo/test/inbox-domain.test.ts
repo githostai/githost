@@ -9889,9 +9889,10 @@ describe("what's ready (GET /ready)", () => {
     // Its thread changes only in saying so, and isn't listed as ready.
     expect(await threadsOf(name, "person", "?all=true")).toEqual({
       ...before,
-      threads: before.threads.map(({ asks: _, ...t }) => ({
+      threads: before.threads.map((t) => ({
         ...t,
         waits: true,
+        asks: undefined,
       })),
     });
     expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
