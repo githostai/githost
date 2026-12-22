@@ -333,7 +333,7 @@ const chunks = (names: readonly string[]): readonly (readonly string[])[] => {
 
 /**
  * Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20).
- * `letGo`: with `start`, the agents their Stop cut off there go on too. Otherwise those wait (program#474, 1570),
+ * `letGo`: with `start` or `stand-by`, the agents their Stop cut off there go on too. Otherwise those wait (program#474, 1570),
  * so only a button that names them passes it.
  */
 export function actOnOwn(
@@ -354,6 +354,7 @@ export function actOnOwn(
               viewerRef(s),
               some,
               act === "stand-by",
+              letGo,
             )
           : act === "start" && letGo
             ? await CodespaceClient.letGo(at, viewerRef(s), some)
