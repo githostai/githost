@@ -2336,7 +2336,7 @@ async function startAs(
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
-          : Goal.briefOf(agentGoal.body);
+          : Goal.briefOf(agentGoal.body, context.entity.login);
   const from =
     without === undefined
       ? undefined
@@ -2461,7 +2461,9 @@ async function startAs(
         goal,
         message: Goal.notYetWords(
           notYet.reason,
-          resumes === undefined ? Goal.briefOf(agentGoal.body) : null,
+          resumes === undefined
+            ? Goal.briefOf(agentGoal.body, context.entity.login)
+            : null,
         ),
         by: notYet.by,
         now,

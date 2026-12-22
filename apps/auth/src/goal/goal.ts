@@ -251,11 +251,36 @@ function leadOf(reason: string): string {
     : line.slice(0, MAX_LEAD - 1).trimEnd() + "…";
 }
 
+/** Where an agent reads its goal and its last call whole: accounts.md's `GET …/goal`. */
+const readAt = (login: string): string =>
+  "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
+
+/**
+ * Why its goal was called done, as the agent's Inbox says it on one line: whole where that fits, else its
+ * lead and where the rest is.
+ */
+function doneWords(reason: string, login: string): string {
+  const line = reason.replace(/\s+/g, " ").trim();
+  return line.length <= MAX_LEAD
+    ? line
+    : leadOf(reason) +
+        " (cut here: `last_call` in " +
+        readAt(login) +
+        " has it whole)";
+}
+
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
-function briefOf(body: string): string | null {
+function briefOf(body: string, login: string): string | null {
   if (body.trim() === "") return null;
   if (body.length <= Session.MAX_MESSAGE) return body;
-  const rest = "\n\n(Cut here: your goal's body has the rest.)";
+  const rest =
+    "\n\n(Cut here, about " +
+    String(Session.MAX_MESSAGE) +
+    " of " +
+    String(body.length) +
+    " characters in: `goal.body` in " +
+    readAt(login) +
+    " has it whole.)";
   return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
 }
 
@@ -317,6 +342,7 @@ export {
   MAX_SENTENCE,
   STATES,
   briefOf,
+  doneWords,
   isHeld,
   leadOf,
   notYetWords,

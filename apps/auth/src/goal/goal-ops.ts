@@ -491,7 +491,7 @@ async function set(
   const by = await SessionOps.requireMayRun(access);
   const { context } = access;
   const { sql } = context;
-  const { accountId } = SessionOps.refreshAgent(context);
+  const { accountId, login } = SessionOps.refreshAgent(context);
   const words = body.goal;
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
@@ -507,7 +507,7 @@ async function set(
     const goal = words === null ? null : Goal.toSession(words);
     return SessionOps.followGoal(context, {
       goal,
-      message: words === null ? null : Goal.briefOf(words.body),
+      message: words === null ? null : Goal.briefOf(words.body, login),
       by: by.id,
       now,
       // Its brief alone changed: said, or the line would read as no news.
@@ -612,7 +612,6 @@ async function call(
   const { sql } = context;
   const agent = SessionOps.refreshAgent(context);
   const { accountId } = agent;
-  const lead = Goal.leadOf(body.reason);
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
     if (before === undefined || before.state === "cleared") throw noGoal();
@@ -666,8 +665,11 @@ async function call(
       by: by.id,
       now,
       said: done
-        ? "called done: " + lead
-        : before.sentence + " (called not yet: " + lead + ")",
+        ? "called done: " + Goal.doneWords(body.reason, agent.login)
+        : before.sentence +
+          " (called not yet: " +
+          Goal.leadOf(body.reason) +
+          ")",
     });
   });
   // Called done, it has nothing to wake for.

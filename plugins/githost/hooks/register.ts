@@ -481,10 +481,7 @@ export function renderMessage(m: Message, meantFor = "", sent = ""): string {
           : kind;
   const text =
     m.text.length > MAX_MESSAGE ? `${m.text.slice(0, MAX_MESSAGE)}…` : m.text;
-  const quoted = text
-    .replace(/\r\n?/g, "\n")
-    .split(/\n|\u2028|\u2029/)
-    .map((line) => `  > ${unbroken(line)}`.trimEnd());
+  const quoted = quotedLines(text).map((line) => `  ${line}`);
   const to = meantFor === "" ? "" : ` ${forRetired(meantFor)}`;
   const when = sent === "" ? "" : `, sent ${sent}`;
   return [`- Message from ${from} (${who})${to}${when}:`, ...quoted].join("\n");
@@ -541,6 +538,13 @@ function unbroken(line: string): string {
   return out;
 }
 
+/** Somebody's words, a quote's mark before every line. */
+const quotedLines = (text: string): string[] =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split(/[\n\u2028\u2029]/)
+    .map((line) => `> ${unbroken(line)}`.trimEnd());
+
 /** A watch's answer at most: what happened, and a reason of up to 500 characters. */
 const MAX_ANSWER = 900;
 /** A mod's words at most: `$.start`'s 4,000 characters, for an agent already at work, and what githost says of them. */
@@ -567,13 +571,18 @@ function lineOf(l: Line, now: number): string {
     return renderMessage(l.message, l.meantFor, when);
   // A watch's answer carries the agent's own reason, which it may have forgotten, and a mod's words are
   // nowhere else: both kept whole. A mod's may run to several lines, quoted below as a message's are.
+  // A goal called done says why in somebody's words, and where the rest is when it's cut.
   const hook = l.reason === "hook";
   const [first = "", ...more] = hook
     ? l.change.slice(0, MAX_HOOK).split(/\r\n?|\n|\u2028|\u2029/)
     : [l.change];
   const change = flat(
     first,
-    hook ? MAX_HOOK : l.reason === "watch_done" ? MAX_ANSWER : 120,
+    hook
+      ? MAX_HOOK
+      : l.reason === "watch_done" || l.change.startsWith("goal: called done: ")
+        ? MAX_ANSWER
+        : 120,
   );
   const reason =
     why(l.reason) +
@@ -930,12 +939,12 @@ export function goalSection(s: Session | null | undefined): string | undefined {
   return `githost: your goal is ${goalRef(g)}, set by ${by}. Read it at ${flat(g.url, 200)}; ${settled}${words}`;
 }
 
-/** A goal's words, quoted line by line, so none of them reads as the plugin's or the person's prompt. */
-const quoteWords = (text: string): string =>
-  text
-    .split(/\r?\n|\u2028|\u2029/)
-    .map((l) => `> ${flat(l, 2000)}`.trimEnd())
-    .join("\n");
+/**
+ * A goal's words, or what came with it, quoted line by line, so none of them reads as the plugin's or the
+ * person's prompt. Whole, however long a line is: githost has already held them to what it takes, and the
+ * end of a long paragraph is often its point (githost/githost#831).
+ */
+const quoteWords = (text: string): string => quotedLines(text).join("\n");
 
 const capitalized = (t: string): string =>
   t.charAt(0).toUpperCase() + t.slice(1);
@@ -957,10 +966,8 @@ export function renderGoal(s: Session): string {
           (g.text === undefined
             ? ""
             : `\nIn ${by}'s words:\n${quoteWords(g.text)}`);
-  const words = s.message
-    .split(/\r?\n|\u2028|\u2029/)
-    .map((l) => `> ${flat(l, 2000)}`.trimEnd());
-  const from = s.message.trim() === "" ? [] : [`From ${by}:`, ...words];
+  const from =
+    s.message.trim() === "" ? [] : [`From ${by}:`, quoteWords(s.message)];
   return [`${goalMark(s)}: ${goal}`, ...from].join("\n");
 }
 
