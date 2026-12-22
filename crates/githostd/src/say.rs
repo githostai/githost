@@ -25,6 +25,14 @@ pub fn err(text: &str) {
     eprintln!("{}", wrapped(text, width));
 }
 
+/// `question` and a space, for the answer to be typed after.
+pub fn ask(question: &str) {
+    use std::io::Write;
+    let width = std::io::stderr().is_terminal().then(width).flatten();
+    eprint!("{} ", wrapped(question, width));
+    let _ = std::io::stderr().flush();
+}
+
 /// How many columns the terminal has, where one of what's written to is one and says.
 #[cfg(unix)]
 fn width() -> Option<usize> {

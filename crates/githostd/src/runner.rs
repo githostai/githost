@@ -4716,6 +4716,11 @@ impl Runner {
         self.signing_in.load(Ordering::SeqCst)
     }
 
+    /// Whether Claude Code is missing or too old here, so no agent can start yet.
+    pub fn wants_claude(&self) -> bool {
+        self.claude_wanting.lock().unwrap().is_some()
+    }
+
     /// Whether it's on its way out: stopped, or taken off githost.
     pub fn ending(&self) -> bool {
         self.stopping.load(Ordering::Relaxed) || self.removed.load(Ordering::Relaxed)
@@ -4724,7 +4729,7 @@ impl Runner {
     /// What stops every agent from starting here now, in githost's words (packages/lib/src/cannot-start.ts).
     /// Only what's certain: Claude Code saying nobody is signed in can be wrong, and is `claude_signed_in`'s.
     fn cannot_start(&self) -> Option<&'static str> {
-        if self.claude_wanting.lock().unwrap().is_some() {
+        if self.wants_claude() {
             return Some("claude-missing");
         }
         let conditions = self.conditions.lock().unwrap();
@@ -4735,7 +4740,7 @@ impl Runner {
     }
 
     fn say_if_heard(&self) {
-        if !self.heard.load(Ordering::SeqCst) || self.signing_in() {
+        if !self.heard.load(Ordering::SeqCst) || self.signing_in() || self.wants_claude() {
             return;
         }
         let f = self
@@ -10082,6 +10087,12 @@ impl Runner {
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_claude() {
             crate::warn!("githost-runner: {w}");
+            if self.on_own_computer() {
+                crate::warn!(
+                    "githost-runner looks again by itself, and says it's standing by once that's done. If it \
+                     hasn't after a minute, stop it with Ctrl-C and run it in a new terminal."
+                );
+            }
             record(&self.home, json!({ "warning": w }));
             let w = homeless(&w);
             self.conditions.lock().unwrap().push(w.clone());
