@@ -1238,6 +1238,7 @@ function Open({
           now={now}
           pushes={pushes === true}
           stopped={up.kind !== "up"}
+          held={held.map((a) => a.login)}
           live={stale === undefined}
           asking={following.asking}
           onSession={setAtSession}

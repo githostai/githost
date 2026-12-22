@@ -71,12 +71,16 @@ const keyOf = (a: StoppedApp): string => `${a.agent} ${String(a.port)}`;
 /** An app that stopped: why, and the press that asks its agent for it. Pressed once, it says so until the app is back. */
 function Again({
   app,
+  held,
   asked,
   onAsked,
 }: {
   app: StoppedApp;
-  asked: boolean;
-  onAsked: () => void;
+  /** Its agent waits since its person stopped it: written to, it goes on with everything, and not only the app. */
+  held: boolean;
+  /** What githost said once it was sent: that it was, and what keeps the agent from reading it now, if anything does. */
+  asked: string | undefined;
+  onAsked: (words: string) => void;
 }): ReactNode {
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -97,7 +101,8 @@ function Again({
       }),
     }).catch(() => null);
     setAsking(false);
-    if (res?.ok === true) onAsked();
+    if (res?.ok === true)
+      onAsked(((await res.json()) as { done: string }).done);
     else
       setFailed(
         res === null
@@ -112,24 +117,37 @@ function Again({
           ? `${what} stopped.`
           : `${what} stopped when ${short} went to sleep.`}
       </p>
-      <button
-        type="button"
-        className="btn btn-sm"
-        disabled={asking || asked}
-        onClick={() => void ask()}
-      >
-        {asked
-          ? `Asked ${short} to start it`
-          : asking
+      {asked !== undefined ? (
+        <p>
+          {asked} <a href={`/agents/${app.agent}`}>See how it goes</a>
+        </p>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={asking}
+          onClick={() => void ask()}
+        >
+          {asking
             ? "Asking…"
-            : "Start it again"}
-      </button>
+            : held
+              ? `Start it again, and ${short} goes on`
+              : "Start it again"}
+        </button>
+      )}
       {failed !== undefined && <p role="alert">{failed}</p>}
     </div>
   );
 }
 
-export function Running({ whose }: { whose: Whose }): ReactNode {
+export function Running({
+  whose,
+  held,
+}: {
+  whose: Whose;
+  /** The agents here, by login, that wait since their person stopped them. */
+  held: readonly string[];
+}): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
     stopped: [],
@@ -139,8 +157,8 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
   /** The port whose way to forward is open. */
   const [open, setOpen] = useState<number>();
   const [copied, setCopied] = useState(false);
-  /** Those whose agents were asked to start them again, by `keyOf`. */
-  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  /** Those whose agents were asked to start them again, by `keyOf`, and what githost said of it. */
+  const [asked, setAsked] = useState<ReadonlyMap<string, string>>(new Map());
   const last = useRef("");
   const look = useCallback(async (): Promise<Looked> => {
     // Asked again shortly; a machine waking or a dropped connection says so elsewhere.
@@ -157,7 +175,7 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
     setSeen(next);
     // Back, or no longer offered: it can be asked for afresh the next time it stops.
     const still = new Set(next.stopped.map(keyOf));
-    setAsked((had) => new Set([...had].filter((k) => still.has(k))));
+    setAsked((had) => new Map([...had].filter(([k]) => still.has(k))));
     return true;
   }, [whose]);
   usePaced(look, true);
@@ -240,8 +258,11 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
         <Again
           key={keyOf(gone)}
           app={gone}
-          asked={asked.has(keyOf(gone))}
-          onAsked={() => setAsked((had) => new Set(had).add(keyOf(gone)))}
+          held={held.includes(gone.agent)}
+          asked={asked.get(keyOf(gone))}
+          onAsked={(words) =>
+            setAsked((had) => new Map(had).set(keyOf(gone), words))
+          }
         />
       )}
       {forwarding !== undefined && seen.computer !== null && (

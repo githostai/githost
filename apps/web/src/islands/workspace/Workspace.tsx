@@ -116,6 +116,8 @@ interface Props {
   pushes?: boolean | undefined;
   /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
   stopped: boolean;
+  /** The agents here, by login, that wait since their person stopped them. */
+  held: readonly string[];
   /** What the page shows is how it is: while it can't look, it doesn't say that nothing is there. */
   live: boolean;
   /** The agent has a question open for its person. */
@@ -206,6 +208,7 @@ export default function Workspace({
   beside,
   pushes = false,
   stopped,
+  held,
   live,
   asking,
   onSession,
@@ -1298,7 +1301,7 @@ export default function Workspace({
                 asking={asking}
                 toSession={toSession}
                 onSession={onSession}
-                running={<Running whose={whose} />}
+                running={<Running whose={whose} held={held} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);
