@@ -37,8 +37,6 @@ const MERGE_PARTS = MERGE_AT;
 const MERGE_COST = MERGE_PARTS + 1;
 /** A transcript stays open this long after its session ends, for the runner's last appends. */
 const OPEN_AFTER_END_MS = 24 * 3600_000;
-/** Days a transcript is kept after its session ends, unless it says otherwise. */
-const TRANSCRIPT_DAYS = 90;
 const DAY_MS = 24 * 3600_000;
 /** Transcripts one retention pass lets go of, their days past. */
 const EXPIRE_PER_PASS = 10;
@@ -243,5 +241,4 @@ export {
   OPEN_AFTER_END_MS,
   PAGE_BYTES,
   SMALL,
-  TRANSCRIPT_DAYS,
 };

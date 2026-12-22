@@ -1,7 +1,7 @@
 // Transcripts beyond their fixtures: a runner appends by offset, so a retry repeats nothing and a
 // closed one takes no more; only the session's runner appends; a reader pages through it, the part
-// holding `from` at a time; a pruned session's transcript and an expired one are let go, their R2
-// objects deleted a grace later; and each route's calls counted against its row in routes.ts.
+// holding `from` at a time; one is kept past its session's row, and one whose days passed or that
+// was deleted is let go, its R2 objects deleted a grace later; and each route's calls counted against its row in routes.ts.
 import { reads } from "@githost/directory/d1";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import {
@@ -40,6 +40,7 @@ import {
   setMembers,
   storeRunner,
 } from "./replay.ts";
+import { makePast } from "./past-sessions.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const AGENT = ACCOUNTS.agent;
@@ -492,52 +493,76 @@ describe("reading", () => {
 });
 
 describe("retention", () => {
-  it("lets go of a pruned session's transcript, and deletes its objects a grace later", async () => {
+  it("keeps the first conversation of an agent that has had more sessions than it keeps, for who could read it (githost#765)", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
-    expect(await objects()).toHaveLength(1);
     const now = Date.now();
-    // The record lets the session go, as a start's prune does.
+    const get = async (path: string): Promise<Record<string, unknown>> => {
+      const response = await call(
+        await principalSeal("person", "session"),
+        "GET",
+        path,
+        null,
+      );
+      expect(response.status, path).toBe(200);
+      return response.body as Record<string, unknown>;
+    };
     await inAgent((c) => {
       SessionSql.move(c.sql, { accountId: AGENT, id: "s1" }, "ended", now, {
         why: "stopped",
       });
-      for (let i = 0; i < Session.KEEP_SESSIONS; i++)
-        seedEnded(c, "k" + String(i), now + 1 + i);
+    });
+    const before = await get("/session/s1");
+    await inAgent((c) => {
+      makePast(c.sql, AGENT);
+      expect(
+        SessionSql.select(c.sql, { accountId: AGENT, id: "s1" }),
+      ).toBeUndefined();
       c.storage.transactionSync(() => {
-        const pruned = SessionSql.prune(c.sql, AGENT);
-        expect(pruned.ids).toEqual(["s1"]);
         TranscriptOps.scheduleAfterChange(c);
       });
+      // Nothing is ever due.
+      expect(TranscriptSql.selectRetention(c.sql, AGENT)).toBeUndefined();
     });
-    const pass = (at: number): Promise<void> =>
-      inAgent(async (c) => {
+    // The session reads as it did, on its own and at the end of the list.
+    expect(await get("/session/s1")).toEqual(before);
+    const { sessions, next } = await get(
+      "/session/list?limit=100&before=" + String(now + 50),
+    );
+    expect((sessions as { id: string }[]).at(-1)?.id).toBe("s1");
+    expect(next).toBeNull();
+    // And its conversation, to the same readers.
+    expect((await read(0)).body).toMatchObject({ text: LINE1 });
+    expect((await read(0, "stranger")).status).toBe(404);
+    // Deleted for good, it goes, and says so.
+    const deleted = await call(
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/transcripts/s1",
+      null,
+    );
+    expect(deleted.status).toBeLessThan(300);
+    expect((await read(0)).status).toBe(410);
+    for (const at of [0, Transcript.GONE_GRACE_MS])
+      await inAgent(async (c) => {
         const mark = TranscriptSql.selectRetention(c.sql, AGENT);
         expect(mark).toBeDefined();
-        await TranscriptOps.retain(c, mark?.generation ?? 0, at);
+        await TranscriptOps.retain(c, mark?.generation ?? 0, Date.now() + at);
       });
-    await pass(now);
-    // Gone from the record, its object kept for the grace.
-    expect(
-      await inAgent((c) =>
-        TranscriptSql.select(c.sql, { accountId: AGENT, session: "s1" }),
-      ),
-    ).toBeUndefined();
-    expect(await objects()).toHaveLength(1);
-    expect(
-      await inAgent((c) => TranscriptSql.selectRetention(c.sql, AGENT)?.dueAt),
-    ).toBe(now + Transcript.GONE_GRACE_MS);
-    await pass(now + Transcript.GONE_GRACE_MS);
     expect(await objects()).toEqual([]);
+    expect((await read(0)).status).toBe(410);
     expect(
       await inAgent((c) => TranscriptSql.selectRetention(c.sql, AGENT)),
     ).toBeUndefined();
   });
 
-  it("keeps an ended session's transcript its days, then lets it go; a stale pass does nothing", async () => {
+  it("keeps an ended session's transcript the days its program set, then lets it go; a stale pass does nothing", async () => {
     await world();
     await emptyBucket();
+    await inAgent((c) => {
+      TranscriptOps.begin(c, "s1", 7);
+    });
     await append(0, LINE1, true);
     const ended = Date.now();
     await inAgent((c) => {
@@ -545,10 +570,10 @@ describe("retention", () => {
         SessionSql.move(c.sql, { accountId: AGENT, id: "s1" }, "ended", ended, {
           why: "stopped",
         });
-        TranscriptOps.scheduleAfterChange(c);
+        TranscriptOps.sessionEnded(c, "s1", ended);
       });
     });
-    const days = Transcript.TRANSCRIPT_DAYS * Transcript.DAY_MS;
+    const days = 7 * Transcript.DAY_MS;
     const mark = await inAgent((c) =>
       TranscriptSql.selectRetention(c.sql, AGENT),
     );
@@ -710,12 +735,12 @@ describe("retention of a large transcript", () => {
     await world();
     await emptyBucket();
     const PARTS = 2 * Transcript.MOVE_PER_PASS + 500;
-    const ended = Date.now() - Transcript.TRANSCRIPT_DAYS * Transcript.DAY_MS;
+    const ended = Date.now() - 7 * Transcript.DAY_MS;
     await inAgent((c) => {
       c.sql
         .exec(
           "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, finalAt, keepDays) " +
-            "VALUES (?, 's1', ?, 0, ?, NULL, NULL) RETURNING session",
+            "VALUES (?, 's1', ?, 0, ?, NULL, 7) RETURNING session",
           AGENT,
           PARTS * 10,
           PARTS,
@@ -736,7 +761,7 @@ describe("retention of a large transcript", () => {
         SessionSql.move(c.sql, { accountId: AGENT, id: "s1" }, "ended", ended, {
           why: "stopped",
         });
-        TranscriptOps.scheduleAfterChange(c);
+        TranscriptOps.sessionEnded(c, "s1", ended);
       });
     });
     const counts = (
@@ -815,8 +840,11 @@ describe("an agent that keeps as many sessions as it may", () => {
     const now = Date.now();
     const full = Transcript.MOVE_PER_PASS;
     const spent = await inAgent(async (c) => {
-      endS1(c, now - Transcript.TRANSCRIPT_DAYS * Transcript.DAY_MS);
+      const ended = now - 7 * Transcript.DAY_MS;
+      endS1(c, ended);
       seedParts(c, "s1", full, 0);
+      c.sql.exec("UPDATE Transcript SET keepDays = 7");
+      TranscriptOps.sessionEnded(c, "s1", ended);
       keepAll(c);
       for (let i = 0; i < Transcript.GONE_PER_PASS; i++)
         TranscriptSql.markGone(c.sql, AGENT, "gone/" + String(i), now - 1);

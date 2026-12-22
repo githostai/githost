@@ -17,11 +17,13 @@ import type * as Credential from "../../src/credential/credential.ts";
 import * as EndingOps from "../../src/credential/ending-ops.ts";
 import * as EndingSql from "../../src/credential/ending-sql.ts";
 import * as NoticeSql from "../../src/notice/notice-sql.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
+import { makePast } from "./past-sessions.ts";
 import {
   construct,
   ownsRepos,
@@ -1837,6 +1839,24 @@ describe("an organization's agent on a member's own machine (requirements §7)",
           "/transcripts/" + s,
         )
       ).status;
+    expect(await read(session)).toBe(200);
+    expect(await read(other)).toBe(404);
+
+    // Past the sessions the agent keeps, it's as it was (githost#765).
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: made.id })),
+      (_i, state) => {
+        const { sql } = state.storage;
+        for (const id of [session, other])
+          SessionSql.move(sql, { accountId: made.id, id }, "ended", 1, {});
+        makePast(sql, made.id);
+        const kept = SessionSql.select(sql, {
+          accountId: made.id,
+          id: session,
+        });
+        expect(kept).toBeUndefined();
+      },
+    );
     expect(await read(session)).toBe(200);
     expect(await read(other)).toBe(404);
 

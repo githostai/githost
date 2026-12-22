@@ -17,6 +17,7 @@ import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
+import { makePast } from "./past-sessions.ts";
 import {
   construct,
   makeWorld,
@@ -566,6 +567,27 @@ describe("revoking and restoring an agent", () => {
     await adopt("stranger");
     expect((await reads("stranger", "before")).status).toBe(404);
     expect((await reads("stranger", "after")).status).toBe(404);
+
+    // Past the sessions it keeps, each is read by who read it before, and by nobody else (githost#765).
+    await adopt("person");
+    await end("after");
+    await session("latest", "person");
+    await end("latest");
+    await runInDurableObject(agentStub(id), (_i, state) => {
+      makePast(state.storage.sql, id);
+      const kept = SessionSql.select(state.storage.sql, {
+        accountId: id,
+        id: "latest",
+      });
+      expect(kept).toBeUndefined();
+    });
+    for (const name of ["before", "resumed", "again", "after"])
+      expect((await reads("person", name)).status, name).toBe(404);
+    expect((await reads("person", "latest")).status).toBe(200);
+    expect((await reads("stranger", "latest")).status).toBe(404);
+    // One that goes on with a past one began when that did.
+    await session("onward", "person", "before");
+    expect((await reads("person", "onward")).status).toBe(404);
   });
 
   it("doesn't name an org's agent after one of its teams", async () => {

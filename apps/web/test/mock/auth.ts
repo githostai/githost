@@ -1846,7 +1846,6 @@ async function sessionRoutes(
           (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
         ),
         next: null,
-        prunedBefore: null,
       }),
     );
   // What a comment box reads of it: its live session (s2, else its own) and whether it's spent.

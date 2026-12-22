@@ -1030,7 +1030,7 @@ const agent: Tool = {
           ctx,
           report.login,
           live,
-          newest === undefined && list.prunedBefore === null,
+          newest === undefined,
           suspended,
           on,
           waiting,

@@ -1278,16 +1278,18 @@ function undo(
   AuditActs.following(context, now, "start-undone", () => {
     const { endedBy } = SessionSql.select(context.sql, ref) ?? {};
     // Refused by its runner's queue, so no job was ever queued: the refusal goes back to whoever
-    // started it, and no session is left behind. Its transcript row goes at the next retention
-    // pass, as a pruned session's. One undone later (undoStart) may have a job, and ends.
+    // started it, and no session is left behind, nor its transcript's row. One undone later
+    // (undoStart) may have a job, and ends.
     if (why === null) {
       SessionSql.deleteUnstarted(context.sql, ref);
-      TranscriptOps.scheduleAfterChange(context);
-    } else
+      TranscriptOps.forgetUnstarted(context, ref.id);
+    } else {
       SessionSql.move(context.sql, ref, "ended", now, {
         why,
         cause: Ending.causeOfEnd(why, null),
       });
+      TranscriptOps.sessionEnded(context, ref.id, now);
+    }
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
       const agent = refreshAgent(context);
@@ -2230,12 +2232,7 @@ async function startAs(
       giveUpAt: now + PREPARE_MS,
     });
     enqueuePrepare(context, ref.id, 0, now);
-    // Sessions let go take their transcripts at the next retention pass.
-    const pruned = SessionSql.prune(sql, accountId);
-    MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
-    GoalSql.forgetRests(sql, accountId, pruned.ids);
-    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
-    if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
+    moveOldToPast(context);
     const lifted = StopOps.lift(context, ref.id);
     if (lifted) AgentsOps.bumpGrantVersion(context, now);
     recompact(context);
@@ -2252,6 +2249,24 @@ async function startAs(
     on,
     ...(waits === undefined ? {} : { waits }),
   };
+}
+
+/**
+ * The agent's oldest sessions past those it keeps become past ones (SessionPast), read as before with
+ * their transcripts; what only a session that may go on needs is let go. In a start's transaction.
+ */
+function moveOldToPast(context: Account.Context): void {
+  const { sql } = context;
+  const { accountId } = context.entity;
+  const past = SessionSql.prune(
+    sql,
+    accountId,
+    (session) =>
+      MachineSql.selectSessionMachine(sql, accountId, session)?.askedId ?? null,
+  );
+  MachineSql.deleteSessionMachines(sql, accountId, past);
+  GoalSql.forgetRests(sql, accountId, past);
+  SessionSql.forgetTurnMarks(sql, accountId, past);
 }
 
 /** Queue the session's preparation, after `attempt` failed tries, at `at`. Call it in a transaction. */
@@ -3843,7 +3858,7 @@ function endOverdue(
     cause: "stop-unconfirmed",
   });
   recompact(context);
-  TranscriptOps.scheduleAfterChange(context);
+  TranscriptOps.sessionEnded(context, session.id, now);
   endGrant(context, now);
 }
 
@@ -4041,7 +4056,7 @@ async function queueStop(
         cause: "stopped",
       });
       recompact(context);
-      TranscriptOps.scheduleAfterChange(context);
+      TranscriptOps.sessionEnded(context, open.id, now);
       endGrant(context, now);
     });
   }
@@ -5775,7 +5790,7 @@ async function listSessions(
   // as where the agent stands now. It's kept off every later page, so no page shows it twice.
   const open = SessionSql.selectOpen(context.sql, context.entity.accountId);
   const first = before === null ? open : undefined;
-  const rows = SessionSql.list(
+  const rows = SessionSql.listEver(
     context.sql,
     context.entity.accountId,
     before,
@@ -5800,9 +5815,6 @@ async function listSessions(
     held: heldOf(access, open),
     lost: lostOf(context, open),
     next,
-    prunedBefore:
-      SessionSql.selectState(context.sql, context.entity.accountId)
-        ?.prunedBefore ?? null,
   };
 }
 
@@ -5873,7 +5885,7 @@ async function sessionById(
   const session =
     id === "" || id.length > 128
       ? undefined
-      : SessionSql.select(context.sql, {
+      : SessionSql.selectEver(context.sql, {
           accountId: context.entity.accountId,
           id,
         });
@@ -7197,9 +7209,8 @@ async function sessionMoved(
         { type: "session/cut", session: ref.id, how: body.cut },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
       );
-    // Ended: its transcript is kept its days from now.
     if (after?.state === "ended") {
-      TranscriptOps.scheduleAfterChange(context);
+      TranscriptOps.sessionEnded(context, ref.id, after.endedAt ?? now);
       endGrant(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
@@ -8795,7 +8806,7 @@ function endMachineSession(
   )
     return;
   recompact(context);
-  TranscriptOps.scheduleAfterChange(context);
+  TranscriptOps.sessionEnded(context, session.id, now);
   endGrant(context, now);
 }
 
@@ -8947,7 +8958,7 @@ async function beginOrLeave(
     if (back !== undefined && TranscriptOps.goesOn(context, back, now)) {
       SessionSql.reopen(sql, back, MOVED_THERE, now);
       keep(back.id);
-      TranscriptOps.scheduleAfterChange(context);
+      TranscriptOps.sessionReopened(context, back.id);
       recompact(context);
       return {
         session: back.id,
@@ -8984,11 +8995,7 @@ async function beginOrLeave(
     keep(ref.id);
     const gen = MachineSql.makeLive(sql, accountId, ref.id, now);
     TranscriptOps.begin(context, ref.id, null);
-    const pruned = SessionSql.prune(sql, accountId);
-    MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
-    GoalSql.forgetRests(sql, accountId, pruned.ids);
-    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
-    if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
+    moveOldToPast(context);
     recompact(context);
     return { session: ref.id, again: false, live: gen };
   });
