@@ -237,7 +237,6 @@ void describe("what's lost, while Claude Code hasn't written the conversation", 
     lostNow(
       { file: async () => file, held: async () => held },
       [10, 1].map(acked),
-      none,
       later,
     );
   const row = (n: number): string => JSON.stringify(given(n));
@@ -253,7 +252,6 @@ void describe("what's lost, while Claude Code hasn't written the conversation", 
           held: () => Promise.reject(new Error("no")),
         },
         [10, 1].map(acked),
-        none,
         later,
       ),
       undefined,
@@ -395,6 +393,53 @@ void describe("the plugin, as its session starts", () => {
     });
     stub.setAcknowledged([5, 1].map((n) => ({ line: ring(n), at: at(n) })));
     await c.tick();
+    await c.tick();
+    assert.deepEqual(stub.lost, [[ring(5)]]);
+  });
+
+  void test("what a turn starting at once was given doesn't stand for what was lost before it", async () => {
+    // After a crash the session wakes with words: the turn takes what waited before anything was looked for.
+    const news = delivery(9);
+    let beside = false;
+    const { stub, c } = await courier(undefined, [], {
+      session: async () => ({
+        agent: true,
+        session: { id: "s1", started_at: at(80), goal: null },
+      }),
+      beside: async () => ({
+        delivery: beside
+          ? null
+          : {
+              id: news,
+              lines: [
+                {
+                  thread: "9",
+                  reason: "comment",
+                  subject: {
+                    type: "issue",
+                    repo: "acme/web",
+                    number: 9,
+                    title: "After the kill",
+                  },
+                  tier: "ready_for_you",
+                },
+              ],
+            },
+      }),
+      ack: async () => undefined,
+      held: async () => [
+        JSON.stringify(given(1)),
+        JSON.stringify(given(9, news)),
+      ],
+    });
+    stub.setAcknowledged(
+      [9, 5, 1].map((n) => ({ line: ring(n), at: at(n * 10) })),
+    );
+    await c.begin();
+    const p = await c.beside();
+    beside = true;
+    assert.match(p?.text ?? "", /After the kill/);
+    await p?.commit();
     await c.tick();
     assert.deepEqual(stub.lost, [[ring(5)]]);
   });

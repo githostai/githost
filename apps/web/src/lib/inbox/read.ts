@@ -338,7 +338,9 @@ export async function message(
   const sent = await onInbox(s, "inbox message", (a) =>
     InboxClient.message(a, { accountId }, { text, repoId: null, shownAt }),
   );
-  return sent.waits === undefined ? undefined : waitWords(sent.waits);
+  return sent.waits === undefined
+    ? undefined
+    : waitWords(sent.waits, sent.waitsOn);
 }
 
 /** A pull request your agent has waiting on you, which no notification says: Notifications' line for it. */
