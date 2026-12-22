@@ -47,14 +47,20 @@ const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
   mention: (who) => `${who} mentions you`,
 };
 
+/** A mention whose sender said they can't go on without an answer, as Notifications says it too (githost#793). */
+const NEEDS_ANSWER = "needs your answer";
+
 /** What an ask says: with who asked, unless nobody is known to, or it was the reader's own act. */
 function wordsOf(
   kind: Asked,
   by: string | null,
   viewer: string | null,
+  answer: boolean,
 ): string {
-  if (by === null || by === viewer) return ASKED[kind].words;
+  if (by === null || by === viewer)
+    return answer ? NEEDS_ANSWER : ASKED[kind].words;
   const owner = by.includes("/") ? by.slice(0, by.indexOf("/")) : undefined;
+  if (answer) return `${agentShown(by, owner)} ${NEEDS_ANSWER}`;
   return ASKED_BY[kind]?.(agentShown(by, owner)) ?? ASKED[kind].words;
 }
 const isAsked = (kind: string): kind is Asked => Object.hasOwn(ASKED, kind);
@@ -167,6 +173,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
                 kind,
                 kind === "mention" && a.mention !== null ? null : a.by,
                 viewer,
+                kind === "mention" && a.asks,
               ),
         title: a.subject.title,
         quote: a.mention,
