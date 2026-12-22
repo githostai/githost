@@ -75,6 +75,8 @@ interface Fakes {
   readonly idles: Ctx.Boot[];
   /** Whether the engine takes the next idle limits. */
   idleTaken: boolean;
+  /** What the machine says to being asked to stop. */
+  downSays: (() => Response) | undefined;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
   /** What the next boots answer. */
@@ -117,6 +119,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     forgets: [],
     idles: [],
     idleTaken: true,
+    downSays: undefined,
     booted: { kind: "up", error: null },
     forgot: true,
     failSends: false,
@@ -197,8 +200,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     set booted(v: Ctx.Booted) {
       f.booted = v;
     },
+    set downSays(v: (() => Response) | undefined) {
+      f.downSays = v;
+    },
     ports: {
       async machine(runner, op) {
+        if (op === "down" && f.downSays !== undefined) return f.downSays();
         return Response.json({ runner, op });
       },
       async forget(runner) {
@@ -5627,6 +5634,51 @@ describe("a person's own codespace", () => {
       expect(f.boots.at(-1)).toMatchObject({ pressed: true });
       expect(await takeOne()).not.toBeNull();
     });
+
+    /** Unlocked and started, its next machine takes what waits there. */
+    const nextWorks = async (f: Fakes): Promise<void> => {
+      const boots = f.boots.length;
+      await putOk({
+        locked: false,
+        press: true,
+        letGo: true,
+        start: true,
+      });
+      await ask(job("b-1", 902));
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(f.boots.at(-1)).toMatchObject({ pressed: true });
+      expect(await takeOne()).not.toBeNull();
+    };
+
+    it("has its next machine work at once, when it had failed before it was locked", async () => {
+      const f = await running();
+      const t = Date.now() - 60 * 60_000;
+      await ok(CS, "POST", "/ended", seal, {
+        cut: "exit 137",
+        failed: true,
+        crash: { savedAt: t + 5 },
+        ran: { start: t, from: t, to: t + 40 * 60_000 },
+      });
+      expect(f.machines.at(-1)).toMatchObject({ state: "Failed" });
+      // Its Account asks no stop of one that's down.
+      await putOk({ locked: true, press: false });
+      await nextWorks(f);
+    });
+
+    it.each([
+      ["says none is there", () => Response.json({ stopping: false })],
+      ["is refused", () => new Response(null, { status: 404 })],
+    ])(
+      "has its next machine work at once, when its stop %s",
+      async (_, says) => {
+        const f = await running();
+        await putOk({ locked: true, press: false });
+        f.downSays = says;
+        await (await enter("down", A.person, A.person)).body?.cancel();
+        await nextWorks(f);
+      },
+    );
 
     it("isn't started again by itself when it stops unexpectedly", async () => {
       const f = await running();

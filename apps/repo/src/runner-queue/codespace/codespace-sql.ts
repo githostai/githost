@@ -163,17 +163,9 @@ function setStopped(sql: SqlStorage, at: number | null): void {
   else sql.exec("UPDATE codespace SET stopped_at = ? WHERE k = 1", at);
 }
 
-/** It's locked, with its machine `ending` or off already; or isn't locked any more, from `at`. */
-function setLocked(
-  sql: SqlStorage,
-  locked: { readonly ending: boolean } | null,
-  at: number,
-): void {
-  if (locked !== null)
-    sql.exec(
-      "UPDATE codespace SET locked = 1, ending = ? WHERE k = 1",
-      locked.ending ? 1 : 0,
-    );
+/** It's locked; or isn't any more, from `at`. */
+function setLocked(sql: SqlStorage, locked: boolean, at: number): void {
+  if (locked) sql.exec("UPDATE codespace SET locked = 1 WHERE k = 1");
   else
     sql.exec(
       "UPDATE codespace SET locked = 0, unlocked_at = ? WHERE k = 1",
@@ -181,7 +173,12 @@ function setLocked(
     );
 }
 
-/** Its machine has ended. */
+/** It's locked, and its machine is asked to stop. */
+function setEnding(sql: SqlStorage): void {
+  sql.exec("UPDATE codespace SET ending = 1 WHERE k = 1 AND ending = 0");
+}
+
+/** Its machine has ended, or none was there to stop. */
 function setEnded(sql: SqlStorage): void {
   sql.exec("UPDATE codespace SET ending = 0 WHERE k = 1 AND ending = 1");
 }
@@ -258,6 +255,7 @@ export {
   setCrashes,
   setEnded,
   setKeep,
+  setEnding,
   setLocked,
   setSandboxRefused,
   setSignedIn,
