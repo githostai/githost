@@ -95,6 +95,8 @@ export type Row =
       what: string;
       input: string;
       result: string | null;
+      /** The pictures in its answer: what it looked at. */
+      pictures: readonly Picture[];
       error: boolean;
       resultAt: number | null;
     }
@@ -118,10 +120,21 @@ export type Row =
    */
   | { kind: "back"; n: number; at: number | null; to: number | null };
 
+/**
+ * A picture the agent looked at, as its line names it (githost#764): the bytes are kept beside the conversation, and
+ * may be gone, or never have come. `id` null: the line only says there was one. `size`: how large it is
+ * drawn at its own size, where the line says, so the page holds its place.
+ */
+export interface Picture {
+  id: string | null;
+  size: { readonly width: number; readonly height: number } | null;
+}
+
 /** A tool's answer that came on a later page than the tool: the page that has the tool fills it. */
 export interface Answer {
   id: string;
   result: string;
+  pictures: readonly Picture[];
   error: boolean;
   at: number | null;
 }
@@ -267,21 +280,44 @@ export function toolBase(shown: string): string {
   return at === -1 ? shown : shown.slice(at + 3);
 }
 
+/** A tool's answer in words. Its pictures are `picturesOf`. */
 function resultText(c: unknown): string {
   if (typeof c === "string") return c;
-  if (Array.isArray(c))
-    return c
-      .map((b) =>
-        typeof b === "object" && b !== null
-          ? s((b as Json).text) !== ""
-            ? s((b as Json).text)
-            : (b as Json).type === "image"
-              ? "[image]"
-              : ""
-          : "",
-      )
-      .join("\n");
-  return "";
+  if (!Array.isArray(c)) return "";
+  return (c as unknown[])
+    .flatMap((b) => {
+      const text =
+        typeof b === "object" && b !== null ? s((b as Json).text) : "";
+      return text === "" ? [] : [text];
+    })
+    .join("\n");
+}
+
+/** A picture's name: its bytes' SHA-256, in hex. */
+export const PICTURE_ID = /^[0-9a-f]{64}$/;
+
+const side = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
+
+/** The pictures in a tool's answer. */
+function picturesOf(c: unknown): readonly Picture[] {
+  if (!Array.isArray(c)) return [];
+  return (c as unknown[]).flatMap((b) => {
+    if (typeof b !== "object" || b === null || (b as Json).type !== "image")
+      return [];
+    const { picture, width: w, height: h } = b as Json;
+    const width = side(w);
+    const height = side(h);
+    return [
+      {
+        id: PICTURE_ID.test(s(picture)) ? s(picture) : null,
+        size:
+          width === undefined || height === undefined
+            ? null
+            : { width, height },
+      },
+    ];
+  });
 }
 
 // ---- what the session was told: the brief, deliveries, a goal, and the machinery around them ----
@@ -582,13 +618,15 @@ export function parse(
           const id = s(b.tool_use_id);
           const row = open.get(id);
           const result = resultText(b.content);
+          const pictures = picturesOf(b.content);
           const error = b.is_error === true;
           if (row !== undefined) {
             row.result = result;
+            row.pictures = pictures;
             row.error = error;
             row.resultAt = at;
             open.delete(id);
-          } else answers.push({ id, result, error, at });
+          } else answers.push({ id, result, pictures, error, at });
         }
         continue;
       }
@@ -648,6 +686,7 @@ export function parse(
             what: toolWhat(name, input, cwd),
             input: JSON.stringify(input, null, 2),
             result: null,
+            pictures: [],
             error: false,
             resultAt: null,
           };

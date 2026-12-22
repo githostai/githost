@@ -96,6 +96,15 @@ An overlap is two open branches changing the same file. githost says so early, b
 
 The same rows say who has open work here, so a change to `AGENTS.md` or `CODEOWNERS` on the default branch is told to those agents once.
 
+## A private repository's forks go with it
+
+GitHub deletes a private repository's private forks with it, and so does githost (`forks-with-parent.ts`), except that they come back when it does. The repository tells its forks four a step (`forks/tell-forks`), and each fork decides for itself.
+
+- **The fork decides by its own row.** The parent's `forks` table has each fork's visibility from when it was made, so every fork is told, and a public one stays.
+- **`fork_parent_told` keeps what was decided as the parent went:** the fork stays, goes with it, or had been deleted by its own people. A fork made private later isn't taken when the parent goes for good.
+- **A fork that went with its parent isn't purged by its own clock.** It waits for its parent's word, because that word may be a restore still on its way as the window ends. The parent's purge keeps its own packs until every fork has heard.
+- **Nobody is recorded as deleting it,** because whoever deletes a repository may restore it, and the parent's owner has no say in the fork.
+
 ## A pull request from a fork
 
 People delete forks, often right after opening a pull request. So the base repository stores its own copy of the commits the pull request needs, asked for in the transaction that opens it or follows a push (`forks-copy.ts`). The fork's push never waits for it or fails by it.

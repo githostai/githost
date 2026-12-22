@@ -2,7 +2,8 @@
 // refs past the snapshot's first page, one page a step; `forks/sync-outgoing`, a push here told to
 // the bases its branch heads pulls in; `forks/follow`, in a base, that push followed by the pulls
 // whose authors still read the head; `forks/copy-head`, such a pull's head stored in its base;
-// `forks/head-gone`, this repository's deletion told to them.
+// `forks/head-gone`, this repository's deletion told to them; `forks/tell-forks`, told to its forks, which
+// go with it when they're private; and `forks/with-parent`, in a fork, what that asks of it.
 import * as Queue from "@githost/lib/queue";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
@@ -10,6 +11,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as ForksAdopt from "./forks-adopt.ts";
 import * as ForksCopy from "./forks-copy.ts";
 import * as ForksOps from "./forks-ops.ts";
+import * as ForksWithParent from "./forks-with-parent.ts";
 
 type ForksMessage =
   | ForksOps.CopyRefsMessage
@@ -17,7 +19,9 @@ type ForksMessage =
   | ForksOps.FollowMessage
   | ForksAdopt.AdoptMessage
   | ForksCopy.CopyHeadMessage
-  | ForksOps.HeadGoneMessage;
+  | ForksOps.HeadGoneMessage
+  | ForksOps.TellForksMessage
+  | ForksWithParent.WithParentMessage;
 
 async function receiveForksMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
@@ -30,6 +34,10 @@ async function receiveForksMessage(
       return ForksOps.syncOutgoingStep(access.context, message);
     case "forks/head-gone":
       return ForksOps.headGoneStep(access.context, message);
+    case "forks/tell-forks":
+      return ForksOps.tellForksStep(access.context, message, Date.now());
+    case "forks/with-parent":
+      return ForksWithParent.step(access.context, message, Date.now());
     case "forks/adopt":
       return ForksAdopt.adoptStep(access.context, message, Date.now());
     case "forks/copy-head":
@@ -99,6 +107,23 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     // lending none past MAX_LENT_PACKS) and finds the next base among its branches' bases, about four
     // rows each: 902 read with 500 packs and 100 bases, measured.
     rows: { read: 1500, written: 4 },
+  },
+  "forks/tell-forks": {
+    kind: "must-not-be-lost",
+    why: "A private repository deleted, restored or purged, told to its forks: lost, a private fork is left readable after its parent is gone, or stays deleted when its parent is back. Four forks a step, one call each; the rest go to the next step.",
+    cost: 4,
+    rows: { read: 30, written: 15 },
+  },
+  "forks/with-parent": {
+    kind: "must-not-be-lost",
+    why: "What a private fork's parent told it: lost, the fork stays deleted though its parent is back, or keeps its storage for good, and its people never hear why it went. The logins and its administrators, then its payer's slot when it comes back.",
+    cost: 3,
+    // Its items are the people who hear it, each an outbox row and its destination's.
+    rows: {
+      read: 120,
+      written: 60,
+      each: { read: 10, written: 10, most: ForksWithParent.MAX_HEARERS },
+    },
   },
 };
 

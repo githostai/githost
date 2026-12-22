@@ -3,7 +3,8 @@
 // object answers the repository and the caller's permission, and its not-found covers one the
 // caller may not read, so rest never decides visibility.
 
-import * as CommitsClient from "@githost/repo/commits-client";
+import { getAccount } from "@githost/auth/account-client";
+import { commitFiles } from "@githost/repo/commits-client";
 import {
   accountByLogin,
   accountsByIds,
@@ -16,8 +17,15 @@ import * as RepoClient from "@githost/repo/repo-client";
 import { HttpError } from "@githost/lib/http-error";
 import { flag, invalid, oneOf, text, type Body } from "./body.ts";
 import { repoShape } from "@githost/github-shapes/repos";
-import { homeOf, type Deps } from "./deps.ts";
-import { cloneUrl, notFound, orgNamed, signedIn } from "./names.ts";
+import { homeOf, type Deps, type Viewer } from "./deps.ts";
+import {
+  accountNamed,
+  cloneUrl,
+  notFound,
+  orgNamed,
+  signedIn,
+} from "./names.ts";
+import { FIRST_FILES_CALLS, addFirstFiles, firstFiles } from "./starters.ts";
 
 /** What a fork's `parent` and `source` cost (withNetwork): their directory rows (1), each Repo (2). */
 export const NETWORK_CALLS = 3;
@@ -26,8 +34,10 @@ export const NETWORK_CALLS = 3;
 export const BOUNDS = {
   getRepo: 2 + NETWORK_CALLS,
   getRepoById: 2 + NETWORK_CALLS,
-  createUserRepo: 4,
-  createOrgRepo: 5,
+  createUserRepo: 4 + FIRST_FILES_CALLS,
+  createOrgRepo: 5 + FIRST_FILES_CALLS,
+  generateRepo: 5,
+  cloneTemplateRepo: 4,
   editRepo: 4 + NETWORK_CALLS,
   getTopics: 2,
   replaceTopics: 3,
@@ -98,7 +108,10 @@ export function found(deps: Deps, d: DirectoryRepo, view: RepoView): RepoFound {
   return {
     redirected: false,
     repository: repoShape(
-      view.empty ? { ...view.repo, defaultBranch: null } : view.repo,
+      // One its template's files are still on their way to has the branch they'll be on.
+      view.empty && view.starting === undefined
+        ? { ...view.repo, defaultBranch: null }
+        : view.repo,
       {
         origin: deps.origin,
         owner: { id: d.ownerId, login: d.owner, type: d.ownerType },
@@ -198,6 +211,12 @@ export type RepoCreate = (body: {
   readonly homepage?: string | undefined;
   /** What GitHub's settings fields ask for, by the Repo's names; absent: the defaults. */
   readonly settings?: RepoEdit["settings"];
+  /** The repository it starts with the files of; "owner/name" is what it says of it. */
+  readonly template?: {
+    readonly id: number;
+    readonly name: string;
+    readonly everyBranch: boolean;
+  };
 }) => Promise<{ readonly repoId: number }>;
 
 /**
@@ -205,10 +224,11 @@ export type RepoCreate = (body: {
  * has_issues?, allow_auto_merge?, delete_branch_on_merge?, …}`: a repository under the caller's
  * own account. repo's service makes it on the front's S(create) claim on the caller's seal
  * (`create`), and answers 422 for a name taken. `auto_init: true` gives it a first commit on its
- * default branch with a README.md, as GitHub's does. GitHub's other options (templates, commit
- * titles) aren't taken, so a body that asks for one is refused.
- * Calls: repo's POST /repos (1), the first commit with auto_init (1), the new row in the directory
- * (1), the Repo's GET / (1).
+ * default branch with a README.md, `license_template` one with a LICENSE and `gitignore_template`
+ * one with a .gitignore, as GitHub's do (starters.ts). GitHub's other options (commit titles)
+ * aren't taken, so a body that asks for one is refused.
+ * Calls: the owner's name for a license that says it (1), repo's POST /repos (1), the first commit
+ * (FIRST_FILES_CALLS), the new row in the directory (1), the Repo's GET / (1).
  */
 export async function createUserRepo(
   deps: Deps,
@@ -223,7 +243,7 @@ export async function createUserRepo(
  * `POST /orgs/:org/repos`, with POST /user/repos' body: a repository in the org. The
  * org's Tenant decides whether the caller may create there (an owner only) as repo's
  * service reserves the slot, so a refusal is its 403 and no call of rest's.
- * Calls: directory accountByLogin (1), then as POST /user/repos (4).
+ * Calls: directory accountByLogin (1), then as POST /user/repos.
  */
 export async function createOrgRepo(
   deps: Deps,
@@ -252,10 +272,7 @@ export async function createOwnedRepo(
   if (ownerId === viewer.accountId || ownerId === homeOf(viewer))
     return await createUnder(deps, create, homeOf(viewer), b);
   const owner = (await accountsByIds(deps.directory, [ownerId])).get(ownerId);
-  if (owner?.type !== "Organization")
-    throw invalid(
-      "a repository is made in your own account (an agent's, in its owner's) or in an organization",
-    );
+  if (owner?.type !== "Organization") throw invalid(NOT_THEIRS);
   return await createInOrg(deps, create, owner, b);
 }
 
@@ -273,6 +290,9 @@ async function createInOrg(
     throw invalid("acceptance repositories are always private");
   return await createUnder(deps, create, org.id, b);
 }
+
+const NOT_THEIRS =
+  "a repository is made in your own account (an agent's, in its owner's) or in an organization";
 
 /** The acceptance interface's org: its repositories are always private. */
 const ACCEPTANCE_ORG = "acceptance";
@@ -318,8 +338,19 @@ async function createUnder(
   const homepage = text(b, "homepage");
   const settings = settingsOf(b);
   const visibility = visibilityOf(b);
-  const autoInit = flag(b, "auto_init") === true;
   const description = text(b, "description");
+  const files = await firstFiles(
+    {
+      readme: flag(b, "auto_init") === true,
+      license: asked(b, "license_template"),
+      gitignore: asked(b, "gitignore_template"),
+    },
+    { name, description },
+    async () => {
+      const owner = await getAccount(deps.auth, { accountId: ownerId });
+      return owner.name === "" ? owner.login : owner.name;
+    },
+  );
   const created = await create({
     owner: { id: ownerId },
     name,
@@ -328,30 +359,134 @@ async function createUnder(
     ...(homepage === undefined || homepage === "" ? {} : { homepage }),
     ...(settings === undefined ? {} : { settings }),
   });
-  // GitHub's README: the name as its title, and the description under it when there is one. The
-  // caller makes the commit, on their own seal, as anything they commit through the API.
-  if (autoInit)
-    await CommitsClient.commitFiles(deps.collab, created.repoId, {
-      message: "Initial commit",
-      edits: [
-        {
-          path: "README.md",
-          content:
-            "# " +
-            name +
-            "\n" +
-            (description === undefined || description === ""
-              ? ""
-              : "\n" + description + "\n"),
-          base: null,
-        },
-      ],
-    });
-  const d = (await reposByIds(deps.directory, [created.repoId])).get(
-    created.repoId,
+  await addFirstFiles(files, (first) =>
+    commitFiles(deps.collab, created.repoId, first),
   );
+  return await made(deps, created.repoId);
+}
+
+/** A field naming something, where "" and null ask for nothing, as clients send their defaults. */
+const asked = (b: Body, k: string): string | undefined =>
+  b[k] === null || b[k] === "" ? undefined : text(b, k);
+
+/** A repository just made, as GitHub answers it. Calls: its directory row, its Repo's GET / (2). */
+async function made(deps: Deps, repoId: number): Promise<RepoFound> {
+  const d = (await reposByIds(deps.directory, [repoId])).get(repoId);
   if (d === undefined) throw notFound();
   return found(deps, d, await deps.repo.get({ repoId: d.id }));
+}
+
+/** The fields POST /repos/:owner/:repo/generate takes, as GitHub's. */
+const GENERATABLE: readonly string[] = [
+  "owner",
+  "name",
+  "description",
+  "include_all_branches",
+  "private",
+  // Ours, as a create's.
+  "visibility",
+];
+
+/**
+ * `POST /repos/:owner/:repo/generate {owner?, name, description?, include_all_branches?, private?}`:
+ * a repository that starts with a template's files, in one commit and with none of its history,
+ * under the caller's own account or an organization's. repo's service asks the template as the
+ * caller before it takes the name, so a refusal leaves nothing: 404 one they can't read, 422 one
+ * that isn't a template or is empty. The files come after the answer, by the new repository's own
+ * queue: until then its `starting` says so to whoever can write there. Private unless asked, as any
+ * create here.
+ * Calls: the template by name (1), the owner by login (≤1), repo's POST /repos (1), the new row (1),
+ * the Repo's GET / (1).
+ */
+export async function generateRepo(
+  deps: Deps,
+  create: RepoCreate,
+  owner: string,
+  repo: string,
+  b: Body,
+): Promise<RepoFound> {
+  const viewer = signedIn(deps);
+  const name = text(b, "name");
+  if (name === undefined || name === "") throw invalid("name is required");
+  const unknown = Object.keys(b).filter((k) => !GENERATABLE.includes(k));
+  if (unknown.length > 0)
+    throw invalid("unsupported fields: " + unknown.join(", "));
+  const visibility = visibilityOf(b);
+  const everyBranch = flag(b, "include_all_branches") ?? false;
+  const description = asked(b, "description");
+  const under = asked(b, "owner");
+  const [template, holder] = await Promise.all([
+    repoByName(deps.directory, owner, repo),
+    under === undefined ? undefined : accountNamed(deps, under),
+  ]);
+  if (template === undefined) throw notFound();
+  const created = await create({
+    owner: { id: createsIn(viewer, holder, visibility) },
+    name,
+    visibility,
+    description,
+    template: {
+      id: template.id,
+      name: template.owner + "/" + template.name,
+      everyBranch,
+    },
+  });
+  return await made(deps, created.repoId);
+}
+
+/**
+ * GraphQL's cloneTemplateRepository, which has opened the template for its caller already and names
+ * the owner by id: as `generateRepo`. Calls: an organization's row (≤1), then as generateRepo from
+ * its create (3).
+ */
+export async function cloneTemplateRepo(
+  deps: Deps,
+  create: RepoCreate,
+  ask: {
+    /** `name` is "owner/name". */
+    readonly template: { readonly id: number; readonly name: string };
+    readonly ownerId: number;
+    readonly name: string;
+    readonly description: string | undefined;
+    readonly visibility: "public" | "private";
+    readonly everyBranch: boolean;
+  },
+): Promise<RepoFound> {
+  const viewer = signedIn(deps);
+  const own =
+    ask.ownerId === viewer.accountId || ask.ownerId === homeOf(viewer);
+  const holder = own
+    ? undefined
+    : (await accountsByIds(deps.directory, [ask.ownerId])).get(ask.ownerId);
+  if (!own && holder === undefined) throw notFound();
+  const created = await create({
+    owner: { id: createsIn(viewer, holder, ask.visibility) },
+    name: ask.name,
+    visibility: ask.visibility,
+    description: ask.description,
+    template: { ...ask.template, everyBranch: ask.everyBranch },
+  });
+  return await made(deps, created.repoId);
+}
+
+/** Where a create goes: the caller's own account when `holder` is none or them, or an organization. */
+function createsIn(
+  viewer: Viewer,
+  holder:
+    | { readonly id: number; readonly login: string; readonly type: string }
+    | undefined,
+  visibility: "public" | "private",
+): number {
+  if (
+    holder === undefined ||
+    holder.id === viewer.accountId ||
+    holder.id === homeOf(viewer)
+  )
+    return homeOf(viewer);
+  if (holder.type !== "Organization") throw invalid(NOT_THEIRS);
+  if (holder.login.toLowerCase() === ACCEPTANCE_ORG && visibility === "public")
+    throw invalid("acceptance repositories are always private");
+  return holder.id;
 }
 
 /** The fields `PATCH /repos/:owner/:repo` takes; any other is refused, as main refused it. */
@@ -366,6 +501,8 @@ const SETTING_FIELDS = [
   ["allow_rebase_merge", "allowRebaseMerge"],
   ["allow_auto_merge", "allowAutoMerge"],
   ["delete_branch_on_merge", "deleteBranchOnMerge"],
+  // Whether others can start a repository from it (generateRepo).
+  ["is_template", "isTemplate"],
   // Ours: agents' statuses for everyone who can read the repository (docs/api/statuses.md).
   ["public_agent_statuses", "publicStatuses"],
 ] as const;
@@ -417,7 +554,7 @@ function securityOf(b: Body): boolean | undefined {
 
 /**
  * The fields a create takes: an edit's, but for what a new repository can't have yet, and
- * `auto_init`.
+ * what its first commit holds.
  */
 const CREATABLE = [
   ...EDITABLE.filter(
@@ -427,6 +564,8 @@ const CREATABLE = [
       k !== "security_and_analysis",
   ),
   "auto_init",
+  "license_template",
+  "gitignore_template",
 ] as const;
 
 /** GitHub's settings fields in `b`, by the Repo's names; undefined without any. */
