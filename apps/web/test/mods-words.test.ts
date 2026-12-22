@@ -432,7 +432,30 @@ void test("a run waiting or running, one that stopped partway, and one that fail
   const old = run(1, "a", { outcome: "stopped", wrote: true });
   const later = of([run(3, "a"), old], [old]);
   if (later === undefined) throw new Error("no mod");
-  assert.deepEqual(later.stopped, { at: 1000 });
+  assert.deepEqual(later.stopped, { at: 1000, on: null });
+  // While it's the last run, the row says so once, and what to look at.
+  const subject = { type: "issue", id: "7" } as const;
+  const lost = run(1, "a", {
+    outcome: "stopped",
+    wrote: true,
+    message: "stopped partway, after it had asked githost for a change",
+    cause: {
+      event: "issues.opened",
+      subject,
+      by: { accountId: 9, login: "ana" },
+    },
+  });
+  const only = modsOf(
+    listing({ runs: [lost], stopped: [lost] }, [
+      hook("a", { event: "issues.opened", fetch: ["githost"] }),
+    ]),
+    [],
+    null,
+    true,
+  ).mods[0];
+  assert.equal(only?.last?.trouble, true);
+  assert.equal(only.last.why, null);
+  assert.deepEqual(only.stopped, { at: 1000, on: subject });
   assert.equal(later.last?.trouble, false);
   assert.equal(of([run(3, "a")])?.stopped, null);
   // A failure after a write tells everyone it may have changed something, and a writer why too.

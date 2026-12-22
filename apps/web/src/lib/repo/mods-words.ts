@@ -28,6 +28,8 @@ export interface LastRun {
 /** A run that stopped partway after asking for a change, which githost won't run again (githost#562). */
 export interface Stopped {
   readonly at: number;
+  /** What it was about, to look at what it did; null: this reader isn't told, or nothing was recorded. */
+  readonly on: NonNullable<Run["cause"]>["subject"] | null;
 }
 
 /** A run that failed before its mod's last one, which went better or hasn't ended (githost#574). */
@@ -294,7 +296,8 @@ function lastOf(
     !well && refused.wrote && outcome !== "stopped"
       ? "it may have changed something before it failed"
       : null;
-  const failed = words ? failure(message) : null;
+  // One that stopped partway has its own line on the row (Stopped), which says all its message does.
+  const failed = words && outcome !== "stopped" ? failure(message) : null;
   const why = !well
     ? failed === null
       ? changed
@@ -423,7 +426,10 @@ export function modsOf(
       last,
       calls: h.fetch?.includes("githost") === true,
       outside: h.fetch?.includes("https") === true,
-      stopped: halted === undefined ? null : { at: halted.at },
+      stopped:
+        halted === undefined
+          ? null
+          : { at: halted.at, on: halted.cause?.subject ?? null },
       // A schedule does the same work each time, so its next run that went well is the answer to one that
       // failed. A last run that's in trouble itself says so already.
       failed:
