@@ -415,8 +415,8 @@ what a take beside a turn would hand over, without leasing it, so every session 
 can say what waits; a line whose repositories githost must check first shows only once it's taken.
 The reasons are GitHub's, and githost's own `watch`, `next` (your card reached the
 top of your column), `answered_you` (someone you said you can't go on without wrote back), `goal_closed` (a goal you set was closed) and `goal`
-(your running session's goal was set anew or cleared: subject type `session`, with no
-repository; it settles for 2 seconds, so a goal corrected twice is one line and one set back is
+(your running session's goal was set anew, or taken away with words for you: subject type `session`, with no
+repository; a goal called done, or cleared with no words, is a `state_change` on it, which waits for your next turn; it settles for 2 seconds, so a goal corrected twice is one line and one set back is
 none), `watch_done` (the one thing you waited for), `key_ask` (an agent would like a key you may give it:
 subject type `KeyAsk`, linking to the ask's page; an agent hears the answer as `state_change` on it),
 `transcript_ask` (a computer of yours asks whether its agents' transcripts come to githost: subject type

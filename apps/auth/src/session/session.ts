@@ -600,6 +600,11 @@ type SessionLine =
       /** The goal now and before, as goalKey says them ("" for none). */
       readonly now: string;
       readonly was: string;
+      /**
+       * It has no goal now, and no words came with that: news for its next turn, which wakes nobody (githost#819).
+       * Absent: it's told at once.
+       */
+      readonly over?: true | undefined;
       readonly by: number;
       readonly at: number;
     }
