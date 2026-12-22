@@ -2098,6 +2098,16 @@ fn spell_ran(secs: i64) -> String {
     }
 }
 
+/// What an end saved of `workdir` when githost gave no token to push with, as when the agent was revoked, and
+/// whether that's all there was: with no repository in it, there was nothing to push.
+fn saved_without_a_token(workdir: &Path, why: &str) -> (Vec<ended::Kept>, bool) {
+    if ended::no_repos(workdir) {
+        return (vec![], true);
+    }
+    let failed = ended::Kept::folder_failed(format!("no token to push with: {why}"));
+    (vec![failed], false)
+}
+
 const HELD: &str = "Your last turn ended on an error before you were done";
 
 /// What a session woken after its last turn failed on something that has since been put right, or may have, is
@@ -8148,12 +8158,7 @@ impl Runner {
                 !self.cfg.codespace(),
                 &done,
             ),
-            Err(e) => (
-                vec![ended::Kept::folder_failed(format!(
-                    "no token to push with: {e}"
-                ))],
-                false,
-            ),
+            Err(e) => saved_without_a_token(&folder.workdir, &e),
         };
         self.tokens.lock().unwrap().remove(session);
         let mut now_kept = self.not_back_kept(&folder.workdir, &missing);
@@ -8250,10 +8255,9 @@ impl Runner {
                 kept.extend(saved);
             }
             Err(e) => {
-                all_kept = false;
-                kept.push(ended::Kept::folder_failed(format!(
-                    "no token to push with: {e}"
-                )));
+                let (unsaved, all) = saved_without_a_token(&s.workdir, e);
+                all_kept &= all;
+                kept.extend(unsaved);
             }
         }
         if s.agent.remote_control {
@@ -9020,8 +9024,13 @@ impl Runner {
         let signed_in = self.sign_in.lock().unwrap().signed_in;
         let mut conditions = self.conditions.lock().unwrap().clone();
         // A codespace says it in its own way, and holds its agents until somebody signs in.
-        // Without a Claude Code there's nobody to ask, and that's said already.
-        if signed_in == Some(false) && !self.cfg.codespace() && !self.wants_claude() {
+        // Without a Claude Code there's nobody to ask, and that's said already. While its sign-in is open in
+        // the terminal, that's what's waited for.
+        if signed_in == Some(false)
+            && !self.cfg.codespace()
+            && !self.wants_claude()
+            && !self.signing_in()
+        {
             conditions.push(NO_SIGN_IN.into());
         }
         let mut said = json!({

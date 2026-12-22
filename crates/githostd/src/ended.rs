@@ -314,6 +314,8 @@ pub fn not_taken(workdir: &Path, kept: bool) -> Option<String> {
         (true, false) => Some(format!(
             "work from its repositories that githost didn't take, as git bundles: {named}"
         )),
+        // An end that couldn't push at all said so of a folder with nothing to push, too.
+        (false, true) if no_repos(workdir) => None,
         (false, true) => Some("work in its repositories that wasn't all saved".into()),
         (false, false) => Some(format!(
             "work in its repositories that wasn't all saved. What githost didn't take is also there as git \
@@ -371,6 +373,15 @@ impl Reach {
 pub struct Found {
     pub repos: Vec<PathBuf>,
     pub whole: bool,
+    /// Whether there was one it couldn't open.
+    pub closed: bool,
+}
+
+/// Whether an agent's folder has no git repository in it. Not so where a folder in it couldn't be opened or the
+/// search stopped short: work may be there.
+pub fn no_repos(workdir: &Path) -> bool {
+    let found = search(workdir, &[], Reach::FAR);
+    found.whole && !found.closed && found.repos.is_empty()
 }
 
 /// Every git repository in an agent's folder: the folder itself or directories up to three deep
@@ -384,7 +395,7 @@ pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
 pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
     let until = Instant::now() + reach.time;
     let mut out = Vec::new();
-    let mut whole = true;
+    let (mut whole, mut closed) = (true, false);
     let mut opened = 0;
     let mut next = VecDeque::from([(workdir.to_path_buf(), 0)]);
     while let Some((d, depth)) = next.pop_front() {
@@ -405,8 +416,12 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
             break;
         }
         opened += 1;
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
+        let rd = match std::fs::read_dir(&d) {
+            Ok(rd) => rd,
+            Err(e) => {
+                closed |= e.kind() != std::io::ErrorKind::NotFound;
+                continue;
+            }
         };
         let mut dirs: Vec<PathBuf> = rd
             .filter_map(|x| x.ok())
@@ -457,7 +472,11 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
     }
     out.extend(linked);
     out.sort();
-    Found { repos: out, whole }
+    Found {
+        repos: out,
+        whole,
+        closed,
+    }
 }
 
 /// How a note says files of a repository weren't saved with the rest of its work.
