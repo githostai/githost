@@ -13777,6 +13777,7 @@ jobs:
         top !== undefined &&
           top.includes(`href="${home}"`) &&
           /Stopped by you: a web check/.test(top) &&
+          top.includes('name="agent" value="ada/ada-runs"') &&
           top.includes('name="stopped" value="1"') &&
           top.includes('value="restart"'),
         `an agent just stopped isn't first among those that have: ${String(top)}`,
