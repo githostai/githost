@@ -7051,6 +7051,92 @@ describe("a writer bringing their own agent (githost#648)", () => {
     expect(await row(BROUGHT)).toEqual([]);
   });
 
+  it("is all that what `git` and `gh` use in a codespace gives a role: it invites nobody, changes no one's, and answers no invitation", async () => {
+    /** auth's Codespace.TOKEN_MAY, in every repository its person can reach. */
+    const codespaces = async (
+      who: Account,
+      method: string,
+      path: string,
+      body: unknown,
+    ): Promise<number> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal(who),
+          token: {
+            id: "codespace:r-harbor",
+            scopes: {
+              metadata: "read",
+              contents: "write",
+              workflows: "write",
+              issues: "write",
+              pull_requests: "write",
+              checks: "write",
+              actions: "write",
+              deployments: "write",
+            },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      const res = await env.TenantDomain.getByName(org()).fetch(
+        "https://tenant.local" + path,
+        {
+          method,
+          headers: {
+            Authorization: "Bearer " + seal,
+            "Content-Type": "application/json",
+          },
+          ...(body === null ? {} : { body: JSON.stringify(body) }),
+        },
+      );
+      await res.text();
+      return res.status;
+    };
+    const role = { role: "read", refs: null, paths: null };
+    const invite = {
+      kind: "repo",
+      repoId: REPOS.orgRepo,
+      inviteeId: A.stranger,
+      ...role,
+    };
+    // The organization's owner, who may do each of these signed in.
+    for (const [method, path, body] of [
+      ["PUT", at(A.member), role],
+      ["DELETE", at(A.member), null],
+      ["POST", "/reach/invitations", invite],
+    ] as const)
+      expect(
+        await codespaces("person", method, path, body),
+        method + " " + path,
+      ).toBe(403);
+    const made = await ok(
+      org(),
+      "POST",
+      "/reach/invitations",
+      as("person"),
+      invite,
+    );
+    const answer =
+      "/reach/invitations/" + String(field(made, "inviteId")) + "/accept";
+    expect(await codespaces("stranger", "POST", answer, null)).toBe(403);
+    expect(await row(A.stranger)).toEqual([]);
+    expect(await row(A.member)).toMatchObject([{ role: "write" }]);
+    // Their own agent they may bring, as any credential of theirs that writes there may.
+    expect(
+      await codespaces("member", "PUT", at(BROUGHT), {
+        ...role,
+        role: "admin",
+      }),
+    ).toBe(403);
+    expect(await codespaces("member", "PUT", at(BROUGHT), role)).toBe(200);
+  });
+
   it("gives it its role as the writer makes it, and says so in the audit log", async () => {
     const named = await call(
       org(),
