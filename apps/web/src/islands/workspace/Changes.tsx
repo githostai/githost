@@ -124,6 +124,12 @@ export function Changes({
             ? "What's changed couldn't be read."
             : "Reading what's changed…"}
         </p>
+      ) : clones.length === 0 ? (
+        // Files in no repository are compared with nothing, however new they are.
+        <p>
+          There's no repository in this folder, so there's nothing to compare it
+          with. Files lists what's here.
+        </p>
       ) : some.length === 0 ? (
         <p>Nothing has changed here since the default branch.</p>
       ) : !isOwn(whose) ? (
