@@ -8496,15 +8496,16 @@ void describe("server rendering", () => {
       "TenantDomain",
       "githost-web",
     );
-    const yours = async (sources: readonly object[]) => {
+    const put = async (path: string, body: unknown) => {
       const r = await ns
         .get(ns.idFromName("t1"))
-        .fetch("https://tenant/__yours", {
+        .fetch(`https://tenant${path}`, {
           method: "PUT",
-          body: JSON.stringify(sources),
+          body: JSON.stringify(body),
         });
       assert.equal(r.status, 204);
     };
+    const yours = (sources: readonly object[]) => put("/__yours", sources);
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await (await fetch(`${base}${path}`, { headers: { cookie } })).text())
@@ -8574,6 +8575,15 @@ void describe("server rendering", () => {
       /You're the only owner of acceptance\. To leave it, make somebody else an owner first\./,
     );
     assert.doesNotMatch(only, /id="leave"/);
+    // With another owner she may, and she has codespaces on its repositories, so the question says they close.
+    await put("/__grace-owns", true);
+    try {
+      const leaving = words(await get("/orgs/acceptance/people?confirm=leave"));
+      assert.match(leaving, /Leave acceptance\?/);
+      assert.match(leaving, /Your codespaces on its private and internal/);
+    } finally {
+      await put("/__grace-owns", false);
+    }
   });
 
   void test("deleted repositories are listed to their owner and restored on the Repo object", async () => {
@@ -8598,6 +8608,11 @@ void describe("server rendering", () => {
     // ada's own: old-notes, with Restore… behind its confirmation.
     const mine = await get("/settings/repositories");
     assert.match(mine, /ada\/old-notes/);
+    // What others shared with her comes first; how long deleted ones are kept is said with them.
+    assert.match(
+      mine,
+      /id="shared-h"[\s\S]*id="deleted-h"[\s\S]*restorable for 90 days/,
+    );
     assert.match(mine, /Restorable until<\/dt><dd[^>]*><time/);
     assert.doesNotMatch(mine, /acceptance\/retired/);
     // It says who gets access back before anybody presses, by role.

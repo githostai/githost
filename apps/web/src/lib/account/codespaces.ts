@@ -3,8 +3,8 @@
 // viewer's seal; auth answers them to their person alone, so these are always the viewer's.
 //
 // Bounds, in subrequests: ownCodespaces 3 (the Account's page, then its repositories' names and which of
-// them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1; mayUseOn 2;
-// makeOwn, changeOwn and signOutStops 1; actOnOwn and putBack 2 (20 at a time, a page at most).
+// them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1;
+// mayHaveCodespacesIn 3; mayUseOn 2; makeOwn, changeOwn and signOutStops 1; actOnOwn and putBack 2 (20 at a time, a page at most).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
@@ -205,6 +205,26 @@ export async function ownCodespaces(
     };
   });
 }
+
+/**
+ * Whether the viewer has a codespace on a repository of this organization's, for what leaving it says goes
+ * with them. True where that isn't known: past one page of theirs, or when the read fails.
+ */
+export const mayHaveCodespacesIn = (
+  s: Services,
+  org: string,
+): Promise<boolean> =>
+  ownCodespaces(s, { after: null }).then(
+    ({ rows, next }) =>
+      next !== null ||
+      rows.some(
+        ({ repo }) =>
+          repo !== null &&
+          repo !== "lost" &&
+          repo.name.toLowerCase().startsWith(`${org.toLowerCase()}/`),
+      ),
+    () => true,
+  );
 
 /** What signing out everywhere would stop, for the question before it (1 call). */
 export async function signOutStops(s: Services): Promise<WouldStop> {
