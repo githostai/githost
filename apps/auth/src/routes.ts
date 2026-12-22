@@ -2896,8 +2896,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/audit/sign-ins",
     // Each change's entry with its email's name, its copy, and the look for one that's here already. A method
-    // removed also reads the browsers they signed in to, by TokenSignedIn, about 2 rows each, and writes those that end.
-    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    // removed also ends the browsers signed in with it, by TokenSignedIn, 3 rows read and 1 written each: room for
+    // 100, as many as their list shows (sign-in-changes.test.ts measures 11).
+    rows: {
+      read: 315,
+      written: 105,
+      each: { read: 25, written: 20, most: 100 },
+    },
     accepts: [service(["auth"], "sign-in-changes")],
     subrequests: 0,
     summary:

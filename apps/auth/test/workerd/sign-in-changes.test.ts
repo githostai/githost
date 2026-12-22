@@ -11,7 +11,7 @@ import * as SignInChanges from "../../src/signin/signin-changes.ts";
 import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { post, verifies, world } from "./as-person.ts";
+import { post, signedIn, verifies, world } from "./as-person.ts";
 import { makeWorld, serviceSeal, stubOf } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
@@ -109,45 +109,72 @@ describe("a way to sign in", () => {
     ]);
   });
 
-  it("signs out the browsers signed in with it as it's removed, and no others", async () => {
-    await world();
-    const [mine, theirs] = [external("1", null), external("2", null)];
-    for (const [i, method] of [mine, theirs].entries())
-      await SignInOps.link(signin(), ACCOUNTS.person, method, null, NOW + i);
-    const seal = await serviceSeal("auth", "sign-in", { for: ACCOUNTS.person });
-    const cookies: string[] = [];
-    for (const method of [mine, theirs, theirs]) {
-      const { status, body } = await post("/sessions/oidc", seal, {
-        from: { agent: null, near: null },
+  /** A browser of the person's, signed in with `method` now: its cookie. */
+  async function browserOn(method: SignInOps.External): Promise<string> {
+    const { status, body } = await post(
+      "/sessions/oidc",
+      await serviceSeal("auth", "sign-in", { for: ACCOUNTS.person }),
+      {
+        from: { agent: "Safari", near: "Portland, US" },
         method: {
           provider: "github",
           identity: await SignInChanges.identityId(method),
           link: false,
         },
-      });
-      expect(status).toBe(201);
-      cookies.push(String(body["session"]));
-    }
-    const [kept = "", ...ended] = cookies;
-    const standing = async () =>
-      await Promise.all([kept, ...ended].map(async (c) => await verifies(c)));
-    expect(await standing()).toEqual([200, 200, 200]);
+      },
+    );
+    expect(status).toBe(201);
+    return String(body["session"]);
+  }
+
+  it("signs out the browsers signed in with it as it's removed, and any that can't say, and no others", async () => {
+    await world();
+    const [other, gone] = [external("1", null), external("2", null)];
+    const start = Date.now() - 1000;
+    for (const method of [other, gone])
+      await SignInOps.link(signin(), ACCOUNTS.person, method, null, start);
+    await deliver();
+    const kept = await browserOn(other);
+    const ended = [
+      // From before a session kept how it signed in.
+      await signedIn(),
+    ];
+    for (let i = 0; i < 10; i += 1) ended.push(await browserOn(gone));
+    const at = Date.now();
     await SignInOps.unlink(
       signin(),
       ACCOUNTS.person,
       { provider: "github", subject: "2" },
       [{ provider: "github", issuer: GITHUB }],
       null,
-      NOW + 2,
+      at,
     );
+    // Linked again, and signed in with, before the change gets there.
+    await SignInOps.link(signin(), ACCOUNTS.person, gone, null, at + 1);
+    while (Date.now() <= at) await new Promise((r) => setTimeout(r, 1));
+    const again = await browserOn(gone);
+    const rows = await countRowsAt("person");
     await SignInChanges.deliverChangesOf(
       env,
       signin(),
       ACCOUNTS.person,
-      NOW + 2,
+      Date.now(),
     );
-    expect(await standing()).toEqual([200, 401, 401]);
+    const cost = rows();
+    expectWithinRoute("POST /audit/sign-ins", cost, 2);
+    // Each browser that ends is its row alone, by the list's own index (routes.ts counts 100 of them).
+    const [, ending] =
+      [...cost.by].find(([q]) => q.startsWith("DELETE FROM Token")) ?? [];
+    expect(ending).toBeDefined();
+    expect(ending?.written).toBe(ended.length);
+    expect(ending?.read).toBeLessThanOrEqual(3 * (ended.length + 2));
     expect(await waiting()).toBe(0);
+    expect(
+      await Promise.all([kept, again].map(async (c) => await verifies(c))),
+    ).toEqual([200, 200]);
+    expect(
+      await Promise.all(ended.map(async (c) => await verifies(c))),
+    ).toEqual(ended.map(() => 401));
   });
 
   it("writes nothing when nothing changed, and leaves nobody acting", async () => {
