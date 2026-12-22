@@ -532,13 +532,13 @@ export async function actOnCodespace(
 }
 
 /** GitHub's machines list: every machine type. */
-const machinesBody = () => ({
+export const machinesBody = () => ({
   total_count: CODESPACE_MACHINES.length,
   machines: CODESPACE_MACHINES,
 });
 
 /**
- * `GET /user/codespaces/{name}/machines`: the machine types it may move to, for one who may open it:
+ * `GET /user/codespaces/{name}/machines` of an agent's machine: the machine types it may move to, for one who may open it:
  * every size, as a start may name any (getOwnCodespace's 4).
  */
 export async function codespaceMachines(deps: Deps, name: string) {
