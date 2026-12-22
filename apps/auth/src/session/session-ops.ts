@@ -1916,6 +1916,17 @@ function beganUnderAnother(
   );
 }
 
+/**
+ * Whose standing githost starts the agent on after `session`: whoever started that session, or, taken over since,
+ * the person who took it over, though whoever started it may still be there (githost#835).
+ */
+function startsFor(context: Account.Context, session: Session.Val): number {
+  const person = chainOf(context).at(-1);
+  return person !== undefined && beganUnderAnother(context, session)
+    ? person
+    : session.startedBy;
+}
+
 /** Who took the agent over, by login, and when: what a start of an agent somebody took over is told (1 call). */
 async function takenOver(
   context: Account.Context,
@@ -1994,12 +2005,21 @@ async function startSession(
   const first = body.fresh ? undefined : begunByMessage(context, live);
   if (first !== undefined && first.state !== "starting")
     throw begunAsWritten(context.entity.login);
+  // Taken over while it slept: it begins afresh where it is, with what this start says (renewTakenOver).
+  const taken =
+    live !== undefined &&
+    live.state === "asleep" &&
+    !Machine.onMachine(live.runner) &&
+    goneAsleep(live) === undefined &&
+    beganUnderAnother(context, live);
   return await startAs(
     access,
     by,
-    // It has never run, so there's nothing to resume.
-    first === undefined ? body : { ...body, fresh: true, resume: false },
-    { budget, limit, asked: true, first: first?.id },
+    // One a message began has never run, so there's nothing to resume.
+    first === undefined && !taken
+      ? body
+      : { ...body, fresh: true, resume: false },
+    { budget, limit, asked: true, first: first?.id, asleep: taken },
     null,
     now,
     key,
@@ -2122,6 +2142,8 @@ async function startAs(
     readonly asked: boolean;
     /** The session a message began, whose place it takes while that one hasn't come up (startSession). */
     readonly first?: string | undefined;
+    /** It renews a session only while that sleeps: come up meanwhile, it keeps its turn. */
+    readonly asleep?: boolean | undefined;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2326,6 +2348,7 @@ async function startAs(
   }
   if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
+  if (was.asleep === true && live?.state !== "asleep") throw busy();
   const ref = { accountId, id: newSessionId() };
   // The role it runs with, as the record holds it now: a role set anew on the renewed session while
   // this waited is the one read, its guide still to read there or read already.
@@ -2410,7 +2433,7 @@ async function startAs(
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
-          : Goal.briefOf(agentGoal.body);
+          : Goal.briefOf(agentGoal.body, context.entity.login);
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
   const leftWork =
@@ -2543,7 +2566,7 @@ async function startAs(
         message: Goal.notYetWords(
           notYet.reason,
           resumes === undefined && !theirs
-            ? Goal.briefOf(agentGoal.body)
+            ? Goal.briefOf(agentGoal.body, context.entity.login)
             : null,
         ),
         by: notYet.by,
@@ -8983,7 +9006,12 @@ async function renewTakenOver(
         fresh: true,
         resume: false,
       },
-      { budget, limit: undefined, asked: body.asked?.by === by.id },
+      {
+        budget,
+        limit: undefined,
+        asked: body.asked?.by === by.id,
+        asleep: true,
+      },
       null,
       now,
       undefined,
@@ -9053,11 +9081,10 @@ async function wakeCanceled(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null)
     return not("budget", { wake: false, why: "budget" });
+  const starter = startsFor(context, canceled);
   const by =
-    (await standingNow(access, canceled.startedBy)) ??
-    (asked.by === canceled.startedBy
-      ? null
-      : await standingNow(access, asked.by));
+    (await standingNow(access, starter)) ??
+    (asked.by === starter ? null : await standingNow(access, asked.by));
   if (by === null)
     return not("neither its starter nor whoever asked can start it now");
   const agent = by.rank === "agent";
@@ -9193,7 +9220,7 @@ async function goOnAfterStop(
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
-  const starter = last.startedBy;
+  const starter = startsFor(context, last);
   const login = await starterLogin(context, starter);
   const agent = isAgentId(starter);
   const [by] =
@@ -9267,7 +9294,7 @@ async function startElsewhere(
   now: number,
 ): Promise<Session.WakeCheck | undefined> {
   const { context } = access;
-  const starter = live.startedBy;
+  const starter = startsFor(context, live);
   const login = await starterLogin(context, starter);
   if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
