@@ -300,6 +300,16 @@ impl Screen {
         }
     }
 
+    /// `redraw`, for a person's own terminal over ssh. Nothing of theirs is reset, and since everything printed
+    /// from now on goes to it as it is, a sequence only half read is begun.
+    pub fn redraw_over_ssh(&mut self) -> Vec<u8> {
+        let mut out = b"\x1b[0m\x1b[H\x1b[2J".to_vec();
+        let drawn = self.redraw();
+        out.extend_from_slice(drawn.strip_prefix(b"\x1bc").unwrap_or(&drawn));
+        out.extend_from_slice(&self.part);
+        out
+    }
+
     /// The bytes that draw this screen, its scrollback and its modes in a window of its size,
     /// whatever that window showed before.
     pub fn redraw(&mut self) -> Vec<u8> {

@@ -15,16 +15,19 @@
 //! - **No window can hold it up.** A window says how much it has drawn. One that falls `WINDOW` behind
 //!   is sent nothing more until it has caught up, and then the screen as it is by then. So a flood of
 //!   output never piles up on its way to a slow one, here or in the Workers between.
+//! - **A shell over ssh** (ssh_shell.rs) is one of these too, whose window is its person's own terminal. That
+//!   window is the exception to two things above: it's sent everything exactly as printed and answers what
+//!   programs ask, and it's waited for when it falls behind, for as long as its connection is heard from.
 //!
 //! What's printed or typed is never logged.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::vte::ansi::Rgb;
@@ -68,6 +71,37 @@ pub struct Setup<'a> {
     /// What to type into the shell once it's ready, as its person would, unless they've typed already. Asked off the caller's
     /// thread, since finding out may run a program.
     pub first: Option<Box<dyn FnOnce() -> Option<String> + Send>>,
+    /// Shown over ssh from its first byte.
+    pub ssh: Option<OverSsh>,
+}
+
+/// What a shell opened over ssh has besides.
+pub struct OverSsh {
+    window: Window,
+    /// The link it finds its person's forwarded SSH agent at, when they forward one.
+    pub agent: Option<PathBuf>,
+}
+
+impl OverSsh {
+    /// It, its window's id, and the frames to send that window.
+    pub fn new(
+        agent: Option<PathBuf>,
+        connection: Option<u64>,
+    ) -> (OverSsh, u64, Receiver<Vec<u8>>) {
+        let (window, frames) = Window::new(Some(Ssh { connection }));
+        let id = window.id;
+        (OverSsh { window, agent }, id, frames)
+    }
+}
+
+/// A shell whose ssh connection dropped with something still running in it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Left {
+    pub id: String,
+    /// What's running, as a person would name it.
+    pub running: String,
+    /// How long ago it dropped.
+    pub seconds: u64,
 }
 
 pub struct Terminals {
@@ -89,9 +123,53 @@ pub struct Terminal {
     agent: Option<String>,
     /// The agent's session it works as, as githost names it: none when it's the machine's own.
     works_as: Option<String>,
+    /// It was opened over ssh.
+    over_ssh: bool,
+    ssh_agent: Option<PathBuf>,
     pty: Pty,
     input: SyncSender<Vec<u8>>,
     state: Mutex<State>,
+    /// A window has drawn more, or gone.
+    drawn: Condvar,
+}
+
+impl Terminal {
+    /// Wait while a window over ssh is behind, so a program prints no faster than its person's terminal draws.
+    /// One whose connection has gone quiet isn't waited for: it's behind, as a page's would be.
+    fn wait_for_ssh(&self) {
+        let mut state = hold(&self.state);
+        while !state.ended {
+            let mut waits = false;
+            for w in state.windows.iter_mut().filter(|w| !w.behind) {
+                let Some(ssh) = &w.ssh else { continue };
+                if w.sent - w.drawn > WINDOW {
+                    w.behind = ssh.quiet().is_some();
+                    waits |= !w.behind;
+                }
+            }
+            if !waits {
+                return;
+            }
+            state = self
+                .drawn
+                .wait_timeout(state, Duration::from_secs(1))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+
+    /// The link a shell over ssh finds its person's forwarded agent at.
+    pub fn ssh_agent(&self) -> Option<&Path> {
+        self.ssh_agent.as_deref()
+    }
+
+    /// What runs in it besides a shell at its prompt.
+    fn running(&self) -> Option<String> {
+        let (shell, front) = (self.pty.pid as u32, self.pty.front());
+        // The shell itself may be what's busy, in a loop or a question of its own.
+        let busy = || front != Some(shell) || !self.pty.editing();
+        crate::ports::running_in(shell, front).or_else(|| busy().then(|| "Something".to_string()))
+    }
 }
 
 struct State {
@@ -104,6 +182,10 @@ struct State {
     typed_in: bool,
     /// Its shell has ended, so its process id may be another's by now.
     ended: bool,
+    /// How its shell ended, as a shell says it (`$?`).
+    code: i32,
+    /// When its last window went.
+    left: Option<Instant>,
 }
 
 /// One window on a terminal, and how far behind it is.
@@ -113,9 +195,40 @@ struct Window {
     sent: u64,
     drawn: u64,
     behind: bool,
+    /// A person's own terminal, over ssh.
+    ssh: Option<Ssh>,
+}
+
+/// The connection a window over ssh is on (ssh_shell.rs), when it's known.
+struct Ssh {
+    connection: Option<u64>,
+}
+
+impl Ssh {
+    /// How long nothing has come over it, once that's long enough to say it was cut.
+    fn quiet(&self) -> Option<Duration> {
+        self.connection.and_then(crate::ssh_shell::quiet)
+    }
 }
 
 impl Window {
+    fn new(ssh: Option<Ssh>) -> (Window, Receiver<Vec<u8>>) {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let (out, frames) = std::sync::mpsc::channel();
+        let id = NEXT.fetch_add(1, Ordering::SeqCst);
+        (
+            Window {
+                id,
+                out,
+                sent: 0,
+                drawn: 0,
+                behind: false,
+                ssh,
+            },
+            frames,
+        )
+    }
+
     fn say(&self, v: &serde_json::Value) {
         let _ = self.out.send(frame(1, v.to_string().as_bytes()));
     }
@@ -167,7 +280,8 @@ pub fn ask(payload: &[u8]) -> Option<Ask> {
 
 /// Which terminal a window asks for.
 pub enum Which<'a> {
-    /// The first of its person's shells that work as the same one, or a new one when there are none.
+    /// The first of its person's shells that work as the same one, or a new one when there are none. Never one
+    /// opened over ssh, which has a terminal of its own.
     First,
     New,
     Named(&'a str),
@@ -198,9 +312,9 @@ impl Terminals {
     ) -> Result<Option<Arc<Terminal>>, String> {
         // Held until the new one is listed, so two windows opening at once share one first terminal.
         let mut all = hold(&self.all);
-        let first = all
-            .iter()
-            .find(|t| t.by == by && t.agent.is_none() && t.works_as.as_deref() == works_as);
+        let first = all.iter().find(|t| {
+            t.by == by && t.agent.is_none() && !t.over_ssh && t.works_as.as_deref() == works_as
+        });
         let is_first = first.is_none();
         match which {
             Which::Named(id) => {
@@ -261,8 +375,15 @@ impl Terminals {
         if let Some(lines) = setup.greeting.filter(|_| setup.run.is_none()) {
             screen.feed(lines.replace('\n', "\r\n").as_bytes());
         }
+        let (window, ssh_agent) = match setup.ssh {
+            Some(OverSsh { window, agent }) => (Some(window), agent),
+            None => (None, None),
+        };
         let t = Arc::new(Terminal {
             id,
+            over_ssh: window.is_some(),
+            ssh_agent,
+            drawn: Condvar::new(),
             by: by.to_string(),
             agent: match which {
                 Which::Agent(id) => Some(id.to_string()),
@@ -273,11 +394,13 @@ impl Terminals {
             input,
             state: Mutex::new(State {
                 screen,
-                windows: Vec::new(),
+                windows: window.into_iter().collect(),
                 resized: None,
                 typed: Instant::now(),
                 typed_in: false,
                 ended: false,
+                code: 0,
+                left: None,
             }),
         });
         // Typing has its own thread: a program that isn't reading must not stop its output being read.
@@ -299,8 +422,13 @@ impl Terminals {
         {
             let (all, t) = (self.clone(), t.clone());
             std::thread::spawn(move || {
-                t.pty.wait();
-                hold(&t.state).ended = true;
+                let code = t.pty.wait();
+                {
+                    let mut state = hold(&t.state);
+                    state.ended = true;
+                    state.code = code;
+                }
+                t.drawn.notify_all();
                 t.pty.reap();
                 // Something it left in the background may hold the pty open for good.
                 let _ = finished.recv_timeout(LAST_WORDS);
@@ -336,6 +464,7 @@ impl Terminals {
     fn read(&self, t: &Terminal, mut from: std::fs::File) {
         let mut buf = vec![0u8; 64 << 10];
         loop {
+            t.wait_for_ssh();
             let mut fd = libc::pollfd {
                 fd: from.as_raw_fd(),
                 events: libc::POLLIN,
@@ -360,9 +489,18 @@ impl Terminals {
             let (cols, rows) = state.screen.size();
             let fed = quietly(|| state.screen.feed(&buf[..n]));
             let drawing = state.resized.is_some_and(|at| at.elapsed() < REDRAWING);
+            // Their own terminal is asked, so it answers.
+            let answers = !state.windows.iter().any(|w| w.ssh.is_some() && !w.behind);
+            for w in state
+                .windows
+                .iter_mut()
+                .filter(|w| w.ssh.is_some() && !w.behind)
+            {
+                w.draw(&buf[..n]);
+            }
             let titled = match fed {
                 Some(fed) => {
-                    for w in &mut state.windows {
+                    for w in state.windows.iter_mut().filter(|w| w.ssh.is_none()) {
                         if w.behind {
                             continue;
                         }
@@ -372,7 +510,7 @@ impl Terminals {
                         }
                         w.draw(&fed.show);
                     }
-                    if !fed.answers.is_empty() {
+                    if answers && !fed.answers.is_empty() {
                         // Dropped if a program asks without ever reading what it's told.
                         let _ = t.input.try_send(fed.answers);
                     }
@@ -381,7 +519,7 @@ impl Terminals {
                 // The emulator failed on it: the terminal goes on, with an empty screen.
                 None => {
                     state.screen = Screen::new(cols, rows);
-                    for w in &mut state.windows {
+                    for w in state.windows.iter_mut().filter(|w| w.ssh.is_none()) {
                         w.draw(b"\x1bc");
                     }
                     true
@@ -400,19 +538,25 @@ impl Terminals {
     /// A terminal's shell has ended: its windows are told, and it's gone from the list.
     fn finish(&self, t: &Terminal) {
         hold(&self.all).retain(|o| o.id != t.id);
-        let windows = std::mem::take(&mut hold(&t.state).windows);
+        if let Some(link) = &t.ssh_agent {
+            let _ = std::fs::remove_file(link);
+        }
+        let (windows, code) = {
+            let mut state = hold(&t.state);
+            (std::mem::take(&mut state.windows), state.code)
+        };
         for w in windows {
-            w.say(&serde_json::json!({ "ended": true }));
+            w.say(&serde_json::json!({ "ended": true, "code": code }));
             let _ = w.out.send(frame(8, &1000u16.to_be_bytes()));
         }
         self.tell(&t.by);
     }
 
-    /// Everyone with a shell of their own here, the machine's and not an agent's, oldest first.
+    /// Everyone with a shell of their own on a page here, the machine's and not an agent's, oldest first.
     pub fn people(&self) -> Vec<String> {
         let mut people: Vec<String> = Vec::new();
         for t in hold(&self.all).iter() {
-            if t.agent.is_none() && t.works_as.is_none() && !people.contains(&t.by) {
+            if t.agent.is_none() && t.works_as.is_none() && !t.over_ssh && !people.contains(&t.by) {
                 people.push(t.by.clone());
             }
         }
@@ -471,23 +615,24 @@ impl Terminals {
 
     /// Open a window on `t`: its id, and the frames to send it, which begin with the screen as it is.
     pub fn join(&self, t: &Terminal) -> (u64, Receiver<Vec<u8>>) {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let (out, frames) = std::sync::mpsc::channel();
-        let mut w = Window {
-            id: NEXT.fetch_add(1, Ordering::SeqCst),
-            out,
-            sent: 0,
-            drawn: 0,
-            behind: false,
-        };
+        self.join_as(t, None)
+    }
+
+    fn join_as(&self, t: &Terminal, ssh: Option<Ssh>) -> (u64, Receiver<Vec<u8>>) {
+        let over_ssh = ssh.is_some();
+        let (mut w, frames) = Window::new(ssh);
         let id = w.id;
         let mut state = hold(&t.state);
         w.say(&serde_json::json!({ "terminal": t.id }));
         let (cols, rows) = state.screen.size();
         w.say(&serde_json::json!({ "size": [cols, rows] }));
-        w.draw(&quietly(|| state.screen.redraw()).unwrap_or_default());
+        if over_ssh {
+            w.draw(&quietly(|| state.screen.redraw_over_ssh()).unwrap_or_default());
+        } else {
+            w.draw(&quietly(|| state.screen.redraw()).unwrap_or_default());
+        }
         if state.ended {
-            w.say(&serde_json::json!({ "ended": true }));
+            w.say(&serde_json::json!({ "ended": true, "code": state.code }));
             let _ = w.out.send(frame(8, &1000u16.to_be_bytes()));
             return (id, frames);
         }
@@ -510,7 +655,71 @@ impl Terminals {
 
     /// The window goes, and the terminal stays.
     pub fn leave(&self, t: &Terminal, window: u64) {
-        hold(&t.state).windows.retain(|w| w.id != window);
+        let mut state = hold(&t.state);
+        state.windows.retain(|w| w.id != window);
+        if state.windows.is_empty() {
+            state.left = Some(Instant::now());
+        }
+        drop(state);
+        t.drawn.notify_all();
+    }
+
+    /// `by`'s shells whose ssh connection dropped with something running, the latest first. One that dropped
+    /// at its prompt is ended, as ssh ends it anywhere, or they would pile up. A laptop off its network ends no
+    /// connection, so one gone quiet counts too, but only as something to go back to.
+    pub fn left(&self, by: &str) -> Vec<Left> {
+        let all: Vec<_> = hold(&self.all).clone();
+        let mut left = Vec::new();
+        for t in all.iter().filter(|t| t.by == by && t.over_ssh) {
+            let state = hold(&t.state);
+            if state.ended {
+                continue;
+            }
+            let gone = state.windows.is_empty();
+            // Each window's own quiet; one not quiet, or a page's, is somebody there.
+            let quiet = state
+                .windows
+                .iter()
+                .map(|w| w.ssh.as_ref().and_then(Ssh::quiet))
+                .collect::<Option<Vec<_>>>();
+            let since = if gone {
+                state.left.map(|at| at.elapsed())
+            } else {
+                quiet.and_then(|q| q.into_iter().min())
+            };
+            let Some(since) = since else { continue };
+            let running = t.running();
+            drop(state);
+            match running {
+                Some(running) => left.push(Left {
+                    id: t.id.clone(),
+                    running,
+                    seconds: since.as_secs(),
+                }),
+                None if gone => end(t),
+                None => {}
+            }
+        }
+        left.sort_by_key(|l| l.seconds);
+        left
+    }
+
+    /// `by`'s shell `id` shown over ssh again, unless it has ended: it, its window, and the frames to send. The
+    /// window it had over ssh, on a connection gone quiet, is let go.
+    pub fn back_to(
+        &self,
+        by: &str,
+        id: &str,
+        connection: Option<u64>,
+    ) -> Option<(Arc<Terminal>, u64, Receiver<Vec<u8>>)> {
+        let t = hold(&self.all)
+            .iter()
+            .find(|t| t.by == by && t.over_ssh && t.id == id)
+            .cloned()?;
+        hold(&t.state).windows.retain(|w| w.ssh.is_none());
+        t.drawn.notify_all();
+        let (window, frames) = self.join_as(&t, Some(Ssh { connection }));
+        Some((t, window, frames))
     }
 
     /// Send what someone typed: false once the terminal has ended.
@@ -550,9 +759,18 @@ impl Terminals {
                     return;
                 };
                 w.drawn = n.clamp(w.drawn, w.sent);
+                t.drawn.notify_all();
                 if w.behind && w.sent - w.drawn < WINDOW / 4 {
                     w.behind = false;
-                    w.draw(&quietly(|| screen.redraw()).unwrap_or_default());
+                    let over_ssh = w.ssh.is_some();
+                    let drawn = quietly(|| {
+                        if over_ssh {
+                            screen.redraw_over_ssh()
+                        } else {
+                            screen.redraw()
+                        }
+                    });
+                    w.draw(&drawn.unwrap_or_default());
                 }
             }
             Ask::Colors(foreground, background) => {
@@ -626,6 +844,7 @@ mod tests {
                 rows: 24,
                 greeting: None,
                 first: Some(Box::new(|| Some("githosts".into()))),
+                ssh: None,
             })
             .unwrap()
             .unwrap();

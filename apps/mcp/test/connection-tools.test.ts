@@ -178,7 +178,7 @@ describe("what a person's connection says of stopping, in their words", () => {
                   id: "s1",
                   state,
                   runner: "r1",
-                  place: "codespace",
+                  place: "githost",
                   resumes: null,
                   pending: [],
                   ...more,
