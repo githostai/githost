@@ -125,6 +125,8 @@ export async function agentsSaid(
     unread,
   }: Pick<Awaited<ReturnType<typeof readsOf>>, "reads" | "unread">,
   viewer: string | null,
+  /** The most of the ones they lead to answer: Home's few, unless the page lists more. */
+  shown?: number,
 ): Promise<AgentsSaid> {
   const pages = await Promise.all(
     reads.map(async ({ tenantId, creatorId, entitled }) => {
@@ -142,6 +144,7 @@ export async function agentsSaid(
     pages.flatMap((p) => p.page?.led ?? []),
     viewer,
     s.viewerId,
+    shown,
   );
   // Those who spoke last, then whoever of the led ones spoke before them.
   const byId = new Map<number, AgentSaid>();

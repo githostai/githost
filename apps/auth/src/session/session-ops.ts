@@ -102,6 +102,7 @@ import * as OpenedWithOps from "../credential/opened-with-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
+import * as LeftOps from "../left/left-ops.ts";
 import * as PickRefused from "../runner/pick-refused.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
@@ -7536,7 +7537,7 @@ async function sessionMoved(
         : { why: null, cause: null }),
       nativeId: body.nativeId,
       workdir: body.workdir,
-      kept: body.kept,
+      kept: inRepositories(body.kept),
       // Its runner's person stopped everything on it (githost#245): who, as an agent's own stop says.
       by: body.state === "stopping" ? body.by : undefined,
       // Read just before this transaction; unless the revert above moved it since.
@@ -7685,9 +7686,11 @@ async function sessionMoved(
       );
   }
   // Said once: as it ended, or, ended before its codespace could look, at the first try there.
+  // On githost's own machine a retired agent's people hear what to do about it instead (left-ops.ts).
   const left =
-    moved?.state === "ended" ||
-    (session.retiredWork === "later" && session.kept === null)
+    !(cause === "retired" && session.place === "githost") &&
+    (moved?.state === "ended" ||
+      (session.retiredWork === "later" && session.kept === null))
       ? leftLine(context.entity, body.kept)
       : undefined;
   if (left !== undefined)
@@ -7733,6 +7736,12 @@ async function sessionMoved(
     await tellWaiting(access, context.entity, until, now);
 }
 
+/** What was kept of each repository: the files in none are the left aspect's alone (left-ops.ts). */
+const inRepositories = (
+  kept: Session.MovedBody["kept"],
+): Session.MovedBody["kept"] =>
+  kept?.filter((k) => k.repo !== Inbound.NO_REPOSITORY) ?? null;
+
 /** How long after a try that couldn't save all of a retired agent's work the next is asked for. */
 const SAVE_AGAIN_MS = 24 * 3600_000;
 
@@ -7750,14 +7759,36 @@ function noteSaved(
   now: number,
 ): void {
   const { sql } = context;
-  if (ended && body.kept !== null && body.kept.length > 0)
-    SessionSql.setKept(sql, session, body.kept);
+  const kept = inRepositories(body.kept);
+  if (ended && kept !== null && kept.length > 0)
+    SessionSql.setKept(sql, session, kept);
   const work = Inbound.retiredWorkOf(body.work);
   if (work === undefined) return;
   // On githost's own machine: whatever came of it, that was its try (reclaimFolder).
   if (session.place === "githost") {
     if (session.retiredWork === "later")
       endSaving(context, session, body.why ?? "retired", now);
+    const saved = work !== "later" && work !== "left";
+    const unsaved =
+      body.kept?.some(
+        (k) => k.result === "failed" || k.result === "skipped",
+      ) === true;
+    // Kept, though nothing ever ran in it: nobody's work.
+    if (!saved && !unsaved && !SessionSql.everRan(sql, session.accountId)) {
+      LeftOps.queueForget(context, session.runner);
+      return;
+    }
+    // What it couldn't save is in its saved folder alone, for its people to download (left-ops.ts).
+    if (
+      LeftOps.note(
+        context,
+        session.runner,
+        body.kept,
+        body.why ?? "retired",
+        saved,
+      )
+    )
+      askSaved(context, session, now + SAVE_AGAIN_MS);
     return;
   }
   const waited = session.retiredWork === "later";
@@ -9601,6 +9632,7 @@ function endOnMachine(
 }
 
 export {
+  deliverAbout,
   lostFold,
   goOnAfterStop,
   chainOf,

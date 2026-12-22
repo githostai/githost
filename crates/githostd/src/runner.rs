@@ -12,7 +12,7 @@ use crate::said::{Kept, Rules, RulesNow, Said, Sent, Under};
 use crate::socket::Reach;
 use crate::util::Real;
 use crate::util::{now, now_ms, record, stamp};
-use crate::{agent_folders, disk, ended, left_here, subagents, sweep};
+use crate::{agent_folders, disk, ended, kept_zip, left_here, subagents, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -314,6 +314,10 @@ pub struct EndedFolder {
     /// the next try leaves them as they are.
     #[serde(default)]
     pub saved: Vec<Value>,
+    /// What its last try couldn't save, as answered: on its own machine, a retire asked again makes downloads of
+    /// this once nothing can be pushed any more (`Runner::save_again`).
+    #[serde(default)]
+    pub left: Vec<Value>,
     /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
     #[serde(default)]
     pub retired: bool,
@@ -647,6 +651,26 @@ fn clone_watched(
     }
 }
 
+/// `clone_watched`, from the start again when it fails in a way that may pass.
+fn clone_tried(
+    args: &[String],
+    env: &[(String, String)],
+    into: &Path,
+    live: &dyn Fn() -> bool,
+) -> Res<()> {
+    let mut tried = 0;
+    loop {
+        tried += 1;
+        let _ = std::fs::remove_dir_all(into);
+        match clone_watched(args, env, into, CLONE_STALL, live) {
+            Err(e) if live() && tried < CLONE_TRIES && clone_may_pass(&e) => {
+                std::thread::sleep(CLONE_BACKOFF * tried);
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Move a finished clone into the agent's folder, whole: a rename, or a copy and delete where
 /// githostd's own folder is on another filesystem.
 fn move_into_place(from: &Path, to: &Path) -> Res<()> {
@@ -816,7 +840,10 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
 const KEEP_CLONES: usize = 64;
 
 /// Where a person's codespace clones its repository as it opens, as in Codespaces.
-pub const WORKSPACES: &str = "/workspaces";
+pub fn workspaces() -> PathBuf {
+    // A test's own folder, where nobody may write that one.
+    std::env::var_os("GITHOSTD_WORKSPACES").map_or_else(|| "/workspaces".into(), PathBuf::from)
+}
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -1046,6 +1073,8 @@ pub struct Runner {
     person: PathBuf,
     /// In a container: the agent's memory, kept outside it. One save at a time.
     memory: Option<Mutex<Memory>>,
+    /// What this machine's calls to its gateway carry.
+    runner_token: String,
     /// In a codespace, its agents' conversations as they're kept outside its disk (`conversations`).
     conversations: Option<Mutex<Memory>>,
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
@@ -1450,6 +1479,9 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn cloning(&self) -> bool {
         self.0.own.as_ref().is_some_and(|o| o.cloning())
+    }
+    fn history(&self) -> Option<&'static str> {
+        self.0.own.as_ref()?.history().map(|h| h.name())
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.apps_stopped(session)
@@ -2344,6 +2376,7 @@ impl Runner {
             resume_repeats_flags: cfg.resume_repeats_flags,
         };
         let api = Client::new(cfg.runner_host(), runner_token);
+        let runner_token = runner_token.to_string();
         let exe = crate::claude_code::this_program();
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
         let disk = crate::disk_save::DiskSave::new(
@@ -2431,6 +2464,7 @@ impl Runner {
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
             memory: memory.map(Mutex::new),
+            runner_token,
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
@@ -3067,6 +3101,18 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(s.session.clone(), given);
         Ok(answer.left)
+    }
+
+    /// `prompt`, and in a new conversation what to do about a codespace's repository whose history couldn't be
+    /// brought: an agent would otherwise find out halfway, from a merge that makes no sense.
+    fn telling_history(&self, s: &Session, prompt: String) -> String {
+        let words = self.own.as_ref().and_then(|o| o.without_history());
+        match words {
+            Some(words) if !prompt.is_empty() && self.transcript_path(s).is_none() => {
+                format!("{prompt}\n\n{words}")
+            }
+            _ => prompt,
+        }
     }
 
     /// `prompt`, with what it isn't given of its secrets when its conversation hasn't been told. Told
@@ -3756,6 +3802,7 @@ impl Runner {
             );
         }
         // Last, once nothing above can fail: what's marked as told has been.
+        let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_left(s, prompt, &left);
         Ok(Launch {
             workdir: s.workdir.clone(),
@@ -4123,7 +4170,7 @@ impl Runner {
     ) {
         let live = || !self.stopping.load(Ordering::Relaxed);
         let machine = crate::own_codespace::Machine {
-            root: WORKSPACES.into(),
+            root: workspaces(),
             start: container_start(),
             missing: image_missing(),
             logs: vec![
@@ -4132,6 +4179,7 @@ impl Runner {
             ],
             cache: self.home.join("features"),
             clone: &|r, to| self.clone_own(r, to, session, &live),
+            history: &|r, work, by| self.history_own(r, work, by, session, &live),
             place: &|w| self.own_place(w, session),
             shells: &|dc, place, env| self.write_shell(dc, place, env),
             live: &live,
@@ -4271,17 +4319,21 @@ impl Runner {
         })
     }
 
-    /// A codespace's repository cloned as its person, or as `session`'s agent, tried again when it fails in a way that may pass.
+    /// A codespace's repository cloned as its person, or as `session`'s agent: its newest commits alone, so that its
+    /// files are there in seconds, and whole when that can't be had.
+    ///
+    /// Two commits, not one: git takes the last it has for the first there ever was, so with one, an amend loses its
+    /// parent and a revert deletes every file. More would only move that further back, and one big commit among them
+    /// can cost as much as the whole (program#489: 2 s at two, 25 s at five).
     fn clone_own(
         &self,
         r: &crate::own_codespace::Repository,
         to: &Path,
         session: Option<&str>,
         live: &dyn Fn() -> bool,
-    ) -> Res<()> {
-        let mut env = self.door_env(session)?;
-        env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
-        let url = format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name);
+    ) -> Res<crate::own_codespace::Cloned> {
+        use crate::own_codespace::Cloned;
+        let (url, env) = self.own_origin(r, session)?;
         let mut args = vec![];
         // A repository with nothing in it has no branch to name, and opens as an empty clone on the
         // branch the person chose, so their first push makes it.
@@ -4294,19 +4346,91 @@ impl Runner {
                 "-q".into(),
                 format!("--branch={}", r.branch),
             ]);
-        }
-        args.extend(["--".into(), url, to.display().to_string()]);
-        let mut tried = 0;
-        loop {
-            tried += 1;
+            let mut files = args.clone();
+            files.extend([
+                "--depth=2".into(),
+                "--".into(),
+                url.clone(),
+                to.display().to_string(),
+            ]);
             let _ = std::fs::remove_dir_all(to);
-            match clone_watched(&args, &env, to, CLONE_STALL, live) {
-                Err(e) if live() && tried < CLONE_TRIES && clone_may_pass(&e) => {
-                    std::thread::sleep(CLONE_BACKOFF * tried);
+            match clone_watched(&files, &env, to, CLONE_STALL, live) {
+                Ok(()) => {
+                    // A depth narrows what later fetches bring to this one branch.
+                    let every = [
+                        "config",
+                        "remote.origin.fetch",
+                        crate::history::EVERY_BRANCH,
+                    ];
+                    let git_dir = to.join(".git");
+                    crate::clones::git(&git_dir, &every, &[], None)?;
+                    if git_dir.join("shallow").exists() {
+                        return Ok(Cloned::Files);
+                    }
+                    // That was all of this branch: only the others and the tags are still to come.
+                    crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], &env, None)?;
+                    return Ok(Cloned::Whole);
                 }
-                done => return done,
+                Err(e) if !live() => return Err(e),
+                Err(e) => record(
+                    &self.home,
+                    json!({ "clone_failed": url, "depth": 2, "why": e }),
+                ),
             }
         }
+        args.extend(["--".into(), url, to.display().to_string()]);
+        clone_tried(&args, &env, to, live).map(|()| Cloned::Whole)
+    }
+
+    /// The rest of a codespace's repository, brought into its clone at `work` as whoever cloned it: a whole clone at
+    /// `by`, which githost streams from the packs it stores, joined to it (history.rs).
+    fn history_own(
+        &self,
+        r: &crate::own_codespace::Repository,
+        work: &Path,
+        by: &Path,
+        session: Option<&str>,
+        live: &dyn Fn() -> bool,
+    ) -> Res<()> {
+        let (url, env) = self.own_origin(r, session)?;
+        let [set, packs] = crate::history::IN_PACKS;
+        let args = [
+            set,
+            packs,
+            "clone",
+            "-q",
+            "--bare",
+            "--",
+            &url,
+            &by.display().to_string(),
+        ]
+        .map(String::from);
+        clone_tried(&args, &env, by, live)?;
+        if crate::history::join(work, by)? {
+            return Ok(());
+        }
+        // Its branch was rewritten since its files came. githost may still have what it was made on, and git asks for it.
+        crate::clones::git(
+            &work.join(".git"),
+            &["fetch", "-q", "--unshallow", "origin"],
+            &env,
+            None,
+        )
+        .map(|_| ())
+    }
+
+    /// Where a codespace's repository is, and the environment its git runs in as its person, or as `session`'s agent.
+    fn own_origin(
+        &self,
+        r: &crate::own_codespace::Repository,
+        session: Option<&str>,
+    ) -> Res<(String, Vec<(String, String)>)> {
+        let mut env = self.door_env(session)?;
+        env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+        Ok((
+            format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name),
+            env,
+        ))
     }
 
     /// Where a codespace's setup runs, with what a terminal of its person's has, or of `session`'s agent.
@@ -5781,6 +5905,7 @@ impl Runner {
                             model: None,
                             effort: None,
                             saved: Vec::new(),
+                            left: Vec::new(),
                             retired: false,
                         }),
                     );
@@ -7024,6 +7149,73 @@ impl Runner {
         Ok(v)
     }
 
+    /// On a retired agent's own machine, what wasn't saved to githost made into downloads for its person
+    /// (kept_zip.rs), each named in the answer's `kept` beside why it wasn't saved: a repository's in its own
+    /// entry, and the files in none in one of theirs. The agent's saved folder stays then, until githost is told to
+    /// drop it. False: nothing is left.
+    fn leave_downloads(&self, v: &mut Value, login: &str, f: &EndedFolder) -> bool {
+        let Some(c) = self.cfg.agents_machine() else {
+            return false;
+        };
+        let mut kept: Vec<Value> = v["kept"].as_array().cloned().unwrap_or_default();
+        let unsaved = |k: &Value| !matches!(k["result"].as_str(), Some("kept" | "nothing"));
+        let refused: Vec<kept_zip::Refused> = kept
+            .iter()
+            .filter(|k| unsaved(k))
+            .filter_map(|k| {
+                Some(kept_zip::Refused {
+                    repo: k["repo"].as_str()?,
+                    url: k["url"].as_str(),
+                    // Why comes first (`ended::keep`).
+                    why: k["notes"][0].as_str()?,
+                    bundle: k["bundle"].as_str()?,
+                    ref_name: k["ref"].as_str()?,
+                })
+            })
+            .collect();
+        let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
+        let (left, failed) = kept_zip::send(login, &f.workdir, &refused, &out);
+        for l in left {
+            let download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            match &l.repo {
+                Some(repo) => {
+                    if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo) {
+                        k["download"] = download;
+                    }
+                }
+                None => kept.push(json!({
+                    "repo": kept_zip::NO_REPOSITORY,
+                    "result": "skipped",
+                    "notes": ["in no repository, so githost had nowhere to save them"],
+                    "download": download,
+                })),
+            }
+        }
+        for u in failed {
+            record(
+                &self.home,
+                json!({ "warning": format!("a download for {login}'s person: {}: {}", u.repo.as_deref().unwrap_or("the files in no repository"), u.why) }),
+            );
+            // A repository's entry says already that it isn't saved.
+            if u.repo.is_none() {
+                kept.push(json!({
+                    "repo": kept_zip::NO_REPOSITORY,
+                    "result": "failed",
+                    "notes": [u.why],
+                }));
+            }
+        }
+        if !kept.iter().any(unsaved) {
+            return false;
+        }
+        // First what isn't saved: githost reads only so many.
+        kept.sort_by_key(|k| !unsaved(k));
+        v["ok"] = json!(false);
+        v["error"] = json!(format!("{login}'s work wasn't all saved to githost"));
+        v["kept"] = json!(kept);
+        true
+    }
+
     // By login, not session: a retired agent's name is never given again (auth's retiredNameHeld).
     fn retire(&self, job: &Job) -> Res<serde_json::Value> {
         let login = &job.agent.login;
@@ -7083,6 +7275,9 @@ impl Runner {
             if v["kept"].is_null() && !f.saved.is_empty() {
                 v["kept"] = json!(f.saved);
             }
+        }
+        if self.leave_downloads(&mut v, login, &f) {
+            return Ok(v);
         }
         if !f.kept {
             v["ok"] = json!(false);
@@ -7245,12 +7440,12 @@ impl Runner {
         except.extend(agents.iter().cloned());
         let mut folders = vec![(person.clone(), except.clone())];
         // As in Codespaces: outside the person's home.
-        let workspaces = Path::new(WORKSPACES);
+        let workspaces = workspaces();
         if workspaces.is_dir()
             && !workspaces.starts_with(&person)
-            && !person.starts_with(workspaces)
+            && !person.starts_with(&workspaces)
         {
-            folders.push((workspaces.to_path_buf(), except));
+            folders.push((workspaces, except));
         }
         folders.extend(
             agents
@@ -7432,6 +7627,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle: false,
+            agents_own: false,
             taken: &taken,
         };
         // The codespace's own repository, as githost says now, else as it said when the codespace opened.
@@ -7514,6 +7710,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle,
+            agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
         };
         let found = ended::search(workdir, &[], ended::Reach::FAR);
@@ -7572,7 +7769,17 @@ impl Runner {
             .filter_map(|k| k["repo"].as_str().map(str::to_string))
             .collect();
         let session = job.session.as_deref().unwrap_or_default();
-        let (saved_now, all) = match self.token_for(session) {
+        let token = self.token_for(session);
+        // Asked again once its time to push is over: what was bundled then still is.
+        if token.is_err()
+            && !self.cfg.codespace()
+            && missing.is_empty()
+            && folder.left.iter().any(|k| !k["bundle"].is_null())
+        {
+            kept.extend(folder.left.iter().cloned());
+            return Some((folder.clone(), kept, "later"));
+        }
+        let (saved_now, all) = match token {
             Ok(t) => self.save_clones(
                 &job.agent,
                 &folder.workdir,
@@ -7585,7 +7792,8 @@ impl Runner {
                         "machine"
                     }
                 ),
-                false,
+                // The agent's own machine goes with it, and its person downloads these (kept_zip.rs).
+                !self.cfg.codespace(),
                 &done,
             ),
             Err(e) => (
@@ -7607,6 +7815,11 @@ impl Runner {
                 .iter()
                 .chain(&now_kept)
                 .filter(|k| k["result"] == "kept")
+                .cloned()
+                .collect(),
+            left: now_kept
+                .iter()
+                .filter(|k| !matches!(k["result"].as_str(), Some("kept" | "nothing")))
                 .cloned()
                 .collect(),
             ..folder.clone()
@@ -7720,6 +7933,11 @@ impl Runner {
                     saved: kept
                         .iter()
                         .filter(|k| k.result == "kept")
+                        .map(|k| json!(k))
+                        .collect(),
+                    left: kept
+                        .iter()
+                        .filter(|k| !matches!(k.result, "kept" | "nothing"))
                         .map(|k| json!(k))
                         .collect(),
                     retired: false,
@@ -12318,7 +12536,8 @@ mod tests {
         std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
         assert_eq!(why("ann/fay", saw), "changed");
         assert!(folder.join("notes/a.txt").exists());
-        // githost hears what's in it now, so they can say yes to that.
+        // githost hears what's in it now, so they can say yes to that. All this may have taken under a millisecond.
+        std::thread::sleep(Duration::from_millis(2));
         r.look_again("ann/fay");
         let told = r.folders_owed().unwrap();
         assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");

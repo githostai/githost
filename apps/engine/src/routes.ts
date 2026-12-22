@@ -322,6 +322,15 @@ const CONTAINER_ROUTES: readonly Route[] = [
   {
     aspect: "container",
     method: "POST",
+    path: "/left",
+    accepts: [service(["repo"], "container.left")],
+    subrequests: 1,
+    summary:
+      "A download of what a retired agent's machine couldn't save, by name: its bytes from its saved folder (one R2 get), or with `drop` deleted (one R2 delete). auth decided who may have it. It starts nothing.",
+  },
+  {
+    aspect: "container",
+    method: "POST",
     path: "/forget",
     accepts: [service(["repo"], "container.forget")],
     subrequests: 0,

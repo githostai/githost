@@ -51,6 +51,9 @@
 .nt-row:is(.unread, .nt-waiting) .n-said-by :is(.who, .n-template) {
   color: var(--fg-default);
 }
+.nt-row:not(.unread, .nt-waiting) .n-said-by .who a {
+  color: inherit;
+}
 .nt-row .n-said-by .n-title,
 .nt-row .n-said-by .who a {
   padding-block: 3px; /* spacing: a target or a chip around one line, without a taller line */

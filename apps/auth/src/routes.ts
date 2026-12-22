@@ -1467,6 +1467,56 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "An organization's owner stops the one codespace the claim names (its Tenant's POST /codespaces/list/:id/stop): it saves its disk and shuts, by its queue after, and is in the person's audit log. {state, stateAt}, as it then is. 404 unless it's this person's and on a repository of that organization.",
   },
   {
+    aspect: "left",
+    method: "GET",
+    path: "/left",
+    accepts: [principal],
+    subrequests: 3,
+    rows: { read: 130, written: 0 },
+    summary:
+      "What a retired agent's own machine at githost couldn't save (githost#780): {left, more}, at most 8, each with why, its size, when it goes, and whether the caller may have it; nothing to anyone but the agent's people and its owner. A repository they can't read is `hidden`, unnamed. The directory's account of its owner (1), whether its people are still in the organization (1), and which repositories the caller may read, asked of their own object (1).",
+  },
+  {
+    aspect: "left",
+    method: "GET",
+    path: "/left/:id",
+    accepts: [principal],
+    subrequests: 4,
+    rows: { read: 40, written: 0 },
+    summary:
+      "One of those as a ZIP, its bytes passed through: a repository's for who retired the agent or the person it answers to while they may read it, and where neither could, for its owner if the agent is that account's own; anything else for the person it answers to, or its organization's owners once they've left. 404 for anyone else; an agent and a fine-grained token, 403. Who may, as GET /left (3), and the agent's RunnerQueue (1).",
+  },
+  {
+    aspect: "left",
+    method: "DELETE",
+    path: "/left/:id",
+    accepts: [principal],
+    subrequests: 5,
+    rows: { read: 170, written: 5 },
+    summary:
+      "Delete one for good: whoever may download it, and nobody else. As GET /left/:id, then its RunnerQueue (2: the download, and the agent's saved folder once it was the last).",
+  },
+  {
+    aspect: "left",
+    method: "POST",
+    path: "/left/reads",
+    accepts: [service(["auth"], "left")],
+    subrequests: 16,
+    rows: { read: 10, written: 0 },
+    summary:
+      "At a person's object: what they have of each of {repositories} (names, at most 8), `reads`, `none` or `gone`: the directory (1) and the repository, asked as them (1), for each.",
+  },
+  {
+    aspect: "left",
+    method: "POST",
+    path: "/left/notices",
+    accepts: [service(["auth"], "left")],
+    subrequests: 0,
+    rows: { read: 20, written: 9 },
+    summary:
+      "At a retired agent's organization: work of its couldn't be saved, and only the organization's owners can open it. {agent, repository, at}. A notice, delivered to the account's people by its queue.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",

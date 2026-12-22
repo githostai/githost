@@ -13,6 +13,7 @@
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
+//   POST /left, the same body and {name, drop?}: a download of what a retired agent's machine couldn't save
 //   POST /forget, the same body    the agent is retired, or the codespace deleted, which its body says
 //                  (`deleted: true`): end it for good and delete its saved folder
 //     202            taken; the alarm does it, a page of the folder at a time
@@ -65,6 +66,7 @@ import {
   type AgentSize,
 } from "@githost/lib/agent-size";
 import { openPortGrant } from "@githost/lib/port-grant";
+import * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { prefixOf } from "./agent-egress.ts";
@@ -103,6 +105,7 @@ import { meterRows } from "@githost/lib/row-meter";
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
 const BOOT = { iss: ["repo"], purpose: "container.boot" } as const;
 const FORGET = { iss: ["repo"], purpose: "container.forget" } as const;
+const LEFT = { iss: ["repo"], purpose: "container.left" } as const;
 const IDLE_LIMIT = { iss: ["repo"], purpose: "container.idle" } as const;
 const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
 /** The machine door's key for the container running now (machine-door.ts). */
@@ -626,12 +629,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       if (
         pathname !== "/boot" &&
         pathname !== "/forget" &&
-        pathname !== "/idle"
+        pathname !== "/idle" &&
+        pathname !== "/left"
       )
         throw new HttpError({ status: 404, message: "Not found" });
       if (request.method !== "POST")
         throw new HttpError({ status: 405, message: "POST only" });
       if (pathname === "/idle") return await this.idleLimit(request);
+      if (pathname === "/left") return await this.left(request);
       return pathname === "/boot"
         ? await this.boot(request)
         : await this.forget(request);
@@ -761,6 +766,41 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       });
     this.ctx.storage.kv.put(IDLE, idle);
     return new Response(null, { status: 204 });
+  }
+
+  /** A download of what a retired agent's machine couldn't save, or its deletion (one R2 call). It starts nothing. */
+  private async left(request: Request): Promise<Response> {
+    const { of, body } = await this.sealed(request, LEFT);
+    const name: unknown = Reflect.get(Object(body), "name");
+    if (
+      !("agentId" in of) ||
+      typeof name !== "string" ||
+      !Inbound.LEFT_NAME.test(name)
+    )
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "A download is an agent's, by name",
+      });
+    const key = prefixOf(of.runnerId) + name;
+    const { folders } = this.env;
+    if (Reflect.get(Object(body), "drop") === true) {
+      await folders.delete(key);
+      return new Response(null, { status: 204 });
+    }
+    const found = await folders.get(key);
+    if (found === null)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "There's no such download",
+      });
+    return new Response(found.body, {
+      headers: {
+        "content-length": String(found.size),
+        "content-type": "application/zip",
+      },
+    });
   }
 
   /** Its container ends now, and its folder goes after: 202 {ran}, the end of its run githost hasn't heard of. */
@@ -975,7 +1015,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
-    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT,
+    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT | typeof LEFT,
   ): Promise<{
     readonly of: AgentGithost.MachineOf;
     readonly body: unknown;
