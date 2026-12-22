@@ -186,12 +186,13 @@ function selectHeldStarts(sql: SqlStorage): {
   readonly id: string;
   readonly agentId: number;
   readonly session: string;
+  readonly login: string;
 }[] {
   return sql
-    .exec<{ id: string; agentId: number; session: string }>(
-      "SELECT job_id AS id, agent_id AS agentId, session FROM " +
+    .exec<{ id: string; agentId: number; session: string; login: string }>(
+      "SELECT job_id AS id, agent_id AS agentId, session, json_extract(spec, '$.agent.login') AS login FROM " +
         HELD +
-        " AND state = 'queued'",
+        " AND state = 'queued' ORDER BY seq",
     )
     .toArray();
 }

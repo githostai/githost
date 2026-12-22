@@ -144,7 +144,10 @@ function enqueued(
 
 /** In the caller's transaction: a job taken or ended leaves the queue, and a held one is released. */
 function left(context: Ctx.Context, job: string): void {
-  if (HeldSql.release(context.sql, [job]) > 0) context.held.untold = true;
+  if (HeldSql.release(context.sql, [job]) === 0) return;
+  context.held.untold = true;
+  // Its person's list says whom their Stop holds (held-actor.ts).
+  if (context.entity.kind === "codespace") queueSweep(context);
 }
 
 export { IN_TOUCH_MS, enqueued, left, note, queueSweep, reasonNow, sweep };

@@ -144,7 +144,7 @@ function parseCodespace(body: Json): CodespaceBody {
     ...(body.image === undefined ? {} : { image: body.image }),
     idleMinutes: body.idleMinutes,
     start: body.start,
-    keepHeld: optBool(body.keepHeld, "keepHeld"),
+    letGo: optBool(body.letGo, "letGo"),
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };

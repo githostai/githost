@@ -5,6 +5,7 @@
 // is answered exactly as one that doesn't exist.
 import { isAgentImage, type AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import * as Inbound from "@githost/lib/inbound";
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isCodespaceName } from "@githost/lib/app-address";
@@ -294,6 +295,8 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
+  readonly held: Inbound.CodespaceHeldBy | null;
 }
 
 /**
@@ -419,8 +422,8 @@ interface CodespaceOpened {
 interface CodespaceAsk {
   readonly up: boolean | null;
   readonly standing: boolean | null;
-  /** With `up`: they only opened it, so what their Stop held stays held. */
-  readonly keepHeld: boolean;
+  /** With `up`: what their Stop held goes on too; false, they only opened it. */
+  readonly letGo: boolean;
   readonly asks: number;
 }
 
@@ -505,6 +508,7 @@ type CodespaceRow = {
   readonly orgSecrets: string;
   readonly setup: string | null;
   readonly unpushed: string | null;
+  readonly held: string | null;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -587,6 +591,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
       row.unpushed === null
         ? null
         : (machineUnpushedOf(JSON.parse(row.unpushed)) ?? null),
+    held:
+      row.held === null
+        ? null
+        : (Inbound.codespaceHeldByOf(JSON.parse(row.held)) ?? null),
   };
 }
 

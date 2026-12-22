@@ -323,6 +323,23 @@ interface InboundRunnerCodespaceMessage {
   readonly at: number;
 }
 
+/** Whom a person's Stop holds in their codespace: how many agents, and the logins of the first HELD_NAMES. */
+interface InboundCodespaceHeldBy {
+  readonly count: number;
+  readonly names: readonly string[];
+}
+
+const HELD_NAMES = 5;
+
+/** Whom its person's Stop holds in a codespace changed (RunnerQueue's held/): the newest by `at` stands. */
+interface InboundRunnerCodespaceHeldMessage {
+  readonly kind: "runner/codespace-held";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly held: InboundCodespaceHeldBy;
+  readonly at: number;
+}
+
 /**
  * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
  * owner's Account keeps it, for the list of runners and the pick of one.
@@ -890,6 +907,33 @@ function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
   );
 }
 
+/** Whom a Stop holds, from JSON; undefined for anything else. */
+function codespaceHeldByOf(v: unknown): InboundCodespaceHeldBy | undefined {
+  if (!isRecord(v) || !isBytes(v["count"])) return undefined;
+  const names: unknown = v["names"];
+  if (
+    !Array.isArray(names) ||
+    names.length > HELD_NAMES ||
+    !names.every((n) => typeof n === "string")
+  )
+    return undefined;
+  return { count: v["count"], names };
+}
+
+/** Is `v` whom a codespace's Stop holds, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerCodespaceHeldMessage(
+  v: unknown,
+): v is InboundRunnerCodespaceHeldMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/codespace-held" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    codespaceHeldByOf(v["held"]) !== undefined &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
   if (
@@ -1029,6 +1073,8 @@ export type {
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
+  InboundRunnerCodespaceHeldMessage as RunnerCodespaceHeldMessage,
+  InboundCodespaceHeldBy as CodespaceHeldBy,
   InboundRunnerLinkMessage as RunnerLinkMessage,
   RunnerLinkStopped,
   InboundRunnerSaidMessage as RunnerSaidMessage,
@@ -1048,6 +1094,7 @@ export type {
   InboundAssignStartMessage as AssignStartMessage,
 };
 export {
+  HELD_NAMES,
   NOT_RENEWED,
   WHOLE_FOLDER,
   WAKE_QUEUE,
@@ -1073,6 +1120,8 @@ export {
   isRunnerDiskMessage,
   isRunnerMachineMessage,
   isRunnerCodespaceMessage,
+  isRunnerCodespaceHeldMessage,
+  codespaceHeldByOf,
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,

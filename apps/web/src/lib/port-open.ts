@@ -159,7 +159,7 @@ async function machineOf(
 
 /**
  * Wake the machine for one who may open it: an agent's, its agent left asleep (auth's `POST /machine/wake`), or a
- * codespace of their own, with what their Stop held there left held (`POST /codespaces/start`).
+ * codespace of their own (`POST /codespaces/start`).
  */
 export async function wakeFor(s: Services, at: AppAddress): Promise<void> {
   const env = await s.env();
@@ -169,7 +169,7 @@ export async function wakeFor(s: Services, at: AppAddress): Promise<void> {
     if ("codespace" in at) {
       if (viewerId === null) return;
       s.budget.spend("auth codespaces act");
-      await CodespaceClient.open(access, { accountId: viewerId }, [
+      await CodespaceClient.act(access, { accountId: viewerId }, "start", [
         at.codespace,
       ]);
       return;

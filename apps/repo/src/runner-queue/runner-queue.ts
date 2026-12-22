@@ -49,8 +49,8 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly image?: AgentImage | undefined;
   readonly idleMinutes: number;
   readonly start: boolean;
-  /** With `start`: they only opened it, so what their Stop held stays held. */
-  readonly keepHeld?: boolean | undefined;
+  /** With `start`: what their Stop held goes on too. Left out, they only opened it, and it stays held. */
+  readonly letGo?: boolean | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;
   /** What they just pressed about that; left out, nothing. */
@@ -715,6 +715,8 @@ interface ReportAnswer {
   readonly stop_workflows?: readonly string[] | undefined;
   /** A codespace's, as it stands with this report's own choice taken or not. */
   readonly standing_by?: StandingBy | undefined;
+  /** A codespace's: the logins of the agents its person's Stop holds there, until they let them go on. */
+  readonly held?: readonly string[] | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */

@@ -119,20 +119,18 @@ export async function wakeMachine(s: Services, login: string): Promise<void> {
   });
 }
 
-/**
- * Bring up the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`,
- * with what their Stop held there left held. Opening it isn't starting its agents.
- */
-export async function openCodespace(s: Services, name: string): Promise<void> {
+/** Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`. */
+export async function startCodespace(s: Services, name: string): Promise<void> {
   const person = s.viewerId;
   if (person === null)
     throw new HttpError({ status: 401, message: "Sign in first" });
   const [acted] = await s.withSeal(async (on) => {
     s.budget.spend("auth codespaces act");
     const env = await s.env();
-    return await CodespaceClient.open(
+    return await CodespaceClient.act(
       { AccountDomain: env.AccountDomain, token: on ?? undefined },
       { accountId: person },
+      "start",
       [name],
     );
   });

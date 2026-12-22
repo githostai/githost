@@ -612,7 +612,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
           LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
-            storage.transactionSync(() => CodespaceOps.letGo(context, now));
+            storage.transactionSync(() => {
+              if (chose && StandingBy.standing(context)?.on === true)
+                CodespaceOps.letGoAll(context);
+              CodespaceOps.ready(context, now);
+            });
             LinkOps.offer(context, Date.now());
           }
           await BootActor.renewPlace(context, now);
@@ -629,7 +633,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({
           ...out.answer,
           ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
-          ...(standing === undefined ? {} : { standing_by: standing }),
+          ...(standing === undefined
+            ? {}
+            : {
+                standing_by: standing,
+                held: JobsSql.selectHeldStarts(context.sql).map((j) => j.login),
+              }),
         });
       }
       case "POST /limit/lifted":
@@ -809,7 +818,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       def.press,
       Date.now(),
     );
-    if (def.start) await CodespaceOps.start(context, def.keepHeld === true);
+    if (def.start) await CodespaceOps.start(context, def.letGo === true);
     return json(standing);
   }
 

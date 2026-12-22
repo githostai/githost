@@ -1,5 +1,8 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
-import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
+import type {
+  RunnerCodespaceHeldMessage,
+  RunnerCodespaceMessage,
+} from "@githost/lib/inbound";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
@@ -241,10 +244,10 @@ async function actOnCodespaces(
 }
 
 /**
- * `POST /codespaces/start` for a page that opens them: each comes up, and its agents' work that its person's
- * Stop held stays held.
+ * `POST /codespaces/start`, letting what its person's Stop held in each go on. `act`'s "start" only brings them
+ * up, so a page that opens one starts no agent.
  */
-async function openCodespaces(
+async function letCodespacesGo(
   access: Client.AccountAccess,
   person: Account.Ref,
   names: readonly string[],
@@ -254,7 +257,7 @@ async function openCodespaces(
     person,
     "POST",
     "/codespaces/start",
-    { json: { names, keepHeld: true } },
+    { json: { names, letGo: true } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }
@@ -280,7 +283,7 @@ async function standCodespaces(
 async function toldOfCodespace(
   access: Client.AccountAccess,
   person: Account.Ref,
-  message: RunnerCodespaceMessage,
+  message: RunnerCodespaceMessage | RunnerCodespaceHeldMessage,
 ): Promise<void> {
   await Client.callAccount(access, person, "POST", "/codespaces/told", {
     json: message,
@@ -450,7 +453,7 @@ export {
   startSecretsOf as startSecrets,
   giveOrgSecrets,
   relay,
-  openCodespaces as open,
+  letCodespacesGo as letGo,
   standCodespaces as stand,
   toldOfCodespace as told,
   tunnel,

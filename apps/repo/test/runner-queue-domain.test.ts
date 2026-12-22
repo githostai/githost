@@ -60,6 +60,8 @@ interface Fakes {
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly helds: Inbound.RunnerHeldMessage[];
+  /** Whom its person's Stop holds in a codespace, each time that was said. */
+  readonly holds: Inbound.RunnerCodespaceHeldMessage[];
   readonly machines: (
     | Inbound.RunnerMachineMessage
     | Inbound.RunnerCodespaceMessage
@@ -104,6 +106,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     backs: [],
     helds: [],
     machines: [],
+    holds: [],
     reads: [],
     boots: [],
     forgets: [],
@@ -209,7 +212,8 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       },
       async sendMachine(message) {
         if (f.failSends) throw new Error("queue unavailable");
-        f.machines.push(message);
+        if (message.kind === "runner/codespace-held") f.holds.push(message);
+        else f.machines.push(message);
       },
       async sendLink(message) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -4775,7 +4779,7 @@ describe("a person's own codespace", () => {
       return { f, at };
     };
     const pressed = await stopped();
-    await putOk({ start: true });
+    await putOk({ start: true, letGo: true });
     await later(0);
     expect(pressed.f.boots).toHaveLength(1);
     // Nothing was lost: it goes on where it was.
@@ -4818,13 +4822,12 @@ describe("a person's own codespace", () => {
         ...(asked === undefined ? {} : { asked }),
       });
     const held = async (): Promise<unknown> => {
-      const view = Object(await ok(CS, "GET", "/", person));
-      const sessions: unknown = Reflect.get(view, "sessions");
-      return Array.isArray(sessions)
-        ? sessions
-            .filter((x) => Reflect.get(Object(x), "held") === true)
-            .map((x) => Reflect.get(Object(x), "id"))
-        : undefined;
+      const view = await ok(CS, "GET", "/", person);
+      const sessions: unknown = Reflect.get(Object(view), "sessions");
+      const all: readonly unknown[] = Array.isArray(sessions) ? sessions : [];
+      return all
+        .filter((x) => Reflect.get(Object(x), "held") === true)
+        .map((x): unknown => Reflect.get(Object(x), "id"));
     };
     /** Two agents stopped in the middle of a turn, then the codespace opened to look. */
     const opened = async (): Promise<Fakes> => {
@@ -4836,23 +4839,31 @@ describe("a person's own codespace", () => {
       ] as const) {
         await enqueue(s, agent);
         await later(0);
-        const taken = Object(await takeOne());
-        await ok(CS, "POST", `/jobs/${Reflect.get(taken, "id")}/ack`, seal, {
-          ok: true,
-          native_id: "n-" + s,
-        });
+        const taken = await takeOne();
+        await ok(
+          CS,
+          "POST",
+          `/jobs/${String(Reflect.get(Object(taken), "id"))}/ack`,
+          seal,
+          {
+            ok: true,
+            native_id: "n-" + s,
+          },
+        );
       }
       expect((await enter("down", A.person, A.person)).status).toBe(200);
       await report();
       f.boots.length = 0;
       await wake("a-1", 901);
-      await putOk({ start: true, keepHeld: true });
+      await putOk({ start: true });
       // Cut off by the Stop too, and heard of only after they opened it.
       await wake("b-1", 902);
       await later(1000);
       expect(f.boots).toHaveLength(1);
       expect(await takeOne()).toBeNull();
       expect(await held()).toEqual(["a-1", "b-1"]);
+      // Its person's list is told, then each agent.
+      await later(1000);
       expect(f.helds.map((h) => h.ask?.reason)).toEqual(["stopped", "stopped"]);
       return f;
     };
@@ -4865,13 +4876,25 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toBeNull();
     expect(await held()).toEqual(["b-1"]);
     await later(1000);
+    await later(1000);
     expect(one.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
 
-    await opened();
-    await putOk({ start: true });
-    expect(await takeOne()).toMatchObject({ kind: "wake" });
-    expect(await takeOne()).toMatchObject({ kind: "wake" });
-    expect(await held()).toEqual([]);
+    // All of them, on their Start, or on letting agents work there.
+    for (const go of [{ start: true, letGo: true }, { press: true }]) {
+      const all = await opened();
+      await later(1000);
+      expect(all.holds.at(-1)).toMatchObject({
+        held: { count: 2 },
+      });
+      await putOk(go);
+      expect(await takeOne()).toMatchObject({ kind: "wake" });
+      expect(await takeOne()).toMatchObject({ kind: "wake" });
+      expect(await held()).toEqual([]);
+      await later(1000);
+      expect(all.holds.at(-1)).toMatchObject({
+        held: { count: 0, names: [] },
+      });
+    }
 
     // Ended, what was held of it goes with it, and nothing is started for that.
     const ended = await opened();

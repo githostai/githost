@@ -19,17 +19,21 @@ import * as CodespaceSql from "./codespace-sql.ts";
 import * as StandingBy from "./standing-by.ts";
 import { unwant, wanted } from "./wanted.ts";
 
+/** In the caller's transaction: what its person's Stop held goes on, and the Stop is over. */
+function letGoAll(context: Ctx.Context): void {
+  CodespaceSql.setStopped(context.sql, null);
+  if (JobsSql.letGo(context.sql) > 0) HeldOps.queueSweep(context);
+}
+
 /**
  * In the caller's transaction: its person wants it up, so its container is asked for. What their Stop held
- * goes on, unless they only opened it (`keepHeld`): opening it isn't starting its agents. The Stop then
- * stands until the machine is up (`isUp`), since what was cut off by it may still be on its way here.
+ * stays held unless they asked for that too (`letGo`): opening it isn't starting its agents, and a way in that
+ * says nothing only opens it. The Stop then stands until the machine is up (`isUp`), since what was cut off by
+ * it may still be on its way here.
  */
-function want(context: Ctx.Context, now: number, keepHeld: boolean): void {
+function want(context: Ctx.Context, now: number, letGo: boolean): void {
   CodespaceSql.setWanted(context.sql, now);
-  if (!keepHeld) {
-    CodespaceSql.setStopped(context.sql, null);
-    if (JobsSql.letGo(context.sql) > 0) HeldOps.queueSweep(context);
-  }
+  if (letGo) letGoAll(context);
   BootActor.queueAsk(context, now);
 }
 
@@ -37,7 +41,7 @@ function want(context: Ctx.Context, now: number, keepHeld: boolean): void {
  * Its person's start: 403 `over-limit` when their account may start no machine now, said while they
  * wait for it rather than at its boot (1 call). One that's up already says so again (1 send).
  */
-async function start(context: Ctx.Context, keepHeld: boolean): Promise<void> {
+async function start(context: Ctx.Context, letGo: boolean): Promise<void> {
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
   if (refused !== null)
@@ -48,7 +52,7 @@ async function start(context: Ctx.Context, keepHeld: boolean): Promise<void> {
     });
   const now = Date.now();
   context.storage.transactionSync(() => {
-    want(context, now, keepHeld);
+    want(context, now, letGo);
   });
   // Up already, it takes what goes on now.
   LinkOps.offer(context, now);
@@ -68,7 +72,9 @@ function press(
   const before = StandingBy.standing(context)?.choice;
   context.storage.transactionSync(() => {
     StandingBy.press(context, known, pressed);
-    letGo(context, now);
+    // Letting agents work there lets the ones they stopped work too.
+    if (pressed === true) letGoAll(context);
+    ready(context, now);
   });
   const after = StandingBy.standing(context) ?? known;
   if (after.choice !== before) LinkOps.callBack(context, now);
@@ -76,7 +82,7 @@ function press(
 }
 
 /** In the caller's transaction: nothing holds what waits any more, so its container is asked for. */
-function letGo(context: Ctx.Context, now: number): void {
+function ready(context: Ctx.Context, now: number): void {
   if (!StandingBy.isHeld(context) && JobsSql.anyQueued(context.sql, now))
     BootActor.queueAsk(context, now);
 }
@@ -128,7 +134,7 @@ const RUNS: ReadonlySet<RunnerQueue.JobKind> = new Set([
  * stopping it was their act. Nothing is lost, and opening the codespace leaves it held.
  *
  * What they ask of an agent themselves, after the Stop, lets that agent go on, and it alone; their Start
- * lets them all (`want`). An end is never held.
+ * lets them all, if it says so (`want`). An end is never held.
  */
 function asked(
   context: Ctx.Context,
@@ -203,9 +209,10 @@ export {
   idleTold,
   isItsPerson,
   isUp,
-  letGo,
+  letGoAll,
   notStopped,
   press,
+  ready,
   start,
   stopping,
 };

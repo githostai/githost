@@ -77,9 +77,12 @@ interface RunnerQueuePorts {
   sendMoves(messages: readonly Inbound.SessionMovedMessage[]): Promise<void>;
   /** One send of a disk message to githost-session-moved. */
   sendDisk(message: Inbound.RunnerDiskMessage): Promise<void>;
-  /** One send of its machine's transition to githost-session-moved. */
+  /** One send of its machine's transition, or of whom a codespace holds, to githost-session-moved. */
   sendMachine(
-    message: Inbound.RunnerMachineMessage | Inbound.RunnerCodespaceMessage,
+    message:
+      | Inbound.RunnerMachineMessage
+      | Inbound.RunnerCodespaceMessage
+      | Inbound.RunnerCodespaceHeldMessage,
   ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
