@@ -221,7 +221,8 @@ async function refused(
     'cd "$(find /home/agent -type d -name notes | head -1)" && git status; touch x && git add x; git checkout -q -b y; git checkout -q - ; ' + // paths-ok: the container's own home
       'git -c core.fsmonitor="$HOME/planted" status; "$HOME/.local/bin/git"; "$HOME/.local/bin/claude"; . "$HOME/.profile"; . "$HOME/.bashrc"; true',
   );
-  for (const mark of MARKS)
+  // Its first container goes as its second starts, so this is looked at now.
+  for (const mark of ["session-began", ...MARKS])
     if (!holds(id, `/var/tmp/${mark}`))
       throw new Error(`${name}: ${mark} isn't left when it runs`);
   const state = (is: string): Promise<true> =>
@@ -304,8 +305,6 @@ async function refused(
       throw new Error(`${name}: its machine didn't start again`);
     for (const mark of ["session-began", ...MARKS])
       if (holds(again, `/var/tmp/${mark}`)) throw new Error(`${name}: ${mark}`);
-    if (!holds(id, "/var/tmp/session-began"))
-      throw new Error(`${name}: the mark of a session isn't made`);
     const refs = await rest(
       "GET",
       `/repos/${REPO}/git/matching-refs/heads/ended/${agent}/`,
