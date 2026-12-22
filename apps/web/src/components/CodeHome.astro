@@ -13,6 +13,8 @@ import AddFileMenu from "./repo/AddFileMenu.astro";
 import { flash } from "../lib/page";
 import RecentPushes from "./collab/RecentPushes.astro";
 import ForkStanding from "./repo/ForkStanding.astro";
+import LateFront from "./repo/LateFront.astro";
+import ReadmeComing from "./repo/ReadmeComing.astro";
 import RepoReadme from "./repo/RepoReadme.astro";
 import RepoSide from "./repo/RepoSide.astro";
 import RepoStart from "./repo/RepoStart.astro";
@@ -24,6 +26,7 @@ import { archivePath, branchesPath, branchOr, cloneUrl, linkRef, newBranchPath, 
 import { viewerCan } from "../lib/can";
 import { recentPushes } from "../lib/propose";
 import { proposedTips } from "../lib/repo/ref-log";
+import { LATE } from "../lib/repo/front";
 import { forkShown } from "../lib/repo/forks";
 
 interface Props extends CodeHomeData {
@@ -67,7 +70,9 @@ const note = flash(Astro.url);
             <CodeMenu quiet={repo.is_template} repo={name} branch={branchOr(current, repo.defaultBranch)} url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
           </RefBar>
           <FileList repo={name} ref={ref} at={at} entries={tree.entries} latest={latest} commits={entryCommits} />
-          {readme && <RepoReadme name={name} ref={at} readme={readme} />}
+          {readme === LATE ? (
+            <LateFront server:defer name={name} asked={asked} at={at} page={Astro.url.pathname + Astro.url.search}><ReadmeComing slot="fallback" /></LateFront>
+          ) : readme !== null && <RepoReadme name={name} ref={at} readme={readme} />}
         </>
       )}
     </div>

@@ -19,6 +19,32 @@ type PullMergeMethod = "merge" | "squash" | "rebase";
  */
 type PullMergedMethod = PullMergeMethod | "push";
 
+/** What applying suggestions made: the head's new commit, the comments applied, and the pull's revision. */
+interface Applied {
+  readonly sha: Repo.Oid;
+  readonly applied: readonly number[];
+  readonly revision: number;
+}
+
+/**
+ * Suggestions for a head in a fork: the commit to ask the fork for, as the same caller, and what will have
+ * been applied, at which revision, once it's made.
+ */
+interface AppliedElsewhere extends Omit<Applied, "sha"> {
+  readonly elsewhere: {
+    readonly repoId: number;
+    readonly commit: {
+      readonly branch: string;
+      readonly expect: Repo.Oid;
+      readonly message: string;
+      readonly edits: readonly {
+        readonly path: string;
+        readonly content: string;
+      }[];
+    };
+  };
+}
+
 /** The most reviewers and teams one request names (GitHub's cap), so a request stays bounded. */
 const MAX_REVIEWERS = 15;
 /** The most reviewers and teams one pull request has requested at a time, so every read of them is bounded. */
@@ -650,6 +676,8 @@ export type {
   PullView as View,
   PullVerdicts as Verdicts,
   ProposalTarget,
+  Applied,
+  AppliedElsewhere,
 };
 export {
   SUBMITTED_STATES,

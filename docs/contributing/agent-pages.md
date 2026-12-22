@@ -40,7 +40,7 @@ and not the machine, because reaching an agent brings it back whatever its machi
    holds its computer's state, and `waitsForPlace` (`packages/lib/src/machine-state.ts`) is the one rule for its page,
    lists and REST, whose run is `status: "queued"`.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
-6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+6. **Resting**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
 7. **Waiting for you** (or for someone else, by name): between turns too, and it said it can't go on without that
    person's answer (`asks` on what its rest waits on). Only the agent says so. githost can't tell a question from a report,
    so a message without it never reads as waiting.
@@ -98,12 +98,12 @@ all.
 
 ### What the parts say
 
-- **Why it's resting** stands beside "Done for now": what it said it was waiting for as its turn ended. A reason the page
+- **Why it's resting** stands beside "Resting": what it said it was waiting for as its turn ended. A reason the page
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
 - **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
-  Under "Waiting for you" it stays until you answer. Under "Done for now" it goes once you've read it, which the page
+  Under "Waiting for you" it stays until you answer. Under "Resting" it goes once you've read it, which the page
   takes an earlier visit to be (`SinceLooked.astro`, by browser).
   It stops at the message's first list, unless the words lead into it (`gist`, `lib/feedrows.ts`).
 - **While it waits for you, the way on is your answer.** The header has **Answer**, which goes to the box, in place of

@@ -1,0 +1,23 @@
+---
+/**
+ * Where a README goes while it's still being read (LateFront.astro): a box that says so, with room
+ * kept for it so that what's below moves less when it comes. `files`: a way to the files meanwhile,
+ * on a page that doesn't list them.
+ *
+ * @example <ReadmeComing slot="fallback" files={treePath(name, "")} />
+ */
+import Box from "../Box.astro";
+interface Props {
+  files?: string | undefined;
+}
+const { files } = Astro.props;
+---
+<Box title="README" flush>
+  <div class="rc" role="status">
+    <p class="muted">Reading the README…{files !== undefined && <> <a class="link" href={files}>See the files</a></>}</p>
+  </div>
+</Box>
+<style>
+  .rc { min-block-size: 20rem; padding: var(--pad-sheet); }
+  .rc p { margin: 0; }
+</style>
