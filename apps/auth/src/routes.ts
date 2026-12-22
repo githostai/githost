@@ -1283,7 +1283,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/relay",
     accepts: [service(FRONTS, "tunnel")],
     subrequests: 1,
-    rows: { read: 10, written: 0 },
+    // Measured, a WebSocket opened: 14 R, and 1 W for the queue's asking (relay/ask).
+    rows: { read: 20, written: 1 },
     summary:
       "?name=: `gh codespace ssh` and `cp` into one of this person's own codespaces, the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls) minted for that codespace and this person, who may still be in it, on a token of theirs that still stands. Carried through its queue to its door's `tunnel` (1) and relayed here; it ends with that token, or once the codespace is deleted, its access ends or the account does. 404 for a token that isn't right.",
   },
@@ -1305,7 +1306,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/:name/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 1,
-    rows: { read: 10, written: 0 },
+    // Measured, a WebSocket opened: 14 R, and 1 W for the queue's asking (relay/ask).
+    rows: { read: 20, written: 1 },
     summary:
       "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A WebSocket (a shell, what follows or watches it) names what it's opened with, the browser's session in `x-githost-session` or the seal's own token, 403 `token-required` without one and `credential-ended` once it has ended; it's relayed here, and ends with that, or once the codespace is deleted, its access ends or their account does. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
@@ -1980,7 +1982,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A WebSocket (a shell, what follows or watches it) names what it's opened with, as in a codespace of a person's own, which their Account says still stands (1), and is relayed here. While it's open both are asked again every five minutes, for a week at most.",
+      "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A WebSocket (a shell, what follows or watches it) names what it's opened with, as in a codespace of a person's own, which their Account says still stands (1), and is relayed here. While it's open both are asked again every minute, by the queue (relay/ask).",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 19 },
   },
@@ -2024,9 +2026,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "tunnel")],
     subrequests: 3,
     summary:
-      "`gh codespace ssh` and `cp` into the agent's codespace (program#394): the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls), for this agent. The machine rule is asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and whether the token gh used still stands (their Account, 1), both again every five minutes while it's open, for a week at most; its running session's runner's queue carries it to the door's `tunnel` (1). Recorded as a shell by that person, and its close. 404 for a token that isn't right.",
-    // Measured: 13 R and 12 W, the shell and its close recorded.
-    rows: { read: 14, written: 12 },
+      "`gh codespace ssh` and `cp` into the agent's codespace (program#394): the Dev Tunnels relay WebSocket gh dials, web's claim for no one, its only credential the `connect` tunnel token in `x-githost-tunnel` (tunnel-token.ts, no calls), for this agent. The machine rule is asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1), and whether the token gh used still stands (their Account, 1), both again every minute while it's open, by the queue (relay/ask); its running session's runner's queue carries it to the door's `tunnel` (1). Recorded as a shell by that person, and its close. 404 for a token that isn't right.",
+    // Measured: 17 R and 14 W, the shell and its close recorded, each open one asked again as they're written, and the
+    // queue's asking (relay/ask).
+    rows: { read: 18, written: 14 },
   },
   {
     aspect: "session",
@@ -3095,7 +3098,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 10, written: 0 },
     summary:
-      "{session} (a web session's SHA-256) or {token} (an id): {token}, its id while it stands for this person, else null. Asked by an agent's Account when they open a terminal, a tunnel or what follows its machine, and every five minutes while that's open.",
+      "{session} (a web session's SHA-256) or {token} (an id): {token}, its id while it stands for this person, else null. Asked by an agent's Account when they open a terminal, a tunnel or what follows its machine, and every minute while that's open.",
   },
   {
     aspect: "credential",

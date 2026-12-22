@@ -6331,8 +6331,7 @@ function agentsNeeding(): Response {
 }
 
 /**
- * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
- * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
+ * `GET /agents/home?at=`: what an owner's agents spent (Home's totals); ada's own spent three times what they usually do today.
  * And what a merge got done (githost#218): two of atlas's issues, and one in a repository nobody here
  * reads, which Home leaves out.
  */
@@ -6369,21 +6368,6 @@ function agentsHome(url: URL, org: boolean): Response {
           ]
         : [],
       more: false,
-    },
-    incidents: {
-      incidents: org
-        ? [
-            {
-              cause: "budget",
-              about: `account:${String(SCOUT)}`,
-              since: Date.now() - 3 * 3_600_000,
-              until: null,
-              agents: 2,
-              login: "acceptance/scout",
-            },
-          ]
-        : [],
-      total: org ? { incidents: 1, agents: 2 } : { incidents: 0, agents: 0 },
     },
     spend: {
       days: org ? days.map(() => 0) : days,
@@ -7221,6 +7205,7 @@ function ownAuditPage(
       { id: 103, name: "hopper" },
       { id: SCOUT, name: "ada/scout" },
     ],
+    deleted: [],
     teams: [],
     projects: [],
     repository: null,
@@ -7474,6 +7459,7 @@ function auditPage(now: number): Audit.Page {
       { id: 103, name: "hopper" },
       { id: SCOUT, name: "acceptance/scout" },
     ],
+    deleted: [],
     teams: [{ id: 1, name: "core" }],
     projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",

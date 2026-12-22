@@ -2162,7 +2162,7 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/home?at=&since=`: what `incidents` and `spend` answer, and what a merge got done since `since`, in one call. */
+/** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,

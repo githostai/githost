@@ -10,9 +10,13 @@
 // An organization's key given to a repository comes with that alone. With several and no goal it gets none of those, and
 // is told each one's name and where a goal would bring it.
 //
-// Subrequests, at most 17: its home for where it was given one (1), and the keys objects of SESSION_REPOS repositories
-// and MAX_ACCOUNTS accounts (1 each).
+// A key passed over for a nearer one says so on its page, so its owner isn't left wondering why the agent never uses it:
+// its account hears which, when that changed since the last start.
+//
+// Subrequests, at most 19: its home for where it was given one (1), the keys objects of SESSION_REPOS repositories
+// and MAX_ACCOUNTS accounts (1 each), and MAX_TOLD of those accounts told (1 each).
 import type { DirectoryRepo } from "@githost/directory/read";
+import * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-client";
 import * as TenantClient from "@githost/repo/tenant";
@@ -28,6 +32,9 @@ const MAX_HELD = 32;
  * account's key goes to its own agents alone. Those past it are only where a goal would bring a key.
  */
 const MAX_ACCOUNTS = 8;
+
+/** Most accounts told at one start which keys were passed over; any others hear at the next. */
+const MAX_TOLD = 2;
 
 /** Whose keys, and where it works. */
 interface For {
@@ -62,6 +69,41 @@ const keyClaim = (env: Bindings, agentId: number): Promise<string> =>
     },
     Date.now(),
   );
+
+/** Tell the accounts whose keys were passed over, or no longer are. A start doesn't wait on their answering well. */
+async function tellNearer(
+  access: KeysClient.Access,
+  answers: readonly {
+    readonly scope: string;
+    readonly held: Keys.HeldAnswer;
+  }[],
+  nearest: ReadonlyMap<string, StartKey>,
+): Promise<void> {
+  const changed = answers.flatMap(({ scope, held }) => {
+    if (!scope.startsWith("a")) return [];
+    const keys = held.keys.flatMap(({ key, name, nearer }) => {
+      const id = KeyPlace.parseKeyId(key);
+      const chosen = nearest.get(name)?.key ?? key;
+      const now = chosen === key ? null : chosen;
+      // Undefined: its repository's, or from an object still on the version before.
+      return id === undefined || nearer === undefined || nearer === now
+        ? []
+        : [{ number: id.number, nearer: now }];
+    });
+    return keys.length === 0
+      ? []
+      : [{ accountId: Number(scope.slice(1)), keys }];
+  });
+  await Promise.all(
+    changed.slice(0, MAX_TOLD).map(async ({ accountId, keys }) => {
+      try {
+        await KeysClient.nearer(access, { accountId }, { keys });
+      } catch (error) {
+        console.error("start keys: a" + String(accountId), error);
+      }
+    }),
+  );
+}
 
 async function of(env: Bindings, agent: For): Promise<StartKeys> {
   const { agentId, homeId, personId, repo, several } = agent;
@@ -138,6 +180,7 @@ async function of(env: Bindings, agent: For): Promise<StartKeys> {
   for (const { scope, held } of answers)
     for (const key of held.keys)
       if (!nearest.has(key.name)) nearest.set(key.name, { ...key, scope });
+  await tellNearer(keys, answers, nearest);
   const all = [...nearest.values()];
   return {
     keys: all.slice(0, MAX_HELD),

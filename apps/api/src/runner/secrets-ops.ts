@@ -365,7 +365,7 @@ async function askLevels(resolved: Resolved): Promise<StartSecret[]> {
   );
 }
 
-/** An agent's saved keys at this start (start-keys.ts, at most 17); a person's own codespace has none. */
+/** An agent's saved keys at this start (start-keys.ts, at most 19); a person's own codespace has none. */
 async function askKeys(
   call: SecretsCall,
   { start, repo, several }: Resolved,

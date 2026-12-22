@@ -7,7 +7,8 @@
  * @example <PullHeader repo={name} pull={pull} tab="conversation" />
  */
 import type { Pull } from "../../lib/collab";
-import { authorMove, checksFailing, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
+import { ableTo, cantDo, isGone } from "../../lib/cant-act";
+import { authorMove, authorTodo, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
 import { commitPath, historyPath, pageWhere, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
 import { ordinal } from "../../lib/collab-forms";
@@ -20,6 +21,7 @@ import UnderlineNav from "../UnderlineNav.astro";
 import Who from "../Who.astro";
 import IssueState from "./IssueState.astro";
 import ItemHead from "./ItemHead.astro";
+import NextAgent from "./NextAgent.astro";
 import NextBand from "./NextBand.astro";
 const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 interface Props {
@@ -39,11 +41,15 @@ interface Props {
   canWeighIn?: boolean;
   /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
   canMerge?: boolean;
+  /** The viewer may assign it: where its author is gone, they're led to who else could go on with it. */
+  canAssign?: boolean;
+  /** The viewer may ask for reviews: where every reviewer asked is gone, they're led to who else could. */
+  canRequest?: boolean;
   /** Counts the page knows better than the pull's own fields (e.g. after loading the list). */
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, live } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, canAssign = false, canRequest = false, live } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -68,17 +74,35 @@ const waits = conflict || failing ? { kind: "author" as const, logins: [pull.use
 const w = waits?.kind === "merger" && canMerge && me === pull.user.login && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
+// Its author can't act (retired, revoked or stopped): what's theirs to do is somebody else's.
+const cantWhy = pull.user.waits?.why;
+const gone = w?.kind === "author" && isGone(cantWhy);
+// Assigned to somebody who can act, it's theirs to go on with.
+const takers = gone ? pull.assignees.filter((a) => a.login !== pull.user.login && !isGone(a.waits?.why)).map((a) => (a.login === me ? "you" : sentenceName(a, naming))) : [];
+const able = ableTo(w?.logins ?? [], w?.cant ?? [], bare, "review this");
 const waitLine = !open || !w || w.kind === "nobody" ? null
-  : w.kind === "author" ? (draft ? `${sentenceName(pull.user, naming)} is still working on it` : failing ? "Required checks are failing" : authorMove(sentenceName(pull.user, naming), pull.base.ref, conflict))
-  : w.kind === "reviewers" ? (w.logins.length ? `Ready for ${names(w.logins.map(bare))} to review` : "Ready for review")
-  : w.logins.length ? `Ready for ${names(w.logins.map(bare))} to merge` : "Ready to merge";
+  : w.kind === "author" ? (draft ? draftMove(sentenceName(pull.user, naming), cantWhy, takers) : failing ? `Required checks are failing${isGone(cantWhy) ? `: ${String(cantDo(sentenceName(pull.user, naming), cantWhy, "fix them", takers))}` : ""}` : authorMove(sentenceName(pull.user, naming), pull.base.ref, conflict, cantWhy, takers))
+  : w.kind === "reviewers" ? (able.nobody ?? (able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to review` : "Ready for review"))
+  // Whoever may write here can merge it, so approvers who are gone leave it simply ready.
+  : able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to merge` : "Ready to merge";
+// An agent's move, and it's there to make it: whether it can just now is asked once the page is up.
+const agentsMove = w?.kind === "author" && !gone && pull.user.type === "Bot"
+  ? { agent: pull.user.login, shown: sentenceName(pull.user, naming), todo: draft ? DRAFT_TODO : failing ? "fix the failing checks" : authorTodo(pull.base.ref, conflict), repo, says: `${String(waitLine)}.` }
+  : null;
+// Nobody whose move it was can make it: where the viewer hands it to somebody else, that menu open.
+const handOn = gone && takers.every((t) => t === "you") && canAssign ? { href: `${pullPath(repo, pull.number)}?assign=1#side-assignees`, words: "Assign somebody…" }
+  : w?.kind === "reviewers" && w.logins.length > 0 && able.logins.length === 0 && canRequest ? { href: `${pullPath(repo, pull.number)}?ask=1#side-reviewers`, words: "Ask somebody else…" }
+  : null;
 // Provenance: whom the author acts for, and the latest session that says why (from GET pull).
 const owners = ownersOf(pull.provenance, [pull.user]);
 const session = pull.provenance?.sessions.at(-1) ?? null;
 // Whose move, said as the viewer's when it is: they're among those it waits on.
 const named = !!me && !!w && w.kind !== "nobody" && w.logins.includes(me);
+// Asked for a review they haven't given, though they've commented since: the author's answer and their review
+// are both to come, so they're told both (githost#842).
+const owed = !named && w?.kind === "author" && !draft && !conflict && !failing && me !== undefined && pull.requested_reviewers.some((u) => u.login === me);
 const wanted = !named && w?.kind === "reviewers" && w.logins.length === 0 && canWeighIn && pull.user.login !== me;
-const mine = named || wanted;
+const mine = named || wanted || owed;
 // Said plainly when the move is the viewer's own: what's theirs to do, not a list with their name in it.
 const others = (w && w.kind !== "nobody" ? w.logins : []).filter((l) => l !== me);
 const mineKind = !named || !w || w.kind === "nobody" ? null : w.kind === "author" && draft ? "draft" : w.kind === "author" && conflict ? "conflict" : w.kind === "author" && failing ? "checks" : w.kind;
@@ -110,10 +134,11 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
         <span>In the merge queue · {ordinal(queued.position)} in line for <a class="ink-meta" href={queuePath(repo, pull.base.ref)}>{pull.base.ref}</a></span>
       </NextBand>
     ) : waitLine && w && w.kind !== "nobody" && (
-      <NextBand tone={conflict || failing ? "bad" : w.kind} mine={mine} icon={w.kind === "author" ? (draft ? "git-pull-request-draft" : conflict || failing ? "x-circle" : "pencil") : w.kind === "reviewers" ? "eye" : "git-merge"}>
-        {wanted ? <span><strong>Ready for review.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>Your review is requested.</strong>{others.length > 0 && ` Also requested from ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : <span>{waitLine}.</span>}
+      <NextBand tone={conflict || failing || gone ? "bad" : w.kind} mine={mine} icon={w.kind === "author" ? (owed ? "eye" : gone ? "alert" : draft ? "git-pull-request-draft" : conflict || failing ? "x-circle" : "pencil") : w.kind === "reviewers" ? "eye" : "git-merge"}>
+        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted ? <span><strong>Ready for review.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>Your review is requested.</strong>{others.length > 0 && ` Also requested from ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
         {/* The merge box and review form are on the Conversation tab: there the band needs no second
             button for them; on Commits and Files changed it leads to them. */}
+        {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}
         {mine && tab !== "conversation" && <a slot="action" class="btn btn-sm" href={`${pullPath(repo, n)}${w.kind === "merger" || draft ? "#merge" : "#review"}`}>{draft ? "Ready for review" : w.kind === "merger" ? "Merge" : "Review"}</a>}
       </NextBand>
     )}

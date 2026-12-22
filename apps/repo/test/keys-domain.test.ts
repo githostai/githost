@@ -1001,12 +1001,14 @@ describe("what an agent has", () => {
         name: "CLOUDFLARE_API_TOKEN",
         shape: { prefix: "cfut_", length: token.length, alphabet: "base62" },
         hosts: ["api.cloudflare.com"],
+        nearer: null,
       },
       {
         key: plain.id,
         name: "SITE_TOKEN",
         shape: { prefix: "", length: 40, alphabet: "base62" },
         hosts: [HOST],
+        nearer: null,
       },
     ]);
     expect(await held(repoId, other)).toEqual([]);
