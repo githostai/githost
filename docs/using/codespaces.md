@@ -35,8 +35,9 @@ The form asks for:
   there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
   repository is cloned, unless you've gone to another folder.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
-  commands run once, when the codespace is made. For a repository you don't belong to, or a fork, this is off
-  until you tick it.
+  commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
+  organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
+  and tells you how to run it.
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
   (see [Limits](limits.md)).
@@ -92,7 +93,8 @@ and size.
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
 page says when it stopped and when its files are from. An agent that was working there goes on
-from the last saved copy of its conversation, and is told how old its files are. If the codespace
+from the last saved copy of its conversation, and is told how old its files are. Messages it had read since that copy
+are given to it again. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
 
 **When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,

@@ -114,9 +114,15 @@ end: `needs.<call>.result` is their worst, and its outputs are worked out from t
   name now and anyone may take the old one. If github.com doesn't answer, the dispatch is
   tried again, and after five tries only the calling jobs fail, since the event's other runs wait with them.
 - **Whose name it is comes first** (`ci-called-ops.ts`). `acme` here and `acme` on github.com may be two
-  people, and a workflow can be handed secrets. So a call that names this repository's owner, one it moved
+  people, and a workflow can be handed secrets. So a call that names one this repository moved
   from (`repo_past_owners`, and the directory's redirects for moves before that table) or its fork parent's
   owner is refused, never read there. An unrelated account's name here goes to github.com, as an action's does.
+- **One of its own owner's repositories is asked for the file** (`ci-lend-ops.ts`, `POST /ci/lend`), at every
+  read, with whose the caller is and who can read it. The lender decides, because the person who writes
+  the calling line and the one who starts the run may not be allowed to read the file, and its work ends up in the caller's
+  logs. It gives the same words whether it won't lend or there's no such repository.
+- **A lent branch or tag is judged by who moved it last,** as a push's own files are, since the caller's
+  secrets go to whatever it names now. A commit id needs no judging: the caller's author chose what it holds.
 - **The run keeps each file's commit** (`ci_runs.called`), for its page, for `referenced_workflows` in REST,
   and so that a re-run of some of its jobs reads the same file.
 - **A call that can't be made fails its own job,** saying why, and the rest of the run goes on.
