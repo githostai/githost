@@ -826,9 +826,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Its tokens, when asked, as GET /tokens reads them, at most the tokens cap: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
     rows: { read: 10600, written: 0 },
     accepts: [principal],
-    subrequests: 18,
+    subrequests: 17,
     summary:
-      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, what its open session has listening (GET /session/apps), and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whose Claude login its machine runs on, where that's another person's (1); whether who made it left the organization (1); what it used from budgets it doesn't hold itself, by session and in all (12 at most); and what was used besides model calls, of its owner's Tenant (1). 404 for an account that isn't an agent.",
+      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, what its open session has listening (GET /session/apps), and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); what it used from budgets it doesn't hold itself, by session and in all (12 at most); and what was used besides model calls, of its owner's Tenant (1). 404 for an account that isn't an agent.",
   },
   {
     aspect: "agents",
@@ -1564,11 +1564,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/apps",
     accepts: [principal, service(FRONTS, "machine")],
-    subrequests: 2,
+    subrequests: 1,
     // Read from the code: GET /codespace's rule, and one row.
     rows: { read: 14, written: 0 },
     summary:
-      "What the agent's open session has listening on its machine, as its runner last said (program#474): {session, running, apps: [{port, program}], at}, or null where nothing was said. By GET /codespace's rule (chain membership 1; whose login, only on a refusal, 1): 404 or 403 to anyone else. Its machine isn't asked.",
+      "What the agent's open session has listening on its machine, as its runner last said (program#474): {session, running, apps: [{port, program}], at}, or null where nothing was said. By GET /codespace's rule (chain membership 1): 404 or 403 to anyone else. Its machine isn't asked.",
   },
   {
     aspect: "session-apps",

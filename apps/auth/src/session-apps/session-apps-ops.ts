@@ -38,7 +38,7 @@ function put(
 async function read(
   access: Account.ContextAccess,
 ): Promise<SessionApps.Held | null> {
-  const { agent } = await SessionOps.requireMachineOpener(access);
+  const { agent } = await SessionOps.requireMachineOpener(access, false);
   const { sql } = access.context;
   const open = SessionSql.selectOpen(sql, agent.accountId);
   const held = SessionAppsSql.select(sql, agent.accountId);

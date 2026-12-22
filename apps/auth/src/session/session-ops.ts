@@ -5179,6 +5179,8 @@ interface MachineOpener {
 
 async function requireMachineOpener(
   access: Account.ContextAccess,
+  // Whether a refusal names whose Claude login it runs on (1): a read that only asks may they needn't.
+  named = true,
 ): Promise<MachineOpener> {
   const { context } = access;
   if (context.entity.type !== "Bot") throw notFound();
@@ -5201,7 +5203,7 @@ async function requireMachineOpener(
       message: "Only a person opens an agent's machine, from its page",
     });
   const agent = refreshAgent(context);
-  await requireLoginPerson(access, agent, principal.id);
+  await requireLoginPerson(access, agent, principal.id, named);
   return { principal, agent };
 }
 
@@ -5244,6 +5246,7 @@ async function requireLoginPerson(
   access: Account.ContextAccess,
   agent: ReturnType<typeof refreshAgent>,
   personId: number,
+  named = true,
 ): Promise<void> {
   const { context } = access;
   const loginOf = SessionSql.selectRemoteControlBy(
@@ -5252,9 +5255,11 @@ async function requireLoginPerson(
   );
   if (loginOf === undefined || loginOf === personId) return;
   // Said with their name, as the page says it (1, only on this refusal).
-  const login = (
-    await accountsByIds(context.directory, [loginOf]).catch(() => undefined)
-  )?.get(loginOf)?.login;
+  const login = named
+    ? (
+        await accountsByIds(context.directory, [loginOf]).catch(() => undefined)
+      )?.get(loginOf)?.login
+    : undefined;
   throw new HttpError({
     status: 403,
     type: "machine-login-person-only",
