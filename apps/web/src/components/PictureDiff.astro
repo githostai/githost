@@ -1,0 +1,89 @@
+---
+/**
+ * A changed picture in a diff: the one added or removed, or before beside after (one above the other
+ * where there's no room). Each opens on its own, and says its size in pixels once it has loaded. One
+ * taller than about a screen shows its top, both sides at the same height, until it's asked for whole.
+ *
+ * @example <PictureDiff path={f.path} pictures={picturesOf(f, sides)} />
+ */
+import type { Pictures } from "../lib/picture-diff";
+
+interface Props {
+  path: string;
+  pictures: Pictures;
+}
+const { path, pictures } = Astro.props;
+const name = path.slice(path.lastIndexOf("/") + 1);
+const both = pictures.before !== undefined && pictures.after !== undefined;
+const shown = [
+  { src: pictures.before, says: both ? "Before" : "Deleted", kind: "del" },
+  { src: pictures.after, says: both ? "After" : "Added", kind: "add" },
+].filter((p): p is typeof p & { src: string } => p.src !== undefined);
+---
+<div class:list={["pd", { both }]}>
+  {shown.map((p) => (
+    <figure class={p.kind}>
+      <figcaption><span class="pd-says">{p.says}</span><span class="pd-size" data-size /></figcaption>
+      <a href={p.src} class="pd-view"><img src={p.src} alt={`${name}, ${p.says.toLowerCase()}`} loading="lazy" decoding="async" data-picture /></a>
+    </figure>
+  ))}
+  <p class="pd-more" hidden><button type="button" class="btn btn-sm" data-whole>Show the whole picture</button></p>
+</div>
+<script>
+  // What a picture measures is known once it's here; one that can't be drawn says so in its place.
+  const say = (img: HTMLImageElement): void => {
+    const figure = img.closest("figure");
+    const size = figure?.querySelector("[data-size]");
+    if (size === null || size === undefined) return;
+    const view = img.closest<HTMLElement>(".pd-view");
+    const more = img.closest(".pd")?.querySelector<HTMLElement>(".pd-more");
+    if (view !== null && more !== null && more !== undefined && view.scrollHeight > view.clientHeight + 1) {
+      view.dataset.cut = "";
+      more.hidden = false;
+    }
+    if (img.naturalWidth > 0) size.textContent = `${String(img.naturalWidth)} × ${String(img.naturalHeight)}`;
+    else {
+      size.textContent = "can't be shown as a picture";
+      if (view === null) return;
+      view.dataset.unshown = "";
+      view.textContent = "Open the file";
+    }
+  };
+  document.addEventListener("click", (e) => {
+    const button = e.target instanceof Element ? e.target.closest("[data-whole]") : null;
+    const pd = button?.closest<HTMLElement>(".pd");
+    if (pd === null || pd === undefined) return;
+    pd.dataset.open = "";
+    pd.querySelector<HTMLElement>(".pd-more")!.hidden = true;
+    // The button is gone, so the focus goes to what it opened.
+    pd.querySelector<HTMLElement>(".pd-view")?.focus({ preventScroll: true });
+  });
+  for (const img of document.querySelectorAll<HTMLImageElement>("img[data-picture]")) {
+    if (img.complete && img.currentSrc !== "") say(img);
+    else {
+      img.addEventListener("load", () => say(img), { once: true });
+      img.addEventListener("error", () => say(img), { once: true });
+    }
+  }
+</script>
+<style>
+  .pd { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--bg-inset); }
+  figure { display: flex; flex-direction: column; gap: var(--space-inline); margin: 0; padding: var(--space-parts); min-width: 0; }
+  figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-inline); color: var(--fg-muted); font-size: var(--text-meta); }
+  .pd-says { font-weight: var(--fw-semibold); }
+  .del .pd-says { color: var(--fg-danger); }
+  .add .pd-says { color: var(--fg-success); }
+  /* Room is kept while it loads, so the files below don't jump far. */
+  .pd-view { display: grid; justify-items: center; align-content: start; min-height: 6rem; color: var(--fg-muted); font-size: var(--text-meta); }
+  .pd-view[data-unshown] { min-height: 0; padding-bottom: var(--space-parts); color: var(--fg-accent); }
+  /* What shows through a transparent picture: light squares in either theme, so dark ink and white ink
+     both read against them, as an image editor draws it. */
+  .pd-view img { max-width: 100%; height: auto; border: 1px solid var(--border-default); background: repeating-conic-gradient(#d0d7de 0 25%, #ffffff 0 50%) 0 0 / 16px 16px; }
+  /* Cut only where the script that opens it runs. */
+  @media (scripting: enabled) {
+    .pd:not([data-open]) .pd-view { max-height: 36rem; overflow: hidden; }
+    .pd:not([data-open]) .pd-view[data-cut] { mask-image: linear-gradient(to top, transparent 0, #000 4rem); }
+  }
+  .pd-more { grid-column: 1 / -1; margin: 0; padding: 0 var(--space-parts) var(--space-parts); text-align: center; }
+  @media (min-width: 48rem) { .pd.both { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
