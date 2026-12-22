@@ -863,9 +863,11 @@ const NOT_A_MEMBER =
   "Only a person or an agent can be an organization's member";
 
 /**
- * An agent made a member, at once: the organization or the inviter owns it, so its owner is the one asking, so
- * there's no one to invite. Its own roles still decide what it reaches, never the base role or a team's. Never an owner: an organization comes back to a person, and an agent that could remove its
- * people or be its last owner wouldn't. Another account's agent is refused: its owner isn't here to agree.
+ * An agent made a member, at once: the organization's own, or any of a member's (githost#734). It's no say over
+ * the agent and no repository to it, so there's nobody to invite; its person is told, and may take it out
+ * (removeMember). Its own roles still decide what it reaches, never the base role or a team's. Never an owner:
+ * an organization comes back to a person, and an agent that could remove its people or be its last owner
+ * wouldn't.
  */
 async function putAgentMember(
   access: Tenant.ContextAccess,
@@ -879,15 +881,29 @@ async function putAgentMember(
   const home = await agentHomeToLearn(context, accountId);
   // Asked again after the read: an owner removed meanwhile adds no one.
   TenantAuth.requireOwner(access, "write");
+  if (agentOwner(context, accountId, home) === null)
+    return refuse(404, "not-found", "No such user or agent");
+  requireOwnerHere(context, accountId, home);
+  return writeAgentMember(access, accountId, home, caller.id, now);
+}
+
+/** 422 unless an agent's owner is this organization or a member of it: it's a member only while they are. */
+function requireOwnerHere(
+  context: Tenant.Context,
+  accountId: number,
+  home: number | null,
+): void {
   const owner = agentOwner(context, accountId, home);
-  if (owner === null) return refuse(404, "not-found", "No such user or agent");
-  if (owner !== context.entity.tenantId && owner !== caller.id)
+  if (
+    owner === null ||
+    (owner !== context.entity.tenantId &&
+      ReachSql.selectMember(context.sql, owner) === undefined)
+  )
     refuse(
       422,
-      "not-yours",
-      "An organization takes its own agents and yours as members, not another person's",
+      "not-a-member",
+      "An organization takes its own agents and its members' agents. Add the agent's owner first.",
     );
-  return writeAgentMember(access, accountId, home, now);
 }
 
 /**
@@ -940,11 +956,15 @@ function agentOwner(
   );
 }
 
-/** An agent's member row written, and its home told, in one transaction; a member already is as it was. */
+/**
+ * An agent's member row written, and its home and its person told, in one transaction; a member already is as
+ * it was. `by`: who did it, null for a site administrator.
+ */
 function writeAgentMember(
   access: Tenant.ContextAccess,
   accountId: number,
   learned: number | null,
+  by: number | null,
   now: number,
   why?: Audit.Why,
 ): { readonly member: Member; readonly home: number | null } {
@@ -960,6 +980,14 @@ function writeAgentMember(
       if (learned !== null)
         ReachSql.putAgentHome(context.sql, accountId, learned);
       ReachSql.putMember(context.sql, accountId, "member");
+      const person = agentOwner(context, accountId, learned);
+      if (person !== null)
+        ReachAgentToldOps.queueMember(context, {
+          accountId,
+          person,
+          by,
+          at: now,
+        });
       ReachAskersOps.changed(context);
       ReachLoginsOps.joined(context, now);
       return {
@@ -1062,19 +1090,8 @@ async function putMemberByAdmin(
   if (isAgentId(accountId)) {
     requireMemberRole(memberRole);
     const learned = await agentHomeToLearn(context, accountId);
-    const owner = agentOwner(context, accountId, learned);
-    // As removeMember keeps it: a person's agent is a member only while they are.
-    if (
-      owner === null ||
-      (owner !== context.entity.tenantId &&
-        ReachSql.selectMember(context.sql, owner) === undefined)
-    )
-      refuse(
-        422,
-        "not-a-member",
-        "The agent's owner isn't a member here: add them first",
-      );
-    return writeAgentMember(access, accountId, learned, now);
+    requireOwnerHere(context, accountId, learned);
+    return writeAgentMember(access, accountId, learned, null, now);
   }
   const known = DirectorySql.selectAccount(context.sql, accountId);
   if (known !== undefined && known.kind !== "User")
@@ -1214,13 +1231,19 @@ async function removeMember(
       "not-a-user",
       "Only a person is made an outside collaborator: give the agent its repositories again instead",
     );
-  if (p.id === accountId && !keep) TenantAuth.requireFullCredential(p);
+  // An agent's person takes it out too, since an owner may have made it a member without asking them.
+  const own =
+    !keep &&
+    (p.id === accountId ||
+      (isAgentId(accountId) &&
+        agentOwner(context, accountId, null) === p.id));
+  if (own) TenantAuth.requireFullCredential(p);
   else TenantAuth.requireOwner(access, "write");
   const others = await othersIfOwner(context, accountId);
   const path = await AccessSetOps.pathOf(context, accountId);
   return AuditActs.byCaller(access, now, (): number | null => {
     // Again, since the directory was asked in between: the caller may own this no longer.
-    if (p.id !== accountId || keep) TenantAuth.requireOwner(access, "write");
+    if (!own) TenantAuth.requireOwner(access, "write");
     const current = ReachSql.selectMember(context.sql, accountId);
     if (current === undefined)
       return keep
@@ -2974,8 +2997,7 @@ function peopleReader(
     own >= ReachSql.rankOf("write") &&
     TenantAuth.refusalWithin(access, reader, repoId, "contents", "write") ===
       null;
-  const trimmed =
-    orgOwned && ReachSql.selectMember(sql, reader.id) === undefined && !writes;
+  const trimmed = orgOwned && !TenantAuth.isInside(access, reader) && !writes;
   if (trimmed && affiliation === "outside")
     refuse(
       403,

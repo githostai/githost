@@ -128,6 +128,7 @@ function standingWith(
     return {
       standing: "outside",
       cap: null,
+      membersOnly: null,
       unasked: [],
       teams: [],
       readable: unique.filter(
@@ -139,6 +140,7 @@ function standingWith(
   return {
     standing: held,
     cap: collaboratorCap(access, p),
+    membersOnly: held === "outside" ? TenantAuth.membersOnly(access, p) : null,
     unasked: [],
     // Which of the Project's teams the caller is in: a person inside an organization only. An agent
     // is never given a role through a team, and a person's Tenant has none.

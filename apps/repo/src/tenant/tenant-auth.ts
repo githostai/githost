@@ -146,11 +146,11 @@ function ownsAsAgent(
 
 /**
  * The owner, or any member of the org: who may read the Tenant's people and teams, a member's view, on a
- * credential for every repository. An org's own agent is inside while it has "all of" the org's repositories,
- * so one working in some doesn't read who's here; the person at the top of its chain needn't still be a
- * member. Another owner's agent is a collaborator, outside like any other, unless an owner of the org makes it
- * a member; then it's inside while its person and every one in its chain are members too (#64, githost#734).
- * Read at the call from this Tenant's rows, never cached.
+ * credential for every repository. An agent is inside while an owner has made it, or an agent above it, a
+ * member; without that, another owner's agent is a collaborator, outside like any other, and the org's own is
+ * inside only while it has "all of" the org's repositories, so one working in some doesn't read who's here.
+ * Every person a member's agent answers to must be a member too; the person at the top of an org's own
+ * agent's chain needn't be (#64, githost#734). Read at the call from this Tenant's rows, never cached.
  */
 function isInside(access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean {
   if (isOwner(access, p)) return true;
@@ -160,11 +160,61 @@ function isInside(access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean {
   const member = (id: number): boolean =>
     ReachSql.selectMember(sql, id) !== undefined;
   if (p.kind !== "agent") return member(p.id);
-  if (p.owner === t.tenantId)
-    return refusalWithin(access, p, null, "metadata", "read") === null;
   if (reposWithin(p) !== null) return false;
-  const owner = p.owner === null ? [] : [p.owner];
-  return [p.id, ...p.chain, ...owner].every(member);
+  const madeMember = [p.id, ...p.chain].some((id) => isAgentId(id) && member(id));
+  if (p.owner === t.tenantId)
+    return (
+      madeMember ||
+      refusalWithin(access, p, null, "metadata", "read") === null
+    );
+  return madeMember && peopleOf(p).every(member);
+}
+
+/** Whom an agent answers to: its owner, and any person in its chain. */
+const peopleOf = (p: ClaimsPrincipal): readonly number[] => [
+  ...(p.owner === null ? [] : [p.owner]),
+  ...p.chain.filter((id) => !isAgentId(id)),
+];
+
+/**
+ * Why an agent outside the org is outside, where making it a member would change that and it may know so:
+ * the org's own, or one whose people are all members. Null for anyone else, who hears what a stranger does,
+ * and for one on a token for some repositories, which stays outside whatever it's made.
+ */
+function membersOnly(
+  access: Tenant.ContextAccess,
+  p: ClaimsPrincipal,
+): string | null {
+  const { sql, entity } = access.context;
+  if (
+    p.kind !== "agent" ||
+    p.owner === null ||
+    entity.kind !== "Organization" ||
+    reposWithin(p) !== null ||
+    isInside(access, p)
+  )
+    return null;
+  if (
+    p.owner !== entity.tenantId &&
+    !peopleOf(p).every((id) => ReachSql.selectMember(sql, id) !== undefined)
+  )
+    return null;
+  const org = DirectorySql.selectAccount(sql, entity.tenantId)?.login;
+  if (org === undefined) return null;
+  return (
+    `Only ${org}'s members can see this. An owner of ${org} can make ${p.login} a member: ` +
+    `${access.context.env.PUBLIC_ORIGIN}/orgs/${encodeURIComponent(org)}/people`
+  );
+}
+
+/** The refusal of someone who isn't inside: a stranger's 404, or why, where membersOnly may say it. */
+function refuseOutside(
+  access: Tenant.ContextAccess,
+  p: ClaimsPrincipal,
+): never {
+  const message = membersOnly(access, p);
+  if (message === null) return notFound();
+  throw new HttpError({ status: 403, type: "members-only", message });
 }
 
 /**
@@ -305,7 +355,7 @@ function requireOwner(
     else requireWithin(access, p, null, "administration", "read");
     return p;
   }
-  if (!isInside(access, p)) return notFound();
+  if (!isInside(access, p)) return refuseOutside(access, p);
   return forbidden("Only an owner may do this");
 }
 
@@ -370,7 +420,7 @@ function requireTeamManager(
     requireFullCredential(p);
     return "maintainer";
   }
-  if (!isInside(access, p)) return notFound();
+  if (!isInside(access, p)) return refuseOutside(access, p);
   return forbidden("Only an owner or a maintainer of this team may do this");
 }
 
@@ -387,7 +437,7 @@ function requireFullCredential(p: ClaimsPrincipal): void {
 
 function requireInside(access: Tenant.ContextAccess): ClaimsPrincipal {
   const p = principalOf(access);
-  if (!isInside(access, p)) return notFound();
+  if (!isInside(access, p)) return refuseOutside(access, p);
   return p;
 }
 
@@ -550,6 +600,7 @@ export {
   heldStanding,
   homeStanding,
   isInside,
+  membersOnly,
   standingOf,
   rankWithin,
   reposWithin,
