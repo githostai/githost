@@ -17,6 +17,7 @@ import * as ObjectsClient from "@githost/repo/objects-client";
 import { type Body, flag, invalid, oneOf, record, text } from "./body.ts";
 import { answered } from "./code.ts";
 import type { Deps } from "./deps.ts";
+import { credentialed } from "./names.ts";
 import { type GitRef, type GitTag, gitRefOf, gitTagOf } from "./tags.ts";
 
 /** Each function's subrequests at most: the directory's name (1) and the Repo's call (1). */
@@ -131,14 +132,9 @@ function linksOf(deps: Deps, owner: string, name: string) {
   };
 }
 
-/** The repository a signed-in caller writes to; the Repo object decides whether they may. */
+/** The repository an account or a job's token writes to; the Repo object decides whether it may. */
 async function at(deps: Deps, owner: string, name: string): Promise<At> {
-  if (deps.viewer === undefined)
-    throw new HttpError({
-      status: 401,
-      type: "unauthenticated",
-      message: "Requires authentication",
-    });
+  credentialed(deps);
   const d = await repoByName(deps.directory, owner, name);
   if (d === undefined)
     throw new HttpError({

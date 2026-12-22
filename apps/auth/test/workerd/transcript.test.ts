@@ -14,7 +14,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import tailOnRow from "../../migrations/transcript/0005-tail-on-row.sql";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
@@ -1647,5 +1647,106 @@ describe("the tail on the transcript's row (#373)", () => {
           .one().n,
       ).toBe(0);
     });
+  });
+});
+
+describe("an hour somebody watches (#373)", () => {
+  const object = () =>
+    env.AccountDomain.getByName(Account.objectName({ accountId: AGENT }));
+
+  /** The rows the agent's object writes from here on, its alarms' own included. */
+  async function writing(): Promise<{ readonly written: () => number }> {
+    const cursors: { readonly rowsWritten: number }[] = [];
+    let alarms = 0;
+    await runInDurableObject(object(), (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const sql = instance.context?.sql ?? state.storage.sql;
+      const storage = instance.context?.storage ?? state.storage;
+      const exec = sql.exec.bind(sql);
+      const setAlarm = storage.setAlarm.bind(storage);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+      // Each is billed as a row written.
+      Object.defineProperty(storage, "setAlarm", {
+        configurable: true,
+        value: (at: number) => {
+          alarms++;
+          return setAlarm(at);
+        },
+      });
+    });
+    return {
+      written: () => cursors.reduce((n, c) => n + c.rowsWritten, alarms),
+    };
+  }
+
+  /** Whether any of the transcript's queued work is due. */
+  const due = (): Promise<boolean> =>
+    inAgent(
+      (c) =>
+        c.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE type LIKE 'transcript/%' AND scheduled <= ?",
+            Date.now(),
+          )
+          .one().n > 0,
+    );
+
+  it("writes under 5 rows a piece, its merges and their clean-up included", async () => {
+    await world();
+    await emptyBucket();
+    // The session's first piece, with what it says of the run besides.
+    await append(0, LINE1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const rows = await writing();
+      const PIECES = 120;
+      let text = LINE1;
+      for (let i = 0; i < PIECES; i++) {
+        vi.setSystemTime(Date.now() + 30_000);
+        text += await appendLines(text.length, [lineOf(i)]);
+        for (let n = 0; n < 5 && (await due()); n++)
+          await runDurableObjectAlarm(object());
+      }
+      // Measured: 587, where merging 8 parts at a time, a gone row for each, took 1,177. 240 are the
+      // pieces' own two; the rest is what folding them costs.
+      expect(rows.written()).toBeLessThanOrEqual(PIECES * 5);
+      expect((await mergeState()).parts).toBeLessThan(Transcript.MERGE_AT);
+      expect(await readAll()).toBe(text);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
+  it("folds no more than an append's bytes at once", async () => {
+    await world();
+    await emptyBucket();
+    const text = await appendLines(
+      0,
+      Array.from({ length: Transcript.MERGE_AT }, (_, i) =>
+        lineOf(i, Transcript.SMALL - 1024),
+      ),
+    );
+    await inAgent((c) => TranscriptOps.mergeParts(c));
+    const parts = await inAgent((c) =>
+      c.sql
+        .exec<{ length: number }>(
+          "SELECT length FROM TranscriptPart WHERE session = 's1' ORDER BY start",
+        )
+        .toArray()
+        .map((p) => p.length),
+    );
+    // Eight fit; the other eight stay as they are, past the merged one.
+    expect(parts).toHaveLength(1 + Transcript.MERGE_AT / 2);
+    expect(parts[0]).toBeGreaterThan(Transcript.SMALL);
+    expect(parts[0]).toBeLessThanOrEqual(Transcript.MAX_PIECE);
+    expect(await readAll()).toBe(text);
   });
 });

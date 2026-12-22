@@ -9799,16 +9799,8 @@ mod tests {
             std::fs::create_dir_all(d.join(f)).unwrap();
         }
         std::fs::write(d.join("person/.git-credentials"), "x").unwrap();
-        let cfg = Config {
-            container: Some(crate::config::Container {
-                codespace: true,
-                gateway: "http://gateway.internal".into(),
-                save_secs: 60,
-                claude_token: false,
-                login_door: String::new(),
-            }),
-            ..Config::default()
-        };
+        // As githost starts one, so that what a codespace's own config says is what's tried.
+        let cfg = crate::config::tests::container(&[("GITHOST_MACHINE", "codespace")]);
         let mut r = Runner::new(d.join("person/.githostd"), cfg, "t", None);
         Arc::get_mut(&mut r).unwrap().person = d.join("person");
         assert!(r.cfg.persons());

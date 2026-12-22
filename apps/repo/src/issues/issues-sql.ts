@@ -16,6 +16,7 @@ import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
+import migration0032 from "../../migrations/issues/0032-asks.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -44,6 +45,7 @@ const issuesMigrations: readonly Migration[] = [
     name: "no-source-titles",
     sql: migration0031,
   },
+  { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -2535,6 +2537,78 @@ function insertMentions(
     .map((r) => r.accountId);
 }
 
+/** An agent acted here: what it was answered is behind it, so its question no longer stands. */
+function settleAnswered(
+  sql: SqlStorage,
+  number: number,
+  asker: Repo.AccountId,
+): void {
+  sql.exec(
+    "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? AND answered = 1",
+    number,
+    asker,
+  );
+}
+
+/** An agent's latest word here to each account it mentions says whether it can't go on until they answer. */
+function setAsked(
+  sql: SqlStorage,
+  number: number,
+  asker: Repo.AccountId,
+  mentions: readonly Repo.AccountId[],
+  asks: boolean,
+): void {
+  if (mentions.length === 0) return;
+  const ids = JSON.stringify(mentions);
+  if (asks)
+    sql.exec(
+      "INSERT INTO issue_asks (number, asker_id, account_id) SELECT ?, ?, value FROM json_each(?) WHERE true " +
+        "ON CONFLICT DO UPDATE SET answered = 0",
+      number,
+      asker,
+      ids,
+    );
+  else
+    sql.exec(
+      "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? AND account_id IN (SELECT value FROM json_each(?))",
+      number,
+      asker,
+      ids,
+    );
+}
+
+/**
+ * `account` wrote here: the agents that can't go on without its answer. Each hears what it writes next too,
+ * until it acts here itself, or only this once (`once`).
+ */
+function answerAskers(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+  once: boolean,
+): Repo.AccountId[] {
+  const askers = sql
+    .exec<{ asker: number; answered: number }>(
+      "SELECT asker_id AS asker, answered FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    )
+    .toArray();
+  if (once && askers.length > 0)
+    sql.exec(
+      "DELETE FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    );
+  else if (askers.some((a) => a.answered === 0))
+    sql.exec(
+      "UPDATE issue_asks SET answered = 1 WHERE number = ? AND account_id = ? AND answered = 0",
+      number,
+      account,
+    );
+  return askers.map((a) => a.asker);
+}
+
 // ---- comments ----
 
 /** An item's live comments' bodies, oldest first, at most `limit`: what its search text is made of. */
@@ -4211,6 +4285,7 @@ function purgeHiddenStep(
     "DELETE FROM issue_labels WHERE (number, label_id) IN (SELECT number, label_id FROM issue_labels WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_assignees WHERE (number, account_id) IN (SELECT number, account_id FROM issue_assignees WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_mentions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_mentions WHERE number = ?1 LIMIT ?2) RETURNING number",
+    "DELETE FROM issue_asks WHERE (number, asker_id, account_id) IN (SELECT number, asker_id, account_id FROM issue_asks WHERE number = ?1 LIMIT ?2) RETURNING number",
     "DELETE FROM issue_subscriptions WHERE (number, account_id) IN (SELECT number, account_id FROM issue_subscriptions WHERE number = ?1 LIMIT ?2) RETURNING number",
     "UPDATE issues SET parent = NULL, sub_position = NULL WHERE number IN (SELECT number FROM issues WHERE parent = ?1 LIMIT ?2) RETURNING number",
   ]) {
@@ -4723,6 +4798,9 @@ export {
   selectAssigned,
   deleteAssignee,
   insertMentions,
+  setAsked,
+  answerAskers,
+  settleAnswered,
   insertComment,
   selectCommentRow,
   selectShownCommentRow,
