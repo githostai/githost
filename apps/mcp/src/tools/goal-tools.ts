@@ -168,7 +168,7 @@ const goalDone: Tool = {
         type: "array",
         maxItems: Goal.MAX_EVIDENCE,
         description:
-          'What shows it, up to 5: `{"kind": "pull_request", "ref": "owner/name#12"}`. For a page or numbers, a `comment` that has them, by its address.',
+          'What shows it, up to 5: `{"kind": "pull_request", "ref": "owner/name#12"}`. For a page or numbers, a `comment` that has them, by its address. Empty if nothing of these kinds shows it.',
         items: {
           type: "object",
           properties: {

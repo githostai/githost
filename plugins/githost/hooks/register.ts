@@ -415,7 +415,17 @@ const WHY: Record<string, string> = {
 const why = (reason: string): string =>
   WHY[reason] ?? flat(reason.replace(/_/g, " "), 40);
 
+/**
+ * githost's own word about an account (`AccountNotice`): its title is the whole of what it says, where it is included,
+ * and the end is what's different now ("so you can now push and merge pull requests there", githost#674).
+ */
+const NOTICE = "accountnotice";
+/** A notice's sentence at most: room for the longest names twice. */
+const MAX_NOTICE = 600;
+
 function subjectRef(s: Subject): string {
+  if (s.type === NOTICE && s.title !== "")
+    return `"${flat(s.title, MAX_NOTICE)}"`;
   const repo = flat(s.repo, 80);
   const title = flat(s.title, 72);
   const quoted = title === "" ? "" : ` "${title}"`;
