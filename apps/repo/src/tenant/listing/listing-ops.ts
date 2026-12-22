@@ -464,12 +464,16 @@ async function said(
     const row = ListingSql.select(sql, id);
     return row === undefined ? [] : [row];
   });
+  // For what it asked, or for whether the goal it says is done is: either way it goes on once they answer.
+  const waitsOnCaller = (r: Listing.Row): boolean =>
+    Listing.asksOf(r.asks, caller) ||
+    (r.held?.state === "says_done" && mayCallOf(r, caller));
   const quiet = (r: Listing.Row): boolean =>
     !Listing.isLiveRun(r.run.state) &&
-    !Listing.asksOf(r.asks, caller) &&
+    !waitsOnCaller(r) &&
     r.changedAt < now - Listing.QUIET_MS;
   const rank = (r: Listing.Row): number =>
-    Listing.asksOf(r.asks, caller) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
+    waitsOnCaller(r) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
   const shown = scanned
     .filter((r) => !quiet(r))
     // Stable: within a rank, the order they last said something in.

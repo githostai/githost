@@ -16,6 +16,7 @@ import type {
   TreeCommits,
 } from "./api";
 import { alreadyFound } from "./already-found";
+import { readmeOrLate, type Late } from "./repo/front";
 import { ApiError } from "./api-error";
 import type { ListPage, Pull } from "./collab";
 import { refName } from "./format";
@@ -196,7 +197,8 @@ export interface CodeHomeData {
   latestList: Commit[] | null;
   /** Each entry's last commit (null: not read, and the list shows sizes instead). */
   entryCommits: TreeCommits | null;
-  readme: Readme | null;
+  /** LATE when it took longer than the page waits: an island brings it (components/repo/LateFront.astro). */
+  readme: Readme | null | Late;
   /** What it was forked from and how the branch shown stands; null when it isn't a fork. */
   fork: ForkOf | null;
 }
@@ -227,23 +229,27 @@ export async function codeHomeData(
         return null;
       throw e;
     });
-  const data = await load(Astro, () =>
-    Promise.all([
+  const data = await load(Astro, () => {
+    const readme = empty ? null : code.readme(name, { ref: asked });
+    return Promise.all([
       // The repository is found: its side column failing is an error to try again, never "Not found".
       alreadyFound(Astro.locals.me !== null, "This repository's branches", () =>
         sideReads(s, found),
       ),
       empty ? null : orEmpty(code.tree(name, { ref: asked })),
       empty ? null : orEmpty(code.commits(name, { ref: asked, limit: 1 })),
-      // A ref without a README has none to show: null (code.readme says so).
-      empty ? null : code.readme(name, { ref: asked }),
+      // A ref without a README has none to show: null (code.readme says so). An island answers nobody
+      // signed out, so a stranger's page waits for it.
+      readme === null || Astro.locals.me === null
+        ? readme
+        : readmeOrLate(readme),
       // Each entry's last commit, one bounded engine walk; the list does without it if it fails.
       empty ? null : code.treeCommits(name, { ref: asked }).catch(() => null),
       alreadyFound(Astro.locals.me !== null, "Where this fork stands", () =>
         forkOf(s, found, branch === "" ? null : refName(branch)),
       ),
-    ]),
-  );
+    ]);
+  });
   if (data instanceof Response) return data;
   const [side, tree, latestList, readme, entryCommits, fork] = data;
   const who = await people(s, sideIds(side));

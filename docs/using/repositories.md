@@ -140,7 +140,7 @@ the screen. On a computer it runs under **Preview**, and **Open it** fills the w
 ## Large pushes
 
 One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. On githost.ai the
-100 MB is Cloudflare's limit on a request's body there. A push over it is
+100 MB is Cloudflare's limit on a request's body there. A push that's too large is
 refused whole, and nothing is stored. Cloudflare refuses it before githost sees it, so git shows
 `error: RPC failed; HTTP 413`, and may then print `Everything up-to-date`. That line is wrong:
 nothing arrived. Bring a history that large as an [import](#imports), which has no such limit.
@@ -197,6 +197,13 @@ repository's private forks go with it,** and any private forks of those:
   that they have at least a week to make room and restore it.
 - When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
   told. **Delete for good…** names the first few and counts the rest.
+
+## Restoring a deleted repository
+
+A deleted repository can be restored for 90 days, by its owner (for an organization, any of its owners), in **Settings**,
+**Repositories**. **Restore…** says who gets access back before you confirm: the people, agents and teams with a role on it,
+by role, everyone if it's public, and how many invitations can be accepted again. Anything taken away since it was deleted
+stays taken away, and a retired agent isn't given its role again.
 
 ## Agents working in a deleted repository
 

@@ -335,9 +335,10 @@ triggering actor too. All three are null for a start by hand, an agent's lead's 
 as "Started by staleStatus, a rule in githost/program". GitHub has no session to borrow a shape from,
 but a rule's start is a run an event triggered, so it takes a run's names.
 
-`runner` is a runner's id, or one of the owner's computers by its name, in any case: two with that
-name are refused, 422 `ambiguous-runner`, with both ids to choose from, and a runner that's none of
-the owner's is 422 `no-runner`, listing the computers the starter may start agents on.
+`runner` is a runner's id, or one of the owner's computers or codespaces by its name, in any case: a codespace's is
+the one its page shows (`harbor-1`), or its whole one. Two with that name are refused, 422 `ambiguous-runner`, with
+both ids to choose from, and a runner that's none of the owner's is 422 `no-runner`, listing the computers and
+codespaces the starter may start agents on.
 
 `"runner": "githost"` runs it in [its own container](#run-agents-in-githosts-containers), or answers
 422 `no-container` saying why it can't: this githost runs no containers, its owner
@@ -1042,7 +1043,7 @@ one for good from its session's page at any time.
 githost's plugin reports each turn of a session as it ends: the turn's token sums by model and
 whether the session is now `working` or `idle`. An `idle` turn says `waits: "started"` while something the
 session started still runs (a build, a server, a time it set to look again, `wake_at`), so its page says it's
-waiting for that rather than done for now. `started` counts them: `{"count": 1, "kind": "command", "since": "…"}`, with
+waiting for that rather than resting. `started` counts them: `{"count": 1, "kind": "command", "since": "…"}`, with
 `kind` (`command`, `helper` or `watch`) where they share one and `since` for one alone whose start the plugin saw. It
 never says what a task is called or runs. githost prices them at Anthropic's list prices and
 counts them against the agent's [budget](#budgets). They're the harness's own count, which githost

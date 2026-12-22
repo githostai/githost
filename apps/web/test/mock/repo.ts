@@ -1486,6 +1486,13 @@ export default {
         : legacyCode(action, body.params);
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
+    // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
+    // status under 600 (githost#796).
+    const told = FAILING.get(`code POST /code/${action}`);
+    if (told !== undefined && told >= 600)
+      await new Promise((r) => setTimeout(r, told));
+    else if (told !== undefined)
+      return json({ type: "unavailable", message: "Failing, as asked" }, told);
     if (action === "archive") return archive(body.params);
     return action === "blob" ? blob(body.params) : code(action, body.params);
   },
@@ -2550,6 +2557,16 @@ export class RepoDomain {
     // A deleted repository answers only its restore and its purge: old-notes comes back, or goes
     // for good; retired's delete is still settling, and as an org's it's refused to an administrator
     // who isn't an owner.
+    if (
+      this.deleted !== null &&
+      new URL(request.url).pathname === "/forks/going"
+    )
+      return json({
+        count: 0,
+        more: false,
+        first: [],
+        visibility: this.deleted === "r11" ? "public" : "private",
+      });
     if (this.deleted !== null && new URL(request.url).pathname === "/purge")
       return request.method !== "POST"
         ? json({ type: "not-found", message: "Not Found" }, 404)
@@ -5096,6 +5113,16 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/audit")
       return json(auditPage(now));
     // The teams granted atlas: core, to write.
+    // Who gets access back with its deleted retired: Core, and every member.
+    if (method === "GET" && url.pathname === "/reach/repos/12/returning")
+      return json({
+        accounts: [],
+        teams: [{ slug: "core", name: "Core", role: "maintain" }],
+        base: "read",
+        all: 0,
+        invited: 0,
+        more: false,
+      });
     if (method === "GET" && url.pathname === "/reach/repos/7/teams")
       return json({
         teams: [
@@ -5335,6 +5362,22 @@ const TENANTS: Record<
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;
+    // Who gets access back with her deleted old-notes.
+    if (method === "GET" && url.pathname === "/reach/repos/11/returning")
+      return json({
+        accounts: [
+          { accountId: 102, role: "write" },
+          { accountId: SCOUT, role: "write" },
+          { accountId: 103, role: "read" },
+          // One the directory doesn't name.
+          { accountId: 99_999, role: "read" },
+        ],
+        teams: [],
+        base: null,
+        all: 2,
+        invited: 1,
+        more: false,
+      });
     // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
     if (
       method === "GET" &&
