@@ -63,7 +63,9 @@ function parseEndBody(body: unknown): Machine.EndBody {
 
 function parseAskBody(body: unknown): Machine.AskBody {
   if (!isObj(body)) throw invalid("The body is {machine}");
-  return { machine: parseRef(body["machine"]) };
+  const { keep } = body;
+  if (typeof keep !== "boolean") throw invalid("`keep` is true or false");
+  return { machine: parseRef(body["machine"]), keep };
 }
 
 /** What a yes covers besides, where a body may say it: absent is false. */
@@ -102,7 +104,7 @@ function requirePerson(access: Account.ContextAccess): number {
  * POST /machines/ask, at the person's object, from one of their agents' objects (auth `machine`,
  * acting for the agent): the machine's answer, the machine kept as unasked the first time (1 W), and
  * the question put to the person in their Inbox (machine/ask queued, 1 W; one taken back for a
- * machine dropped to make room).
+ * machine dropped to make room). Without `keep`, one that isn't kept is unasked, and nothing is written.
  */
 function askMachine(
   access: Account.ContextAccess,
@@ -112,6 +114,12 @@ function askMachine(
   const { context } = access;
   if (context.entity.type !== "User") return UNASKED;
   const accountId = context.entity.accountId;
+  if (
+    !body.keep &&
+    MachineSql.selectMachine(context.sql, accountId, body.machine.id) ===
+      undefined
+  )
+    return UNASKED;
   const { kept } = context.storage.transactionSync(() => {
     const ensured = MachineSql.ensureMachine(
       context.sql,
@@ -242,7 +250,7 @@ async function answerOf(
         };
   const chosen = own(choice());
   if (chosen !== undefined) return chosen;
-  const asked = await askAt(access, agent, askedId, machine);
+  const asked = await askAt(access, agent, askedId, machine, true);
   // After the await: a choice given for this agent meanwhile is the answer now.
   const now = choice();
   return (
@@ -262,6 +270,7 @@ async function askAt(
   agent: Account.BotDef,
   askedId: number,
   machine: Machine.Ref,
+  keep: boolean,
 ): Promise<Machine.Asked> {
   const { env } = access.context;
   const token = await signService({
@@ -274,7 +283,7 @@ async function askAt(
   return await MachineClient.askMachine(
     { AccountDomain: env.AccountDomain, token },
     { accountId: askedId },
-    { machine },
+    { machine, keep },
   );
 }
 
@@ -405,10 +414,14 @@ async function setChoice(
   const before = shown();
   const follows: Pick<Machine.Asked, "answer" | "subagents"> =
     body.answer === null
-      ? await askAt(access, agent, askedId, {
-          id: machineId,
-          name: before.name,
-        })
+      ? // Nothing connected from it, so one they removed stays off their list (githost#830).
+        await askAt(
+          access,
+          agent,
+          askedId,
+          { id: machineId, name: before.name },
+          false,
+        )
       : {
           answer: body.answer,
           subagents: body.answer === "githost" && body.subagents,

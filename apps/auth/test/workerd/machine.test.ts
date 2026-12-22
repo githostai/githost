@@ -279,6 +279,26 @@ describe("an agent's session on a person's own machine", () => {
     const after = await begin();
     expect(after.transcripts).toBe("githost");
     expect(after.yes).not.toBe(before.yes);
+
+    // One agent's own answer outlives the computer; taking it back doesn't put the computer on the list again.
+    const alone = async (answer: string | null) =>
+      (
+        await call(
+          AGENT,
+          await person(),
+          "PUT",
+          "/machine-choices/" + MACHINE.id,
+          { answer },
+        )
+      ).status;
+    expect(await alone("githost")).toBe(200);
+    expect(await remove(await person())).toBe(204);
+    expect((await begin()).transcripts).toBe("githost");
+    expect(await list()).toEqual([]);
+    expect(await alone(null)).toBe(200);
+    expect(await list()).toEqual([]);
+    expect((await begin()).transcripts).toBe("unasked");
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
   });
 
   it("counts an ended conversation resumed there as from when it began", async () => {

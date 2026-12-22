@@ -9735,6 +9735,8 @@ void describe("server rendering", () => {
     const asked = await read(`${page}?confirm=remove`);
     assert.match(asked, /Remove Ada.s laptop\?/);
     assert.match(asked, /githost asks you again/);
+    assert.match(asked, /One agent's own answer stays:/);
+    assert.match(asked, /Agents there keep their access\./);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
       fetch(`${base}/settings/runners/computers/${of}`, {
@@ -9749,7 +9751,13 @@ void describe("server rendering", () => {
       decodeURIComponent(gone.headers.get("location") ?? ""),
       /^\/settings\/runners\?done=Ada.s\+laptop\+is\+off\+your\+list\./,
     );
-    assert.equal((await remove("someone-elses")).status, 404);
+    // Pressed twice, or never theirs: the same words, which say nothing of anyone else's.
+    const again = await remove("someone-elses");
+    assert.equal(again.status, 303);
+    assert.match(
+      decodeURIComponent(again.headers.get("location") ?? ""),
+      /\?done=That\+computer\+isn't\+on\+your\+list\.$/,
+    );
   });
 
   void test("a yes from before the question named pictures sends none, and nor what subagents do, and its page offers to (githost#764, #612)", async () => {
