@@ -285,7 +285,7 @@ type Ref implements Node {
   id: ID!
   name: String!
   prefix: String!
-  "The commit it points at, or an annotated tag's object: answered where a repository's refs list it."
+  "The commit it points at, or an annotated tag's object where a repository's refs list it."
   target: GitObject
   "The rule that protects it: asked of a pull request's baseRef."
   branchProtectionRule: BranchProtectionRule
@@ -913,7 +913,7 @@ type Commit implements Node & GitObject {
   abbreviatedOid: String!
   url: URI!
   statusCheckRollup: StatusCheckRollup
-  "Answered on a pull request's commits (its list of at most 250)."
+  "A commit's own fields from here on: under a list, answered where it's a list of commits."
   message: String!
   messageHeadline: String!
   messageBody: String!
@@ -923,7 +923,10 @@ type Commit implements Node & GitObject {
   committer: GitActor
   "Its author, then each Co-authored-by trailer's."
   authors(first: Int, after: String, last: Int, before: String): GitActorConnection!
+  "It and its ancestors, newest first, or those that change path. Not counted."
+  history(first: Int, after: String, path: String): CommitHistoryConnection!
 }
+type CommitHistoryConnection { nodes: [Commit], pageInfo: PageInfo! }
 type GitActor { name: String, email: String, date: DateTime, user: User, avatarUrl(size: Int): URI! }
 type GitActorEdge { cursor: String!, node: GitActor }
 type GitActorConnection { nodes: [GitActor], edges: [GitActorEdge], totalCount: Int!, pageInfo: PageInfo! }
