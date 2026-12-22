@@ -1,8 +1,10 @@
 // A merge queue puts a pull request out over its checks: its page names the one that failed on the queued merge and
 // leads to it, apart from its own, which passed; and what the page answered as it went in line is gone. Then one whose
-// check nothing ever reports there, which takes a minute, the queue's shortest wait.
+// check nothing ever reports there, which takes a minute, the queue's shortest wait. The conversation says each too, with
+// no reload, and whoever is reading or writing below it when it does stays where they are, in Chrome and WebKit.
 //
 //   node scripts/look.ts --walk scripts/walk-queue-out.ts
+import { type Page, webkit } from "playwright-core";
 import type { Walk } from "./look.ts";
 
 const NAME = "walk-queue-out";
@@ -101,10 +103,71 @@ export default async function walk(w: Walk): Promise<void> {
     group = (await groups())[0];
   }
   if (group === undefined) throw new Error("its queued merge was never built");
+
+  // Four who have it open below the conversation: two writing a comment, two only reading.
+  const COMPOSER = "#comment-body";
+  const safari =
+    process.env.PROGRAM_WEBKIT === undefined
+      ? undefined
+      : await webkit.connect(process.env.PROGRAM_WEBKIT);
+  const chrome = page.context().browser();
+  const below: { who: string; page: Page; before: string }[] = [];
+  const where = (p: Page): Promise<string> =>
+    p.evaluate<string>(
+      `(() => { const t = document.querySelector(${JSON.stringify(COMPOSER)}); return [Math.round(t.getBoundingClientRect().top), t.value, t.selectionStart, document.activeElement === t].join(" | "); })()`,
+    );
+  for (const [engine, browser] of [
+    ["chrome", chrome],
+    ["safari", safari],
+  ] as const) {
+    if (browser === undefined || browser === null) continue;
+    for (const doing of ["writing", "reading"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+      });
+      await context.addCookies([
+        { name: "githost_session", value: seed.session, url: base },
+      ]);
+      const p = await context.newPage();
+      p.setDefaultTimeout(20_000);
+      await p.goto(`${base}/${full_name}/pull/${String(pull.number)}`);
+      const write = p.locator(COMPOSER).first();
+      if (doing === "writing") {
+        await write.focus();
+        await write.fill("One question about the tide table:");
+      }
+      await p.evaluate(
+        `document.querySelector(${JSON.stringify(COMPOSER)}).scrollIntoView({ block: "center" })`,
+      );
+      await p.waitForTimeout(500);
+      below.push({
+        who: `${engine}, ${doing}`,
+        page: p,
+        before: await where(p),
+      });
+    }
+  }
   await report(group.object.sha, "failure");
   await box
     .getByText("Taken out of the merge queue")
     .waitFor({ timeout: 60_000 });
+
+  for (const b of below) {
+    const line = b.page.getByText(/took this out of/);
+    const came = await line.waitFor({ timeout: 60_000 }).then(
+      () => true,
+      () => false,
+    );
+    await b.page.waitForTimeout(500);
+    const after = await where(b.page);
+    check(
+      `${b.who}: the conversation says it with no reload, and nothing below slides`,
+      came && after === b.before,
+      { came, before: b.before, after },
+    );
+    await b.page.context().close();
+  }
+  await safari?.close();
 
   const said = await box.innerText();
   check("what it answered going in line is gone", !/1st in line/.test(said), {
@@ -126,18 +189,23 @@ export default async function walk(w: Walk): Promise<void> {
     /Queued merge[\s\S]*This pull request[\s\S]*1 successful/i.test(said),
     { said },
   );
-  // The conversation is read again with the page, whose address still holds what it answered.
+  const line = page.getByText(/took this out of/);
+  check(
+    "the conversation names it too, with no reload",
+    /queued merge \(tide-tables\)/.test(await line.first().innerText()),
+    await line.first().innerText(),
+  );
+  // The page's address still holds what it answered.
   await page.reload();
   check(
     "nor does the old answer come back with a reload",
     !/1st in line/.test(await box.innerText()),
     await box.innerText(),
   );
-  const line = page.locator(".timeline, main").getByText(/took this out of/);
   check(
-    "the conversation names it too",
-    /queued merge \(tide-tables\)/.test(await line.first().innerText()),
-    await line.first().innerText(),
+    "and says it once",
+    (await line.count()) === 1,
+    await line.allInnerTexts(),
   );
   const shots = async (name: string): Promise<void> => {
     for (const [width, colorScheme] of [
