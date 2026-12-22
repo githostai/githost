@@ -13,18 +13,30 @@ import { RAN_WELL_MS } from "../boot/cut-ops.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
+import * as HeldOps from "../held/held-ops.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as StandingBy from "./standing-by.ts";
+import { unwant, wanted } from "./wanted.ts";
 
 /** The crash in a row it isn't started again after. */
 const MAX_CRASHES = 2;
 
-/** In the caller's transaction: its person wants it up, so its container is asked for. */
+/** In the caller's transaction: what its person's Stop held goes on, and the Stop is over. */
+function letGoAll(context: Ctx.Context): void {
+  CodespaceSql.setStopped(context.sql, null);
+  if (JobsSql.letGo(context.sql) > 0) HeldOps.queueSweep(context);
+}
+
+/**
+ * In the caller's transaction: its person wants it up, so its container is asked for. What their Stop held
+ * stays held unless they asked for that too (`press`): opening it isn't starting its agents, and a way in that
+ * says nothing only opens it. The Stop then stands until the machine is up (`isUp`), since what was cut off by
+ * it may still be on its way here.
+ */
 function want(context: Ctx.Context, now: number): void {
   CodespaceSql.setWanted(context.sql, now);
-  CodespaceSql.setStopped(context.sql, null);
   BootActor.queueAsk(context, now);
 }
 
@@ -46,6 +58,8 @@ async function start(context: Ctx.Context): Promise<void> {
     CodespaceSql.setCrashes(context.sql, 0);
     want(context, now);
   });
+  // Up already, it takes what goes on now.
+  LinkOps.offer(context, now);
   await MachineOps.noteStillUp(context, now);
 }
 
@@ -99,18 +113,20 @@ function again(context: Ctx.Context): void {
 
 /**
  * Its page's: the choice as its person's record has it, and what they pressed. A githostd that's up hears
- * at once, and what waited is started. Answers the choice as it stands. No call out.
+ * at once, and what waited is started. `letGo`: what their Stop held goes on too. Answers the choice as it stands. No call out.
  */
 function press(
   context: Ctx.Context,
   known: RunnerQueue.StandingBy,
   pressed: boolean | undefined,
+  letGo: boolean,
   now: number,
 ): RunnerQueue.StandingBy {
   const before = StandingBy.standing(context)?.choice;
   context.storage.transactionSync(() => {
     StandingBy.press(context, known, pressed);
-    letGo(context, now);
+    if (letGo) letGoAll(context);
+    ready(context, now);
   });
   const after = StandingBy.standing(context) ?? known;
   if (after.choice !== before) LinkOps.callBack(context, now);
@@ -118,20 +134,21 @@ function press(
 }
 
 /** In the caller's transaction: nothing holds what waits any more, so its container is asked for. */
-function letGo(context: Ctx.Context, now: number): void {
+function ready(context: Ctx.Context, now: number): void {
   if (!StandingBy.isHeld(context) && JobsSql.anyQueued(context.sql, now))
     BootActor.queueAsk(context, now);
 }
 
 /**
- * Before its machine is asked to stop: nobody waits for it any more, and it stays stopped (`asked`). Whether
- * there's a machine to ask: one that waits for a place has none, and says it's shut (1 send).
+ * Before its machine is asked to stop: nobody waits for it any more, and what's under way there is held, with
+ * what comes for its agents until its person brings it up (`asked`). Whether there's a machine to ask: one that waits for a place has none, and says it's shut (1 send).
  */
 async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   context.storage.transactionSync(() => {
     CodespaceSql.setWanted(context.sql, null);
     CodespaceSql.setCrashes(context.sql, null);
     CodespaceSql.setStopped(context.sql, now);
+    if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;
@@ -139,31 +156,59 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   return false;
 }
 
-/** Its machine didn't take the stop, so it's up as before, and started again if it crashes. */
-function notStopped(context: Ctx.Context): void {
-  CodespaceSql.setStopped(context.sql, null);
-  CodespaceSql.setCrashes(context.sql, 0);
+/** In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. */
+function isUp(context: Ctx.Context): void {
+  if (wanted(context)) CodespaceSql.setStopped(context.sql, null);
+  unwant(context);
 }
 
+/** Its machine didn't take the stop made at `at`: what that held goes on, and it's started again if it crashes. */
+function notStopped(context: Ctx.Context, at: number): void {
+  context.storage.transactionSync(() => {
+    CodespaceSql.setStopped(context.sql, null);
+    CodespaceSql.setCrashes(context.sql, 0);
+    JobsSql.letGoFrom(context.sql, at);
+    HeldOps.queueSweep(context);
+  });
+}
+
+/** The jobs that run a session. */
+const RUNS: ReadonlySet<RunnerQueue.JobKind> = new Set([
+  "start",
+  "wake",
+  "resume",
+  "fresh",
+]);
+
 /**
- * In an enqueue's transaction, before its container is asked for: whether what's queued undoes its person's
- * Stop. An agent stopped in the middle of its turn is woken for that, and for what it had been sent and
- * hadn't finished; either would start the codespace again seconds after they stopped it. So a wake undoes
- * it only when they have written to the agent since. Any other waits, with nothing lost, until the codespace
- * is up again, another agent's message too: it's the person's machine, and stopping it was their act. An end
- * is never held, and undoes nothing.
+ * In an enqueue's transaction, before its container is asked for: how its person's Stop bears on what was
+ * queued (`job`). An agent stopped in the middle of its turn is woken for that, and for what it had been
+ * sent and hadn't finished; either would start the codespace again seconds after they stopped it. So what's
+ * queued while it's stopped is held, another agent's message or start too: it's the person's machine, and
+ * stopping it was their act. Nothing is lost, and opening the codespace leaves it held.
+ *
+ * What they ask of an agent themselves, after the Stop, lets that agent go on, and it alone; their Start
+ * lets them all, if it says so (`press`). An end is never held.
  */
-function asked(context: Ctx.Context, body: RunnerQueue.EnqueueBody): void {
-  const { kind } = body.spec;
+function asked(
+  context: Ctx.Context,
+  body: RunnerQueue.EnqueueBody,
+  job: string,
+): void {
   const { entity, sql } = context;
   if (entity.kind !== "codespace") return;
-  if (kind === "stop" || kind === "retire" || kind === "remove") return;
-  if (kind === "wake") {
-    const stoppedAt = CodespaceSql.select(sql)?.stoppedAt ?? null;
-    if (stoppedAt === null) return;
-    if (body.asked?.by !== entity.ownerId || body.asked.at <= stoppedAt) return;
-  }
-  CodespaceSql.setStopped(sql, null);
+  const { kind } = body.spec;
+  const stoppedAt = CodespaceSql.select(sql)?.stoppedAt ?? null;
+  // A look into its machine brings it up, and nothing there goes on by it.
+  if (kind === "open") CodespaceSql.setStopped(sql, null);
+  if (!RUNS.has(kind)) return;
+  const by = body.asked;
+  if (by?.by === entity.ownerId && (stoppedAt === null || by.at > stoppedAt)) {
+    CodespaceSql.setStopped(sql, null);
+    const of = { agentId: body.agentId, before: by.at };
+    if (JobsSql.letGo(sql, of) > 0) HeldOps.queueSweep(context);
+  } else if (stoppedAt !== null && JobsSql.holdJob(sql, job, stoppedAt))
+    HeldOps.queueSweep(context);
 }
 
 /**
@@ -219,9 +264,10 @@ export {
   ended,
   idleTold,
   isItsPerson,
-  letGo,
+  isUp,
   notStopped,
   press,
+  ready,
   start,
   stopping,
 };

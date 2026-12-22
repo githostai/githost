@@ -109,6 +109,7 @@ const RUNNER_QUEUE_FIXTURES = {
           nativeId: "n-1",
           since: 0,
           why: null,
+          held: false,
         },
       ],
       folders: [],

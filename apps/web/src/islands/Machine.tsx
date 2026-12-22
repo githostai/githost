@@ -34,6 +34,7 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
+import { refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
@@ -815,6 +816,8 @@ function useStanding(
 } {
   const [at, setAt] = useState(first);
   const [looked, setLooked] = useState(() => Date.now());
+  /** Refused for the hour's pages, it asks nothing until then. */
+  const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
   useEffect(() => {
@@ -830,6 +833,8 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
+      if (res?.status === 429)
+        setUntil(Date.now() + refusedMs(res.headers.get("retry-after")));
       if (res?.ok === true) {
         void res.body?.cancel();
         setAt(limitedAtOf(res.headers));
@@ -853,12 +858,17 @@ function useStanding(
       () => {
         if (document.visibilityState === "visible") void look();
       },
-      up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
+      Math.max(
+        until - Date.now(),
+        up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
+      ),
     );
     const seen = (): void => {
       if (document.visibilityState !== "visible") return;
       window.clearTimeout(t);
-      void look();
+      // Still refused, it's drawn again only to set its timer, which did nothing if it ran out while hidden.
+      if (Date.now() < until) setLooked(Date.now());
+      else void look();
     };
     document.addEventListener("visibilitychange", seen);
     return () => {
@@ -866,7 +876,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, up.kind, onShut]);
+  }, [whose, at, looked, until, up.kind, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {

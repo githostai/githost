@@ -14,7 +14,9 @@ import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
 import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import migration0011 from "../../migrations/codespace/0011-locked.sql";
-import migration0012 from "../../migrations/codespace/0012-crashes.sql";
+import migration0012 from "../../migrations/codespace/0012-let-go.sql";
+import migration0013 from "../../migrations/codespace/0013-crashes.sql";
+import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
@@ -43,13 +45,14 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
   { aspect: "codespace", version: 10, name: "made-with", sql: migration0010 },
   { aspect: "codespace", version: 11, name: "locked", sql: migration0011 },
-  { aspect: "codespace", version: 12, name: "crashes", sql: migration0012 },
+  { aspect: "codespace", version: 12, name: "let-go", sql: migration0012 },
+  { aspect: "codespace", version: 13, name: "crashes", sql: migration0013 },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, crashes, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -418,6 +421,21 @@ function gitOf(u: MachineUnpushed): Codespace.Git | null {
  * The work there that no remote has, as its machine last said; null: nobody knows now. A look that found the same
  * of its own repository as the last is no change to tell that repository's owner of.
  */
+function setHeld(
+  sql: SqlStorage,
+  id: string,
+  held: Inbound.CodespaceHeldBy,
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET held = ?, heldAt = ?, seq = seq + 1 WHERE id = ? AND heldAt <= ?",
+    held.count === 0 ? null : JSON.stringify(held),
+    at,
+    id,
+    at,
+  );
+}
+
 function setUnpushed(
   sql: SqlStorage,
   id: string,
@@ -588,21 +606,26 @@ function remove(sql: SqlStorage, id: string): void {
   sql.exec("DELETE FROM Codespace WHERE id = ?", id);
 }
 
-/** Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. */
+/**
+ * Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. A
+ * start that lets what was held go on and one that only opens it, neither heard yet, let it go.
+ */
 function ask(
   sql: SqlStorage,
   id: string,
-  of: Partial<Pick<Codespace.Ask, "up" | "standing">>,
+  of: Partial<Pick<Codespace.Ask, "up" | "standing" | "letGo">>,
   now: number,
 ): void {
   const flag = (value: boolean | null | undefined): number | null =>
     value === undefined || value === null ? null : value ? 1 : 0;
   sql.exec(
-    "INSERT INTO CodespaceAsk (id, up, standing, asks) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+    "INSERT INTO CodespaceAsk (id, up, standing, letGo, asks) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+      "letGo = CASE WHEN excluded.up = 0 THEN 0 ELSE max(letGo, excluded.letGo) END, " +
       "up = coalesce(excluded.up, up), standing = coalesce(excluded.standing, standing), asks = asks + 1",
     id,
     flag(of.up),
     flag(of.standing),
+    of.letGo === true ? 1 : 0,
   );
   if (of.up !== undefined && of.up !== null)
     sql.exec(
@@ -626,16 +649,19 @@ function selectStopped(sql: SqlStorage): ReadonlySet<string> {
 
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
   const row = sql
-    .exec<{ up: number | null; standing: number | null; asks: number }>(
-      "SELECT up, standing, asks FROM CodespaceAsk WHERE id = ?",
-      id,
-    )
+    .exec<{
+      up: number | null;
+      standing: number | null;
+      letGo: number;
+      asks: number;
+    }>("SELECT up, standing, letGo, asks FROM CodespaceAsk WHERE id = ?", id)
     .toArray()[0];
   return row === undefined
     ? undefined
     : {
         up: row.up === null ? null : row.up === 1,
         standing: row.standing === null ? null : row.standing === 1,
+        letGo: row.letGo === 1,
         asks: row.asks,
       };
 }
@@ -925,6 +951,7 @@ export {
   selectUntold,
   setAccess,
   setExpiry,
+  setHeld,
   setUnpushed,
   setSettings,
   setSetup,
