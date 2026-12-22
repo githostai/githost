@@ -310,7 +310,7 @@ export async function mayUseOn(
       may: false,
       said:
         use.why === "original"
-          ? "This is a private fork of a repository you can't open any more, so you can't use a codespace on it."
+          ? "This is a private fork of a repository you can't open anymore, so you can't use a codespace on it."
           : "You can't open this repository.",
       mine: null,
       ask: null,

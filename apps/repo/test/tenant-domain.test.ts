@@ -5153,7 +5153,7 @@ describe("lists", () => {
         [A.orgAgent, "send"],
       ]);
       expect(taken[0]?.lines[0]?.title).toMatch(
-        / removed your role in [^ ]+, so you can't change anything there any more\.$/,
+        / removed your role in [^ ]+, so you can't change anything there anymore\.$/,
       );
       // Still named, and still its own role's, so it reaches an agent that no longer reads there.
       expect(taken[0]?.lines[0]).toMatchObject({
@@ -5176,7 +5176,7 @@ describe("lists", () => {
       });
       expect(all[0]?.lines[0]?.repo).toBeNull();
       expect(all[0]?.lines[0]?.title).toMatch(
-        / removed your role in all of .+'s repositories, so you can't change anything there any more\.$/,
+        / removed your role in all of .+'s repositories, so you can't change anything there anymore\.$/,
       );
       // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
       // person is told, by the agent's name.
@@ -6162,11 +6162,15 @@ describe("roles for an Inbox's settle", () => {
     await deliver(o, { kind: "account", id: A.orgAgent }, [
       { type: "account/retired", seq: 3, at: 0, accountId: A.orgAgent },
     ]);
+    // From the moment it's retired, whether or not its session still saves its work.
     expect(await asked("assignable")).toEqual(roles([A.person]));
     expect(await asked("people")).toEqual(roles([A.person]));
     // Nor is it among those offered, where it would take a place from one at work.
     expect(await listed()).toEqual({ ids: [A.person, A.member], more: false });
-    // Its rows go with it: it holds nothing any more.
+    // Its rows go once it has ended: it holds nothing any more.
+    await deliver(o, { kind: "account", id: A.orgAgent }, [
+      standingEvent(4, A.orgAgent, 9, "ended"),
+    ]);
     expect(
       await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
         repos: [REPOS.orgRepo],
@@ -10859,6 +10863,86 @@ describe("the feed and reviews, as a reader sees them", () => {
         "/statuses/newest?accountId=" + String(A.agent),
         caller,
       );
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      await refused.text();
+    }
+  });
+
+  it("tells api where an agent may write as its home knows it, for a start with no goal (githost#755)", async () => {
+    const home = tenantName("person");
+    const [HERE, READS, THERE, THERE_READS, UNKNOWN] = [
+      93_001, 93_002, 93_003, 93_004, 93_005,
+    ] as const;
+    // Another owner's, whom no other test gives anything here.
+    const agent = A.orgAgent;
+    const at = (run: (sql: SqlStorage) => void) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_i: unknown, state: DurableObjectState) => {
+          seeded(state, () => {
+            run(state.storage.sql);
+          });
+        },
+      );
+    const grant = (sql: SqlStorage, repoId: number, role: string) =>
+      sql.exec(
+        "INSERT INTO received_grants (account_id, repo_id, tenant_id, role, public) VALUES (?, ?, ?, ?, 0)",
+        agent,
+        repoId,
+        A.org,
+        role,
+      );
+    await at((sql) => {
+      for (const [repoId, role] of [
+        [HERE, "write"],
+        [READS, "read"],
+      ] as const) {
+        sql.exec(
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, ?, ?, 'private', 1, 1)",
+          repoId,
+          "r" + String(repoId),
+          A.person,
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, ?)",
+          repoId,
+          agent,
+          role,
+        );
+      }
+      grant(sql, THERE_READS, "read");
+    });
+    const api = {
+      kind: "service" as const,
+      iss: "api" as const,
+      purpose: "codespaces-start",
+      for: "orgAgent" as const,
+    };
+    const all = [HERE, READS, THERE, THERE_READS, UNKNOWN];
+    const ask = (among: readonly number[] = all) =>
+      ok(home, "GET", "/views/writes?among=" + among.join(","), api);
+    expect(await ask()).toEqual({
+      among: [HERE],
+      first: [HERE],
+      several: false,
+    });
+    await at((sql) => grant(sql, THERE, "write"));
+    expect(await ask()).toEqual({
+      among: [HERE, THERE],
+      first: [HERE, THERE],
+      several: false,
+    });
+    expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
+    // "All of" counts as several, however many there are.
+    await at((sql) =>
+      sql.exec(
+        "INSERT INTO agent_all (account_id, role, given_at) VALUES (?, 'write', 0)",
+        agent,
+      ),
+    );
+    expect(await ask([HERE])).toMatchObject({ among: [HERE], several: true });
+    for (const caller of [as("person"), { ...api, purpose: "newest-status" }]) {
+      const refused = await call(home, "GET", "/views/writes", caller);
       expect(refused.status).toBeGreaterThanOrEqual(400);
       await refused.text();
     }
@@ -18824,8 +18908,84 @@ describe("a person's agent in their organization, on its own seal", () => {
     expect(await isMember()).toEqual([A.orgAgent]);
     await deliver(org, stream, [
       { type: "account/retired", seq: 4, at: 0, accountId: A.orgAgent },
+      standingEvent(5, A.orgAgent, 9, "ended"),
     ]);
     expect(await isMember()).toEqual([]);
+  });
+});
+
+describe("an organization's agent that retires while it's at work", () => {
+  beforeEach(buildWorld);
+
+  it("keeps its roles, its membership and its teams until its session has ended", async () => {
+    const o = tenantName("org");
+    const stream = { kind: "account", id: A.orgAgent } as const;
+    const at =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    await ok(o, "PUT", at, as("person"), {
+      role: "write",
+      refs: null,
+      paths: null,
+    });
+    await ok(o, "PUT", "/reach/members/" + String(A.orgAgent), as("person"), {
+      role: "member",
+    });
+    const holds = async () => ({
+      member: field(
+        await ok(o, "POST", "/reach/members/which", repoSvc("members"), {
+          ids: [A.orgAgent],
+        }),
+        "members",
+      ),
+      roles: field(
+        await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
+          repos: [REPOS.orgRepo],
+          accounts: [A.orgAgent],
+        }),
+        "roles",
+      ),
+    });
+    const before = await holds();
+    expect(before).toMatchObject({
+      member: [A.orgAgent],
+      roles: [{ role: "write" }],
+    });
+    await deliver(o, stream, [
+      { type: "account/retired", seq: 3, at: 0, accountId: A.orgAgent },
+      standingEvent(4, A.orgAgent, 8, "live", { at: 5, by: "mona" }),
+    ]);
+    expect(await holds()).toEqual(before);
+    await deliver(o, stream, [standingEvent(5, A.orgAgent, 9, "ended")]);
+    expect(await holds()).toEqual({ member: [], roles: [] });
+  });
+
+  it("keeps them when it's only revoked, and loses them once it's retired too", async () => {
+    const o = tenantName("org");
+    const stream = { kind: "account", id: A.orgAgent } as const;
+    const role = async () =>
+      field(
+        await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
+          repos: [REPOS.orgRepo],
+          accounts: [A.orgAgent],
+        }),
+        "roles",
+      );
+    await ok(
+      o,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    await deliver(o, stream, [
+      { type: "account/revoked", seq: 3, at: 0, accountId: A.orgAgent },
+      standingEvent(4, A.orgAgent, 8, "ended"),
+    ]);
+    expect(await role()).toMatchObject([{ role: "write" }]);
+    await deliver(o, stream, [
+      { type: "account/retired", seq: 5, at: 0, accountId: A.orgAgent },
+    ]);
+    expect(await role()).toEqual([]);
   });
 });
 
@@ -18874,8 +19034,15 @@ describe("a person's agent that retires", () => {
       items: [{ kind: "retired", accountId: mine }],
     });
     expect(await isMember()).toEqual([mine]);
+    // Its session still saves its work, for which it needs what it had, here too (githost#780).
     await deliver(home, { kind: "account", id: mine }, [
       { type: "account/retired", seq: 3, at: 0, accountId: mine },
+      standingEvent(4, mine, 1, "live", { at: 5, by: "mona" }),
+    ]);
+    await drain(home, org);
+    expect(await isMember()).toEqual([mine]);
+    await deliver(home, { kind: "account", id: mine }, [
+      standingEvent(5, mine, 2, "ended"),
     ]);
     await drain(home, org);
     expect(await isMember()).toEqual([]);
@@ -19898,6 +20065,7 @@ describe("an agent an agent made", () => {
     await give(home, DESK, WORKER, "write");
     await deliver(home, { kind: "account", id: WORKER }, [
       { type: "account/retired", seq: 4, at: 0, accountId: WORKER },
+      standingEvent(5, WORKER, 9, "ended"),
     ]);
     expect(await listed(home, DESK)).toBe(null);
     expect(JSON.stringify(await people(home, DESK))).not.toContain(

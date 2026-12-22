@@ -23,7 +23,7 @@ import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
 import { blobPath, comparePath, refName, repoParam, shortRef, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
-import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
+import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, pullCommittedTo, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
 import { repoPage } from "../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -102,8 +102,9 @@ if (posted) {
         );
         const what = files.length === 1 ? files[0]!.name : `${files.length} files`;
         const done = await uploadFiles(s, found.repoId, target, messageOf(fields, "Add files via upload"), edits, folder);
+        const pull = await pullCommittedTo(s, { repoId: found.repoId, defaultBranch: found.view.repo.defaultBranch }, target);
         const to = target.kind === "branch" ? comparePath(name, branch, target.branch) : treePath(name, branch, dir);
-        return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: `Committed ${done.commit.slice(0, 7)} to ${target.branch}: ${what}.` })}`, 303);
+        return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: `Committed ${done.commit.slice(0, 7)} to ${target.branch}: ${what}.`, ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
       }
     } catch (e) {
       try {

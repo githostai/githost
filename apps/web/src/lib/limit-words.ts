@@ -4,7 +4,8 @@
 // the way to raise it or who can.
 //
 // "minutes" and "cost" differ where work could be lost: at the plan's minutes what's running goes on, and at the
-// monthly cost limit it saves its files and sleeps within minutes (#243).
+// monthly cost limit it saves its files and sleeps within about 20 minutes: githost can take ten to see that it's
+// reached, and gives it ten more (#243, #739).
 import { dayAndTime, timeOfDay } from "./format.ts";
 
 export interface LimitSeen {
@@ -121,12 +122,12 @@ function lineOf(
     case "agent":
       return `${spent}. It carries on by itself on ${lift}, or ${sooner(l)}.`;
     case "all":
-      return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within minutes, so push anything you'll need."}`;
+      return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need."}`;
     case "new":
       return `${spent}, so a new codespace can't start until ${lift}.`;
     case "running":
       return l.kind === "minutes"
         ? `${spent}. This keeps running while you use it. Once it sleeps it can't start again until ${lift}, so push anything you'll need.`
-        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within minutes" : `at about ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${lift}.`;
+        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within about 20 minutes" : `at about ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${lift}.`;
   }
 }

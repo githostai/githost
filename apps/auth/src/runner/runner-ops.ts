@@ -74,7 +74,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -88,6 +88,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("renews: true or false");
   if (asked !== undefined && typeof asked !== "boolean")
     throw invalid("asked: true or false");
+  if (leaves !== undefined && typeof leaves !== "boolean")
+    throw invalid("leaves: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -102,6 +104,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     resumes: resumes ?? null,
     ran: parseRan(body.ran),
     asked: asked ?? false,
+    leaves: leaves ?? false,
   };
 }
 
@@ -1227,7 +1230,7 @@ const MAX_OTHERS = 5;
  * start. An agent may not, where a person chose, and may not name githost, or its person's codespaces,
  * where nobody did. In its person's codespaces (program#474), only those can answer (pickCodespace).
  */
-async function pickRunner(
+async function pickPlace(
   access: Account.ContextAccess,
   body: Runner.PickBody,
   now: number,
@@ -1305,7 +1308,7 @@ async function pickRunner(
       heldTo === null ||
       (heldTo.place === "codespaces"
         ? isCodespace(load) && may(load)
-        : // One chosen that isn't here any more is still the only one it's kept to.
+        : // One chosen that isn't here anymore is still the only one it's kept to.
           heldTo.runner === null ||
           (load === chosen && (may(load) || !isCodespace(load)))),
   );
@@ -1488,6 +1491,27 @@ async function pickRunner(
   return withOthers(
     at === undefined ? pick : heldIfStopped(context, body, at, pick),
   );
+}
+
+/**
+ * Where the start goes (`pickPlace`), and whether the codespace it leaves was one its person had stopped: read
+ * first, since a start of theirs that names that codespace brings it up.
+ */
+async function pickRunner(
+  access: Account.ContextAccess,
+  body: Runner.PickBody,
+  now: number,
+): Promise<Runner.Pick> {
+  const { sql } = access.context;
+  const from = body.resumes ?? null;
+  const stoppedIn =
+    from !== null && CodespaceSql.selectStopped(sql).has(from)
+      ? CodespaceSql.selectNamed(sql, from)
+      : undefined;
+  if (body.leaves === true && stoppedIn === undefined)
+    return { picked: false, why: "live" };
+  const pick = await pickPlace(access, body, now);
+  return pick.picked && stoppedIn !== undefined ? { ...pick, stoppedIn } : pick;
 }
 
 /** Whether a computer picked can take a start now: it's on, has room, and says nothing stops every agent there. */
