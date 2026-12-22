@@ -1540,6 +1540,25 @@ void describe("delivery, against githost's wire", () => {
     assert.ok(!logs.some((l) => /MCP tool|tried again/.test(l)));
   });
 
+  void test("githost answers again: what it couldn't be asked is asked then, but not in a window its agent has left (githost#777)", async () => {
+    const s = await stub();
+    let answer: unknown = { delivery: null };
+    const c = new Courier({
+      ...port(host(s, new Session(), [])),
+      take: async () => answer,
+    });
+    let heard = 0;
+    c.onHeard = async () => {
+      heard++;
+    };
+    await c.tick();
+    assert.equal(heard, 1);
+    answer = { moved: true };
+    await c.tick();
+    assert.equal(c.moved, true);
+    assert.equal(heard, 1);
+  });
+
   void test("a runner hears that Claude Code gave up on githost's server: after a minute where it was connected, five where it never was, and when it's over (githost#775)", async () => {
     const NOT_CONNECTED = 'no tool "take_delivery" on a server named "githost"';
     const s = await stub();

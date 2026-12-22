@@ -2870,10 +2870,11 @@ export class Courier {
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
       this.hears();
-      void this.onHeard?.().catch(() => undefined);
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
+      // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
+      void this.onHeard?.().catch(() => undefined);
       const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
