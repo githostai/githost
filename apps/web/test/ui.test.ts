@@ -1904,6 +1904,15 @@ void describe("server rendering", () => {
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
     );
+    // A push that was refused as it ended isn't called saved: where the work is, and its session for why (githost#780).
+    assert.match(
+      html,
+      /What it hadn(?:&#39;|')t pushed couldn(?:&#39;|')t be saved to githost\. It(?:&#39;|')s only in its folder/,
+    );
+    assert.match(
+      html,
+      /href="\/agents\/ada\/old-scribe\/sessions\/s16"[^>]*>See what, and why<\/a>/,
+    );
     // Right after retiring it, only the Done note, which carries where its budget's left went.
     const done = "ada/old-scribe is retired.";
     const just = await (

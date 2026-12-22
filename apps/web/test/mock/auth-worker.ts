@@ -447,6 +447,28 @@ function sessions(
       },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
+    // old-scribe's last, ended as ada retired it: one of its two pushes was refused (githost#780).
+    [`a${String(AGENT + 40)}`]: {
+      byId: {
+        s16: waiting("s16", {
+          state: "ended",
+          runner: "cs1",
+          endedAt: at - 300_000,
+          endedWhy: "retired",
+          kept: [
+            {
+              repo: "atlas",
+              repository: "acceptance/atlas",
+              ref: "ended/ada/old-scribe/main",
+              sha: null,
+              result: "failed",
+              notes: ["githost answered: repository not found"],
+            },
+          ],
+        }),
+      },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
     // scout's one session waits for budget: its $5 spent.
     [`a${String(AGENT + 2)}`]: {
       byId: { s5 },

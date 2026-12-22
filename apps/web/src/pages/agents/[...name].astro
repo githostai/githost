@@ -80,6 +80,7 @@ import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
+import { leftWorkWords } from "../../lib/account/left-work";
 import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
@@ -573,8 +574,14 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
+/** A computer or codespace the viewer may know, by name. */
+const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
 /** The computer or codespace its session is on, by name. */
-const liveOn = live === undefined ? undefined : (codespaces.find((c) => c.id === live.runner)?.displayName ?? runners.find((r) => r.id === live.runner && r.kind === "local")?.name);
+const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
+// What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
+const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
+const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null);
+const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 /** Its session is somewhere it no longer runs: said until it's stopped, or ends (program#474). */
 const stays = place === null || place.holds === null || live === undefined || live.queued || closedThere(live) ? null : stillThere(place.holds, { runner: live.runner, asleep: live.state === "asleep" }, runners, codespaces);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
@@ -774,6 +781,7 @@ const haltRunner = live === undefined ? null : (() => {
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}
     </p>
   )}
+  {retired !== null && !imported && workSaid !== null && <p class="profile-flash retired-line">{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</p>}
   {retired === null && a?.stopped && (
     <Flash variant="attention" title="Stopped." class="profile-flash">
       Its creator left {a.stopped.org}, so {who} can do nothing there. An owner of {a.stopped.org} can adopt it to bring it back by asking Claude to, with githost's tools. They read its messages from then on, and the conversations it starts afresh from then on, not the ones before. Whoever made it is told.
@@ -782,7 +790,7 @@ const haltRunner = live === undefined ? null : (() => {
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
     <div class="profile-flash halt-at">
-      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} runner={haltRunner} viewer={me.name} canAct={canAct} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
+      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
     </div>
   )}
   {spentOut && tab !== "sessions" && (
