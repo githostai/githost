@@ -134,10 +134,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/settings/repositories`);
   const list = await said();
   check(
-    "Settings lists what's shared with her",
+    "Settings lists what's shared with her, before what she deleted",
     ["harbor/golf", "harbor/hotel", "harbor/india"].every((n) =>
       list.includes(n),
-    ),
+    ) && list.indexOf("Shared with you") < list.indexOf("Deleted repositories"),
     list.slice(0, 700),
   );
   await shots("leave-list");
@@ -216,6 +216,11 @@ export default async function walk(w: Walk): Promise<void> {
     "leaving harbor says what goes",
     org.includes("Leave harbor?") &&
       org.includes("You lose every role you have here at once"),
+    org.slice(-1200),
+  );
+  check(
+    "and says nothing of codespaces, since she has none there",
+    !org.includes("Your codespaces"),
     org.slice(-1200),
   );
   await shots("leave-org-ask");
