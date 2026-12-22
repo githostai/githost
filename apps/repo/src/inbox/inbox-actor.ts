@@ -5,6 +5,7 @@
 // timeline/send's is 1). A
 // retired agent's handoff (3) has no mark: each turn queues the next, and one too many finds nothing.
 import * as Queue from "@githost/lib/queue";
+import * as GoneOps from "./gone/gone-ops.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import type * as Ctx from "./inbox-context.ts";
 import * as PushOps from "./push/push-ops.ts";
@@ -20,6 +21,8 @@ type InboxMessage =
   | WakeOps.JudgeMessage
   | PushOps.DrainMessage
   | RetentionOps.PruneMessage
+  | GoneOps.PruneMessage
+  | GoneOps.MergeMessage
   | HandoffOps.Message
   | TimelineOps.SendMessage
   | MentionsOps.SendMessage
@@ -39,6 +42,10 @@ async function receiveInboxMessage(
       return PushOps.drain(access, message);
     case "retention/prune":
       return RetentionOps.prune(access, message);
+    case "gone/prune":
+      return GoneOps.prune(access, message);
+    case "gone/merge":
+      return GoneOps.merge(access, message);
     case "heir/handoff":
       return HandoffOps.handoff(access, message);
     case "timeline/send":
@@ -59,6 +66,8 @@ const inboxPolicies: Queue.Policies<InboxMessage> = {
   "wake/judge": WakeOps.judgePolicy,
   "push/drain": PushOps.drainPolicy,
   "retention/prune": RetentionOps.prunePolicy,
+  "gone/prune": GoneOps.prunePolicy,
+  "gone/merge": GoneOps.mergePolicy,
   "heir/handoff": HandoffOps.policy,
   "timeline/send": TimelineOps.sendPolicy,
   "mentions/send": MentionsOps.sendPolicy,

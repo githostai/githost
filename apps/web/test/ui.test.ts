@@ -630,12 +630,13 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
-  void test("a deleted issue's page says who deleted it and offers an admin its restore, and no page offers to delete one yet (githost#551)", async () => {
+  void test("an admin deletes an issue from its sidebar, and a deleted issue's page says who and offers its restore (githost#551)", async () => {
     const as = { cookie: `githost_session=${SESSION}` };
     const issue = await (
       await fetch(`${base}/acceptance/atlas/issues/5`, { headers: as })
     ).text();
-    assert.doesNotMatch(issue, /delete-issue/);
+    assert.match(issue, /value="delete-issue"/);
+    assert.match(issue, /Delete issue/);
     const gone = await fetch(`${base}/acceptance/atlas/issues/77`, {
       headers: as,
     });
@@ -1564,6 +1565,40 @@ void describe("server rendering", () => {
       (await get("/agents/made-by?by=grace", AGENT_SESSION)).status,
       404,
     );
+    // The browsers they're signed in on: this one first, then the last used, then those their tokens opened,
+    // each with its own Sign out, which ends that one and says so.
+    const where = await (await get("/settings/sign-in")).text();
+    assert.match(
+      where,
+      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?A program \(curl\)[\s\S]*?deploy &lt;script&gt;/,
+    );
+    const signOut = async (browser: string) => {
+      const r = await fetch(`${base}/settings/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "sign-out-browser",
+          browser,
+          named: "Chrome on Windows",
+        }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      assert.equal(
+        r.headers.get("set-cookie")?.includes("githost_session"),
+        false,
+      );
+      return new URL(r.headers.get("location")!, base).searchParams.get("done");
+    };
+    assert.equal(
+      await signOut("laptop"),
+      "Signed out of Chrome on Windows. It stops within a minute.",
+    );
+    assert.equal(await signOut("gone"), "That browser was signed out already.");
     // A person signs themselves out everywhere from their sign-in methods: asked first, then every
     // session ends, this one too, so they land where they sign in again and go on to their agents.
     const asks = await (
@@ -5501,7 +5536,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(box("ada/y-sync"), /checked|disabled/);
     assert.match(
       row("ada/y-sync"),
-      /Made with a token you(&#39;|')ve since replaced or revoked\. Tick it only if you know it/,
+      /Made with a token or app you(&#39;|')ve since replaced or ended\. Tick it only if you know it/,
     );
     assert.doesNotMatch(box("acceptance/relay"), /checked|disabled/);
     assert.match(
@@ -9327,6 +9362,16 @@ void describe("server rendering", () => {
         ["s1", "acceptance/scout", "awake", false, undefined],
         ["s2", "ada/builder-1", "asleep", true, undefined],
       ],
+    );
+    // In one's place, what keeps that one from working is asked of its home, and of nobody else's.
+    const troubled = await read(
+      "/-/machine/agents?codespace=harbor-2222222222222222&place=ada/builder-1",
+    );
+    assert.deepEqual(
+      (JSON.parse(troubled.html) as { trouble: string | null }[]).map(
+        (a) => a.trouble,
+      ),
+      [null, null],
     );
     // What builder-1 was in the middle of goes on, or its session ends: only one that's there, and only from here.
     const press = (what: string, from = base) =>

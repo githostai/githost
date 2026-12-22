@@ -138,15 +138,17 @@ export interface Parsed {
   sentLater: number[];
 }
 
-/** What the page says where a span was kept on the computer: whether, and where, it went after all. */
+/**
+ * What the page says where a span was kept on the computer: whether, and where, it went after all. Not
+ * why: under a no, or on a plugin too old to send it, though they'd said yes (githost/githost#752).
+ */
 function keptText(first: boolean, sent: boolean): string {
   const where = sent
     ? "was sent later, and is at the end."
     : "was kept on the computer.";
   return first
-    ? "This conversation began before it was shared. What was said until then " +
-        where
-    : "What was said here, while it wasn't shared, " + where;
+    ? "This conversation began earlier. What was said before this " + where
+    : "What was said here " + where;
 }
 
 /** What the page says where some of a conversation stayed on the computer for a data rule's sake. */
@@ -471,6 +473,18 @@ function githostSaid(text: string): string | null {
   return words === "" ? null : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * What somebody wrote to an agent, out of how it reached it: githost's plugin and Claude Code each put words around a
+ * message. Null where nobody wrote any of it: a reminder of githost's own, or news of an issue.
+ */
+export function wordsTold(text: string): string | null {
+  const row = toldRow(text, 0, null);
+  if (row === null) return null;
+  if (row.kind !== "delivery") return "text" in row ? row.text : null;
+  const said = row.parts.flatMap((p) => (p.kind === "message" ? [p.text] : []));
+  return said.length === 0 ? null : said.join("\n\n");
+}
+
 /** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
   const given = asWritten(unreminded(text));
@@ -666,7 +680,7 @@ export function parse(
             kind: "note",
             n: here,
             at,
-            text: "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+            text: "Sent later: what follows was said earlier.",
           });
       } else if (o.late === "to")
         rows.push({

@@ -2649,9 +2649,23 @@ const RECHECK_TRIES = 3;
 /** What the person sees above their prompt while nothing can be taken, whatever the reason (githost#758). */
 export const DEAF_LINE =
   "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
+/**
+ * The same where Claude Code has given up on githost's server: it tries a few times, then never again
+ * by itself, and `$.mcp.connect` doesn't redial it, so only the person can (seen with 2.1.354).
+ */
+export const CUT_OFF_LINE =
+  DEAF_LINE +
+  " To reconnect, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+/** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
+const notConnected = (err: unknown): boolean =>
+  /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
 /** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
 export const DEAF_TEXT =
   "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
+/** The model's, with CUT_OFF_LINE: so it can tell somebody who asks why nothing arrives. */
+export const CUT_OFF_TEXT =
+  DEAF_TEXT +
+  " Claude Code has lost its connection to githost and won't reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
@@ -2796,8 +2810,10 @@ export class Courier {
       if (this.failures === 3)
         this.warn(
           "unreachable",
-          "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
-            (err instanceof Unread ? "" : ` (${String(err)})`),
+          "githost can't be reached, so messages and goals for this session wait until it can" +
+            (err instanceof Unread || notConnected(err)
+              ? ""
+              : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
       if (
@@ -2806,8 +2822,9 @@ export class Courier {
         this.now() - this.failingSince >= DEAF_MS
       ) {
         this.deaf = true;
-        this.hearing = DEAF_TEXT;
-        this.onDeaf?.(DEAF_LINE);
+        const cutOff = notConnected(err);
+        this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
+        this.onDeaf?.(cutOff ? CUT_OFF_LINE : DEAF_LINE);
       }
     } finally {
       this.busy = false;
@@ -3577,6 +3594,9 @@ export interface On {
 
 /** githost hasn't said whose session this is yet: nothing is taken until it has. */
 class Unread extends Error {}
+
+/** A piece of the transcript that got no answer: githost, or its connection here, can't be reached. */
+export class Unreached extends Error {}
 
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
@@ -5861,8 +5881,9 @@ export class Shipper {
     const next = this.running
       .then(() => noted)
       .then(() => this.shipNow(id))
+      .then(() => void this.told.delete("unreached"))
       .catch((e: unknown) => {
-        this.dock.log("githost: transcript: " + String(e));
+        this.failed(e);
       });
     this.running = next;
     return next;
@@ -6050,7 +6071,7 @@ export class Shipper {
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
-              this.dock.log("githost: transcript: " + String(e));
+              this.failed(e);
             });
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
@@ -6086,7 +6107,7 @@ export class Shipper {
         if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
         this.once(
           "not-chosen",
-          "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+          "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
       }
@@ -6380,6 +6401,16 @@ export class Shipper {
     return remote === have;
   }
 
+  /** Says why nothing was sent, in plain words where it's githost out of reach: once, until something gets through. */
+  private failed(e: unknown): void {
+    if (e instanceof Unreached)
+      this.once(
+        "unreached",
+        "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now",
+      );
+    else this.dock.log("githost: transcript: " + String(e));
+  }
+
   private once(key: string, text: string): void {
     if (this.told.has(key)) return;
     this.told.add(key);
@@ -6437,6 +6468,8 @@ export function dock($: Host): Dock {
           text,
           ...(last ? { last: true } : {}),
           ...(yes === undefined ? {} : { yes }),
+        }).catch((e: unknown) => {
+          throw e instanceof Refused ? e : new Unreached(String(e));
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,

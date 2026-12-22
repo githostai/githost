@@ -373,6 +373,8 @@ interface Job {
   readonly message?: string | undefined;
   /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
   readonly moved_from?: JobMovedFrom | undefined;
+  /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
+  readonly stopped_on?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -666,8 +668,6 @@ interface Report {
    * can't be read, so nobody knows. Absent: not a codespace.
    */
   readonly unpushed?: MachineUnpushed | null | undefined;
-  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
-  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.
