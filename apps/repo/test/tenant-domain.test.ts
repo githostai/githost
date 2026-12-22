@@ -1234,7 +1234,7 @@ describe("ingest", () => {
       name,
     });
     // A type this deploy can't classify — a newer producer's event. parseEvent returns null for it.
-    // It might narrow someone's authority (an account/grant, revoke, retire or delete we can't read),
+    // It might narrow someone's authority (an account/standing, revoke, retire or delete we can't read),
     // so the stream stops here rather than acking past it and leaving the old, wider authority standing.
     const unreadable = (seq: number): Unreadable => ({
       type: "repo/from-a-newer-deploy",
@@ -1337,7 +1337,7 @@ describe("ingest", () => {
   it("denies an agent on an unreadable grant and carries on past it", async () => {
     const t = tenantName("person");
     const stream = { kind: "account" as const, id: A.agent };
-    // A grant we can't read, but whose agent id we can (account/grant carries accountId): the agent is
+    // A standing we can't read, but whose agent id we can (account/standing carries accountId): the agent is
     // denied (its grant reads as none until one applies) and the stream carries on, rather than stalling
     // everything behind it. buildWorld left A.agent acked at 2.
     const badGrant = (seq: number): Unreadable => ({
