@@ -934,6 +934,8 @@ pub struct Runner {
     person: PathBuf,
     /// In a container: the agent's memory, kept outside it. One save at a time.
     memory: Option<Mutex<Memory>>,
+    /// In a codespace, its agents' conversations as they're kept outside its disk (`conversations`).
+    conversations: Option<Mutex<Memory>>,
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
     /// and clones to put back (`finish_behind`).
     behind: Mutex<HashMap<String, Behind>>,
@@ -1609,7 +1611,8 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     // githostd's record. The clones in the agent's folder, most of a home's bytes, come back after, on
     // a thread of their own (Runner::restore_behind), each folder appearing whole (liveness.md: a cold start's first
     // act within 15 s typically, 60 s at worst).
-    let mut memory = Memory::new(&person, not_saved(&person, home), Box::new(store));
+    let mut memory = Memory::new(&person, not_saved(&person, home), Box::new(store))
+        .record_first(&home.join("state.json"));
     let found = memory
         .restore_but_clones(
             home.join("state.json")
@@ -1631,10 +1634,62 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     Ok(memory)
 }
 
+/// How long a codespace's start goes on asking for its agents' conversations.
+const CONVERSATIONS_WITHIN: Duration = Duration::from_secs(30);
+
 /// In a person's codespace, before anything runs: its disk came back whole, with what the last container's
-/// processes had left on it.
-pub fn wake_codespace(home: &Path, cfg: &Config) -> Res<()> {
-    settle_in(home, cfg, &person_home())
+/// processes had left on it. After a crash that disk can be half an hour old, so its agents' conversations and
+/// githostd's record are also kept outside it, every minute (githost#742), and the later of the two is used.
+pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
+    let person = person_home();
+    let c = cfg.container.as_ref().ok_or("not in a container")?;
+    let store = crate::memory::Http::new(&format!("{}/disk", c.gateway), token);
+    let mut kept =
+        Memory::new(&person, vec![], Box::new(store)).record_first(&home.join("state.json"));
+    // What can't be read is lost at the next save, which keeps the disk's older ones instead, so it's asked for
+    // through a short outage. Not for longer: its person's terminal waits on this.
+    let from = Instant::now();
+    let restored = loop {
+        match kept.restore_later() {
+            Err(_) if from.elapsed() < CONVERSATIONS_WITHIN => {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            done => break done,
+        }
+    };
+    match restored {
+        Ok(files) if files.is_empty() => {}
+        Ok(files) => record(home, json!({ "conversations_later": files.len() })),
+        // The disk's own are whole, only older.
+        Err(e) => record(
+            home,
+            json!({ "warning": format!("putting back the agents' conversations: {e}") }),
+        ),
+    }
+    settle_in(home, cfg, &person)?;
+    Ok(kept)
+}
+
+/// What a codespace keeps outside its disk: githostd's record, and each agent session's conversation, by its id.
+/// A person's own are never among them, even one begun in an agent's folder.
+fn conversations(st: &State, home: &Path, claude: &Path) -> Vec<PathBuf> {
+    let projects = claude.join("projects");
+    let mut kept = vec![home.join("state.json")];
+    for s in st.sessions.values() {
+        let mut id = Some(&s.native.session_id);
+        // A copy's own, and what it copied (a few copies deep, at most).
+        for _ in 0..8 {
+            let Some(at) = id else { break };
+            if let Some(p) = Runner::conversation_file(&projects, at, &s.workdir) {
+                // Its helpers' conversations and its long tool results are in a folder beside it.
+                kept.push(p.with_extension(""));
+                kept.push(p);
+            }
+            kept.push(claude.join("tasks").join(at));
+            id = st.copied_from.get(at);
+        }
+    }
+    kept
 }
 
 /// A new container on what the last one kept: nothing it was running is still there, Claude Code's first
@@ -1697,8 +1752,21 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
-/// as they were; in a container, its home folder is as last saved.
-fn cut_off(how: Option<&str>, in_container: bool) -> String {
+/// as they were; in a container, its home folder is as last saved, and in a person's codespace the whole disk
+/// is, which `how` says the age of.
+fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
+    if codespace {
+        return format!(
+            "{CUT_OFF} while this session was running{}. It was started again, and you're in the same \
+             conversation, which may be missing its last minute. Its whole disk went back further, to when it was \
+             last saved, which can be up to half an hour before the stop: what your conversation says you did after \
+             that isn't in your files unless you pushed it, and commits you made and didn't push are gone. Commands \
+             that were running are gone too, and so is anything you'd started in the background. What you had \
+             already pushed or posted did happen. Check where things stand before you repeat anything, then carry \
+             on with what you were asked. If you had finished, end your turn.",
+            how.map(|h| format!(" ({h})")).unwrap_or_default()
+        );
+    }
     if !in_container {
         return format!(
             "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
@@ -2056,9 +2124,15 @@ impl Runner {
             .build()
             .into();
         let workflows = crate::workflows::Workflows::new(&home, cfg.container.is_some());
+        let (memory, conversations) = if cfg.codespace() {
+            (None, memory)
+        } else {
+            (memory, None)
+        };
         Arc::new(Runner {
             home,
             cfg,
+            conversations: conversations.map(Mutex::new),
             api,
             claude,
             exe,
@@ -2170,7 +2244,13 @@ impl Runner {
     /// it takes). None when it's still busy then. A lock a panicking thread left is taken as it is:
     /// what's in it is the last state written, and a job must still answer.
     fn memory_within(&self, within: Option<Duration>) -> Option<std::sync::MutexGuard<'_, Memory>> {
-        let m = self.memory.as_ref()?;
+        Self::held_within(self.memory.as_ref()?, within)
+    }
+
+    fn held_within(
+        m: &Mutex<Memory>,
+        within: Option<Duration>,
+    ) -> Option<std::sync::MutexGuard<'_, Memory>> {
         let Some(within) = within else {
             return Some(m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         };
@@ -2190,11 +2270,16 @@ impl Runner {
     /// `save`, waiting at most `within` for one already under way. None: still busy then. An error
     /// says why it failed, in words for the person whose work it is.
     fn save_within(&self, within: Option<Duration>) -> Option<Result<(), String>> {
-        if self.memory.is_none() {
+        let Some(m) = self.memory.as_ref().or(self.conversations.as_ref()) else {
             return Some(Ok(()));
-        }
+        };
         let from = std::time::Instant::now();
-        let mut m = self.memory_within(within)?;
+        let mut m = Self::held_within(m, within)?;
+        if self.conversations.is_some() {
+            // Read, never `with_state`, which writes the record again: each save would then find it changed.
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            m.only(conversations(&st, &self.home, &claude_dir()));
+        }
         Some(match m.save() {
             Ok(s) => {
                 if s.sent > 0 {
@@ -6096,7 +6181,11 @@ impl Runner {
         if s.crashed && !s.cut {
             told = CRASHED.to_string();
         } else if s.cut || job.cut.is_some() {
-            told = cut_off(job.cut.as_deref(), self.cfg.container.is_some());
+            told = cut_off(
+                job.cut.as_deref(),
+                self.cfg.container.is_some(),
+                self.own.is_some(),
+            );
         }
         match self
             .unheard(&s)
@@ -7461,7 +7550,12 @@ impl Runner {
 
     fn transcript_path(&self, s: &Session) -> Option<PathBuf> {
         let projects = claude_dir().join("projects");
-        let copied = self.with_state(|st| st.copied_from.clone());
+        let copied = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .copied_from
+            .clone();
         // The copy's own file once it has one; until then, what it copied (a few copies deep, at most).
         let mut id = s.native.session_id.clone();
         for _ in 0..8 {
@@ -8343,7 +8437,7 @@ impl Runner {
                 me.tick();
             }
         });
-        let saver = self.cfg.agents_machine().map(|c| {
+        let saver = self.cfg.container.as_ref().map(|c| {
             let (me, every) = (self.clone(), c.save_secs);
             std::thread::spawn(move || {
                 while !me.stopping.load(Ordering::Relaxed) {
@@ -8603,6 +8697,7 @@ impl Runner {
                                 Some(Err(w)) => Some(w),
                             };
                             if let Some(w) = failed
+                                && me.memory.is_some()
                                 && v.is_object()
                             {
                                 v["saved"] = json!(false);
@@ -8683,7 +8778,13 @@ impl Runner {
         if kept {
             self.give_back_login();
         }
-        let saved = self.save_last(LAST_SAVE, Duration::from_secs(5));
+        // A codespace's disk was saved whole by githost, which then stopped it.
+        let saved = if self.cfg.codespace() {
+            self.save();
+            true
+        } else {
+            self.save_last(LAST_SAVE, Duration::from_secs(5))
+        };
         if !kept {
             self.give_back_login();
         }
