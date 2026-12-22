@@ -6,6 +6,7 @@
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import type { ImageAsked } from "@githost/lib/devcontainer";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
   useCallback,
@@ -37,6 +38,7 @@ import { notLive, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
+import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
@@ -65,6 +67,8 @@ interface Props {
   locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
+  /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
+  crashes?: readonly MachineCrash[] | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
@@ -253,6 +257,8 @@ export default function Machine(props: Props): ReactNode {
     return <Open {...props} {...state.opened} onShut={onShut} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
+  // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
+  const asLeft = (props.crashes ?? []).length === 0;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
@@ -334,7 +340,7 @@ export default function Machine(props: Props): ReactNode {
         <section className="mc-wait" aria-labelledby="mc-wake-h">
           {mark}
           <h1 id="mc-wake-h">Starting {short}</h1>
-          <p>Its files are as you left them.</p>
+          {asLeft && <p>Its files are as you left them.</p>}
           <p className="mc-meta" role="status">
             {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
             <a href={back}>Back to {backTo}</a>
@@ -414,7 +420,9 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Its files are as you left them."
+              ? asLeft
+                ? "Its files are as you left them."
+                : "It stopped unexpectedly. Once it's running, it says what time its files are from."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -560,7 +568,7 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>Its files are as you left them.</p>
+              {asLeft && <p>Its files are as you left them.</p>}
               <div className="mc-acts">
                 <button
                   type="button"
@@ -1000,6 +1008,7 @@ function Open({
   now,
   pushes,
   imageMissing,
+  crashes = [],
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
@@ -1114,6 +1123,16 @@ function Open({
           />
         )}
       </div>
+      {isOwn(whose) && (
+        <div role="status">
+          <CrashLine
+            whose={whose}
+            short={short}
+            crashes={crashes}
+            starts={starts}
+          />
+        </div>
+      )}
       {whose.codespace !== undefined && up.kind === "up" && (
         <HeldLine
           codespace={whose.codespace}
