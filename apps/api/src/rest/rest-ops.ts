@@ -519,6 +519,11 @@ async function getUser(call: RestCall, login: string): Promise<Response> {
   return json(await Users.getUser(await depsOf(call), login));
 }
 
+/** @route GET /api/v3/user/:account_id */
+async function getUserById(call: RestCall, id: number): Promise<Response> {
+  return json(await Users.getUserById(await depsOf(call), id));
+}
+
 /** @route GET /api/v3/user */
 async function getViewer(call: RestCall): Promise<Response> {
   return json(await Users.getViewer(await depsOf(call)));
@@ -839,6 +844,7 @@ export {
   getRoot,
   getRepoById,
   getUser,
+  getUserById,
   getViewer,
   getMe,
   getViewerPlan,

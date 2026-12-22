@@ -1059,10 +1059,7 @@ void describe("server rendering", () => {
     const mine = await (await get(at)).text();
     assert.doesNotMatch(mine, /no longer in acceptance/);
     assert.match(mine, /Start it again…/);
-    assert.match(
-      mine,
-      /tidy begins a fresh conversation, on the same goal and in the same folder\./,
-    );
+    assert.match(mine, /tidy begins a fresh conversation, on the same goal\./);
   });
 
   void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async () => {
@@ -1478,15 +1475,17 @@ void describe("server rendering", () => {
       team,
       /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
     );
-    // What below it needs ada, above everything else it started: helper, stopped, in /agents' own row
-    // (AgentStatus), and ledger-bot, which needs nothing, not at all.
+    // What below it needs ada, above everything else it started, in /agents' own rows (AgentStatus): helper, whose
+    // key Claude refused, and quill, which asked her something. Not ledger-bot, at work, nor slate, which she stopped.
     assert.ok(page.indexOf('id="below-h"') < page.indexOf('id="started-h"'));
     const needs = page.slice(
       page.indexOf('id="below-h"'),
       page.indexOf('id="started-h"'),
     );
     assert.match(needs, /class="said-row"[^>]*data-agent="ada\/helper"/);
-    assert.doesNotMatch(needs, /ledger-bot/);
+    assert.match(needs, /class="said-row"[^>]*data-agent="ada\/quill"/);
+    assert.match(needs, /Asked you in a message <time/);
+    assert.doesNotMatch(needs, /data-agent="ada\/(?:ledger-bot|slate)"/);
     assert.doesNotMatch(needs, /first 100/);
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (
@@ -1495,7 +1494,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\./,
+      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\. What they hadn(?:'|&#39;)t pushed is kept where each one ran, /,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);

@@ -519,6 +519,7 @@ const WHO: Account.WhoAmI = {
     unheardAt: null,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
@@ -578,6 +579,7 @@ const SCOUT_SESSION: Session.View = {
   unheardAt: null,
   wakeRefused: null,
   waitsUntil: null,
+  wakeAgainAt: null,
   remoteControl: false,
   remoteControlUrl: null,
   remoteControlLink: null,
@@ -5882,6 +5884,15 @@ describe("the supervisor tools", () => {
       }),
     ).toMatch(
       /^scout is asleep: there's no secret for its model\. Once that's put right, writing to it wakes it\./,
+    );
+    expect(
+      await said({
+        wakeRefused: "githost couldn't read its secrets.",
+        stopCause: "secrets-unread",
+        wakeAgainAt: Date.now() + 60_000,
+      }),
+    ).toMatch(
+      /^scout is asleep, and githost tries again by itself to wake it: githost couldn't read its secrets\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,

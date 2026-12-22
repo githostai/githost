@@ -70,6 +70,7 @@ const checking = q.get("check") === "1";
       refused={refused}
       repo={repoTyped(q.get("repo") ?? "")}
       secrets={secrets}
+      owned={orgs.filter((o) => o.role === "owner").map((o) => o.org)}
       confirm={q.get("confirm")}
       confirmLogin={q.get("login")}
       empty={orgs.length > 0 ? "You have no agents of your own. Your organizations' agents are below." : "No agents yet. Create one per job (reviewing, deploying, triage), so each has its own tokens and history."}

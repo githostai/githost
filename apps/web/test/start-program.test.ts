@@ -6,6 +6,7 @@ import { agentsFile, firstMessage } from "@githost/auth/proposal-words";
 import {
   anotherName,
   answerWords,
+  whoReads,
   leadNameWrong,
   nameFrom,
   repoNameWrong,
@@ -147,6 +148,10 @@ void test("the last thing its person said, and what that answered, stay on the p
 void test("an answer reads on the issue as what it was, with what was missing, and stays on the page", () => {
   strictEqual(answerWords("not_yet", " No tents. "), "**Not yet:** No tents.");
   strictEqual(answerWords("done", "It works."), "**Done:** It works.");
+  // Who can read it there is said before it's sent; one whose repository can't be read isn't called private.
+  ok(whoReads("ada/birds", true).includes("ada/birds is public, so anyone"));
+  for (const known of [false, null])
+    ok(whoReads("ada/birds", known).endsWith("who can read ada/birds."));
   // Between one version and the next, however many there are since.
   const lead = (text: string) => ({ byLead: true, text });
   const said = [

@@ -17,7 +17,7 @@ import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } f
 import { usd } from "../../../lib/money";
 import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
-import { anotherName, startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
+import { anotherName, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -118,6 +118,8 @@ const asking =
   : newest === -1 ? "Anything to add?"
   : remarks.some((r) => r.by === "you") ? "Anything else?"
   : "Did your lead get anything wrong?";
+// Said before the press: a reason can be blunt, and the issue may be one anyone can read.
+const reads = now === null ? "" : whoReads(full, now.isPublic);
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
 // A name that's taken is changed here, beside the button that goes on, and comes filled with another: the same one
 // would only stop it again.
@@ -231,7 +233,7 @@ const progress =
                 <p class="fm-made">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (
-                <GoalForms of="program" goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" reads={reads} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
           )}
@@ -255,7 +257,8 @@ const progress =
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
         <div class="field">
           <label for="fm-body"><span data-live-part="asking">{asking}</span></label>
-          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? undefined : "fm-why"}>{unsent?.text ?? ""}</textarea>
+          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? "fm-reads" : "fm-why fm-reads"}>{unsent?.text ?? ""}</textarea>
+          <p class="fm-by" id="fm-reads">{reads}</p>
         </div>
         <div><Button type="submit" variant="primary">Tell your lead</Button></div>
       </div></form>}</div>

@@ -64,6 +64,7 @@ type ThreadRow = {
   readonly waits: number;
   readonly asks: string | null;
   readonly askedAt: number | null;
+  readonly awaitedBy: number | null;
 };
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
@@ -76,13 +77,22 @@ type ThreadRow = {
 const WAITS =
   "(t.reason = 'review_requested' AND s.ask IS NULL AND json_extract(s.now_facets, '$.review') IS NOT NULL)";
 
+/**
+ * Whose question still waits on the owner's answer, by account id, where that's what's asked (its `answer` facet, as
+ * asks.ts reads it); null where nobody's does, or it was asked before slots kept who.
+ */
+const AWAITED_BY =
+  "CASE WHEN s.ask = 'mention' AND json_extract(s.now_facets, '$.answer[0]') <> '' THEN json_extract(s.now_facets, '$.answer[3]') END";
+
 /** A thread's columns, and its slot's, without the FROM. */
 const SELECTED =
   "t.thread_id AS threadId, t.repo, t.subject, t.reason, t.unread, t.updated_at AS updatedAt, " +
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.retired_mention_at AS retiredMentionAt, t.watch, " +
   "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text, " +
   WAITS +
-  " AS waits, s.ask AS asks, s.ask_at AS askedAt ";
+  " AS waits, s.ask AS asks, s.ask_at AS askedAt, " +
+  AWAITED_BY +
+  " AS awaitedBy ";
 
 const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
 
@@ -124,6 +134,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
   const subject = subjectOf(parseText(r.subject));
   if (subject === undefined) return undefined;
   const unread = r.unread !== 0;
+  const actor = stored(r.actor, actorOf) ?? null;
   return {
     threadId: r.threadId,
     repo: stored(r.repo, repoRefOf) ?? null,
@@ -132,7 +143,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     unread,
     updatedAt: r.updatedAt,
     lastReadAt: r.lastReadAt,
-    actor: stored(r.actor, actorOf) ?? null,
+    actor,
     relation: relationOf(r.relation),
     role: roleOf(r.role),
     retiredMentionId: r.retiredMentionId,
@@ -146,6 +157,9 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     ...(r.waits === 0 ? {} : { waits: true }),
     ...(r.asks !== null && isAskKind(r.asks)
       ? { asks: r.asks, askedAt: r.askedAt ?? r.updatedAt }
+      : {}),
+    ...(r.awaitedBy !== null && r.awaitedBy === actor?.accountId
+      ? { answerAwaited: true }
       : {}),
   };
 }
