@@ -1349,6 +1349,29 @@ describe("an agent made to be started next (POST /agents `start`, program#492)",
     expect(JSON.stringify(unknown.body)).not.toContain("harbor");
   });
 
+  it("isn't made for its maker's own container, named by its id: a new agent has none yet", async () => {
+    await world();
+    await keep(true);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      RunnerSql.insert(state.storage.sql, {
+        accountId: ACCOUNTS.person,
+        id: "rmakers",
+        name: "githost container",
+        kind: "container",
+        capacity: 1,
+        hash: null,
+        agentId: ACCOUNTS.agent,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+      });
+    });
+    expect(await make("rmakers", {}, "agent")).toMatchObject({
+      status: 422,
+      body: { type: "no-runner" },
+    });
+    expect(await madeOnes()).toBe(0);
+  });
+
   it("refuses a `start` that isn't one", async () => {
     await world();
     for (const start of [{}, "laptop", { runner: "" }, { runner: 3 }])

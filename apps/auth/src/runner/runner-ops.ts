@@ -1246,7 +1246,7 @@ async function pickRunner(
   )
     throw forbidden("A pick is for the agent the start acts for");
   // Asked only where the answer could be the container; a computer named runs on the Claude signed in there.
-  const credential = mayUseContainer(context, body)
+  const credential = mayUseContainer(context, body, isContained(context, body))
     ? await credentialFor(access, body.agentId)
     : undefined;
   // Everything below is read after the await.
@@ -1259,7 +1259,7 @@ async function pickRunner(
     });
   if (context.entity.revokedAt !== null || context.entity.retiredAt !== null)
     return { picked: false, why: "none" };
-  return decide(context, body, credential, now, {
+  return decide(context, body, isContained(context, body), credential, now, {
     container: () => pickContainer(context, body, now),
     offer: (id) => {
       offer(context, id, now);
@@ -1290,15 +1290,17 @@ async function requireSomewhere(
     runner: start.runner,
     asked: true,
   };
+  // It has no container of its own yet: its maker's, named by its id, isn't one it can start in.
+  const contained = start.runner === Runner.CONTAINER_RUNNER;
   // Asked as the owner, which is no agent: a secret for chosen agents is for none that isn't made yet.
-  const kept = mayUseContainer(context, body)
+  const kept = mayUseContainer(context, body, contained)
     ? await credentialFor(access, context.entity.accountId)
     : undefined;
   const credential =
     kept?.notChosen !== undefined && start.secrets
       ? { has: true, name: kept.notChosen }
       : kept;
-  const picked = decide(context, body, credential, now, {
+  const picked = decide(context, body, contained, credential, now, {
     container: () => CONTAINER_TO_COME,
     offer: () => undefined,
   });
@@ -1337,9 +1339,10 @@ const goesToGithost = (to: Place.Choice | typeof Place.NO_COMPUTER): boolean =>
 const mayUseContainer = (
   context: Account.Context,
   body: Runner.PickBody,
+  contained: boolean,
 ): boolean =>
   Claude.containersOn(context.env.AGENT_CONTAINERS) &&
-  (isContained(context, body) ||
+  (contained ||
     (body.runner === null &&
       goesToGithost(nextPlace(context, body.agentId, body.ran ?? null).next)));
 
@@ -1350,6 +1353,7 @@ const mayUseContainer = (
 function decide(
   context: Account.Context,
   body: Runner.PickBody,
+  contained: boolean,
   credential: Awaited<ReturnType<typeof credentialFor>> | undefined,
   now: number,
   acts: {
@@ -1364,7 +1368,6 @@ function decide(
     next: to,
     ran,
   } = nextPlace(context, body.agentId, body.ran ?? null);
-  const contained = isContained(context, body);
   const container = credential?.has === true;
   const { every, loads } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
@@ -1792,8 +1795,8 @@ function startLoads(context: Account.Context): {
 
 /**
  * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
- * case), a codespace by its display name as well as its whole one. Of those, only the ones the asker may start on count: two or more are refused, saying which
- * ids to choose from.
+ * case), a codespace by its display name as well as its whole one. Of those, only the ones the asker may
+ * start on count: two or more are refused, saying which ids to choose from.
  */
 function namedIn(
   loads: readonly Runner.Load[],
