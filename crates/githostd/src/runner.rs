@@ -8728,6 +8728,9 @@ impl Runner {
             *at = now();
         }
         if self.check_claude().is_ok() {
+            // Which one it is goes with the same report, not up to a keepalive later.
+            self.versions.lock().unwrap().1 = 0;
+            self.read_versions();
             self.conditions.lock().unwrap().retain(|w| *w != stood);
             *self.claude_wanting.lock().unwrap() = None;
         }

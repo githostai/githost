@@ -528,6 +528,11 @@ fn without_claude_code_it_says_so_first_and_stands_by_once_its_there() {
         .map(|r| r["cannot_start"].clone())
         .collect();
     assert_eq!(heard.first(), Some(&json!("claude-missing")), "{heard:?}");
+    // The first report without it says which Claude Code came.
+    let reports = g.calls("/api/runner/report");
+    let there = reports.iter().find(|r| r["cannot_start"].is_null());
+    let version = there.map(|r| r["versions"]["claude"].clone());
+    assert_eq!(version, Some(json!("2.9999.0")), "{reports:?}");
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 }
 
