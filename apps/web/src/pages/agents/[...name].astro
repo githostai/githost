@@ -806,7 +806,7 @@ const haltRunner = live === undefined ? null : (() => {
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}
     </p>
   )}
-  {retired !== null && !imported && workSaid !== null && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <Icon name="alert" />}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
+  {retired !== null && !imported && workSaid !== null && (left === null || left.left.length === 0) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <Icon name="alert" />}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
   {retired === null && a?.stopped && (
     <Flash variant="attention" title="Stopped." class="profile-flash">
       Its creator left {a.stopped.org}, so {who} can do nothing there. An owner of {a.stopped.org} can adopt it to bring it back by asking Claude to, with githost's tools. They read its messages from then on, and the conversations it starts afresh from then on, not the ones before. Whoever made it is told.

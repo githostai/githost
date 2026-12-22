@@ -211,6 +211,11 @@ all.
   owns go to its owner. Right after, only the Done note shows, with where its unspent budget went; from then on, one
   quiet line under the header says who retired it and when, and that what it did stays. A retired or revoked agent's
   Status card says what it said last, "Last said" and when; where it said nothing, there's no card.
+- **What a retired agent's machine at githost couldn't save** is a row each on its overview (`LeftWork.astro`,
+  `lib/account/left.ts`), read from the agent's object (auth's `src/left/`), which decides who may have each one again at
+  every request. The rows take the place of the line about its unpushed work. The bytes stay in the agent's saved folder:
+  the machine makes the ZIPs as it's retired (`crates/githostd/src/kept_zip.rs`), and nothing deletes one until somebody who
+  can open it was told.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.

@@ -1,17 +1,19 @@
 ---
 /**
- * What a retired agent's machine couldn't save, one row each (githost#780, lib/account/left.ts): what it is, why it
+ * What a retired agent's machine couldn't save, one row each (githost#780, lib/account/left-words.ts): what it is, why it
  * isn't on githost, its size and the day it goes, with Download and Delete for whoever may have it. Delete… asks in
  * place, on the same page.
  *
  * @example <LeftWork page={left} short="scout" here="/agents/mona/scout" confirm={null} />
  */
-import { leftSays, leftSize, leftTitle, leftWhy, type LeftPage } from "../../lib/account/left";
+import type * as Left from "@githost/auth/left";
+import { NO_REPOSITORY } from "@githost/lib/inbound";
+import { leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
 import Confirm from "../Confirm.astro";
 import Time from "../Time.astro";
 
 interface Props {
-  page: LeftPage;
+  page: Left.Page;
   short: string;
   /** The agent's page. */
   here: string;
@@ -34,7 +36,7 @@ const zip = (folder: string) => `${here}/left?${new URLSearchParams({ of: folder
       return (
         <li>
           {l.may && confirm === l.folder ? (
-            <Confirm id="left-delete" title={`Delete ${l.folder === "/files" ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm="Delete for good" cancel={`${here}#left`}>
+            <Confirm id="left-delete" title={`Delete ${l.folder === NO_REPOSITORY ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm="Delete for good" cancel={`${here}#left`}>
               <input slot="fields" type="hidden" name="of" value={l.folder} />
               githost has the only copy, and nobody can get it back.
             </Confirm>
