@@ -21,6 +21,8 @@ const [{ orgs, deleted }, invited] = await Promise.all([myOrgsAndDeleted(service
 const creates = Astro.locals.me?.kind === "user";
 // Said once, as an organization deleted from its settings lands here.
 const note = flash(Astro.url);
+// Folded away otherwise: they stay for 90 days, and soon outnumber the ones somebody has (githost#362).
+const justDeleted = Astro.url.searchParams.has("deleted");
 ---
 <Layout title="Your organizations">
   <PageHeader title="Your organizations">
@@ -60,8 +62,8 @@ const note = flash(Astro.url);
     </ul>
   )}
   {deleted.length > 0 && (
-    <section class="oi-invited" aria-labelledby="oi-deleted-h">
-      <h2 id="oi-deleted-h">Deleted</h2>
+    <details class="oi-deleted" open={justDeleted || orgs.length === 0}>
+      <summary>{deleted.length} deleted {deleted.length === 1 ? "organization" : "organizations"}</summary>
       <ul class="sheet">
         {deleted.map((o) => (
           <li class="item-row roomy oi-row-act">
@@ -74,7 +76,7 @@ const note = flash(Astro.url);
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   )}
   {/* After what can be restored: someone who has just deleted their only one came for that, not for a new one. */}
   {orgs.length === 0 && (
@@ -90,6 +92,9 @@ const note = flash(Astro.url);
   .oi-page { display: flex; flex-direction: column; gap: var(--gap-section); }
   .oi-invited { display: flex; flex-direction: column; gap: var(--space-parts); }
   .oi-invited h2 { margin: 0; font-size: var(--text-body); }
+  .oi-deleted > summary { width: fit-content; cursor: pointer; font-size: var(--text-meta); color: var(--fg-muted); }
+  .oi-deleted > summary:hover { color: var(--fg-default); }
+  .oi-deleted[open] > summary { margin-bottom: var(--space-parts); }
   .oi-name { font-size: var(--text-body); font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; }
   .oi-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .oi-said { font-size: var(--text-meta); color: var(--fg-muted); line-height: 24px; }

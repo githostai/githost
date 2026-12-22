@@ -129,6 +129,8 @@ next message. A commit you make in its folder is under your name, and goes out w
 **When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
 and its folder stays on the codespace's disk until you delete it. The codespace's settings list these folders, with the
 files found that are saved nowhere else. If the codespace is asleep, the work is saved the next time it starts.
+**Open** shows a folder in the same workspace as your own files, so you can read what's there, download it, or commit
+and push it yourself.
 
 ## Apps you run there
 

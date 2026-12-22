@@ -1448,6 +1448,11 @@ void describe("server rendering", () => {
     assert.match(retiring, /Retire builder-1\?/);
     assert.match(retiring, /nobody can start it again: retiring is for good/);
     assert.match(retiring, /and so do the 2 agents it made\./);
+    // What's saved is said as it's so where its session is: this one is at work on a computer.
+    assert.match(
+      retiring,
+      /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
@@ -1947,7 +1952,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 200);
     assert.match(
       await res.text(),
-      /<p class="ah-time"[^>]*><a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>Machines up 31 hours in all<\/a> · 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/p>/,
+      /<p class="ah-time"[^>]*>Since <time[^>]*>Dec 22<\/time>, with the agents below it: <a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>31 machine hours<\/a>, 42 CI minutes<\/p>/,
     );
   });
 
@@ -1958,7 +1963,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       html,
-      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until the codespace harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
     );
   });
 
@@ -3654,6 +3659,56 @@ void describe("server rendering", () => {
       await (await get("/acceptance/atlas")).text(),
       /Reading the README|LateFront/,
     );
+  });
+
+  void test("how a fork stands beside its parent comes after its page when it takes too long", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    /** The comparison answers after `ms`; below zero, it fails. */
+    const standing = async (ms: number): Promise<void> => {
+      await ns.get(ns.idFromName("r10")).fetch("https://repo/__standing", {
+        method: "PUT",
+        headers: { authorization: "Bearer test" },
+        body: String(ms),
+      });
+    };
+    const get = (path: string): Promise<Response> =>
+      fetch(base + path, { headers: { cookie: `githost_session=${SESSION}` } });
+    const island = async (page: string): Promise<string> => {
+      const at =
+        /fetch\("(\/_server-islands\/LateFork\?[^"]+)"/.exec(page)?.[1] ?? "";
+      assert.notEqual(at, "", "the page asks how it stands");
+      const res = await get(at);
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+    const stands = /2 commits ahead of<\/a>[\s\S]*?1 commit behind<\/a>/;
+    try {
+      const now = await (await get("/ada/notes")).text();
+      assert.match(now, stands);
+      assert.doesNotMatch(now, /LateFork|Comparing/);
+      await standing(2_500);
+      const began = Date.now();
+      const res = await get("/ada/notes");
+      const page = await res.text();
+      assert.equal(res.status, 200);
+      assert.ok(Date.now() - began < 2_400, "the page waited for it");
+      assert.match(page, /Comparing [\s\S]*?acceptance\/atlas<\/a>…/);
+      assert.doesNotMatch(page, stands);
+      const card = await island(page);
+      assert.match(card, stands);
+      assert.match(card, /name="back" value="\/ada\/notes"/);
+      await standing(-1);
+      assert.match(
+        await island(page),
+        /Couldn&#39;t read how main compares with acceptance\/atlas just now\.|Couldn't read how main compares with acceptance\/atlas just now\./,
+      );
+    } finally {
+      await standing(0);
+    }
   });
 
   void test("a commit that takes too long is said to be coming, and comes in the same answer", async () => {
@@ -9971,6 +10026,23 @@ void describe("server rendering", () => {
       // Those signing out everywhere stopped come back, but none starts.
       assert.match(list, /They come back asleep, with agents let in/);
       assert.match(list, />\s*Put them back\s*</);
+      assert.match(list, /aria-label="Put atlas back"/);
+      const put = await fetch(at + "/codespaces", {
+        method: "POST",
+        headers: { cookie: `githost_session=${SESSION}`, origin: at },
+        redirect: "manual",
+        body: new URLSearchParams([
+          ["action", "put-back"],
+          ["name", "atlas-8888888888888888"],
+          ["name", "tern-10101010101010101010101010101010"],
+        ]),
+      });
+      assert.match(
+        decodeURIComponent(
+          (put.headers.get("location") ?? "").replaceAll("+", " "),
+        ),
+        /done=2 codespaces are back, asleep\. They can start once this month's limit lifts\./,
+      );
       const terminals = await (await ask("/codespaces/terminals")).text();
       assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
       assert.match(terminals, /1 codespace is waiting for you to sign in/);
@@ -10522,7 +10594,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /Never pushed: acceptance\/harbor: 2 commits and 1 changed file\./,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(page, /githost couldn't look in it/);
     assert.match(page, /githost is about to look in it\./);
@@ -10532,6 +10604,17 @@ void describe("server rendering", () => {
     assert.equal(
       [...page.matchAll(/aria-label="Delete ada\/[\w-]+'s folder/g)].length,
       3,
+    );
+    // Each opens in the workspace, but the one that still has a session there.
+    assert.deepEqual(
+      [...page.matchAll(/aria-label="Open (ada\/[\w-]+)'s folder/g)].map(
+        (m) => m[1],
+      ),
+      ["ada/old-scribe", "ada/indexer", "ada/fixer"],
+    );
+    assert.match(
+      page,
+      /href="\/codespaces\/harbor-2{16}\?agent=ada\/old-scribe"/,
     );
     const ask = await get(`${at}?folder=ada/indexer`);
     assert.match(ask, /Delete indexer's folder\?/);
@@ -10626,17 +10709,19 @@ void describe("server rendering", () => {
       /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
     );
     assert.match(left.html, /Started in harbor again, it goes on from there/);
-    // Retired, it can't be started again, and the page says only what's true of it.
-    const retired = await read(`${C}?agent=ada/old-scribe`);
+    // Retired, the folder it left opens in the workspace, by its login, with what's only there and where it can go.
+    const retired = await read(`${C}?agent=Ada/old-scribe`);
+    assert.match(retired.html, /<title>old-scribe's folder in harbor\b/);
+    assert.match(retired.html, /"as":\[0,"ada\/old-scribe"\]/);
+    assert.match(retired.html, /"ended":\[0,"retired"\]/);
     assert.match(
       retired.html,
-      /It's retired\. Its folder is still there\. Never pushed: acceptance\/harbor: 2 commits and 1 changed file\. 4 files found that aren't saved anywhere else/,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(
       retired.html,
-      /href="\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
+      /\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
     );
-    assert.doesNotMatch(retired.html, /it goes on from there/);
     const nobody = await read(`${C}?agent=acceptance/tide`);
     assert.match(nobody.html, /No agent is called acceptance\/tide now/);
     assert.doesNotMatch(nobody.html, /its folder is still there/);
