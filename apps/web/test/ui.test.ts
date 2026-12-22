@@ -3493,6 +3493,11 @@ void describe("server rendering", () => {
     const signedOut = await out.text();
     assert.match(signedOut, words);
     assert.doesNotMatch(signedOut, /Send again/);
+    // Signing in from the header leads back to the form too, not to this page.
+    assert.match(
+      signedOut,
+      /<header[\s\S]*href="\/signin\?next=%2Facceptance%2Fatlas%2Fissues%2F5[^"]*"/,
+    );
     // Another account's words: shown, not sent.
     const other = await send(
       `action=comment&body=Seen+in+Lyon&kept_as=${writer}0`,
@@ -5853,10 +5858,10 @@ void describe("server rendering", () => {
       assert.match(page, /href="\/hopper"/);
       assert.match(page, /Unblock<span class="sr-only"> hopper</);
       // What a block does, said before anyone blocks.
-      assert.match(page, /can still read whatever they could read before/);
+      assert.match(page, /can still read what they could/);
       assert.match(
         page,
-        /Roles their agents hold stay, but do nothing while the block lasts/,
+        /Roles their agents hold do nothing while the block lasts/,
       );
       assert.match(
         went(
@@ -5868,44 +5873,56 @@ void describe("server rendering", () => {
         went(await post(here, { action: "block", login: "@ada/builder-1" })),
         /done=Blocked ada\/builder-1\./,
       );
-      // An organization isn't blocked; nobody by that name says so; the typed login comes back with why.
-      const org = went(
-        await post(here, { action: "block", login: "acceptance" }),
+      // Refused: answered in place, with why and what was typed still in the form.
+      const refused = async (login: string): Promise<string> => {
+        const r = await post(here, { action: "block", login });
+        assert.equal(r.status, 422);
+        const text = await r.text();
+        assert.match(text, /Not done\./);
+        assert.match(
+          text,
+          new RegExp(`<input id="bl-login"[^>]*value="${login}"`),
+        );
+        return text;
+      };
+      assert.match(
+        await refused("acceptance"),
+        /acceptance is an organization: block the people in it\./,
       );
       assert.match(
-        org,
-        /failed=acceptance is an organization: block the people in it\./,
+        await refused("nobody-here"),
+        /There(?:'|&#39;)s nobody called nobody-here\./,
       );
-      assert.match(org, /login=acceptance/);
+      // A link from a comment or a profile fills the login in; somebody blocked already is said to be.
       assert.match(
-        went(await post(here, { action: "block", login: "nobody-here" })),
-        /failed=There's nobody called nobody-here\./,
+        await get(`${here}?login=grace`),
+        /<input id="bl-login"[^>]*value="grace"/,
       );
-      // Someone with a standing there: the Tenant's reason, and the form keeps what was typed.
-      const answer = await post(here, { action: "block", login: "grace" });
-      const location = answer.headers.get("location") ?? "";
-      assert.match(
-        went(answer),
-        /failed=They're a member of this organization: remove them first, then block them\./,
-      );
-      // The page after, as the browser opens it: with the outcome's stamp the answer set.
-      const flashed =
-        /githost_flash=[^;]*/.exec(
-          answer.headers.get("set-cookie") ?? "",
-        )?.[0] ?? "";
-      const back = await (
-        await fetch(`${base}${location.slice(location.indexOf(here))}`, {
-          headers: { cookie: `${cookie}; ${flashed}` },
-        })
-      ).text();
-      assert.match(back, /Not done\./);
-      assert.match(back, /<input id="bl-login"[^>]*value="grace"/);
+      const again = await get(`${here}?login=Hopper`);
+      assert.match(again, /hopper is blocked already\./);
+      assert.doesNotMatch(again, /<input id="bl-login"[^>]*value="Hopper"/);
     }
-    // An organization's page says whose repositories, and asks to remove a member first.
+    // Someone with a standing there: by name, with a way to where it's taken away.
+    const member = await (
+      await post("/orgs/acceptance/settings/blocked_users", {
+        action: "block",
+        login: "grace",
+      })
+    ).text();
+    assert.match(member, /grace is a member of acceptance\. Remove them first/);
+    assert.match(member, /<a href="\/orgs\/acceptance\/people">/);
     assert.match(
       await get("/orgs/acceptance/settings/blocked_users"),
-      /You can(?:'|&#39;)t block a member of acceptance, or someone with a role on one of its repositories/,
+      /A member of acceptance, or someone with a role on one of its repositories, has to lose that first/,
     );
+    // From a person's profile; never about the viewer, nor their own agent (test/block-from.test.ts).
+    const issue = await get("/acceptance/atlas/issues/5");
+    assert.doesNotMatch(issue, />Block ada/);
+    assert.match(
+      await get("/grace"),
+      /href="\/settings\/blocked_users\?login=grace#bl-new-h"[^>]*>Block grace…</,
+    );
+    assert.doesNotMatch(await get("/ada"), />Block ada…</);
   });
 
   void test("an org's People, Teams and Member privileges read and change its Tenant: base permissions, members, invitations, teams", async () => {
@@ -9040,12 +9057,12 @@ void describe("server rendering", () => {
         JSON.parse(again.html) as {
           session: string;
           login: string;
-          awake: boolean;
+          state: string;
         }[]
-      ).map((a) => [a.session, a.login, a.awake]),
+      ).map((a) => [a.session, a.login, a.state]),
       [
-        ["s1", "acceptance/scout", true],
-        ["s2", "ada/builder-1", false],
+        ["s1", "acceptance/scout", "awake"],
+        ["s2", "ada/builder-1", "asleep"],
       ],
     );
     // Nobody else's, and nobody's when the list can't be read: one's own files still open.

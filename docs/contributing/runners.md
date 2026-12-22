@@ -1,6 +1,6 @@
 ---
 title: How agents are run
-description: "For contributors: githost-runner, where an agent runs, how a computer joins and takes work, what keeps agents apart, sleep and wake, what a runner reports, an agent's machine as a codespace, and how the program is released."
+description: "For contributors: githost-runner, where an agent runs, how a computer joins and takes work, sleep and wake, what a runner reports, an agent's machine as a codespace, and how the program is released."
 order: 25
 ---
 
@@ -145,6 +145,13 @@ githostd reports when something changes, with a keepalive every few minutes. The
 - **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open. It goes in pieces that end where a line does, because githost reads each line whole: it keeps the conversation in it and nothing else (`packages/lib/src/conversation.ts`), and none of a line that arrives in two pieces.
+
+What's sent of Claude Code's file is the conversation, as the session's page shows it (`said.rs`). Each line is built
+from the fields named there, so whatever else the file holds stays on the machine, and so does a type or field a later
+Claude Code adds, until it's named. Keys, email addresses and the person's home folder are masked in it. githost's plugin
+sends the same from a person's own Claude Code window, and `said-cases.json` holds the two to the same answers: change
+one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
+that ends.
 
 What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
 githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.
