@@ -12,7 +12,7 @@ import Button from "./Button.astro";
 import Confirm from "./Confirm.astro";
 import Icon from "./Icon.astro";
 import Time from "./Time.astro";
-import { goingWords, type DeletedRow, type Going } from "../lib/account/deleted";
+import { goingAlso, goingWords, type DeletedRow, type Going } from "../lib/account/deleted";
 import { profilePath } from "../lib/format";
 
 interface Props {
@@ -59,7 +59,7 @@ const { owner, rows, here, confirming, going = null, titled = false } = Astro.pr
             </div>
             {confirming?.id === r.id && confirming.action === "purge" && (
               <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm={`Delete ${owner}/${r.name} for good`} cancel={here}>
-                Nobody can read or restore it after this: its branches, tags, pull requests, issues and runs are deleted now, not in 90 days. Backups keep it for up to 30 more days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.{going !== null && going.count > 0 && <> <strong>{goingWords(going)}</strong> {going.count === 1 && !going.more ? "Its owner is" : "Their owners are"} told.</>}
+                Nobody can read or restore it after this: its branches, tags, pull requests, issues and runs are deleted now, not in 90 days. Backups keep it for up to 30 more days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.{going !== null && going.count > 0 && <> <strong>{goingWords(going)}</strong> {goingAlso(going)}</>}
                 <Fragment slot="fields">
                   <input type="hidden" name="id" value={String(r.id)} />
                   <input type="hidden" name="name" value={r.name} />
