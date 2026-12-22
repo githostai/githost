@@ -6969,7 +6969,7 @@ describe("a person's own codespace", () => {
       expect(asked).toMatchObject({ runnerId: "cs-1", deleted: true });
   });
 
-  it("deleted, tells each agent there what of its own went with it, in numbers, and says it once (githost#860)", async () => {
+  it("deleted, tells each agent there what of its own went with it, in numbers (githost#860)", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
     await later(0);
@@ -7022,16 +7022,17 @@ describe("a person's own codespace", () => {
             ["asleep", "asleep", "n-1"],
             ["gone-on", "ended", "n-2"],
             ["clean", "ended", "n-3"],
+            ["asleep", "ended", "n-0"],
             ["unseen", "asleep", "n-4"],
             ["never-ran", "starting", null],
             ["stopping", "asleep", "n-6"],
             ["let-go", "ended", "n-7"],
           ] as const
         ).entries()) {
-          const id = name + "-1";
+          const id = name + (nativeId === "n-0" ? "-0" : "-1");
           SessionsSql.insertSession(state.storage.sql, {
             id,
-            agentId: 910 + i,
+            agentId: nativeId === "n-0" ? 910 : 910 + i,
             agentLogin: "ann/" + name,
             state: at,
             since: Date.now(),
@@ -7060,7 +7061,7 @@ describe("a person's own codespace", () => {
         },
         session: "stopping-1",
       },
-      agentId: 915,
+      agentId: 916,
       ownerId: A.person,
     });
     await later(0);
@@ -7071,8 +7072,6 @@ describe("a person's own codespace", () => {
       purpose: "runner-removed",
       for: "person",
     };
-    await ok(CS, "POST", "/revoke", auth, { deleted: "person" });
-    await later(0);
     await ok(CS, "POST", "/revoke", auth, { deleted: "person" });
     await later(0);
     const began = Date.now() - 60_000;
@@ -7159,6 +7158,11 @@ describe("a person's own codespace", () => {
       ["unseen-1", why, cause, { why: "person", at: 0, found: null }],
     ]);
     expect(JSON.stringify(f.sent)).not.toContain("diary");
+    // Asked again, as auth's queue may: nothing more ends.
+    f.sent.length = 0;
+    await ok(CS, "POST", "/revoke", auth, { deleted: "person" });
+    await later(0);
+    expect(f.sent.filter((m) => m.why !== null)).toEqual([]);
   });
 
   it("tells the engine why it was deleted, each time it asks, as auth said and from nobody else", async () => {

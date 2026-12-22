@@ -110,10 +110,11 @@ function selectLive(sql: SqlStorage): SessionRow[] {
 function selectLastRan(sql: SqlStorage): SessionRow[] {
   return sql
     .exec<SessionRow>(
-      "SELECT " +
+      // SQLite takes a group's other columns from the row its one max() is in, so this is a single pass.
+      "SELECT * FROM (SELECT " +
         COLUMNS +
-        " FROM sessions WHERE state = 'ended' AND native_id IS NOT NULL AND since = (SELECT max(o.since) FROM sessions o " +
-        "WHERE o.state = 'ended' AND o.native_id IS NOT NULL AND o.agent_id = sessions.agent_id) ORDER BY since DESC LIMIT ?",
+        ", max(since) AS newest FROM sessions WHERE state = 'ended' AND native_id IS NOT NULL GROUP BY agent_id) " +
+        "ORDER BY newest DESC LIMIT ?",
       MAX_LIVE_SESSIONS,
     )
     .toArray();

@@ -62,8 +62,9 @@ function wentWith(
 }
 
 /**
- * In the caller's transaction, once: as it's removed. `why`: a codespace's, as auth said it. Nothing for a computer not
- * removed, or for an agent's container.
+ * In the caller's transaction. `why`: a codespace's, as auth said it. Nothing for a computer not removed, or for an
+ * agent's container. Asked again, as auth does until it's answered, it ends what the last try didn't; what it then says
+ * again of a deleted codespace, auth has already (session-ops.ts noteDeleted).
  */
 function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
   const { sql, entity } = context;
@@ -72,7 +73,14 @@ function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
     entity.kind === "codespace" ? wentWith(context, why, now) : undefined;
   const said = went === undefined ? REMOVED_WHY : DELETED_WHY;
   const live = SessionsSql.selectLive(sql);
-  const left = went === undefined ? [] : SessionsSql.selectLastRan(sql);
+  // One still there hears of its folder by its live session. One that hasn't begun there yet left what it had by its last.
+  const there = new Set(
+    live.filter((s) => s.nativeId !== null).map((s) => s.agentId),
+  );
+  const left =
+    went === undefined
+      ? []
+      : SessionsSql.selectLastRan(sql).filter((s) => !there.has(s.agentId));
   const open = JobsSql.selectOpen(sql);
   for (const job of open)
     if (job.kind === "stop" || job.kind === "retire" || job.kind === "save")
