@@ -1946,6 +1946,9 @@ async function sessionRoutes(
   request: Request,
 ): Promise<Response | undefined> {
   // Its tree: made by its owner, whose chain it is (ada's builder-1; the org's scout by ada).
+  // No agent here left work that githost made a download of.
+  if (method === "GET" && path === "/left")
+    return json(JSON.stringify({ left: [], more: 0 }));
   if (
     Number(at.name.slice(1)) >= 2 ** 40 &&
     method === "GET" &&

@@ -177,6 +177,37 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 2, written: 0 },
   },
   {
+    aspect: "left",
+    method: "GET",
+    path: "/left/:name",
+    accepts: [service(["auth"], "left")],
+    subrequests: 1,
+    summary:
+      "A download of what a retired agent's own machine couldn't save (githost#780), auth having decided who may have it: its bytes from its ContainerDomain (1), or 404.",
+    // No SQL of its own: the runner is the object's entity, held in memory.
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "left",
+    method: "DELETE",
+    path: "/left/:name",
+    accepts: [service(["auth"], "left")],
+    subrequests: 1,
+    summary:
+      "Delete one such download (1, its ContainerDomain): 204, there or not.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "left",
+    method: "DELETE",
+    path: "/left",
+    accepts: [service(["auth"], "left")],
+    subrequests: 0,
+    summary:
+      "Nothing is left of a retired agent's work for anyone to have: its saved folder goes too, by boot/forget. 202.",
+    rows: { read: 10, written: 4 },
+  },
+  {
     aspect: "channel",
     method: "GET",
     path: "/channel",

@@ -7,6 +7,7 @@ import * as ServiceClient from "@githost/auth/service-client";
 import type * as Service from "@githost/auth/service";
 import type { Env } from "../../cloudflare";
 import type { Budget } from "../budget";
+import type { SendSaid } from "../sent";
 import { serviceClaim } from "./claims";
 import { addressLimiter, chargeAddress } from "./identity";
 import { reads, type Reads } from "@githost/directory/read";
@@ -65,6 +66,8 @@ export interface Services {
   directory(): Promise<Reads>;
   /** The repository this page has read, which its reader may see: `owner/name` (lib/repo/read.ts readRepo). */
   readRepo: string | null;
+  /** What the Repo said of this form's send id, when it posted nothing now (lib/repo/send-once.ts). */
+  sendSaid: SendSaid | null;
   /**
    * What @githost/rest's functions take, for this viewer, on the seal `on` (withSeal's, so a grant
    * refusal's retry builds them on the fresh one): auth's and repo's objects with that seal, repo's
@@ -125,6 +128,7 @@ export function services(init: ServicesInit): Services {
   return {
     env,
     readRepo: null,
+    sendSaid: null,
     get seal() {
       return held.seal;
     },

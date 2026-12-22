@@ -497,6 +497,39 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
 }
 
 /**
+ * POST /api/runner/session-keys/use {session, repoId, use}: the key door's ask for one use of a saved key by an agent's
+ * session in a person's own codespace (secrets-ops.ts useKeyThere), on the engine's claim for that codespace alone.
+ * `repoId`: where the agent works, as githost said at the session's launch and the engine kept.
+ */
+async function sessionKeyUse(call: ProtocolCall): Promise<Response> {
+  const container = containerOf(call, credentialOf(call));
+  const codespace = codespaceOf(call);
+  if (container === undefined || codespace === null)
+    throw refuse(404, "Not Found");
+  const { session, repoId, use } = await bodyOf(call.request);
+  if (typeof use !== "object" || use === null)
+    throw refuse(400, "use: one request, and its key");
+  const key: unknown = Reflect.get(use, "key");
+  if (typeof key !== "string") throw refuse(400, "use.key: a key's id");
+  if (repoId !== null && !(typeof repoId === "number" && repoId > 0))
+    throw refuse(400, "repoId: a repository's id, or null");
+  try {
+    const response = answer(
+      await SecretsOps.useKeyThere(
+        { env: call.env, directory: call.directory, ...container, codespace },
+        await agentThere(call, codespace, session),
+        { repoId, use: { ...use, key } },
+      ),
+    );
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  } catch (error) {
+    if (isRefusedCredential(error)) throw await badCredential(call);
+    throw error;
+  }
+}
+
+/**
  * POST /api/runner/claude/used: the engine's count of what one call of a container's agent to Claude
  * used, read from Claude's answer: that agent's spend, at its own Account (auth's POST /usage/claude),
  * on the engine's claim for that container alone. The engine tells it until it's answered, numbered so
@@ -618,6 +651,7 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
         const repository = repositoryOf(str(o["url"], 500));
         const ref = str(o["ref"], 300);
         const sha = str(o["sha"], 64);
+        const download = Inbound.leftDownloadOf(o["download"]);
         const r = o["result"];
         const result: RunnerQueue.KeptWork["result"] =
           r === "nothing" || r === "skipped" || r === "failed" ? r : undefined;
@@ -635,6 +669,7 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
             ...(ref !== undefined && sha !== undefined ? { ref, sha } : {}),
             ...(result !== undefined ? { result } : {}),
             ...(notes.length > 0 ? { notes } : {}),
+            ...(download !== undefined ? { download } : {}),
           },
         ];
       })
@@ -1134,6 +1169,7 @@ async function state(
           to === "asleep" &&
           (b["cause"] === "machine-stopped" ||
             b["cause"] === "harness-failed" ||
+            b["cause"] === "command-stopped" ||
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
@@ -1626,6 +1662,13 @@ async function dispatch(
     m === "POST"
   )
     return await secretUse(call);
+  if (
+    parts.length === 2 &&
+    parts[0] === "session-keys" &&
+    parts[1] === "use" &&
+    m === "POST"
+  )
+    return await sessionKeyUse(call);
   if (parts.length === 1 && parts[0] === "claude-login") {
     if (m === "POST") return await claudeLogin(call, "ask");
     if (m === "PUT") return await claudeLogin(call, "put");
