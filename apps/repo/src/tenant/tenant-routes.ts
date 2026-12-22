@@ -1102,9 +1102,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/invitations",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "The Tenant's open invitations (?kind=org|repo&repoId=): an org owner sees all, a repository admin the repository's, an invitee their own, a person their agents', an owner of an org its agents'; each `answerable` or not. Invited agents' owners from the directory (1, for those not held); each other owning org asked whether the viewer owns it (1 each, at most 4: `omitted` past it).",
+      "The Tenant's open invitations (?kind=org|repo&repoId=): an org owner sees all, a repository admin the repository's, an invitee their own, a person their agents', an owner of an org its agents'; each `answerable` or not. Invited agents' owners from the directory (1, for those not held); each other owning org asked whether the viewer owns it (1 each, at most 4: `omitted` past it). In one repository's list, for its admins, each invited agent has the role of the person it works for (1, for those whose chain isn't held).",
     // Every live invitation, read whole through invitations_live (no lapsed one), at most MAX_INVITATIONS:
     // measured 14 read with 10, 244 with 240, 1,003 with 998. A viewer who isn't an owner has its role
     // judged on each repository invited to, once (about 14 rows, one of them the look at whether a team
