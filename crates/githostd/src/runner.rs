@@ -1274,6 +1274,16 @@ impl crate::machine_door::Machine for OnDoor {
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
     }
+    fn computer(&self, session: Option<&str>) -> Option<crate::machine_door::Computer> {
+        if self.0.cfg.container.is_some() {
+            return None;
+        }
+        let owner = self.0.door_owner(session).ok().flatten();
+        Some(crate::machine_door::Computer {
+            name: self.0.cfg.name.clone().unwrap_or_default(),
+            nonce: owner.map(|s| s.nonce).unwrap_or_default(),
+        })
+    }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
             return None;
@@ -9799,16 +9809,8 @@ mod tests {
             std::fs::create_dir_all(d.join(f)).unwrap();
         }
         std::fs::write(d.join("person/.git-credentials"), "x").unwrap();
-        let cfg = Config {
-            container: Some(crate::config::Container {
-                codespace: true,
-                gateway: "http://gateway.internal".into(),
-                save_secs: 60,
-                claude_token: false,
-                login_door: String::new(),
-            }),
-            ..Config::default()
-        };
+        // As githost starts one, so that what a codespace's own config says is what's tried.
+        let cfg = crate::config::tests::container(&[("GITHOST_MACHINE", "codespace")]);
         let mut r = Runner::new(d.join("person/.githostd"), cfg, "t", None);
         Arc::get_mut(&mut r).unwrap().person = d.join("person");
         assert!(r.cfg.persons());
@@ -10488,7 +10490,7 @@ mod tests {
         );
         // What a shell there says of an agent its person's Stop holds, once githost has said so.
         let line = r.held_line().unwrap_or_default();
-        assert!(line.starts_with("scout was in the middle"), "{line}");
+        assert!(line.starts_with("scout is waiting"), "{line}");
         assert!(line.ends_with("/codespaces/harbor-1x"), "{line}");
         // On a disk that's set up, nothing waits for githost to say what it's opened on.
         let woken = Runner::new(d.clone(), cfg, "t", None);

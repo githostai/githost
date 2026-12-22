@@ -97,6 +97,13 @@ agent and archiving are `neutral`, with a quiet head and the default button. Sig
 an agent with the agents it made, and deleting a repository stay red. A deleted repository can be restored for 90 days,
 but everybody loses it at once, and nothing brings it back after that.
 
+### Slots that may be empty
+
+A component that draws something only around a filled slot (a row for actions, a paragraph, words of its own instead) asks
+`filled(Astro.slots, "name")` (`lib/slots.ts`) and draws what it answers with `set:html`. `Astro.slots.has` is true wherever the
+page wrote the slot, so `{late && <p slot="why">…</p>}` counts as filled when nothing is late: the wrapper is drawn
+around nothing, and what it stood in for is gone. The source scan refuses it.
+
 ### Menus and floating panels
 
 A floating panel is a `Popover`, which is the browser's own `popover="auto"`, and `Menu` is one that holds a list. The
@@ -218,7 +225,8 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   takes nothing to compare (an organization's description, the instance's name, an agent's goal), the page reads what's
   stored just before it writes and shows both the same way (`staleLine`): a tab left open for hours is caught, and only a
   change in the moment between that read and the write can slip past.
-- **Focus the outcome** when the page comes back: `Flash focus`.
+- **Focus the outcome** when the page comes back: `Flash focus`, or `data-focus-on-load` on the line that says it, where
+  the page has one (an answered goal's "You called it done").
 
 ### Settings pages
 

@@ -311,8 +311,8 @@ export interface RepoListedFacts {
   readonly updatedAt: number;
   readonly pushedAt: number | null;
   /** Its owner's list says these; a search across owners doesn't. */
-  readonly archived?: boolean;
-  readonly hasWiki?: boolean;
+  readonly archived?: boolean | undefined;
+  readonly hasWiki?: boolean | undefined;
 }
 
 /**

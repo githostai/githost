@@ -72,6 +72,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   milestones: { creator_id: "account", creator_owner_id: "account" },
   issue_assignees: { account_id: "account", assigned_by: "account" },
   issue_mentions: { account_id: "account" },
+  issue_asks: { account_id: "account", asker_id: "account" },
   issue_subscriptions: { account_id: "account" },
   // ? heard_in is a session of this instance's: kept as words, as a status's session is.
   mention_heard: { account_id: "account" },

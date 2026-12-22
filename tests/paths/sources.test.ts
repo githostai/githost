@@ -52,6 +52,13 @@ void test("refuses a double cast through unknown, and every lint and compiler di
     "5: a compiler directive: fix the type error",
     "6: a compiler directive: fix the type error",
   ]);
+  // A slot asked whether it was written, which it is however it comes out.
+  assert.deepEqual(
+    textRefusals(`{${["Astro", "slots", "has"].join(".")}("why") && x}`),
+    [
+      "1: Astro.slots.has is true for a slot that comes out empty: ask filled(Astro.slots, name) (apps/web/src/lib/slots.ts)",
+    ],
+  );
   // A curly apostrophe is refused after a word or a value; curly quotation marks aren't.
   const curly = "\u2019";
   assert.deepEqual(

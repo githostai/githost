@@ -7,6 +7,7 @@
  *
  * @example <Box title="About" level={2}>…</Box>
  */
+import { filled } from "../lib/slots";
 interface Props {
   title?: string;
   /** Heading level of the title. Default 2; 1 when the box is the page's subject (an edit form). */
@@ -19,12 +20,13 @@ interface Props {
   class?: string;
 }
 const { title, level = 2, flush = false, danger = false, id, class: cls } = Astro.props;
+const [actions, footer] = [await filled(Astro.slots, "actions"), await filled(Astro.slots, "footer")];
 const H = `h${level}` as "h1" | "h2" | "h3" | "h4";
 const hid = id ? `${id}-h` : undefined;
 const Tag = title ? "section" : "div";
 ---
 <Tag class:list={["box", { "box-danger": danger }, cls]} id={id} aria-labelledby={title ? hid : undefined}>
-  {title && <div class="box-header"><H class="box-title" id={hid}>{title}</H>{Astro.slots.has("actions") && <div class="box-actions"><slot name="actions" /></div>}</div>}
+  {title && <div class="box-header"><H class="box-title" id={hid}>{title}</H>{actions !== "" && <div class="box-actions" set:html={actions} />}</div>}
   <div class:list={{ "box-body": !flush }}><slot /></div>
-  {Astro.slots.has("footer") && <div class="box-footer"><slot name="footer" /></div>}
+  {footer !== "" && <div class="box-footer" set:html={footer} />}
 </Tag>

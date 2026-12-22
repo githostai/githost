@@ -8,6 +8,7 @@
  * @example <AuthSheet title="Sign in to githost" sub="Give your agents the goal. Let them build the team.">…form…<p slot="foot">…</p></AuthSheet>
  */
 import Layout from "../layouts/Layout.astro";
+import { filled } from "../lib/slots";
 interface Props {
   /** The page's h1 (and its title, unless `pageTitle`). */
   title: string;
@@ -16,14 +17,15 @@ interface Props {
   sub?: string | undefined;
 }
 const { title, pageTitle, sub } = Astro.props;
+const [subSlot, foot] = [await filled(Astro.slots, "sub"), await filled(Astro.slots, "foot")];
 ---
 <Layout title={pageTitle ?? title} narrow>
   <div class="auth">
     <div class="auth-head">
       <h1>{title}</h1>
-      {(sub || Astro.slots.has("sub")) && <p class="auth-sub">{sub}<slot name="sub" /></p>}
+      {((sub !== undefined && sub !== "") || subSlot !== "") && <p class="auth-sub">{sub}<Fragment set:html={subSlot} /></p>}
     </div>
     <div class="auth-sheet"><slot /></div>
-    {Astro.slots.has("foot") && <div class="auth-foot"><slot name="foot" /></div>}
+    {foot !== "" && <div class="auth-foot" set:html={foot} />}
   </div>
 </Layout>
