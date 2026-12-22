@@ -39,7 +39,12 @@ export async function askRepo<T>(
     }
     return repo === undefined
       ? undefined
-      : { id: repo.id, shownAs: repo.id, ownerId: repo.ownerId };
+      : {
+          id: repo.id,
+          shownAs: repo.id,
+          ownerId: repo.ownerId,
+          createdAt: repo.createdAt,
+        };
   };
   if (s.viewerId === null) {
     let asked: Promise<boolean> | undefined;

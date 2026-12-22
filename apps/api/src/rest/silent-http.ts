@@ -6,7 +6,7 @@ import {
   publicRepo,
   reads,
   repoByName,
-  type DirectoryRepo,
+  type NamedRepo,
   type Reads,
 } from "@githost/directory/read";
 import { QUIET_MS, unlessHidden } from "@githost/lib/answer-within";
@@ -34,17 +34,20 @@ const ADMINISTRATORS: ReadonlySet<string> = new Set(["export", "restore"]);
 async function mayKnow(
   env: Bindings,
   { job, principal, seal }: RestCaller,
-  repo: DirectoryRepo,
+  repo: NamedRepo,
 ): Promise<Silent> {
   if (job?.repoId === repo.id) return "reader";
   if (principal === undefined)
-    return (await publicRepo(reads(env.facts), repo.id).catch(() => false))
+    return (await publicRepo(reads(env.facts), repo.shownAs).catch(() => false))
       ? "reader"
       : "hidden";
   // Its owner, with a token that isn't limited to some repositories.
   if (principal.id === repo.ownerId && principal.token === null)
     return "reader";
-  return await silentTo({ TenantDomain: env.TenantDomain, token: seal }, repo);
+  return await silentTo(
+    { TenantDomain: env.TenantDomain, token: seal },
+    { id: repo.shownAs, ownerId: repo.ownerId },
+  );
 }
 
 const notFound = (): HttpError =>
@@ -52,7 +55,7 @@ const notFound = (): HttpError =>
 
 /**
  * What to answer with for `error`: itself, unless it's a call that got no answer in a request about one
- * repository. At most two subrequests more: its name in the directory, and its owner's Tenant.
+ * repository. At most three subrequests more: the directory's two reads of its name, and its owner's Tenant.
  */
 async function silenceFor(
   call: {
@@ -74,18 +77,18 @@ async function silenceFor(
   if (owner === undefined || name === undefined || caller === undefined)
     return generic;
   try {
-    const repo = await repoByName(
-      call.directory,
-      decodeURIComponent(owner),
-      decodeURIComponent(name),
-    );
-    if (repo === undefined) return notFound();
-    const may = await mayKnow(env, caller, repo);
+    const [o, n] = [decodeURIComponent(owner), decodeURIComponent(name)];
+    const [repo, named] = await Promise.all([
+      repoByName(call.directory, o, n),
+      namedRepo(call.directory, o, n),
+    ]);
+    if (repo === undefined || named === undefined) return notFound();
+    const may = await mayKnow(env, caller, named);
     if (may === "hidden") return notFound();
     if (may === "unsure" || !byRepo(error)) return generic;
-    const named = silentError(repo.owner + "/" + repo.name, wrote);
-    named.cause = error;
-    return named;
+    const byName = silentError(repo.owner + "/" + repo.name, wrote);
+    byName.cause = error;
+    return byName;
   } catch (e) {
     console.error("silent: couldn't tell who may know:", e);
     return generic;

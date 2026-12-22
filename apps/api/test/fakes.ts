@@ -5166,6 +5166,7 @@ function directoryRows(
           id: r.id,
           shown: r.wiki_of ?? r.id,
           owner: r.owner_id,
+          created: 1,
         }));
     return repos.flatMap((r) => {
       const o = DIRECTORY.accounts.find((a) => a.id === r.owner_id);
@@ -5345,7 +5346,7 @@ function fakeFacts(sent: Sent[], open: readonly number[] | undefined): D1Like {
         body: [id],
       });
       const is = open === undefined ? id !== 0 : open.some((o) => o === id);
-      return Promise.resolve({ results: [{ public: is ? 1 : 0 }] as T[] });
+      return Promise.resolve({ results: (is ? [{ public: 1 }] : []) as T[] });
     },
   });
   const session: D1SessionLike = {

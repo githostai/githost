@@ -42,17 +42,19 @@ const d1 = (
 
 interface World {
   readonly viewerId: number | null;
-  /** Whether the facts say the repository is public; undefined: they have no row. */
+  /** Whether the facts have it, as they do a public one. */
   readonly open?: boolean;
   /** Whether its owner's Tenant says the viewer reads it. */
   readonly reads?: boolean;
+  /** When it was made. */
+  readonly made?: number;
 }
 
-function world({ viewerId, open, reads = false }: World) {
+function world({ viewerId, open = false, reads = false, made = 1 }: World) {
   const asked: string[] = [];
   const env = {
     facts: d1(asked, "facts", (_, [id]) =>
-      open === undefined || id !== 7 ? [] : [{ public: open ? 1 : 0 }],
+      open && id === 7 ? [{ public: 1 }] : [],
     ),
     TenantDomain: {
       getByName: () => ({
@@ -72,8 +74,8 @@ function world({ viewerId, open, reads = false }: World) {
       name === "tides" ? ROW : name === "tides.wiki" ? WIKI : undefined;
     if (found === undefined) return [];
     return sql.startsWith("SELECT w.id")
-      ? [{ id: found.id, shown: 7, owner: 1 }]
-      : [found];
+      ? [{ id: found.id, shown: 7, owner: 1, created: made }]
+      : [{ ...found, created_at: made }];
   });
   const s: Partial<Record<keyof Services, unknown>> = {
     viewerId,
@@ -114,12 +116,12 @@ void describe("askRepo", () => {
     }
   });
 
-  void it("signed out, waits for a public one and its wiki, and for one the facts don't have yet", async () => {
+  void it("signed out, waits for a public one and its wiki, and for one just made, which the facts don't have yet", async () => {
     for (const name of ["tides", "tides.wiki"]) {
       const { s } = world({ viewerId: null, open: true });
       assert.equal(await status(askRepo(s, "harbor", name, never)), "waiting");
     }
-    const { s } = world({ viewerId: null });
+    const { s } = world({ viewerId: null, made: Date.now() });
     assert.equal(await status(askRepo(s, "harbor", "tides", never)), "waiting");
   });
 

@@ -335,18 +335,16 @@ describe("RepoService POST /git/refs", () => {
 
 describe("RepoService's git, of a repository that says nothing", () => {
   beforeAll(async () => {
-    for (const [id, open] of [
-      [901, 0],
-      [902, 1],
-      [903, 0],
-    ] as const)
-      await env.facts
-        .prepare(
-          "INSERT INTO repo_facts (id, tenant, owner_lc, name, full_name, public, created_at) VALUES (?, 11, 'acme', ?, '', ?, 1) " +
-            "ON CONFLICT (id) DO UPDATE SET public = excluded.public",
-        )
-        .bind(id, "r" + String(id), open)
-        .run();
+    // As githost keeps them: a public repository has a row, a private one none.
+    await env.facts
+      .prepare(
+        "INSERT INTO repo_facts (id, tenant, owner_lc, name, full_name, public, created_at) VALUES (902, 11, 'acme', 'open', 'acme/open', 1, 1) " +
+          "ON CONFLICT (id) DO UPDATE SET public = 1",
+      )
+      .run();
+    await env.facts
+      .prepare("DELETE FROM repo_facts WHERE id IN (901, 903)")
+      .run();
     await addRepo(env.directory, {
       ownerId: 11,
       owner: "acme",
