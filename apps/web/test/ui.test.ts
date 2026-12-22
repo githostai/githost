@@ -1094,6 +1094,8 @@ void describe("server rendering", () => {
       await get("/agents/ada/ledger-bot?tab=sessions")
     ).text();
     assert.match(itsSessions, /Waiting for you</);
+    // Its session's row names their codespace too.
+    assert.match(itsSessions, /<span[^>]*>on harbor<\/span>/);
     assert.doesNotMatch(itsSessions, /#said-l2/);
     // Taking its budget away says what it spends from then: a person made it, so nothing limits it.
     const without = await (
@@ -1571,7 +1573,16 @@ void describe("server rendering", () => {
     const where = await (await get("/settings/sign-in")).text();
     assert.match(
       where,
-      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?A program \(curl\)[\s\S]*?deploy &lt;script&gt;/,
+      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?deploy &lt;script&gt;[\s\S]*?200\+ browsers[\s\S]*?confirm=revoke&(?:amp;|#38;)id=7e1c0c5e/,
+    );
+    // One token's browsers are a link away, and signing one out comes back to them.
+    const by = "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c";
+    assert.match(where, new RegExp(`/settings/sign-in\\?by=${by}#opened-h`));
+    assert.match(
+      await (await get(`/settings/sign-in?by=${by}`)).text(),
+      new RegExp(
+        `Opened with deploy &lt;script&gt;[\\s\\S]*?A program \\(curl\\)[\\s\\S]*?name="by" value="${by}"`,
+      ),
     );
     const signOut = async (browser: string) => {
       const r = await fetch(`${base}/settings/sign-in`, {
@@ -5082,7 +5093,7 @@ void describe("server rendering", () => {
     // What githost-runner there says (Claude Code not signed in) leads to the computer's page, which has its words.
     assert.match(
       runnersPage,
-      /githost-runner says<\/dt><dd[^>]*><a href="\/settings\/runners\/r1"[^>]*>one thing to look at</,
+      /To look at<\/dt><dd[^>]*><a href="\/settings\/runners\/r1"[^>]*>one thing</,
     );
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
@@ -5234,7 +5245,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running there, agents you allow can work on it, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
+      /While githost-runner is running there, agents you allow can work on it, in Claude Code, as the person signed in to it\. They run commands without asking first, unless the Claude Code settings there say to ask\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -5246,7 +5257,11 @@ void describe("server rendering", () => {
       action: "add",
       words: "other words here",
     });
-    assert.equal(wrong.status, 404);
+    assert.equal(wrong.status, 200);
+    assert.match(
+      await wrong.text(),
+      /This code no longer works<[\s\S]*?or was given the wrong words\./,
+    );
     const added = await post(joinPath, {
       action: "add",
       words: "apple river stone",
@@ -6755,7 +6770,7 @@ void describe("server rendering", () => {
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(
       there,
-      /Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
+      /githost can(&#39;|')t hear from Claude Code on its machine, and can(&#39;|')t start it there\./,
     );
     assert.doesNotMatch(there, /value="wake"/);
     // Nothing of its conversation has come, and the page names the computer it's on, with ada's way to choose.
@@ -8031,7 +8046,7 @@ void describe("server rendering", () => {
           login: "acceptance/lookout",
         }),
       ),
-      /done=acceptance\/lookout can't work here any more\./,
+      /done=acceptance\/lookout can't work here anymore\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
@@ -8109,7 +8124,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       where(await post({ action: "remove", login: "acceptance/scout" })),
-      /done=acceptance\/scout can't work here any more\./,
+      /done=acceptance\/scout can't work here anymore\./,
     );
     assert.match(
       where(await post({ action: "cancel-invite", id: "11", login: "hopper" })),

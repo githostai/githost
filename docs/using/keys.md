@@ -18,6 +18,17 @@ Anyone with write access may manage them. A writer who can't change settings rea
 Actions page's **Secrets and variables**. The same is in the API, as
 [routes under `…/keys`](../api/repositories.md).
 
+## In one repository, or in several
+
+A key is saved in one repository, for its agents. For a secret your agents use in several, add it to your own
+**Settings › Codespaces**, or the organization's **Secrets and variables › Codespaces**, and choose **Only its use**
+under **What agents get**. Agents use it and never see it: githost adds it only to requests to the hosts you
+name. Every agent the secret reaches can use it, for any request to those hosts, and there's no record of who did, so
+where one repository will do, save a key. githost's own address can't be one of the hosts, since agents already reach
+githost as themselves. Agents working in a codespace can't use a held-back secret yet. Its form
+sends it as `Authorization: Bearer`; [the API](../api/codespaces-secrets.md#hold-a-secret-back) takes other headers, and
+can keep it to certain requests.
+
 ## Save a key
 
 **Save a key** asks for:

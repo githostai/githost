@@ -21,7 +21,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
-import { heldToSend, OFFERS_HELD_BACK } from "./held";
+import { heldToSend } from "./held";
 import {
   agentChoices,
   chosenFor,
@@ -110,8 +110,9 @@ export interface ListView {
 export type View = ListView | FormView;
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** An exact name: the store takes no wildcard (lib's key-place.ts). */
 const HOST =
-  /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 const text = (f: FormData, k: string): string => {
   const v = f.get(k);
@@ -157,9 +158,12 @@ const refused403 = (p: Place, e: HttpError): string =>
 /** Whether this level says which repositories, and which agents. */
 const choosesRepos = (p: Place) => p.level.kind !== "repository";
 export const choosesAgents = (p: Place) => p.level.kind === "user";
-/** Held back is githost's, on Codespaces secrets: a machine's environment is where it matters. */
+/**
+ * Where a form offers holding a secret back: a person's and an organization's Codespaces secrets. In a repository a
+ * saved key does the same and more, so its form points there, and each place has one way (githost/githost#272, #757).
+ */
 export const holdsBack = (p: Place) =>
-  OFFERS_HELD_BACK && p.kind === "codespaces";
+  p.kind === "codespaces" && p.level.kind !== "repository";
 
 /** A conversation's address as a link gives it: `owner/repo#N`. */
 const THREAD = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/;
@@ -201,10 +205,10 @@ function itsForm(p: Place, name: string, q: URLSearchParams): string {
  */
 function fresh(p: Place, q: URLSearchParams): Typed {
   const { name, hosts, held, thread, repoNames } = askedBy(q);
-  // A person's model login starts as githost keeps a new one (secret-names.ts personDefaults): all their
-  // agents, held back to Anthropic's API. Shown so, since a save sends what's shown.
+  // A model login starts as githost keeps a new one (secret-names.ts newSecretDefaults): held back to Anthropic's
+  // API and, a person's own, for all their agents. Shown so, since a save sends what's shown.
+  const startsHeld = MODEL_LOGIN_NAMES.has(name) && holdsBack(p) && !held;
   const login = p.level.kind === "user" && MODEL_LOGIN_NAMES.has(name);
-  const startsHeld = login && holdsBack(p) && !held;
   return {
     was: undefined,
     name,
@@ -293,9 +297,10 @@ async function editView(
       name: secret.name,
       visibility: secret.visibility ?? "selected",
       repoIds: chosen.repos.items.map((r) => r.id),
-      held: secret.heldBack !== null,
-      asksHeld: asked.held && secret.heldBack === null,
-      hosts: secret.heldBack?.hosts.join("\n") ?? "",
+      // Asked for by a link, it's filled in for the person to save, as a new one's is.
+      held: secret.heldBack !== null || (asked.held && holdsBack(p)),
+      asksHeld: asked.held && secret.heldBack === null && !holdsBack(p),
+      hosts: secret.heldBack?.hosts.join("\n") ?? asked.hosts,
       agents: secret.agents ?? "selected",
       agentIds: chosen.agents.items.map((a) => a.id),
       thread: asked.thread,
@@ -420,6 +425,10 @@ async function save(
     held: typed.held,
     hosts,
     had,
+    starts:
+      was === undefined && MODEL_LOGIN_NAMES.has(name)
+        ? MODEL_LOGIN_HOSTS
+        : null,
   });
   const put: SecretPut = {
     ...(sent ? { sealed: { encryptedValue, keyId } } : {}),
@@ -466,6 +475,10 @@ async function save(
     // And a Claude key Anthropic refuses is the value's to put right.
     if (e.type === "value-needed" || e.type === "key-refused") {
       problems.value = sentence(e.message);
+      return again(e.status);
+    }
+    if (e.type === "own-address") {
+      problems.hosts = sentence(e.message);
       return again(e.status);
     }
     problems.form =

@@ -8,6 +8,7 @@
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
+import TitleText from "../TitleText.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
@@ -69,7 +70,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
-    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
+    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : r.claudeSignedIn === false ? "no-sign-in" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
     {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
     <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
@@ -87,7 +88,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
-      <ul class="rv-says">{r.conditions.map((c) => <li>{c}</li>)}</ul>
+      <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>
     </div>
   )}
   {outdated.map((n) => (
