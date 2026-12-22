@@ -1,6 +1,7 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
@@ -277,12 +278,13 @@ function stand(
 
 /**
  * One is gone, with its disk and its place on its repository's owner's list: its row, and its runner's,
- * whose queue hears of it and lets its machine and its saved copies go. In the caller's act.
+ * whose queue hears of it, and why, and lets its machine and its saved copies go. In the caller's act.
  */
 function removeOne(
   context: Account.Context,
   c: Codespace.Val,
   now: number,
+  why: DeletedWhy,
 ): void {
   CodespaceSql.remove(context.sql, c.id);
   RunnerOps.revokeRow(
@@ -290,6 +292,7 @@ function removeOne(
     { accountId: context.entity.accountId, id: c.id },
     now,
     "owner",
+    why,
   );
 }
 
@@ -303,7 +306,7 @@ function remove(
   const now = Date.now();
   return AuditActs.byCaller(access, now, () =>
     each(access, names, (c) => {
-      removeOne(context, c, now);
+      removeOne(context, c, now, "person");
     }),
   );
 }
@@ -595,7 +598,12 @@ function expire(context: Account.Context, now: number): void {
       },
       () => {
         unkept(context, c, now);
-        removeOne(context, c, now);
+        removeOne(
+          context,
+          c,
+          now,
+          c.accessEndedAt === null ? "unused" : "access",
+        );
       },
     );
   context.storage.transactionSync(() => {

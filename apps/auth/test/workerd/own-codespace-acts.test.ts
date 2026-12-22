@@ -187,6 +187,12 @@ const lastPut = async (id: string): Promise<unknown> =>
     (s) => s.method === "PUT",
   )?.body;
 
+/** What one's queue was told of why it was deleted. */
+const whyDeleted = async (id: string): Promise<unknown> =>
+  (await sentTo(env.RunnerQueueDomain, "r" + id)).findLast(
+    (s) => s.path === "/revoke",
+  )?.body;
+
 const type = (answer: Answer): unknown =>
   Reflect.get(Object(answer.body), "type");
 
@@ -1793,6 +1799,7 @@ describe("deleting one", () => {
     expect(await read(c.id)).toBeUndefined();
     await settle();
     expect(await heard(c.id)).toEqual(["POST /revoke"]);
+    expect(await whyDeleted(c.id)).toEqual({ deleted: "person" });
     expect(await logged(c.id)).toMatchObject([
       { after: { kind: "codespace" } },
       {
@@ -1822,6 +1829,7 @@ describe("deleting one", () => {
     });
     await settle();
     expect(await read(old.id)).toBeUndefined();
+    expect(await whyDeleted(old.id)).toEqual({ deleted: "unused" });
     expect((await read(young.id))?.expiresAt).toBe(now + 60 * 60_000);
     expect((await logged(old.id)).at(-1)).toMatchObject({
       by: null,
@@ -1837,6 +1845,24 @@ describe("deleting one", () => {
         .toArray(),
     );
     expect(next).toEqual([{ scheduled: now + 61 * 60_000 }]);
+  });
+
+  it("tells its queue when it's because its person's access ended, and not that it went unused", async () => {
+    await world();
+    const c = await makeOne(ON_REPO);
+    await settle();
+    await longAgo();
+    await machineSays(c.id, { state: "Shutdown", at: Date.now() });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = 5, expiresAt = 1 WHERE id = ?",
+        c.id,
+      );
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await read(c.id)).toBeUndefined();
+    expect(await whyDeleted(c.id)).toEqual({ deleted: "access" });
   });
 
   it("is said two days before, once, where it's kept for longer", async () => {

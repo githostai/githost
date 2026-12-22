@@ -1285,7 +1285,7 @@ describe("starting", () => {
     const unknown = await start({ runner: "studio" });
     expect(unknown.status).toBe(422);
     expect(unknown.body).toMatchObject({ type: "no-runner" });
-    expect(text(unknown.body, "message")).toContain("laptop (r1)");
+    expect(text(unknown.body, "message")).toContain("on: laptop");
     const resumed = await start({ resume: true, runner: " LAPTOP " });
     expect(resumed.status).toBe(202);
     expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
@@ -11162,7 +11162,7 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(one.read).toBeLessThanOrEqual(every.read);
   });
 
-  it("sleeps once nothing has listened for a while, and runs again when something does", async () => {
+  it("sleeps once nothing has listened for a while, and runs again when its own window does", async () => {
     await world();
     const id = await begin();
     const heard = async (body: unknown) => {
@@ -11185,7 +11185,10 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(await newest()).toMatchObject({ id, state: "running" });
     await heard({ at: t + 3_000, gone: true });
     expect(await newest()).toMatchObject({ id, state: "asleep" });
+    // Something of the agent's listens, a window whose session hasn't begun say: this one is still closed.
     await heard({ at: Date.now() + 4_000 });
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
+    await heard({ at: Date.now() + 5_000, window: true });
     expect(await newest()).toMatchObject({ id, state: "running" });
     // Its home hears the nap and the return as they were.
     expect((await toldRuns()).map((run) => run.state)).toEqual([
