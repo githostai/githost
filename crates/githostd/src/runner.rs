@@ -5590,6 +5590,9 @@ impl Runner {
                 folder.display()
             );
         }
+        if let Some(taken) = &job.taken_over {
+            p += &taken_line(taken);
+        }
         if let Some(from) = &job.moved_from {
             p += &moved_line(from, &job.agent.login);
         }
@@ -11189,6 +11192,18 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
     )
 }
 
+/// What an agent somebody took over is told as it begins afresh (githost#835): whom it answers to, and how to
+/// take what was written to it before then.
+fn taken_line(taken: &crate::api::TakenOver) -> String {
+    let by = &taken.by;
+    format!(
+        "\nYou answer to {by} now, who took you over at {}. This is a new conversation, and {by} can't read \
+         the ones you had before. A message sent to you before then was written while you answered to somebody \
+         else: where it and {by} disagree, go by {by}.",
+        taken.at
+    )
+}
+
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
@@ -11558,6 +11573,17 @@ mod tests {
         at(&d.join("sub/subagents/a.jsonl"), 7_000);
         assert_eq!(newest_write(&d), Some(7_000));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_agent_taken_over_is_told_whom_it_answers_to() {
+        let taken = serde_json::from_value(
+            serde_json::json!({ "by": "kim", "at": "2026-12-22T17:10:00.000Z" }),
+        )
+        .unwrap();
+        let said = taken_line(&taken);
+        assert!(said.contains("You answer to kim now"), "{said}");
+        assert!(said.contains("go by kim."), "{said}");
     }
 
     #[test]
