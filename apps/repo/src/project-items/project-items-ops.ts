@@ -32,6 +32,7 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "../projects/projects.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import type * as Pitr from "../repo/pitr.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as ProjectItemsSql from "./project-items-sql.ts";
 
@@ -62,8 +63,21 @@ interface ProjectItemsCarriedMessage {
   readonly projectId: number;
 }
 
+/**
+ * This repository went back to an earlier moment: `projectId` says what it holds from here, a page a
+ * message after issue `after` (null: every page is read), and is told which of it isn't here any more.
+ */
+interface ProjectItemsSettleMessage {
+  readonly type: "project-items/settle";
+  readonly projectId: number;
+  readonly after: number | null;
+  /** Those of the pages so far still to be told of. */
+  readonly aside: readonly Projects.HeldItem[];
+}
+
 type ProjectItemsMessage =
   | ProjectItemsFactsMessage
+  | ProjectItemsSettleMessage
   | ProjectItemsOfferMessage
   | ProjectItemsCarriedMessage;
 
@@ -380,6 +394,7 @@ async function factsStep(
     issue,
     extras: extrasOf(sql, entity.repoId, issue),
     readAt,
+    epoch: entity.epoch,
   });
   context.storage.transactionSync(() => {
     if (told === "gone")
@@ -468,6 +483,7 @@ async function offerStep(
     issue,
     extras: extrasOf(sql, entity.repoId, issue),
     readAt,
+    epoch: entity.epoch,
   });
   context.storage.transactionSync(() => {
     if (answer === "gone") ProjectItemsSql.setAutoAdd(sql, projectId, false);
@@ -476,6 +492,123 @@ async function offerStep(
       ProjectItemsSql.join(sql, number, m, Date.now());
       ProjectItemsSql.rejoin(sql, number, m);
     }
+  });
+}
+
+/** The most Projects a recovery carries over: past it, it says the list was cut. */
+const MAX_CARRIED = 100;
+
+/** The Projects to tell after a recovery, and those that add from here, for Pitr.Was: its rows are few, by index. */
+function standing(sql: SqlStorage): Pitr.ProjectsStanding {
+  // One recovered before, and still settling: a Project it hasn't reached holds what isn't here.
+  const settling = QueueSql.messages<ProjectItemsSettleMessage>(
+    sql,
+    "project-items/settle",
+  ).map((m) => m.projectId);
+  const all = [
+    ...new Set([
+      ...settling,
+      ...ProjectItemsSql.selectProjects(sql, MAX_CARRIED + 1),
+    ]),
+  ];
+  return {
+    projects: all.slice(0, MAX_CARRIED),
+    autoAdds: ProjectItemsSql.selectAutoAdds(sql),
+    cut: all.length > MAX_CARRIED,
+  };
+}
+
+/**
+ * This repository went back to an earlier moment (pitr-ops.ts startOver), in its transaction: every item is
+ * told to its Projects again, and each Project that held anything just before or holds it now is asked
+ * what it has, since those rows went back too. `was`: standing's, just before; null where nobody can say.
+ */
+function recovered(
+  context: Repo.Context,
+  was: Pitr.ProjectsStanding | null,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  if (was !== null) {
+    const adds = new Set(was.autoAdds);
+    for (const id of ProjectItemsSql.selectAutoAdds(sql))
+      if (!adds.has(id)) ProjectItemsSql.setAutoAdd(sql, id, false);
+    for (const id of adds) ProjectItemsSql.setAutoAdd(sql, id, true);
+  }
+  const there = standing(sql).projects;
+  for (const projectId of new Set([...(was?.projects ?? []), ...there]))
+    queueSettle(
+      sql,
+      { type: "project-items/settle", projectId, after: 0, aside: [] },
+      now,
+    );
+  if (ProjectItemsSql.anyMember(sql))
+    queueCarried(
+      sql,
+      {
+        type: "project-items/carried",
+        kind: "repository",
+        id: entity.repoId,
+        from: 0,
+        projectId: 0,
+      },
+      now,
+    );
+}
+
+function queueSettle(
+  sql: SqlStorage,
+  message: ProjectItemsSettleMessage,
+  now: number,
+): void {
+  QueueSql.enqueue(sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled: now,
+  });
+}
+
+/**
+ * project-items/settle: one call. What the Project holds that's here is a membership again, and told to it
+ * (project-items/facts: its state here, or that it's deleted). What isn't, made after the moment this
+ * repository went back to, is named in the next call. Run again, it does the same.
+ */
+async function settleStep(
+  context: Repo.Context,
+  message: ProjectItemsSettleMessage,
+): Promise<void> {
+  const { sql, entity } = context;
+  const { projectId } = message;
+  const rest = message.aside.slice(Projects.HELD_ASIDE);
+  // Those still to name go first, so what a message carries stays within a page.
+  const after = rest.length === 0 ? message.after : null;
+  const answer = await context.ports.projectFacts.held(projectId, {
+    repoId: entity.repoId,
+    after,
+    aside: message.aside.slice(0, Projects.HELD_ASIDE),
+    readAt: Date.now(),
+  });
+  if (answer === "gone") return;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    const aside = [...rest];
+    for (const held of answer.items) {
+      const made = IssuesSql.selectCreatedAt(sql, held.number);
+      if (made !== held.createdAt) {
+        aside.push({ number: held.number, createdAt: held.createdAt });
+        continue;
+      }
+      ProjectItemsSql.join(
+        sql,
+        held.number,
+        { projectId, itemId: held.itemId },
+        now,
+      );
+      if (ProjectItemsSql.markWaiting(sql, held.number, projectId))
+        queueFactsTo(sql, held.number, projectId, now);
+    }
+    const next = after === null ? message.after : answer.next;
+    if (next !== null || aside.length > 0)
+      queueSettle(sql, { ...message, after: next, aside }, now);
   });
 }
 
@@ -554,6 +687,8 @@ function receiveProjectItemsMessage(
       return factsStep(access.context, message);
     case "project-items/offer":
       return offerStep(access.context, message);
+    case "project-items/settle":
+      return settleStep(access.context, message);
     case "project-items/carried":
       carriedStep(access.context, message);
       return Promise.resolve();
@@ -580,6 +715,13 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
     // also clears the issues waiting for it, once, however many: the offers after it read nothing more.
     rows: { read: 150, written: 8 },
   },
+  "project-items/settle": {
+    kind: "must-not-be-lost",
+    why: "After a point-in-time recovery, one page of what one Project holds from here (one call, idempotent), its memberships made again and each queued to be told. Lost, the Project would go on showing issues that aren't here, and hear no more of those it added after the moment gone back to.",
+    cost: 1,
+    // Its page is HELD_PAGE items: for each, the issue's row, its membership and its message.
+    rows: { read: 12 * Projects.HELD_PAGE, written: 7 * Projects.HELD_PAGE },
+  },
   "project-items/carried": {
     kind: "must-not-be-lost",
     why: "A label or milestone changed: a page of the issues carrying it (CARRIED_PAGE, and CARRIED_ITEMS of their items) queued for their Projects, and the next page after them (idempotent: one already waiting isn't queued again). Queued so the edit costs the same however many carry it. Lost, their cards would show the old name until each issue's next change.",
@@ -597,6 +739,9 @@ export type {
 };
 export {
   MAX_AUTO_ADD_PROJECTS,
+  MAX_CARRIED,
+  standing,
+  recovered,
   offerStep,
   queueFacts,
   extrasOf,

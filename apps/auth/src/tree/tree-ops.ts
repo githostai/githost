@@ -587,10 +587,11 @@ async function retire(
       if (by !== undefined) TreeSql.setRetiredBy(context.sql, by);
       const ender = enderOf(access);
       // Its open session is retired on its runner, which reclaims its folder after; with none open,
-      // its last session's runner is told to reclaim it.
-      if (!SessionOps.stopEnded(context, ender, now))
-        SessionOps.reclaimFolder(context, ender);
-      else if (by !== undefined) StopOps.putRetired(context, by, now);
+      // its last session's runner is told to reclaim it, and may still have its work to save.
+      const saves =
+        SessionOps.stopEnded(context, ender, now) ||
+        SessionOps.reclaimFolder(context, ender, now);
+      if (saves && by !== undefined) StopOps.putRetired(context, by, now);
       // Its home stops listing it as its maker's. What its session may still save is judged by its
       // seal's chain, not by that list.
       StreamOps.record(

@@ -169,8 +169,8 @@ export const mentionedShape = (
               m.heard === null || m.heard.session === null
                 ? null
                 : { session: m.heard.session, at: iso(m.heard.at) },
-            ...(m.heard === null && a.stopped === true
-              ? { stopped: true as const }
+            ...(m.heard === null && a.waits !== undefined
+              ? { waits: a.waits }
               : {}),
           };
         }),
