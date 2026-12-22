@@ -1773,6 +1773,26 @@ function mustBeUnlocked(
 }
 
 /**
+ * The commit a review of pull `number` is on: `commitOid`, or its head without one. It's one of the pull's
+ * heads, now or earlier: somebody may have pushed while it was being written.
+ */
+function reviewOn(
+  access: Repo.ContextAccess,
+  number: number,
+  commitOid: Repo.Oid | undefined,
+): Repo.Oid {
+  const { headOid } = mustPullRow(access, number);
+  if (commitOid === undefined || commitOid === headOid) return headOid;
+  if (PullsSql.selectRevisionOf(access.context.sql, number, commitOid) === null)
+    invalid(
+      "a review is on one of the pull request's heads, now or earlier: " +
+        commitOid +
+        " hasn't been one",
+    );
+  return commitOid;
+}
+
+/**
  * POST /pulls/:n/reviews. With an event, the review is submitted with its comments; without, it
  * becomes the reviewer's pending review (one per person per pull). An author can't approve or
  * request changes on their own pull; REQUEST_CHANGES and COMMENT need a body or comments.
@@ -1810,7 +1830,7 @@ function submitReview(
       !mayJudge(acting, row.baseRef)
     )
       forbidden(OUTSIDE_VERDICT);
-    const commitOid = create.commitOid ?? row.headOid;
+    const commitOid = reviewOn(access, number, create.commitOid);
     if (
       comments.some(
         (c) =>
@@ -3398,6 +3418,7 @@ export {
   addPendingComment,
   addPendingComments,
   draftsOn,
+  reviewOn,
   changePendingComment,
   submitPending,
   discardPending,

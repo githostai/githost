@@ -654,7 +654,7 @@ give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, 
 limited to branches that leave its base out. **Only reviews from people with write access count
 toward a merge:** a reader's is shown, and satisfies no rule, holds nothing back and dismisses nobody's.
 It counts only if they could write when they gave it and still can when it merges.
-`commit_id`, if given, must be the current head. Without `event`, the review is pending (below).
+`commit_id`, if given, is one of the pull request's heads, now or earlier (`422` otherwise); without it, the review is on the current head. Without `event`, the review is pending (below).
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request
 changes on one pull request with write access, and 1,000 without, so the merge check reads every one's

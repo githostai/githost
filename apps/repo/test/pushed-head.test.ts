@@ -1247,4 +1247,42 @@ describe("a pending review, when somebody pushes halfway through it", () => {
       [5, H2],
     ]);
   });
+
+  it("is on one of the pull's heads, now or earlier, whether it's sent at once or begun as a draft", async () => {
+    const out = await withCollab((access) => {
+      const n = world(access);
+      move(access, H1, H2, false, T0 + 10);
+      const on = (
+        commitOid: string | undefined,
+        event: "COMMENT" | undefined,
+      ): string | number => {
+        try {
+          const r = PullsOps.submitReview(
+            access,
+            acting(PERSON, "write"),
+            n,
+            { event, body: "Seen.", commitOid },
+            T0 + 11,
+          );
+          if (event === undefined)
+            PullsOps.discardPending(
+              access,
+              acting(PERSON, "write"),
+              n,
+              T0 + 12,
+            );
+          return r.commitOid;
+        } catch (e) {
+          return e instanceof HttpError ? e.status : 0;
+        }
+      };
+      return (["COMMENT", undefined] as const).map((event) =>
+        [undefined, H2, H1, H3, A].map((commit) => on(commit, event)),
+      );
+    });
+    expect(out).toEqual([
+      [H2, H2, H1, 422, 422],
+      [H2, H2, H1, 422, 422],
+    ]);
+  });
 });

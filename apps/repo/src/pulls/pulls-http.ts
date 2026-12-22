@@ -527,6 +527,8 @@ async function routePulls(
               teamsOfReview(asked),
               acting.actor.accountId,
             );
+      if (asked.commitOid !== undefined)
+        PullsOps.reviewOn(access, number(), asked.commitOid);
       const review = {
         ...asked,
         // The route resolves the reviewer's teams; a body's own say nothing.
