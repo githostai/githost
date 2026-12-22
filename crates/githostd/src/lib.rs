@@ -26,6 +26,7 @@ pub mod first_shell;
 pub mod follow;
 pub mod harness;
 pub mod helper;
+mod history;
 pub mod join;
 pub mod kit;
 mod left_here;
