@@ -6,6 +6,7 @@
  *
  * @example <AccountKeyView list="/settings/keys" key={key} did={undefined} … />
  */
+import { messagesPath } from "../../lib/format";
 import type { AccountKey } from "../../lib/keys-held";
 import { whoHas } from "../../lib/keys-held";
 import type { KeyProblems, KeyTyped } from "../../lib/keys-form";
@@ -33,7 +34,7 @@ interface Props {
   about: string;
   problems: KeyProblems;
   /** What just happened, in words. */
-  did: { readonly title: string; readonly text: string } | undefined;
+  did: { readonly title: string; readonly text: string; readonly tell?: string | undefined } | undefined;
   /** Somebody changed it while the viewer had it open, so nothing was saved. */
   stale?: boolean;
 }
@@ -49,7 +50,7 @@ const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses)
   <Fragment slot="description">{held.about === "" ? <span class="muted">Nobody has said what it's for.</span> : held.about}{open !== "about" && <> <a href={`${here}?edit=about#about`}>Change<span class="sr-only"> what it's for</span></a></>}</Fragment>
 </PageHeader>
 <div class="stack-lg">
-  {did !== undefined && <Flash variant="success" title={did.title} focus>{did.text}</Flash>}
+  {did !== undefined && <Flash variant="success" title={did.title} focus>{did.text}{did.tell !== undefined && <Button slot="actions" size="sm" href={`${messagesPath(did.tell)}#write`} aria-label={`Message ${did.tell}`}>Message it</Button>}</Flash>}
   {stale && <Flash variant="attention" focus>{held.changed.byViewer ? "You changed this key somewhere else while you had it open here." : `${held.changed.by ?? "Someone"} changed this key while you had it open.`} Nothing of yours was saved. This is how it is now.</Flash>}
   {open === "about" && (
     <form method="post" action={here} class="set-sheet key-form" id="about">

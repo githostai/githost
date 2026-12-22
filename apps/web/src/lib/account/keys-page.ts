@@ -98,7 +98,7 @@ export interface KeyView {
   readonly about: string;
   readonly problems: KeyProblems;
   readonly stale: boolean;
-  readonly did: { readonly title: string; readonly text: string } | undefined;
+  readonly did: Did | undefined;
   /** The form that gives it, when that's open. */
   readonly give:
     | {
@@ -167,13 +167,10 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   };
 }
 
-/** What a link fills in, as an agent's when it asks for a key: everything but the key. */
+/** What a link fills in: the key's name, beside the agents it chooses. Where the key goes is its person's to type. */
 const askedFor = (q: URLSearchParams): KeyTyped => ({
   ...EMPTY_KEY,
   name: q.get("name") ?? "",
-  about: q.get("about") ?? "",
-  hosts: q.getAll("host").join("\n"),
-  requests: q.getAll("request").join("\n"),
 });
 
 async function newView(
@@ -262,45 +259,65 @@ type Edit = (typeof EDITS)[number];
 const editOf = (v: string | null): Edit | undefined =>
   EDITS.find((x) => x === v);
 
+/** What just happened, and the one agent that could be told of it. */
+export interface Did {
+  readonly title: string;
+  readonly text: string;
+  readonly tell?: string | undefined;
+}
+
+/** Whoever was just given a key: nobody has told them, and a running agent has it only once it starts again. */
+function gave(
+  title: string,
+  agents: readonly string[],
+  repositories: readonly string[],
+): Did {
+  const [only] = agents;
+  if (only !== undefined && agents.length === 1 && repositories.length === 0)
+    return {
+      title,
+      text: `${only} can use it from its next start, and hasn't been told. If it's asleep, a message starts it.`,
+      tell: only,
+    };
+  const all = [
+    ...(agents.length > 3 ? [`${String(agents.length)} agents`] : agents),
+    ...repositories.map((r) => `agents working in ${r}`),
+  ];
+  return {
+    title,
+    text: `${new Intl.ListFormat("en").format(all)} can use it from their next start. githost hasn't told them.`,
+  };
+}
+
 /** What a finished change says, once: the redirect's `?did=`. */
-function didOf(
-  q: URLSearchParams,
-  key: AccountKey,
-): { title: string; text: string } | undefined {
+function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
   const now = Date.now();
-  const to =
-    key.agents.find((h) => String(h.agentId) === q.get("agent"))?.login ??
-    key.repositories.find((r) => String(r.repoId) === q.get("repo"))?.name;
+  const nameOf = (h: AccountKey["agents"][number]) =>
+    h.login ?? "An agent that's gone";
+  const placeOf = (r: AccountKey["repositories"][number]) =>
+    r.name ?? "a repository you can't open";
   switch (q.get("did")) {
     case "saved": {
-      const has = key.agents
-        .filter((h) => !ended(h, now))
-        .map((h) => h.login ?? "an agent that's gone");
-      const where = key.repositories.map(
-        (r) => `agents in ${r.name ?? "a repository you can't open"}`,
-      );
-      const all = [
-        ...(has.length > 3 ? [`${String(has.length)} agents`] : has),
-        ...where,
-      ];
-      return {
-        title: "Saved.",
-        text:
-          all.length === 0
-            ? "Nobody has it until you give it to an agent."
-            : `${new Intl.ListFormat("en").format(all)} ${all.length === 1 && has.length === 1 ? "has" : "have"} it now, from the next start.`,
-      };
+      const agents = key.agents.filter((h) => !ended(h, now)).map(nameOf);
+      const repositories = key.repositories.map(placeOf);
+      return agents.length + repositories.length === 0
+        ? {
+            title: "Saved.",
+            text: "Nobody has it until you give it to an agent.",
+          }
+        : gave("Saved.", agents, repositories);
     }
-    case "gave":
-      return to === undefined
+    case "gave": {
+      const agents = key.agents.filter(
+        (h) => String(h.agentId) === q.get("agent"),
+      );
+      const repositories = key.repositories.filter(
+        (r) => String(r.repoId) === q.get("repo"),
+      );
+      return agents.length + repositories.length === 0
         ? undefined
-        : {
-            title: "Done.",
-            text:
-              q.get("repo") === null
-                ? `${to} has it now, by the name ${key.name}, from its next start.`
-                : `Any agent working in ${to} has it now, from its next start.`,
-          };
+        : gave("Done.", agents.map(nameOf), repositories.map(placeOf));
+    }
     case "took":
       return { title: "Taken away.", text: "The next use of it there fails." };
     case "moved":

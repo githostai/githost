@@ -1,5 +1,5 @@
 // A person keeps a key for an agent of theirs, and an organization for an agent and a repository (Settings › Keys,
-// githost/githost#757), as mara on the seeded team: from a link that fills in the form, through who has it, taking it
+// githost/githost#757), as mara on the seeded team: from a link that names it and the agent, through who has it, taking it
 // away, changing it, a nearer key of the same name, and removing it. Every key is made up, and nothing is sent.
 //
 //   node scripts/look.ts --walk scripts/walk-keys.ts
@@ -71,6 +71,15 @@ export default async function walk(w: Walk): Promise<void> {
       ]).toString(),
   );
   check(
+    "a link never fills in where the key goes",
+    (await page.inputValue("#key-hosts")) === "" &&
+      (await page.locator("[name=requests]").inputValue()) === "" &&
+      (await page.inputValue("#key-about")) === "",
+  );
+  await page.fill("#key-hosts", "api.example.com");
+  await page.locator("[name=requests]").fill("GET /v1/tides/**");
+  await page.fill("#key-about", "Reads the tide tables.");
+  check(
     "the link chose scout",
     await page.getByRole("checkbox", { name: /mara\/scout/ }).isChecked(),
   );
@@ -78,8 +87,18 @@ export default async function walk(w: Walk): Promise<void> {
   await four("me-new");
   await page.fill("#key-key", "not-a-real-key-1");
   await press(/^Save$/);
-  await says("saved, and scout has it", /Saved\. mara\/scout has it now/);
+  await says(
+    "saved, and scout has it",
+    /Saved\. mara\/scout can use it from its next start, and hasn't been told.*Message it/,
+  );
   await four("me-key-saved");
+  await press(/^Message mara\/scout$/);
+  check(
+    "the button opens the messages with scout",
+    page.url().includes("/agents/mara/scout/messages"),
+    page.url(),
+  );
+  check("with the box to write in", await page.locator("#write").isVisible());
   await open("/settings/keys");
   await says("the list names scout", /TIDE_KEY.*mara\/scout|TIDE_KEY.*scout/);
   await four("me-list");
@@ -99,7 +118,10 @@ export default async function walk(w: Walk): Promise<void> {
   await says("who can have it use the key", /mara/);
   await four("me-give");
   await press(/^Let it use the key$/);
-  await says("given again", /mara\/scout has it now/);
+  await says(
+    "given again",
+    /Done\. mara\/scout can use it from its next start/,
+  );
   await open(`${key}?edit=about`);
   await page.fill("#key-about", "Reads the tide tables for the harbor page.");
   await press(/^Save$/);
@@ -113,9 +135,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-key", "not-a-real-key-2");
   await press(/^Replace it$/);
   await says("replaced", /Replaced\./);
-  await open(
-    "/settings/keys/new?name=TIDE_KEY&host=api.example.com&request=GET+/v1/a",
-  );
+  await open("/settings/keys/new?name=TIDE_KEY");
+  await page.fill("#key-hosts", "api.example.com");
+  await page.locator("[name=requests]").fill("GET /v1/a");
   await page.fill("#key-key", "not-a-real-key-1");
   await press(/^Save$/);
   await says(
@@ -144,7 +166,7 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Save$/);
   await says(
     "saved for both",
-    /harbor\/lead and agents in harbor\/host have it now/,
+    /harbor\/lead and agents working in harbor\/host can use it from their next start/,
   );
   await four("org-key-saved");
   // A nearer key of the same name, for the same agent.
