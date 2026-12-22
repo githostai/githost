@@ -12,6 +12,29 @@
 /** How often an open page asks for itself, and how long after it was refused or unreachable. */
 export const LIVE_MS = 5_000;
 export const REFUSED_MS = 30_000;
+/** The longest an open page waits between two asks. */
+export const SLOWEST_MS = 60_000;
+
+/**
+ * How long to wait before asking again, when nothing has changed for `still` ms: a tenth of that, so what
+ * changes at last shows within a tenth of the time it took. Each ask is one of its reader's 2,000 pages an
+ * hour (docs/api/rate-limits.md): at LIVE_MS throughout, three open tabs would use them all.
+ */
+export const paceMs = (still: number): number =>
+  Math.min(SLOWEST_MS, Math.max(LIVE_MS, still / 10));
+
+/** What a page says of how things stand, by which one that has moved is told from one that hasn't: never its times. */
+export const standing = (page: Element): string =>
+  [
+    page,
+    ...page.querySelectorAll("[data-state], [data-standing], [data-live-key]"),
+  ]
+    .map((e) =>
+      ["data-state", "data-standing", "data-live-key"]
+        .map((name) => e.getAttribute(name) ?? "")
+        .join(" "),
+    )
+    .join("\n");
 
 const attribute = (n: Node, name: string): string | null =>
   n.nodeType === 1 ? (n as Element).getAttribute(name) : null;
