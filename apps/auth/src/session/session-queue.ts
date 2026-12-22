@@ -16,7 +16,7 @@
 // Each message is acked or retried on its own. A message no consumer accepts, or a refusal that
 // will answer the same next time (a 4xx: the agent is gone, the runner refused), is acked and
 // logged. Anything else (a 408 or 429 among them) is retried after 2, 10, then 30 s, and past the queue's max_retries goes to
-// githost-dead (resources.ts), which logs it.
+// githost-dead (resources.ts), which logs it. Work that ends somebody's access is tried for days (`Kept`).
 //
 // The auth Worker's queue() (src/index.ts) routes each batch here by its queue.
 import type { MessageBatch } from "@cloudflare/workers-types";
@@ -25,6 +25,7 @@ import * as Inbound from "@githost/lib/inbound";
 import * as InboxClient from "@githost/repo/inbox";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type { Env } from "../cloudflare.ts";
+import { STUCK_FROM, keptDelay, retryDelay } from "../queue-retry.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
@@ -244,21 +245,20 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRepoStandsMessage(v) ||
   Inbound.isRunnerHeldMessage(v);
 
-const RETRY_DELAYS = [2, 10, 30];
-
-/**
- * Seconds before a failed message's next try, by its attempts so far: short, since an agent is
- * waiting, and growing, so a callee that's down isn't hammered. Past the last, the queue's
- * max_retries sends it to githost-dead.
- */
-function retryDelay(attempts: number): number {
-  return (
-    RETRY_DELAYS[Math.min(Math.max(attempts, 1), RETRY_DELAYS.length) - 1] ?? 2
-  );
-}
-
 /** What a consumer does with one accepted message. */
 type Handle<M> = (env: Env, message: M) => Promise<unknown>;
+
+/**
+ * For work that ends somebody's access: what a message is, in ids and hashes alone, for the log. It's tried for
+ * days (queue-retry.ts), and logged as STUCK once that's gone on for a while. A 401 or 403 is about
+ * the seal this Worker just signed, not about the work, so it's no reason to let the work go.
+ */
+interface Kept<M> {
+  readonly names: (message: M) => string;
+}
+
+const isAboutSeal = (error: HttpError): boolean =>
+  error.status === 401 || error.status === 403;
 
 /** A batch: each message on its own, acked when done or refused for good, else retried. */
 async function consume<M>(
@@ -266,6 +266,7 @@ async function consume<M>(
   batch: MessageBatch<unknown>,
   accepts: (body: unknown) => body is M,
   handle: Handle<M>,
+  kept?: Kept<M>,
 ): Promise<void> {
   for (const message of batch.messages) {
     const body = message.body;
@@ -278,7 +279,7 @@ async function consume<M>(
       await handle(env, body);
       message.ack();
     } catch (error) {
-      if (isFinal(error)) {
+      if (isFinal(error) && (kept === undefined || !isAboutSeal(error))) {
         // The status and type, which an HttpError's message alone leaves out: a refusal names itself.
         console.error(
           batch.queue + ": refused",
@@ -289,8 +290,17 @@ async function consume<M>(
         );
         message.ack();
       } else {
-        console.error(batch.queue + ": failed", error);
-        message.retry({ delaySeconds: retryDelay(message.attempts) });
+        const { attempts } = message;
+        console.error(
+          kept !== undefined && attempts >= STUCK_FROM
+            ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
+            : batch.queue + ": failed",
+          error,
+        );
+        message.retry({
+          delaySeconds:
+            kept === undefined ? retryDelay(attempts) : keptDelay(attempts),
+        });
       }
     }
   }
@@ -313,11 +323,4 @@ async function consumeSessionMoves(
 }
 
 export type { WakeOutcome };
-export {
-  consume,
-  consumeSessionMoves,
-  consumeWakes,
-  moveOne,
-  retryDelay,
-  wakeOne,
-};
+export { consume, consumeSessionMoves, consumeWakes, moveOne, wakeOne };
