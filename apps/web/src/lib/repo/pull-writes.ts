@@ -285,7 +285,7 @@ export function repoPullWrites(
       const out = await onRepo(s, "repo apply suggestion", (a) =>
         PullsClient.applySuggestions(a, repoId, number, [id]),
       );
-      return { sha: out.sha };
+      return { sha: out.sha, inFork: out.inFork };
     },
     // The thread a comment is in, marked resolved or open again (the Repo says who may).
     resolve: async (comment, resolved) => {
@@ -383,12 +383,13 @@ export function repoPullWrites(
     },
     updateBranch: async ({ method, head }) => {
       const expected = sha40(head);
-      await onRepo(s, "repo update branch", (a) =>
+      const { inFork } = await onRepo(s, "repo update branch", (a) =>
         MergeClient.updateBranch(a, repoId, number, {
           method,
           ...(expected !== undefined ? { expected } : {}),
         }),
       ).catch((e: unknown) => updateRefused(e, method));
+      return { inFork };
     },
     deleteHead: async () => {
       // Asked again here: a push since the page was drawn has work the merge didn't.

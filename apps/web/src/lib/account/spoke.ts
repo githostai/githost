@@ -338,16 +338,27 @@ export interface StoppedNow {
   readonly stops: readonly Stopped[];
   /** Agents stopped in all, those past the stops listed included. */
   readonly agents: number;
+  /** Owners whose stops couldn't be read, though others' could. */
+  readonly unread: readonly string[];
 }
 
-/** Every stop that still stands and nobody chose, most agents first; null where the read failed. */
-export async function readStopped(s: Services): Promise<StoppedNow | null> {
+/**
+ * Every stop that still stands and nobody chose, most agents first: over the owners one read answers
+ * for, or `only` one owner's, by its id. "unread" where the read failed.
+ */
+export async function readStopped(
+  s: Services,
+  only?: number,
+): Promise<StoppedNow | "unread"> {
   try {
     return await s.withSeal(async (on) => {
       spend(s, "home stops", Home.BOUNDS.homeStops);
-      const r = await Home.homeStops(await s.rest(on));
+      const r = await Home.homeStops(await s.rest(on), { only });
       return {
         agents: r.agents_count,
+        unread: r.left_out
+          .filter((l) => l.reason === "unread")
+          .map((l) => l.owner),
         stops: r.incidents.map((i) => ({
           owner: i.owner,
           cause: i.cause,
@@ -359,6 +370,6 @@ export async function readStopped(s: Services): Promise<StoppedNow | null> {
     });
   } catch (e) {
     console.error("agents: stops", e);
-    return null;
+    return "unread";
   }
 }

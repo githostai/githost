@@ -315,7 +315,7 @@ async function deletePendingComment(
 /**
  * `POST /pulls/:n/suggestions`: apply review comments' suggestions as one commit on the head branch. For a
  * head in a fork the base answers the commit to make, and the fork is asked for it as the same
- * caller (a second call).
+ * caller (a second call): then `inFork`, and the pull follows a moment later.
  */
 async function applySuggestions(
   access: CollabAccess,
@@ -323,19 +323,24 @@ async function applySuggestions(
   number: number,
   comments: readonly number[],
   commitMessage?: string,
-): Promise<Pulls.Applied> {
+): Promise<Pulls.Applied & { readonly inFork: boolean }> {
   const done = await (
     await callRepo(access, repoId, "POST", pullPath(number) + "/suggestions", {
       comments,
       ...(commitMessage === undefined ? {} : { commit_message: commitMessage }),
     })
   ).json<Pulls.Applied | Pulls.AppliedElsewhere>();
-  if (!("elsewhere" in done)) return done;
+  if (!("elsewhere" in done)) return { ...done, inFork: false };
   const { repoId: fork, commit } = done.elsewhere;
   const made = await ForksClient.inHead(
     CommitsClient.commitFiles(access, fork, commit),
   );
-  return { sha: made.commit, applied: done.applied, revision: done.revision };
+  return {
+    sha: made.commit,
+    applied: done.applied,
+    revision: done.revision,
+    inFork: true,
+  };
 }
 
 /** `POST /pulls/:n/reviews/pending/events`: submit the pending review. */

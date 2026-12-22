@@ -650,6 +650,22 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
+    // What an agent used besides model calls, as a test set it (`time`); 503 for "away".
+    if (
+      request.method === "GET" &&
+      /^\/usage\/agents\/\d+\/time$/.test(url.pathname)
+    ) {
+      const time = await this.ctx.storage.get<object | "away">("time");
+      return time === "away"
+        ? Response.json({ type: "away", message: "Away" }, { status: 503 })
+        : Response.json({
+            machineMs: 0,
+            ciSeconds: 0,
+            own: { machineMs: 0, ciSeconds: 0 },
+            countedSince: null,
+            ...time,
+          });
+    }
     // Whether a limit for the month refuses the payer a start, as a test set it (`refused`).
     if (request.method === "GET" && url.pathname === "/usage/machines")
       return Response.json({
@@ -706,8 +722,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
  */
 class FakeTenantDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/reach/named")
-      return super.fetch(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/views/writes") {
+      await super.fetch(request);
+      return Response.json({
+        among: [],
+        first: [],
+        several: false,
+        ...(await this.ctx.storage.get<object>("writes")),
+      });
+    }
+    if (pathname !== "/reach/named") return super.fetch(request);
     const body: unknown = await request.clone().json();
     // Kept as sent, like every call.
     await super.fetch(request);

@@ -1284,19 +1284,21 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
     };
   // Applying a suggestion commits onto the head branch (repo's POST /pulls/:n/suggestions, which
   // asks the viewer may push it): offered on an open pull to its author, and to writers when its head
-  // is here. One in a fork is the fork's to allow.
+  // is here or its author lets them into the fork's branch. The fork decides as it's pressed.
   const open = p.issue.state === "open" && p.merged === null;
   const headHere = p.head.repoId === p.repoId;
   const writer =
     v.role === "write" || v.role === "maintain" || v.role === "admin";
   const author = v.account !== null && v.account === p.issue.author.accountId;
   out.can_apply_suggestion =
-    open && p.head.goneAt === null && (author || (headHere && writer));
+    open &&
+    p.head.goneAt === null &&
+    (author || (writer && (headHere || p.maintainerCanModify)));
   if (!out.can_apply_suggestion)
     reasons.can_apply_suggestion = {
       reason: !open
         ? "Suggestions apply only to an open pull request."
-        : !headHere
+        : !headHere && !p.maintainerCanModify
           ? "This pull request's branch is in a fork, so its author applies suggestions."
           : "Only the author and people with write access can apply suggestions.",
     };

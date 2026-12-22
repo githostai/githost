@@ -187,6 +187,22 @@ void test("with nothing wrong it says what it knows and stops there", () => {
   assert.equal(say(stops([]), null, false), "No agents at work yet.|");
 });
 
+void test("with owners past the last one read, it speaks only for the agents it counted (githost#157)", () => {
+  const out = [{ owner: "harbor", reason: "past-the-last" as const }];
+  assert.equal(
+    say(stops([], out)),
+    "None of the agents counted here is stuck.|Spend is within the usual.",
+  );
+  const waits = answerOf({
+    stops: stops([], out),
+    spend: null,
+    troubles: [],
+    anyAgents: true,
+    waiting: { names: ["scout"], others: true },
+  });
+  assert.equal(waits.rest, "None of the others counted here is stuck.");
+});
+
 void test("a read that failed is said, and never counts as nothing wrong", () => {
   assert.match(say(null), /^Home couldn't read how your agents are doing/);
   const out = [{ owner: "kestrel", reason: "unread" as const }];

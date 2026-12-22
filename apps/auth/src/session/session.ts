@@ -320,11 +320,12 @@ interface SessionView {
   /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
   /**
-   * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
+   * Of a retired agent's in its person's codespace, or one its agent left there to go on somewhere else: what became
+   * of what it hadn't pushed. `later`: it's saved as that
    * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
    * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
    * each in words. Null for any other session, and until its codespace has answered. On githost's own machine it's
-   * only ever `later`, for the hour at most that one which had ended already has to be saved (reclaimFolder), and
+   * only ever `later`, for the hour at most that one which had ended already has to be saved (askFolder), and
    * readers aren't told it: `endedWhy` says it.
    */
   readonly retiredWork: Inbound.RetiredWork | null;
@@ -732,6 +733,11 @@ interface SessionList {
    * to that person alone; false for anyone else, who reads nothing of whose login it is.
    */
   readonly yourLogin: boolean;
+  /**
+   * Whether it has been at work, here or anywhere else: a session of its is open or began a conversation, or its
+   * own credential has been used. While it hasn't, a message from someone who may start it does (githost#813).
+   */
+  readonly begun: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
@@ -1318,6 +1324,7 @@ type SessionRow = {
   readonly ranEffort: string | null;
   readonly place: string | null;
   readonly retiredWork: string | null;
+  readonly leftAt: number | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1338,6 +1345,8 @@ interface SessionVal extends SessionView {
   readonly lastMoveSeq: number;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
+  /** Since when its agent has gone on somewhere else than this, its last on a machine githost runs; null otherwise. */
+  readonly leftAt: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
   readonly doing: SessionDoing | null;
   /** githost's own door counts its calls to Claude. */
@@ -1566,6 +1575,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
     stopsBy: row.stopsBy,
+    leftAt: row.leftAt,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
       row.activitySince !== null &&
@@ -1687,12 +1697,13 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
  * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
  * their cloud machines that keeps it asleep (githost#163). Or it's
- * full, which nobody is asked to do anything about.
+ * full, or still being set up, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
   | "limit"
+  | "setup"
   | "offline"
   | "stopped"
   | "full"
@@ -1702,6 +1713,7 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "limit",
+  "setup",
   "offline",
   "stopped",
   "full",
@@ -1814,20 +1826,27 @@ function isOverdue(session: SessionVal, now: number): boolean {
 }
 
 /**
- * Is `session`, ended before its agent was retired, being saved on githost's own machine (SessionOps.reclaimFolder)?
- * Its token may stand again for that, for LAST_HOUR_MS after the retire. In a codespace the person's own saves it.
+ * Is what `session` left when it ended still to be saved (SessionOps.askFolder)? Its token may stand again for that. On
+ * githost's own machine, for LAST_HOUR_MS from when it was asked for: its agent's retire, or its start somewhere else.
+ * In a codespace, for as long as its agent is live, since that may next start in days; its machine is given a token
+ * only as it asks. A retired agent's work there is saved by its person's own (SessionOps.saveToken).
  */
 function savesAfterEnd(
   agent: Account.Val,
   session: SessionVal,
   now: number,
 ): boolean {
+  if (agent.revokedAt !== null || session.retiredWork !== "later") return false;
+  if (session.place === "codespace")
+    return agent.retiredAt === null && session.leftAt !== null;
+  // One still stopping as its agent went on is asked for once it has ended.
+  const asked =
+    agent.retiredAt ??
+    (session.leftAt === null
+      ? null
+      : Math.max(session.leftAt, session.endedAt ?? 0));
   return (
-    agent.retiredAt !== null &&
-    agent.revokedAt === null &&
-    session.place === "githost" &&
-    session.retiredWork === "later" &&
-    now - agent.retiredAt < LAST_HOUR_MS
+    session.place === "githost" && asked !== null && now - asked < LAST_HOUR_MS
   );
 }
 
