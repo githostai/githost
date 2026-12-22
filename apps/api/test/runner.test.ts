@@ -9,6 +9,8 @@ import { contentDigest } from "@githost/lib/content-digest";
 import { call } from "./http.ts";
 
 const OWNER = 9;
+/** Who added it: not its owner, as an organization's isn't. */
+const ADDER = 12;
 const RUNNER = "rn-1";
 const SEAL = "runner-seal";
 const CREDENTIAL = Credential.mint("n", OWNER);
@@ -20,7 +22,15 @@ function account(extra?: (s: Sent) => Answer | undefined) {
   return (s: Sent): Answer | undefined => {
     if (s.method === "POST" && s.path === "/runner/verify")
       return s.authorization === AUTH
-        ? { status: 200, body: { seal: SEAL, runner: RUNNER, ownerId: OWNER } }
+        ? {
+            status: 200,
+            body: {
+              seal: SEAL,
+              runner: RUNNER,
+              ownerId: OWNER,
+              createdBy: ADDER,
+            },
+          }
         : {
             status: 401,
             body: { type: "bad_credentials", message: "Bad credentials" },
@@ -381,12 +391,15 @@ describe("the runner protocol's calls", () => {
           folders: [],
           unpushed: said,
           agent_folders: { folders: [], more: 3 },
+          // Who may read them is never the computer's to say.
+          added_by: 77,
         },
       });
       expect(r.status).toBe(200);
       expect(w.sent.find((s) => s.path === "/report")?.body).toMatchObject({
         unpushed: said,
         agent_folders: { folders: [], more: 3 },
+        added_by: ADDER,
       });
     }
   });
@@ -695,6 +708,7 @@ describe("the runner protocol's calls", () => {
           runner: {
             runnerId: RUNNER,
             ownerId: OWNER,
+            createdBy: ADDER,
             ownerType: "User",
             name: "box",
             kind: "local",
@@ -734,6 +748,7 @@ describe("the runner protocol's calls", () => {
           runner: {
             runnerId: RUNNER,
             ownerId: OWNER,
+            createdBy: ADDER,
             ownerType: "User",
             name: "ann",
             kind: "container",
@@ -802,7 +817,12 @@ describe("a computer removing itself", () => {
       if (s.path === "/runner/verify")
         return {
           status: 200,
-          body: { seal: SEAL, runner: RUNNER, ownerId: OWNER },
+          body: {
+            seal: SEAL,
+            runner: RUNNER,
+            ownerId: OWNER,
+            createdBy: ADDER,
+          },
         };
       left = true;
       return { status: 204, body: null };

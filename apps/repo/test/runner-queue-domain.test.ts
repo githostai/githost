@@ -8983,6 +8983,120 @@ describe("the queue's other messages, within their declared rows", () => {
   });
 });
 
+describe("what agents' folders hold on a person's computer", () => {
+  const holds = (name: string) => ({
+    folders: [
+      {
+        agent: "mona/scout",
+        path: "/work/mona/scout",
+        bytes: 4096,
+        last_used_at: 5,
+        looked_at: 7,
+        session: false,
+        retired: true,
+        loose: { files: 1, named: [name], whole: true },
+        unpushed: null,
+      },
+    ],
+    more: 0,
+  });
+  const orgRunner: Caller = { kind: "runner", runner: "rn1", owner: "org" };
+  const report = (caller: Caller, said: object): Promise<unknown> =>
+    ok(RN1, "POST", "/report", caller, { sessions: [], folders: [], ...said });
+  /** The whole answer `caller` gets, as text beside its folders: a name must be nowhere in it. */
+  async function seen(caller: Caller | Sealed): Promise<{
+    readonly has: boolean;
+    readonly folders: unknown;
+    readonly text: string;
+  }> {
+    const view = await ok(RN1, "GET", "/", caller);
+    if (typeof view !== "object" || view === null) throw new Error("no view");
+    return {
+      has: "agentFolders" in view,
+      folders: Reflect.get(view, "agentFolders"),
+      text: JSON.stringify(view),
+    };
+  }
+  const as = (sub: Partial<Principal>): Sealed => ({
+    kind: "claims",
+    claims: { ...user(A.person), ...sub },
+  });
+
+  it("are shown to the person who added it, as themselves, and to no other owner, token or the computer", async () => {
+    const f = await fresh(RN1);
+    f.orgOwners.set(A.org, [A.person, A.stranger]);
+    await ok(RN1, "POST", "/", joined("org"), {
+      runnerId: "rn1",
+      ownerId: A.org,
+      ownerType: "Organization",
+      name: "ci",
+      kind: "local",
+      capacity: 1,
+    });
+    expect((await seen(person)).has).toBe(false);
+    await report(orgRunner, {
+      agent_folders: holds("diary.txt"),
+      added_by: A.person,
+    });
+    expect((await seen(person)).folders).toEqual(holds("diary.txt"));
+    const token = { kind: "token", id: "t1", expiresAt: null } as const;
+    expect((await seen(as({ credential: token }))).folders).toEqual(
+      holds("diary.txt"),
+    );
+    // Another owner of the organization sees the computer without them, and so does the computer's own seal.
+    for (const other of [
+      { kind: "seal", as: "stranger" } as const,
+      orgRunner,
+    ]) {
+      const got = await seen(other);
+      expect(got.has).toBe(false);
+      expect(got.text).not.toContain("diary");
+    }
+    // A narrowed token of the person's own is refused the computer, or reads it without them.
+    const narrowed = await call(
+      RN1,
+      "GET",
+      "/",
+      as({
+        credential: token,
+        token: {
+          id: "t1",
+          scopes: { contents: "read" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      }),
+    );
+    expect(await narrowed.text()).not.toContain("diary");
+  });
+
+  it("stay as last said until they're said again, are kept only with who they're for, and go with the computer", async () => {
+    await fresh(RN1);
+    await register(RN1, 2);
+    // From an auth that doesn't say yet who added it.
+    await report(runnerSeal, { agent_folders: holds("a.txt") });
+    expect((await seen(person)).has).toBe(false);
+    const said = { agent_folders: holds("a.txt"), added_by: A.person };
+    await report(runnerSeal, said);
+    await report(runnerSeal, { added_by: A.person });
+    await report(runnerSeal, { agent_folders: "none", added_by: A.person });
+    expect((await seen(person)).folders).toEqual(holds("a.txt"));
+    const stub = env.RunnerQueueDomain.getByName(RN1);
+    expect((await rowsOf(stub, () => report(runnerSeal, said))).written).toBe(
+      0,
+    );
+    const none = { folders: [], more: 0 };
+    await report(runnerSeal, { agent_folders: none, added_by: A.person });
+    expect((await seen(person)).folders).toEqual(none);
+    await report(runnerSeal, said);
+    await ok(RN1, "POST", "/revoke", person);
+    expect((await seen(person)).has).toBe(false);
+  });
+});
+
 describe("a computer's routes, within their declared rows, beside little and at the caps", () => {
   /**
    * A computer with `live` sessions running (one an agent), `folders` folders and `open` jobs open,
@@ -9092,6 +9206,8 @@ describe("a computer's routes, within their declared rows, beside little and at 
         folders: [],
         budgets: true,
         capacity: 64,
+        agent_folders: { folders: [], more: 0 },
+        added_by: A.person,
       }),
     );
     rows["POST /jobs/:jobId/ack (socket open)"] = await rowsOf(stub(), () =>
