@@ -651,7 +651,8 @@ export default function Machine(props: Props): ReactNode {
               </>
             )}
             , so it was stopped with everything running in it. Its files are as
-            they were, and nothing runs there until you start it.
+            they were, and nothing runs there until you start it. Your agents
+            there stay stopped until you let them work again.
           </p>
           <div className="mc-acts">
             <button
