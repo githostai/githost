@@ -447,7 +447,10 @@ function auditDrained(sql: SqlStorage): boolean {
   return sql.exec("SELECT 1 FROM audit_out LIMIT 1").toArray().length === 0;
 }
 
-/** When the oldest copy still to send was written; undefined when every copy has arrived. */
+/**
+ * When what the oldest copy still to send tells of happened; undefined when every copy has arrived. That's when its
+ * entry was written, but for a way to sign in, whose entry can come here later than what it tells of.
+ */
 function selectWaitingSince(sql: SqlStorage): number | undefined {
   return sql
     .exec<{ readonly at: number }>(
