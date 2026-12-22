@@ -310,6 +310,9 @@ export interface RepoListedFacts {
   readonly parentId: number | null;
   readonly updatedAt: number;
   readonly pushedAt: number | null;
+  /** Its owner's list says these; a search across owners doesn't. */
+  readonly archived?: boolean;
+  readonly hasWiki?: boolean;
 }
 
 /**
@@ -339,6 +342,8 @@ export function repoListShape(
               : r.defaultBranch.replace(/^refs\/heads\//, ""),
           updated_at: iso(r.updatedAt),
           pushed_at: iso(r.pushedAt),
+          ...(r.archived === undefined ? {} : { archived: r.archived }),
+          ...(r.hasWiki === undefined ? {} : { has_wiki: r.hasWiki }),
         }
       : {}),
     created_at: iso(r.createdAt),

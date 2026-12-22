@@ -658,7 +658,10 @@ interface RepoFacts {
   readonly settings: Repo.Settings | null;
   /** The repository it's a fork of; null when it isn't one, or isn't known here. */
   readonly parentId: number | null;
-  /** Its topics; null: not known here (a new repository's, or a fork named to a private base). */
+  /** Whether it's archived, and whether its wiki is on; null: not known here, as its topics. */
+  readonly archived: boolean | null;
+  readonly hasWiki: boolean | null;
+  /** Its topics; null: not known here (a fork named to a private base). */
   readonly topics: readonly string[] | null;
   /** Its own view, where it was read by name or id; null on a list, which carries less. */
   readonly view: Repo.View | null;
@@ -682,13 +685,15 @@ function factsOf(r: GraphqlRepo): RepoFacts {
     permission: r.view.permission,
     settings: v.settings,
     parentId: v.parentId,
+    archived: v.settings.archived,
+    hasWiki: v.settings.hasWiki,
     topics: v.topics,
     view: r.view,
   };
 }
 
 /** A repository its owner's list gives, from its Tenant entry. */
-function entryFactsOf(e: Directory.RepoEntry, owner: Account): RepoFacts {
+function entryFactsOf(e: Directory.OwnedEntry, owner: Account): RepoFacts {
   return {
     id: e.repoId,
     owner,
@@ -702,6 +707,8 @@ function entryFactsOf(e: Directory.RepoEntry, owner: Account): RepoFacts {
     permission: e.role,
     settings: null,
     parentId: e.parentId,
+    archived: e.archived,
+    hasWiki: e.hasWiki,
     topics: e.topics,
     view: null,
   };
@@ -723,6 +730,8 @@ function otherFactsOf(o: GraphqlOtherRepo): RepoFacts {
     permission: e.role,
     settings: null,
     parentId: e.parentId,
+    archived: e.archived,
+    hasWiki: e.hasWiki,
     topics: e.topics,
     view: null,
   };
@@ -914,25 +923,25 @@ class RepositoryNode {
     return this.f.parentId !== null;
   }
   isArchived(): boolean {
-    return this.f.settings?.archived === true;
+    return this.f.archived ?? this.view("isArchived").repo.settings.archived;
   }
   hasIssuesEnabled(): boolean {
     return this.f.settings?.hasIssues !== false;
   }
   hasWikiEnabled(): boolean {
-    return this.f.settings?.hasWiki === true;
+    return this.f.hasWiki ?? this.view("hasWikiEnabled").repo.settings.hasWiki;
   }
   hasProjectsEnabled(): boolean {
-    return this.f.settings?.hasProjects === true;
+    return this.view("hasProjectsEnabled").repo.settings.hasProjects;
   }
   mergeCommitAllowed(): boolean {
-    return this.f.settings?.allowMergeCommit !== false;
+    return this.view("mergeCommitAllowed").repo.settings.allowMergeCommit;
   }
   rebaseMergeAllowed(): boolean {
-    return this.f.settings?.allowRebaseMerge !== false;
+    return this.view("rebaseMergeAllowed").repo.settings.allowRebaseMerge;
   }
   squashMergeAllowed(): boolean {
-    return this.f.settings?.allowSquashMerge !== false;
+    return this.view("squashMergeAllowed").repo.settings.allowSquashMerge;
   }
   /** What only the repository's own view says (`gh repo view --json`), refused where a list gave it. */
   private view(field: string): Repo.View {
@@ -2399,6 +2408,8 @@ class PullRequestNode extends Conversation {
       permission: null,
       settings: null,
       parentId: null,
+      archived: null,
+      hasWiki: null,
       topics: null,
       view: null,
     });
@@ -4093,7 +4104,9 @@ const rootValue = {
         permission: m.role_name,
         settings: null,
         parentId: null,
-        topics: null,
+        archived: m.archived,
+        hasWiki: m.has_wiki,
+        topics: m.topics,
         view: null,
       }),
     };

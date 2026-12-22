@@ -398,6 +398,11 @@ interface EnqueueBody {
   /** The agent's owner: checked against the runner row's owner. */
   readonly ownerId: number;
   /**
+   * For a wake: who the agent answers to last asked it for something, by account id, and when, ms. Absent:
+   * nobody did, and githost wakes it of itself (its turn was cut off, a limit reset, news).
+   */
+  readonly asked?: { readonly by: number; readonly at: number } | undefined;
+  /**
    * For a `container` runner, which nobody registers: what its queue is made from when this is its
    * first job. It's the agent's alone. Once the queue exists only its `size` and `image` are taken, and only from auth.
    */

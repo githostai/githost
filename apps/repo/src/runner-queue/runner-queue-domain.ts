@@ -434,6 +434,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
+          CodespaceOps.asked(context, enqueued);
           BootActor.queueAsk(context, now);
           if (["start", "resume", "fresh"].includes(enqueued.spec.kind))
             UntakenActor.queueDeadline(context, queued.jobId, now);
@@ -843,7 +844,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return notFound();
       if (op === "down" && !(await CodespaceOps.stopping(context, Date.now())))
         return json({ stopping: false });
-      return await this.carried(context, row.ownerId, op, request);
+      const answer = await this.carried(context, row.ownerId, op, request);
+      // It goes on, so nothing there is held; their Account asks again.
+      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context);
+      return answer;
     }
     if (
       opened?.iss !== "auth" ||

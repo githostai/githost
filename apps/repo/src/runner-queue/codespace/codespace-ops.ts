@@ -24,6 +24,7 @@ const MAX_CRASHES = 2;
 /** In the caller's transaction: its person wants it up, so its container is asked for. */
 function want(context: Ctx.Context, now: number): void {
   CodespaceSql.setWanted(context.sql, now);
+  CodespaceSql.setStopped(context.sql, null);
   BootActor.queueAsk(context, now);
 }
 
@@ -123,18 +124,46 @@ function letGo(context: Ctx.Context, now: number): void {
 }
 
 /**
- * Before its machine is asked to stop: nobody waits for it any more. Whether there's a machine to ask:
- * one that waits for a place has none, and says it's shut (1 send).
+ * Before its machine is asked to stop: nobody waits for it any more, and it stays stopped (`asked`). Whether
+ * there's a machine to ask: one that waits for a place has none, and says it's shut (1 send).
  */
 async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   context.storage.transactionSync(() => {
     CodespaceSql.setWanted(context.sql, null);
     CodespaceSql.setCrashes(context.sql, null);
+    CodespaceSql.setStopped(context.sql, now);
     BootSql.settle(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
   return false;
+}
+
+/** Its machine didn't take the stop, so it's up as before, and started again if it crashes. */
+function notStopped(context: Ctx.Context): void {
+  CodespaceSql.setStopped(context.sql, null);
+  CodespaceSql.setCrashes(context.sql, 0);
+}
+
+/**
+ * In an enqueue's transaction, before its container is asked for: whether what's queued undoes its person's
+ * Stop. An agent stopped in the middle of its turn is woken for that, and for what it had been sent and
+ * hadn't finished; either would start the codespace again seconds after they stopped it. So a wake undoes
+ * it only when they have written to the agent since. Any other waits, with nothing lost, until the codespace
+ * is up again, another agent's message too: it's the person's machine, and stopping it was their act. An end
+ * is never held, and undoes nothing.
+ */
+function asked(context: Ctx.Context, body: RunnerQueue.EnqueueBody): void {
+  const { kind } = body.spec;
+  const { entity, sql } = context;
+  if (entity.kind !== "codespace") return;
+  if (kind === "stop" || kind === "retire" || kind === "remove") return;
+  if (kind === "wake") {
+    const stoppedAt = CodespaceSql.select(sql)?.stoppedAt ?? null;
+    if (stoppedAt === null) return;
+    if (body.asked?.by !== entity.ownerId || body.asked.at <= stoppedAt) return;
+  }
+  CodespaceSql.setStopped(sql, null);
 }
 
 /**
@@ -184,4 +213,15 @@ async function idleTold(
   });
 }
 
-export { again, ended, idleTold, isItsPerson, letGo, press, start, stopping };
+export {
+  again,
+  asked,
+  ended,
+  idleTold,
+  isItsPerson,
+  letGo,
+  notStopped,
+  press,
+  start,
+  stopping,
+};

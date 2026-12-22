@@ -516,9 +516,7 @@ fn run(home: PathBuf, in_container: bool) {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
             if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
-                println!(
-                    "githost-runner can't reach {site} yet. It stands by for your agents once it can."
-                );
+                println!("Still connecting to {site}. Your agents can work here once it says so.");
             }
         });
     }
@@ -544,7 +542,8 @@ fn run(home: PathBuf, in_container: bool) {
         githostd::helper::close();
         switch(&exe);
     }
-    if !in_container {
+    // Taken off githost, it has said how to add this computer again: running it wouldn't.
+    if !in_container && !r.was_removed() {
         said_stopped(&home);
     }
 }
