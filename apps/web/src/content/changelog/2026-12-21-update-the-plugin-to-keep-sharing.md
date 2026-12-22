@@ -2,7 +2,7 @@
 title: "Update the plugin to keep sharing your conversations"
 date: "2026-12-21"
 order: 1
-added: "2026-12-22T01:44:05Z"
+added: "2026-12-22T03:30:44Z"
 docs:
   label: "Install and update it"
   href: "/docs/using/claude-code-plugin#install-it"
