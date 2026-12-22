@@ -157,6 +157,52 @@ function unlessHidden<T>(
   });
 }
 
+/** What `asked` came to. */
+type Outcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+/**
+ * A signed-out reader's answer from `asked`, where `hidden` says whether they may not know what it asks
+ * about. Anything but a refusal (`refused`) goes out as it comes, and so does every answer about what isn't
+ * hidden. The rest is `instead`, never sooner than QUIET_MS after `began`: so it takes the same time for a name
+ * nothing has, and `hidden`, which can be a little behind, only stands where `asked` hasn't answered by then.
+ */
+async function strangersAnswer<T>(
+  asked: Promise<T>,
+  began: number,
+  hidden: () => Promise<boolean>,
+  refused: (outcome: Outcome<T>) => boolean,
+  instead: () => T,
+): Promise<T> {
+  // One that fails says nothing: what's asked about answers for itself.
+  const isHidden = hidden().catch(() => undefined);
+  const held = async (): Promise<void> => {
+    const left = began + QUIET_MS - Date.now();
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
+  };
+  const outcome: Promise<Outcome<T>> = asked.then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+  const first = await Promise.race([
+    outcome,
+    isHidden.then(async (is) => {
+      if (is !== true) return await outcome;
+      await held();
+      return undefined;
+    }),
+  ]);
+  if (first === undefined) return instead();
+  if (refused(first)) {
+    const is = await isHidden;
+    if (is !== false) await held();
+    if (is === true) return instead();
+  }
+  if (first.ok) return first.value;
+  throw first.error;
+}
+
 /** `service`, its calls to `path` given `ms`: a read that's sent as a POST, such as git's of the refs. */
 function answeringAt<S extends Stub>(
   service: S,
@@ -172,10 +218,12 @@ function answeringAt<S extends Stub>(
   ) as S;
 }
 
+export type { Outcome };
 export {
   answeringAt,
   answeringWithin,
   QUIET_MS,
+  strangersAnswer,
   unlessHidden,
   OBJECT_WITHIN_MS,
   SERVICE_WITHIN_MS,

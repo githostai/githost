@@ -125,6 +125,39 @@ void describe("askRepo", () => {
     assert.equal(await status(askRepo(s, "harbor", "tides", never)), "waiting");
   });
 
+  void it("signed out, gives a page the facts are behind on, and holds every not found as long", async () => {
+    const behind = world({ viewerId: null });
+    const page = () =>
+      new Promise<string>((r) => setTimeout(() => r("here"), 200));
+    assert.equal(
+      await status(askRepo(behind.s, "harbor", "tides", page)),
+      "here",
+    );
+    const gone = () =>
+      Promise.reject(
+        new HttpError({
+          status: 404,
+          type: "not-found",
+          message: "No such file",
+        }),
+      );
+    const took = async (w: ReturnType<typeof world>, name: string) => {
+      const began = Date.now();
+      const said = await status(askRepo(w.s, "harbor", name, gone));
+      return { said, held: Date.now() - began >= 480 };
+    };
+    const hidden = { said: "404 Not Found", held: true };
+    assert.deepEqual(await took(world({ viewerId: null }), "tides"), hidden);
+    assert.deepEqual(await took(world({ viewerId: null }), "nope"), hidden);
+    assert.deepEqual(
+      await took(world({ viewerId: null, open: true }), "tides"),
+      {
+        said: "404 No such file",
+        held: false,
+      },
+    );
+  });
+
   void it("signed in, asks its owner's Tenant only once it's been quiet, and never of the owner's own", async () => {
     const quick = world({ viewerId: 5 });
     assert.equal(

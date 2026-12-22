@@ -7,7 +7,11 @@ import {
   repoByName,
   type DirectoryRepo,
 } from "@githost/directory/read";
-import { QUIET_MS, unlessHidden } from "@githost/lib/answer-within";
+import {
+  QUIET_MS,
+  strangersAnswer,
+  unlessHidden,
+} from "@githost/lib/answer-within";
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Services } from "../services/request";
@@ -20,7 +24,7 @@ const isWiki = (name: string): boolean => /\.wiki$/i.test(name);
 
 /**
  * `ask`'s answer about the repository `owner/name` names, or its not found. Signed out, the facts say whether it's
- * public beside `ask`, for every name; signed in, its owner's Tenant is asked whether they read it, once `ask`
+ * public beside `ask`, for every name, and every not found takes as long; signed in, its owner's Tenant is asked whether they read it, once `ask`
  * has been quiet a while. The directory's lookup (1), one of those (1) and, for a wiki, whose it is (1).
  */
 export async function askRepo<T>(
@@ -29,6 +33,7 @@ export async function askRepo<T>(
   name: string,
   ask: (repo: DirectoryRepo) => Promise<T>,
 ): Promise<T> {
+  const began = Date.now();
   const [e, dir] = await Promise.all([s.env(), s.directory()]);
   s.budget.spend("directory repo by name");
   const repo = await repoByName(dir, owner, name);
@@ -47,26 +52,23 @@ export async function askRepo<T>(
         };
   };
   if (s.viewerId === null) {
-    let asked: Promise<boolean> | undefined;
-    const hidden = () =>
-      (asked ??= shown().then((r) => {
-        s.budget.spend("facts repo public");
-        return hiddenToStrangers(reads(e.facts), r);
-      }));
     const answer = async (): Promise<T> => {
-      try {
-        if (repo === undefined) throw notFound();
-        return await ask(repo);
-      } catch (error) {
-        // Whatever it's for, a not found takes the same steps.
-        if (error instanceof HttpError && error.status === 404)
-          await hidden().catch(() => undefined);
-        throw error;
-      }
+      if (repo === undefined) throw notFound();
+      return await ask(repo);
     };
-    return await unlessHidden(answer(), 0, hidden, () => {
-      throw notFound();
-    });
+    return await strangersAnswer(
+      answer(),
+      began,
+      async () => {
+        const r = await shown();
+        s.budget.spend("facts repo public");
+        return await hiddenToStrangers(reads(e.facts), r);
+      },
+      (outcome) => !outcome.ok,
+      () => {
+        throw notFound();
+      },
+    );
   }
   if (repo === undefined) throw notFound();
   return await unlessHidden(

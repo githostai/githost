@@ -9,7 +9,12 @@ import {
   type NamedRepo,
   type Reads,
 } from "@githost/directory/read";
-import { QUIET_MS, unlessHidden } from "@githost/lib/answer-within";
+import {
+  type Outcome,
+  QUIET_MS,
+  strangersAnswer,
+  unlessHidden,
+} from "@githost/lib/answer-within";
 import { isUnanswered } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -95,6 +100,17 @@ async function silenceFor(
   }
 }
 
+/** Whether a signed-out reader's answer is a refusal that could tell a name from another: not one they'd get for any name. */
+function saysMore(outcome: Outcome<Response>): boolean {
+  if (!outcome.ok && !(outcome.error instanceof HttpError)) return true;
+  const status = outcome.ok
+    ? outcome.value.status
+    : outcome.error instanceof HttpError
+      ? outcome.error.status
+      : 500;
+  return status >= 400 && status !== 401 && status !== 429;
+}
+
 interface RepoCall {
   readonly env: Bindings;
   readonly directory: Reads;
@@ -105,7 +121,7 @@ interface RepoCall {
 /**
  * `route`'s answer to a request about one repository, or the not found as soon as somebody else says its
  * caller may not know of it: one that's quiet would otherwise be told from a name nothing has by the wait.
- * Signed out, the facts say so beside the route, for every name; signed in, its owner's Tenant, asked only
+ * Signed out, the facts say so beside the route, for every name, and every not found takes as long; signed in, its owner's Tenant, asked only
  * once the route has been quiet a while. At most BESIDE_CALLS (routes.ts).
  */
 async function unlessSilent(
@@ -119,6 +135,7 @@ async function unlessSilent(
     (area !== undefined && ADMINISTRATORS.has(area))
   )
     return await route();
+  const began = Date.now();
   const soon = callerSoon(request);
   const routed = route();
   const named = async () =>
@@ -135,26 +152,23 @@ async function unlessSilent(
         (r === undefined || job?.repoId !== r.id) &&
         (await hiddenToStrangers(reads(env.facts), r)),
     ));
-  const evenly = routed.catch(async (error: unknown) => {
-    const caller = callerKnown(request);
-    if (
-      caller !== undefined &&
-      caller.principal === undefined &&
-      error instanceof HttpError &&
-      error.status === 404
-    )
-      await hiddenToThem(caller).catch(() => undefined);
-    throw error;
-  });
   const missing = (): never => {
     throw notFound();
   };
-  const signedOut = unlessHidden(
-    evenly,
-    0,
+  const signedOut = strangersAnswer(
+    routed,
+    began,
     async () => {
       const caller = await soon;
       return caller.principal === undefined && (await hiddenToThem(caller));
+    },
+    (outcome) => {
+      const caller = callerKnown(request);
+      return (
+        caller !== undefined &&
+        caller.principal === undefined &&
+        saysMore(outcome)
+      );
     },
     missing,
   );
