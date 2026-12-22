@@ -5,8 +5,8 @@
 //
 // Chrome is $PROGRAM_BROWSER, whose frames come from a DevTools screencast so the owner's display isn't held
 // awake; WebKit is $PROGRAM_WEBKIT, with touch, as its mouse presses nothing on this Mac. Either that isn't set is
-// left out, and said. Signed out, the terminal shows Claude's sign-in: any row with a link or a code in it is
-// blurred before the frame, so none is kept. Returns the files written.
+// left out, and said. Nothing is blurred: a walk's sign-in is made up, and a frame that would show anything
+// real is left out, never blurred (design-chief). Returns the files written.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -49,9 +49,6 @@ const LOOKS: readonly Look[] = (["chrome", "webkit"] as const).flatMap(
     ),
 );
 
-/** Rows that would show a sign-in link or code: blurred, as a picture keeps none (design-chief, program#489). */
-const SECRET_ROW = String.raw`https?:\/\/|code|paste|token|@`;
-
 async function connect(engine: Look["engine"]): Promise<Browser | undefined> {
   const at =
     engine === "chrome"
@@ -66,6 +63,27 @@ async function connect(engine: Look["engine"]): Promise<Browser | undefined> {
   return engine === "chrome"
     ? await chromium.connectOverCDP(at)
     : await webkit.connect(at);
+}
+
+/** A window of `look`'s size and colors, signed in as the codespace's person. */
+async function signedIn(
+  browser: Browser,
+  look: Look,
+  r: Pick<PictureRequest, "base" | "session">,
+): Promise<BrowserContext> {
+  const phone = look.width === 390;
+  const ctx = await browser.newContext({
+    viewport: { width: look.width, height: phone ? 844 : 900 },
+    colorScheme: look.scheme,
+    hasTouch: true,
+    ...(phone
+      ? { isMobile: look.engine === "chrome", deviceScaleFactor: 2 }
+      : {}),
+  });
+  await ctx.addCookies([
+    { name: "githost_session", value: r.session, url: r.base },
+  ]);
+  return ctx;
 }
 
 /** One frame of what's on screen: a screencast frame in Chrome, a screenshot in WebKit. */
@@ -116,18 +134,8 @@ export async function pictures(r: PictureRequest): Promise<readonly string[]> {
       const browser = browsers.get(look.engine);
       if (browser === undefined) continue;
       const phone = look.width === 390;
-      const ctx = await browser.newContext({
-        viewport: { width: look.width, height: phone ? 844 : 900 },
-        colorScheme: look.scheme,
-        hasTouch: true,
-        ...(phone
-          ? { isMobile: look.engine === "chrome", deviceScaleFactor: 2 }
-          : {}),
-      });
+      const ctx = await signedIn(browser, look, r);
       try {
-        await ctx.addCookies([
-          { name: "githost_session", value: r.session, url: r.base },
-        ]);
         const page = await ctx.newPage();
         page.setDefaultTimeout(30_000);
         await page.goto(`${r.base}/codespaces/${encodeURIComponent(r.name)}`);
@@ -155,11 +163,6 @@ export async function pictures(r: PictureRequest): Promise<readonly string[]> {
         if (r.moment === "app")
           await page.locator(".ws-running").waitFor({ timeout: 60_000 });
         await page.waitForTimeout(1500);
-        // As a script's text: the tests have no DOM types, and this runs in the page.
-        await page.evaluate(
-          `for (const row of document.querySelectorAll(".mc-xterm .xterm-rows > div"))
-             if (/${SECRET_ROW}/i.test(row.textContent ?? "")) row.style.filter = "blur(6px)";`,
-        );
         written.push(await keep(r, look, ctx, page));
       } finally {
         await ctx.close();
@@ -169,4 +172,57 @@ export async function pictures(r: PictureRequest): Promise<readonly string[]> {
     for (const b of browsers.values()) await b?.close();
   }
   return written;
+}
+
+/** A page kept open so a moment that passes in seconds can be caught: each look loads it afresh. */
+export interface Watched {
+  /** Loads it again in every window at once, and keeps a frame of each as `<name>-<width>-<scheme>.png`. */
+  look(name: string): Promise<readonly string[]>;
+  close(): Promise<void>;
+}
+
+/**
+ * `path` open in Chrome at 390 dark and 1440 light, before what it's to show has started: a browser takes
+ * longer to connect than a codespace takes to wake. Undefined without a browser.
+ */
+export async function watching(
+  r: Pick<PictureRequest, "base" | "session" | "dir"> & {
+    readonly path: string;
+  },
+): Promise<Watched | undefined> {
+  mkdirSync(r.dir, { recursive: true });
+  const browser = await connect("chrome");
+  if (browser === undefined) return undefined;
+  const looks: readonly Look[] = [
+    { engine: "chrome", width: 1440, scheme: "light" },
+    { engine: "chrome", width: 390, scheme: "dark" },
+  ];
+  const open = await Promise.all(
+    looks.map(async (look) => {
+      const ctx = await signedIn(browser, look, r);
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(30_000);
+      await page.goto(`${r.base}${r.path}`);
+      return { look, ctx, page };
+    }),
+  );
+  return {
+    look: (name) =>
+      Promise.all(
+        open.map(async ({ look, ctx, page }) => {
+          const from = Date.now();
+          await page.reload();
+          const file = join(
+            r.dir,
+            `${name}-${String(look.width)}-${look.scheme}.png`,
+          );
+          writeFileSync(file, await frame(look.engine, ctx, page));
+          console.log(
+            `     picture: ${file}, ${String(Date.now() - from)} ms to load and take`,
+          );
+          return file;
+        }),
+      ),
+    close: () => browser.close(),
+  };
 }

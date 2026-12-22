@@ -27,7 +27,7 @@ async function getTranscript(
 
 /**
  * GET /transcripts/:session/whole: the whole transcript, streamed from its one R2 object (1), with
- * where its bytes start and end and whether the session closed; 202 with how far it's assembled
+ * where its bytes start and end, where the transcript ends now and whether the session closed; 202 with how far it's assembled
  * while it isn't yet (program#390).
  */
 async function getWhole(
@@ -40,6 +40,7 @@ async function getWhole(
     "content-type": "application/x-ndjson",
     "x-githost-transcript-from": String(state.from),
     "x-githost-transcript-to": String(state.to),
+    "x-githost-transcript-now": String(state.now),
     "x-githost-transcript-complete": String(state.final),
   });
   if (state.objectKey === null) {

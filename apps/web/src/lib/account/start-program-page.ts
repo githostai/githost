@@ -170,7 +170,10 @@ async function taken(s: Services, login: string): Promise<boolean> {
   }
 }
 
-/** Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. */
+/**
+ * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. Never a place that
+ * would refuse it: the form then asks.
+ */
 function usual(
   choices: readonly WhereChoice[],
   claude: ClaudeHere | null,
@@ -179,7 +182,12 @@ function usual(
   const githost = choices.some((c) => c.value === ON_GITHOST);
   if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
   const on = choices.find((c) => online.includes(c.value));
-  return on?.value ?? (githost ? ON_GITHOST : (choices[0]?.value ?? ""));
+  return (
+    on?.value ??
+    (githost
+      ? ON_GITHOST
+      : (choices.find((c) => c.refused !== true)?.value ?? ""))
+  );
 }
 
 /**
@@ -273,7 +281,7 @@ export async function programPage(
   // The name an earlier press asked for may be held by this start's own lead: the press itself tells which.
   const mayBeOurs =
     plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
-  const [{ claude, runners }, nameTaken] = await Promise.all([
+  const [{ claude, runners, inCodespaces }, nameTaken] = await Promise.all([
     programPlaces(s, owner),
     mayBeOurs || leadNameWrong(name) !== null
       ? false
@@ -282,8 +290,9 @@ export async function programPage(
   const choices = whereChoices({
     runners,
     // A program's lead is an organization's or a person's agent; its start form offers the computers it may use, and
-    // a person's own codespace is chosen on its lead's page once it's made.
+    // a person's own codespaces, any of them: one alone is chosen on its lead's page once it's made.
     codespaces: [],
+    inCodespaces,
     claude,
     maySet: true,
     whose: owner.org ? `${owner.login}'s` : "your",
@@ -478,6 +487,9 @@ export async function programPage(
         "Claude changed this after you opened it, so nothing was started. Open it again to see what it says now.",
         { changed: true },
       );
+    // Nowhere for it to run: said beside where that's chosen.
+    if (e.type === "no-codespace")
+      return refuse("where", `Nothing was started. ${e.message}`);
     return refuse(
       "form",
       `Nothing was started: ${e.message.replace(/\.$/, "")}.`,
