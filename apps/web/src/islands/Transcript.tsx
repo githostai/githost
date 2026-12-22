@@ -1113,7 +1113,8 @@ export default function Transcript(p: Props) {
           </p>
         )}
         <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>
-          {status !== "" && (
+          {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
+          {status !== "" && paused === null && notLiveUntil === null && (
             <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
               <Svg name={look.icon} size={12} />
             </span>

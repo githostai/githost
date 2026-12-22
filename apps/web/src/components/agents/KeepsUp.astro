@@ -60,7 +60,9 @@ const { agent, at, until } = Astro.props;
     const refused = (res: Response): number => {
       const wait = refusedMs(res.headers.get("retry-after"));
       if (res.status === 429) refusedUntil = Date.now() + wait;
-      sayOld(res.status === 429 ? refusedUntil : undefined);
+      // Not theirs to read (404), nothing here was ever kept live, so nothing is said of it.
+      if (res.status !== 404) sayOld(res.status === 429 ? refusedUntil : undefined);
+      else if (line !== null) line.hidden = true;
       return wait;
     };
 
