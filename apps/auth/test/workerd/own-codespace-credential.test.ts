@@ -554,7 +554,9 @@ describe("a codespace's secrets", () => {
   it("for an agent there are chosen as on its own machine, for its live session in this codespace alone", async () => {
     await world();
     const session = await working();
+    await sql((s) => s.exec("UPDATE Account SET zone = 'Asia/Kathmandu'"));
     expect(await forAgent(session)).toEqual({
+      zone: "Asia/Kathmandu",
       agentId: ACCOUNTS.agent,
       ownerId: ACCOUNTS.person,
       personId: ACCOUNTS.person,

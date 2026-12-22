@@ -393,6 +393,9 @@ class AccountDomain extends DurableObject<Env> {
         return await this.getAccount(access);
       case "PATCH /":
         return await this.patchAccount(access, request);
+      case "PUT /zone":
+        AccountOps.setZone(access, await AccountOps.readJson(request));
+        return new Response(null, { status: 204 });
       case "DELETE /":
         return await RemovalDomain.deleteAccount(access);
       case "POST /removed":
@@ -1095,13 +1098,12 @@ class AccountDomain extends DurableObject<Env> {
         );
         return new Response(null, { status: 204 });
       case "PUT /site-admin":
-        return AccountOps.json(
-          await AccountOps.putSiteAdmin(
-            access,
-            AccountOps.parseSiteAdminBody(await AccountOps.readJson(request)),
-            Date.now(),
-          ),
+        await AccountOps.putSiteAdmin(
+          access,
+          AccountOps.parseSiteAdminBody(await AccountOps.readJson(request)),
+          Date.now(),
         );
+        return AccountOps.json(AccountOps.wholeView(access));
       case "GET /plan/usage":
         return AccountOps.json(await PlanOps.usageView(access));
       case "GET /machines/limit":
@@ -1353,7 +1355,9 @@ class AccountDomain extends DurableObject<Env> {
     );
     if (context === undefined) throw notFound();
     return AccountOps.json(
-      full ? context.entity : AccountOps.publicView(context.entity),
+      full
+        ? AccountOps.wholeView(access)
+        : AccountOps.publicView(context.entity),
     );
   }
 

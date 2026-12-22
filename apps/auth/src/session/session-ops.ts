@@ -1192,6 +1192,7 @@ function answeredOf(
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
  * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
+ * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either.
  */
 function takeAnswers(
   context: Account.Context,
@@ -1204,7 +1205,7 @@ function takeAnswers(
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
     if (live === undefined || rest === null || asksOf(rest) === null) return;
     const answer = (w: Session.RestOn): number | undefined =>
-      w.asks === true && w.answeredAt === undefined
+      w.asks === true && w.answeredAt === undefined && w.on !== "key"
         ? wrote.find(
             (x) =>
               x.by === w.account &&
@@ -6235,7 +6236,8 @@ async function carryMachine(
     { runnerId: live.runner },
     op,
     request,
-    by,
+    // It works as the agent, on the clock its session keeps.
+    { person: by, zone: null },
   );
   // A person's codespace opens only as that person's own, never through an agent working in it, so its queue
   // answers this as a missing one. To the person whose codespace it is, that says where to open it (1 more).
@@ -7326,7 +7328,8 @@ async function claudeSaved(
 /**
  * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
  * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
- * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ * telling an agent that asked (1) wakes it, so it has the key by the time it reads the line, which says so. On a
+ * computer no saved key is ever set.
  */
 async function keyGiven(
   access: Account.ContextAccess,
@@ -7379,9 +7382,9 @@ async function keyGiven(
       agent,
       "You've been given " +
         name +
-        ", which you asked for: $" +
+        ", which you asked for. Your machine sets $" +
         name +
-        " is set in your machine from its next start",
+        " as it starts, so you should have it now. If it isn't set, your machine was already starting when the key was given, and sets it at its next start",
       asked,
       "given:" + id,
       now,

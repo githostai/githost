@@ -48,8 +48,9 @@ FROM node:24-trixie-slim AS agent
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bash bubblewrap build-essential ca-certificates curl git jq less openssh-client openssh-server pkg-config \
-      procps python3 python3-pip python3-pytest python3-venv ripgrep socat sudo tini unzip xz-utils \
+      procps python3 python3-pip python3-pytest python3-venv ripgrep socat sudo tini tzdata tzdata-legacy unzip xz-utils \
  && rm -rf /var/lib/apt/lists/*
+# tzdata: every zone a browser may say its person is in, the older names Chrome still says for some included (clock.rs).
 # GitHub's CLI, from GitHub's own repository (Debian's lags): the first thing people and agents reach
 # for, and GH_TOKEN saved as a key reaches it through githost's door.
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
@@ -162,8 +163,11 @@ USER root
 # The base's own ENV, such as where its Rust is, before any of ours: for the shells and sessions githostd starts, which
 # begin from nothing (runner.rs `image_env`).
 RUN mkdir -p /opt/githost && env -0 > /opt/githost/image-env
+# Every zone a browser may say its person is in (clock.rs). Newer releases keep the older names, which Chrome still
+# says for some, such as Asia/Calcutta, in a package of their own.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-server socat sudo tini \
+      tzdata $(apt-cache show tzdata-legacy > /dev/null 2>&1 && echo tzdata-legacy) \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \

@@ -93,6 +93,14 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.updateProfile(access, ref, f.body);
   },
+  "PUT /zone": (
+    f: Fixture<{ readonly zone: string }, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.setZone(access, ref, f.body.zone);
+  },
   "DELETE /": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

@@ -661,7 +661,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     // One more than its own for whose sessions the reader may open (acts-sessions.ts).
     subrequests: 3,
     summary:
-      "A page of the repository's live comments on every issue and pull request, in id order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
+      "A page of the repository's live comments on every issue and pull request, in the order they were made, or with `sort=updated` last changed, `direction=asc|desc` (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
     rows: { read: 10, written: 0 },
   },
   {
@@ -704,7 +704,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     summary:
       "Delete a comment (its author or triage): hidden at once, restorable for the window, purged after. 204.",
     // Rows: measured at most 67 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 67/13, rows 56/11, system 47/11), and a quarter more.
-    rows: { read: 100, written: 19 },
+    rows: { read: 100, written: 20 },
   },
   {
     aspect: "issues",

@@ -115,6 +115,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account",
+    method: "PUT",
+    path: "/zone",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "{zone}: the time zone a person's browser is in, an IANA name, as a page they opened found it (web's POST /-/zone). The person themself, on a full credential. What starts for them on githost's machines from then on keeps its time by it (githost#864). 204, and the same zone again writes nothing; 422 for no zone.",
+    rows: { read: 10, written: 1 },
+  },
+  {
+    aspect: "account",
     method: "GET",
     path: "/whoami",
     accepts: [principal, service(FRONTS, "profile")],

@@ -13,6 +13,7 @@ import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit/audit-acts.ts";
+import { knownZone } from "@githost/lib/known-zone";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import * as TenantClient from "@githost/repo/tenant";
@@ -508,6 +509,15 @@ async function readsWhole(access: Account.ContextAccess): Promise<boolean> {
   return isSelf(access) || isPersonOwner(access) || (await isSiteAdmin(access));
 }
 
+/**
+ * The account to whoever readsWhole lets in, but where its person is: that's theirs alone, and an administrator has no
+ * use for it.
+ */
+function wholeView(access: Account.ContextAccess): Account.Val {
+  const { entity } = access.context;
+  return isSelf(access) ? entity : { ...entity, zone: null };
+}
+
 /** The account as anyone may see it. */
 function publicView(entity: Account.Val): Account.PublicView {
   return {
@@ -764,6 +774,7 @@ function newAccount(body: Account.CreateBody, now: number): Account.Val {
     retiredAt: null,
     placeholder: false,
     standIn: body.type === "User" && body.standIn === true,
+    zone: null,
   };
   // A placeholder shows its identity's time, and is retired from the moment it's made.
   if (body.type === "Bot" && body.placeholder !== undefined)
@@ -803,6 +814,32 @@ function setProfile(
       Date.now(),
     );
   return context.entity;
+}
+
+/**
+ * PUT /zone {zone}: the time zone a person's browser is in, as a page they opened found it. The person alone, as
+ * for their profile. The zone they're in already writes nothing.
+ */
+function setZone(access: Account.ContextAccess, body: unknown): void {
+  requireNotSession(access);
+  requireFullCredential(access);
+  requireSelf(access);
+  const { context } = access;
+  const { accountId, type, zone } = context.entity;
+  if (type !== "User") throw FORBIDDEN_SELF();
+  const said =
+    typeof body === "object" && body !== null && "zone" in body
+      ? body.zone
+      : undefined;
+  if (typeof said !== "string" || knownZone(said) === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "zone is a time zone's IANA name, such as Asia/Kathmandu",
+    });
+  // As the browser says it, never this runtime's name for it: the page compares the two.
+  if (said !== zone)
+    context.entity = AccountSql.update(context.sql, { accountId, zone: said });
 }
 
 /**
@@ -884,6 +921,8 @@ function endAccountIn(
     AccountSql.update(context.sql, {
       accountId: context.entity.accountId,
       ...end,
+      // Where they were is nothing the account needs once they're gone.
+      ...("retiredAt" in end ? { zone: null } : {}),
     }),
   );
   return context.entity;
@@ -1019,6 +1058,7 @@ export {
   publicView,
   readJson,
   readsWhole,
+  wholeView,
   requireProfileEditor,
   requireSelf,
   refuseNarrowPerson,
@@ -1032,6 +1072,7 @@ export {
   givesStandIn,
   standingBehind,
   setProfile,
+  setZone,
   parseSiteAdminBody,
   putSiteAdmin,
 };
