@@ -148,7 +148,7 @@ const MIGRATIONS: readonly Migration[] = [
  */
 const OWN_PRESS = {
   allow:
-    "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
+    "Letting someone else start agents on your computer takes you: do it from its page on githost.",
   place: "Choosing where an agent runs takes you: do it on the agent's page.",
 } as const;
 

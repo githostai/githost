@@ -110,7 +110,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   **`agent`** is how one report is getting on, in one call: the last thing it `said` it was on, its goal,
   its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, whom it's
   waiting for, and its newest sessions, with how each ended and what its runner `kept`.
-  Both say whom an agent that asked is waiting for, whoever it is (`waiting_for`): `who`, `since` when,
+  Both say whom an agent that asked is waiting for, whoever it is, or whose machine its start is held on
+  (`waiting_for`): `who`, `since` when,
   and the page of the question (`url`).
 - **`statuses`** is what your reports said they were on, newest first, with what each was taking for
   granted. `agent` narrows it to one, and `under` reads another account's agents. With `repo`, any
