@@ -10,7 +10,7 @@ import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
  * - `stuck`: it can't go on until somebody acts.
  * - `asks`: it asked somebody, or says its goal is done, and waits for their word.
  * - `waits`: it goes on by itself, at `until` where that's known. Past `until` it's as good as stuck.
- * - `unheard`: its machine hasn't been heard from, so nobody knows whether it's at work.
+ * - `unheard`: it's running, but nothing takes what's sent to it (auth's session.ts unheardAt). It may still be at work.
  */
 const NEEDS = ["stuck", "asks", "waits", "unheard"] as const;
 type Need = (typeof NEEDS)[number];

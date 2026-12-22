@@ -11,7 +11,7 @@
  *
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
-import type { Trouble } from "../../lib/home/answer";
+import { moreWords, type Trouble } from "../../lib/home/answer";
 import { FAILING_SHOWN, failingTitle, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, pullPath, repoActionsPath, runPath, sessionsPath } from "../../lib/format";
 import Icon from "../Icon.astro";
@@ -40,6 +40,8 @@ const actOf = (t: Trouble) =>
   t.act === null ? null
   : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, verb: "Fund", href: sessionsPath(t.act.agent, { fund: "1" }) }
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
+  // Running, with nothing taking its messages: its session is started again, as its own page offers.
+  : t.act.kind === "renew" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: `${sessionsPath(t.act.agent, { confirm: "renew" })}#renew` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
@@ -50,7 +52,7 @@ const actOf = (t: Trouble) =>
  * making one loud would rank them and the opening line doesn't.
  */
 const alone = troubles.length + failing.length === 1;
-/** Nothing to put right, as far as anybody knows: it goes on by itself, or just hasn't been heard from. */
+/** Nothing to put right, as far as anybody knows: it goes on by itself, or just isn't getting messages. */
 const quiet = (t: Trouble) => t.act === null || t.kind !== "wrong";
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
@@ -95,7 +97,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
         ); })}
       </ul>
     );
-    return g === 0 ? entries : <details class="tr-more"><summary>{list.length} more</summary>{entries}</details>;
+    return g === 0 ? entries : <details class="tr-more"><summary>{moreWords(list)}</summary>{entries}</details>;
   })}
 </section>
 <style>

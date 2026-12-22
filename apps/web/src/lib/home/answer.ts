@@ -45,13 +45,13 @@ export interface Trouble {
   readonly title: string;
   /** Why, or what happens next by itself; null where the title says it all. */
   readonly detail: string | null;
-  /** Theirs to put right, then not heard from, so nobody knows, then going on by itself: the entries' order. */
+  /** Theirs to put right, then not getting messages, which may still be at work, then going on by itself: the entries' order. */
   readonly kind: (typeof KINDS)[number];
   /** The one agent it happened to, by login, where the incident is about one; else null. */
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
-    | { readonly kind: "fund" | "restart"; readonly agent: string }
+    | { readonly kind: "fund" | "restart" | "renew"; readonly agent: string }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
     | { readonly kind: "key"; readonly org: string | null }
     /** Where the reader's own sign-in for Remote Control is saved. */
@@ -294,6 +294,14 @@ function incidentOf(
   };
 }
 
+/** What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. */
+function noMessages(n: number, login: string | null): string {
+  if (n > 1)
+    return "The agents are running, but take nothing that's sent to them. Their computers may have stopped answering, or githost's plugin there.";
+  const who = login === null ? "The agent" : shortOf(login);
+  return `${who} is running, but takes nothing that's sent. The computer may have stopped answering, or githost's plugin there.`;
+}
+
 /** Agents that wait for a lead that can't act now, and how many. */
 interface Under {
   readonly lead: string;
@@ -404,18 +412,14 @@ export function troublesOf(
     if (g.need === "unheard") {
       const agent = one?.agent.login ?? null;
       const who = agent === null ? agents(n) : shortOf(agent);
-      const it = agent === null ? "the agent" : shortOf(agent);
       return [
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "unheard",
-          title: `${who} ${n === 1 ? "hasn't" : "haven't"} been heard from`,
-          detail:
-            n > 1
-              ? "Nothing has come from the agents' computers, so the agents may not be at work."
-              : `Nothing has come from ${it}'s computer, so ${it} may not be at work.`,
+          title: `${who} ${n === 1 ? "isn't" : "aren't"} getting messages`,
+          detail: noMessages(n, agent),
           agent,
-          act: { kind: "agents" },
+          act: agent === null ? { kind: "agents" } : { kind: "renew", agent },
         },
       ];
     }
@@ -434,18 +438,17 @@ export function troublesOf(
       group === undefined || ill === undefined || ill.need === "unheard"
         ? null
         : troubleOf(incidentOf(group, 1, u.lead, viewer), viewer, when);
-    const it = u.count === 1 ? "waits" : "wait";
     const who =
       u.one !== null
-        ? shortOf(u.one)
+        ? `${shortOf(u.one)} is`
         : u.count === 1
-          ? "an agent under it"
-          : `${String(u.count)} agents under it`;
+          ? "an agent is"
+          : `${String(u.count)} agents are`;
     const says =
       own?.title ??
       `${shortOf(u.lead)} ${
         ill?.need === "unheard"
-          ? "hasn't been heard from"
+          ? "isn't getting messages"
           : // Named or not, it can't act; that somebody stopped it is known only where every agent is named.
             whole
             ? "is stopped"
@@ -462,10 +465,16 @@ export function troublesOf(
         agents_count: u.count + 1,
         agent: u.lead,
       },
-      title: `${says}, and ${who} ${it} for it`,
-      detail: own?.detail ?? null,
+      title: `${says}, and ${who} waiting for ${shortOf(u.lead)}`,
+      detail:
+        own?.detail ?? (ill?.need === "unheard" ? noMessages(1, u.lead) : null),
       agent: u.lead,
-      act: own === null ? { kind: "agents" } : own.act,
+      act:
+        own !== null
+          ? own.act
+          : ill?.need === "unheard"
+            ? { kind: "renew", agent: u.lead }
+            : { kind: "agents" },
       kind: own?.kind ?? "wrong",
     };
   });
@@ -474,6 +483,36 @@ export function troublesOf(
       ? b.incident.agents_count - a.incident.agents_count
       : KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind),
   );
+}
+
+/** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
+export function moreWords(more: readonly Trouble[]): string {
+  const wrong = more.filter((t) => t.kind === "wrong").length;
+  const parts = (
+    [
+      [more.filter((t) => t.kind === "unheard"), "not getting messages"],
+      [
+        more.filter((t) => t.kind === "waits" && t.incident.cause === "limit"),
+        "waiting for a limit",
+      ],
+      [
+        more.filter((t) => t.kind === "waits" && t.incident.cause !== "limit"),
+        "waiting for room to run",
+      ],
+    ] as const
+  ).flatMap(([of, words]) => {
+    const n = of.reduce((sum, t) => sum + t.incident.agents_count, 0);
+    return n === 0 ? [] : [{ n, words }];
+  });
+  return `Also: ${[
+    ...(wrong === 0
+      ? []
+      : [`${String(wrong)} more ${wrong === 1 ? "thing" : "things"} wrong`]),
+    ...parts.map(
+      ({ n, words }, k) =>
+        `${String(n)} ${k > 0 ? "" : n === 1 ? "agent " : "agents "}${words}`,
+    ),
+  ].join(", ")}`;
 }
 
 /** A group's cause as the read has it: null for one that isn't in lib's table. */
@@ -550,11 +589,16 @@ export interface Answer {
   readonly lead: string;
   /** What goes after it, quieter; "" for nothing. */
   readonly rest: string;
+  /** The sentence in either that says who waits for the reader, which the page makes a link to them; "" for none. */
+  readonly waits: string;
   /** It's about something gone wrong. */
   readonly bad: boolean;
 }
 
-/** The causes the opening line names; the rest are counted in one more clause. */
+/**
+ * As many things wrong as the opening line names. With more, it names the worst and counts the others: each has an entry
+ * right under the line, and on a phone the line and the entries are one screen.
+ */
 const NAMED = 2;
 
 /**
@@ -589,6 +633,7 @@ export function answerOf(i: {
     return {
       lead: "Home couldn't read how your agents are doing just now.",
       rest: costly === null ? "" : `Spend is ${costly}.`,
+      waits: "",
       bad: true,
     };
   const names = i.waiting?.names ?? [];
@@ -607,10 +652,7 @@ export function answerOf(i: {
     .join(" ");
   const unheard = troubles
     .filter((t) => t.kind === "unheard")
-    .map(
-      (t) =>
-        `${t.title}, so ${t.incident.agents_count === 1 ? "it" : "they"} may not be at work.`,
-    )
+    .map((t) => `${t.title}.`)
     .join(" ");
   const news = [waits, unheard, goesOn].filter((x) => x !== "");
   const failing = i.failing ?? [];
@@ -619,15 +661,12 @@ export function answerOf(i: {
     // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
     // One clause for them all, so what stopped agents still has its place in the line.
     const branches = failing.length === 0 ? [] : [branchesWords(failing)];
-    const rest = stuck.length - NAMED;
+    const all = [...branches, ...stuck.map((t) => t.title)];
+    const shown = all.length > NAMED ? all.slice(0, 1) : all;
+    const rest = all.length - shown.length;
     const named = [
-      ...branches,
-      ...stuck.slice(0, NAMED).map((t) => t.title),
-      ...(rest <= 0
-        ? []
-        : [
-            `${String(rest)} more ${rest === 1 ? "thing is" : "things are"} wrong`,
-          ]),
+      ...shown,
+      ...(rest === 0 ? [] : [`${String(rest)} more things are wrong`]),
     ];
     // A title that says why, or has two clauses of its own, is a sentence by itself.
     const lead = named.some((t) => /[:,]/.test(t))
@@ -635,8 +674,9 @@ export function answerOf(i: {
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;
     return {
       lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
-      // Those that wait for a limit, or aren't heard from, have entries under this: said here too, it's a paragraph.
+      // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
       rest: waits,
+      waits,
       bad: true,
     };
   }
@@ -649,7 +689,7 @@ export function answerOf(i: {
       : past
         ? "None of the others counted here is stuck."
         : "None of the others is stuck.";
-  // One that waits or isn't heard from isn't at work, so with one it's never said that none is stuck.
+  // One that waits isn't at work, and nobody can say it of one that isn't getting messages, so with one it's never said that none is stuck.
   const fine =
     news.length > 0
       ? others
@@ -669,6 +709,7 @@ export function answerOf(i: {
   return {
     lead: said[0] ?? "",
     rest: said.slice(1).join(" "),
+    waits,
     bad: costly !== null || unheard !== "",
   };
 }

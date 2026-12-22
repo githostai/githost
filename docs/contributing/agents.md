@@ -182,8 +182,9 @@ be in any number of organizations, and a page can't ask each one. So each owner'
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
 - The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when nobody
-  knows. Nothing for an agent somebody stopped.
+  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when
+  it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
+  may well be at work. Nothing for an agent somebody stopped.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.

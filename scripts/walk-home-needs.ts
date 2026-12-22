@@ -120,23 +120,49 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(800);
   await shot("agent-under-lead", true);
 
-  // Claude refuses the lead's turn, and the lead above isn't heard from (nothing beats for the seed's agents): one line,
+  // Claude refuses the lead's turn, and the lead above isn't getting messages (nothing takes them for the seed's agents): one line,
   // about the one at the top, with everyone who waits for it.
   await report(LEAD, refused);
   const waits =
-    /(^|\. )lead hasn't been heard from, and 2 agents under it wait for it/;
+    /(^|\. )lead isn't getting messages, and 2 agents are waiting for lead/;
   const ill = await until((h) => waits.test(h));
   check("a lead that can't act brings those under it to her", waits.test(ill), {
     ill,
     told: await told(),
   });
   await views("needs-lead-refused");
+  await page.goto(`${base}/`);
+  await page.getByRole("link", { name: "Restart lead" }).click();
+  await page.waitForTimeout(800);
+  check(
+    "the card's button opens the question that restarts the lead",
+    /harbor\/lead/.test(page.url()) &&
+      (await page.locator("#renew").first().isVisible()),
+    page.url(),
+  );
+  await shot("restart-lead", true);
+  await page.goto(`${base}/`);
+  const count = Number(
+    /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
+  );
+  await page.getByRole("link", { name: /are waiting for you/ }).click();
+  await page.waitForTimeout(800);
+  const rows = await page
+    .locator('section[aria-labelledby="day-asking"] .said-row')
+    .count();
+  check("the agents the heading counted are a press away", rows === count, {
+    count,
+    rows,
+    url: page.url(),
+  });
+  await shot("waiting-for-her");
 
   // She stops the lead herself: that's no news to her, and those under it still wait.
   await call("PUT", `/api/v3/users/harbor%2F${LEAD}/suspended`, seed.token, {
     reason: "Looking at its plan first.",
   });
-  const stopped = /runner-cloud is stopped, and runner-pool waits for it/;
+  const stopped =
+    /runner-cloud is stopped, and runner-pool is waiting for runner-cloud/;
   const byHer = await until((h) => stopped.test(h));
   check("so does one she stopped", stopped.test(byHer), {
     byHer,
@@ -151,9 +177,15 @@ export default async function walk(w: Walk): Promise<void> {
   // Started again, it's the lead's move, and leaves her Home.
   await call("DELETE", `/api/v3/users/harbor%2F${LEAD}/suspended`, seed.token);
   await report(LEAD, { state: "running" });
-  const after = await until((h) => !/for it/.test(h));
-  check("and it's the lead's again once it can act", !/for it/.test(after), {
-    after,
-    told: await told(),
-  });
+  const after = await until(
+    (h) => !/waiting for runner-cloud|waiting for lead/.test(h),
+  );
+  check(
+    "and it's the lead's again once it can act",
+    !/waiting for runner-cloud|waiting for lead/.test(after),
+    {
+      after,
+      told: await told(),
+    },
+  );
 }

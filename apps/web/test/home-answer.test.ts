@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   answerOf,
   askersOf,
+  moreWords,
   troublesOf,
   usualOf,
 } from "../src/lib/home/answer.ts";
@@ -154,7 +155,7 @@ void test("the cause leads, spend far past usual joins it, and the rest is one c
         group("unanswered", 1),
       ]),
     ),
-    "5 agents are out of budget, 2 stopped on a full disk, and 2 more things are wrong.|",
+    "5 agents are out of budget, and 3 more things are wrong.|",
   );
   // A cause this version doesn't know is said without one, never left out.
   assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
@@ -178,7 +179,7 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
   assert.deepEqual(
     troublesOf(three, "mara", when).map((t) => t.title),
     [
-      "shop-lead is stopped, and 3 agents under it wait for it",
+      "shop-lead is stopped, and 3 agents are waiting for shop-lead",
       "d is out of budget",
     ],
   );
@@ -194,7 +195,10 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
     group("budget", 1, { yours: true }),
     agent("harbor/shop-lead", "budget"),
   );
-  assert.equal(broke.title, "shop-lead is out of budget, and c waits for it");
+  assert.equal(
+    broke.title,
+    "shop-lead is out of budget, and c is waiting for shop-lead",
+  );
   assert.deepEqual(broke.act, { kind: "fund", agent: "harbor/shop-lead" });
   const limited = says(
     group("limit", 1, { need: "waits", until: SINCE }),
@@ -202,7 +206,7 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
   );
   assert.equal(
     limited.title,
-    "shop-lead waits until its Claude limit lifts at 5:00 AM, and c waits for it",
+    "shop-lead waits until its Claude limit lifts at 5:00 AM, and c is waiting for shop-lead",
   );
   assert.equal(limited.act, null);
   const silent = needs(
@@ -211,14 +215,17 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
   );
   assert.equal(
     say(silent, null),
-    "shop-lead hasn't been heard from, and c waits for it.|",
+    "shop-lead isn't getting messages, and c is waiting for shop-lead.|",
   );
   // One that asked its stopped lead waits for it too, and isn't said to wait for the reader.
   const asked = needs(
     [group(null, 1, { need: "asks", ...lead })],
     [agent("harbor/a", "issue", { need: "asks", ...lead })],
   );
-  assert.equal(say(asked), "shop-lead is stopped, and a waits for it.|");
+  assert.equal(
+    say(asked),
+    "shop-lead is stopped, and a is waiting for shop-lead.|",
+  );
   assert.deepEqual(askersOf(asked), []);
   // Too many to name them all: who waits for whom isn't known, so it's said only that the lead can't act.
   assert.equal(
@@ -228,7 +235,7 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
         [agent("harbor/a", "harness-failed", lead)],
       ),
     ),
-    "shop-lead can't go on, and 30 agents under it wait for it.|",
+    "shop-lead can't go on, and 30 agents are waiting for shop-lead.|",
   );
 });
 
@@ -297,7 +304,7 @@ void test("none is said to be stuck only when all of them were counted and heard
       needs([group(null, 1, silent)], [agent("mara/tide", null, silent)]),
       null,
     ),
-    "tide hasn't been heard from, so it may not be at work.|",
+    "tide isn't getting messages.|",
   );
   assert.deepEqual(
     troublesOf(
@@ -311,13 +318,13 @@ void test("none is said to be stuck only when all of them were counted and heard
     ).map((t) => t.title),
     [
       "An agent is out of budget",
-      "3 agents haven't been heard from",
+      "3 agents aren't getting messages",
       "9 agents wait until their Claude limit lifts at 5:00 AM",
     ],
   );
   assert.equal(
     say(needs([group(null, 3, silent)]), null, waiting([])),
-    "3 agents haven't been heard from, so they may not be at work.|None of the others is stuck.",
+    "3 agents aren't getting messages.|None of the others is stuck.",
   );
 });
 
@@ -362,7 +369,7 @@ void test("a failing default branch leads, before what stopped agents, and the r
     say(needs([group("credential", 2), group("budget", 1)]), null, {
       failing: branches.slice(0, 2),
     }),
-    "2 main branches are failing, 2 agents can't use their Claude login, and one is out of budget.|",
+    "2 main branches are failing, and 2 more things are wrong.|",
   );
 });
 
@@ -508,7 +515,7 @@ void test("one of the reader's own stays theirs to fund beside one that waits fo
   assert.deepEqual(
     said.map((t) => [t.title, t.act?.kind]),
     [
-      ["cloud is stopped, and pool waits for it", "agents"],
+      ["cloud is stopped, and pool is waiting for cloud", "agents"],
       ["scout is out of budget", "fund"],
     ],
   );
@@ -533,7 +540,32 @@ void test("a lead that waits for a lead is one line about the one at the top", (
     when,
   );
   assert.deepEqual(
-    said.map((t) => t.title),
-    ["lead hasn't been heard from, and 2 agents under it wait for it"],
+    said.map((t) => [t.title, t.act?.kind]),
+    [
+      [
+        "lead isn't getting messages, and 2 agents are waiting for lead",
+        "renew",
+      ],
+    ],
+  );
+});
+
+void test("what a press would show is said: the kinds of entry, and how many agents in each", () => {
+  const more = troublesOf(
+    needs([
+      group(null, 5, { need: "unheard" }),
+      group("limit", 2, { need: "waits" }),
+      group("disk-full", 1),
+    ]),
+    "mara",
+    when,
+  );
+  assert.equal(
+    moreWords(more),
+    "Also: 1 more thing wrong, 5 agents not getting messages, 2 waiting for a limit",
+  );
+  assert.equal(
+    moreWords(more.filter((t) => t.kind === "waits")),
+    "Also: 2 agents waiting for a limit",
   );
 });

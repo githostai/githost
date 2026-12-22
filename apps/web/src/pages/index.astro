@@ -149,13 +149,19 @@ const troubles = needs === null ? [] : troublesOf(needs, me?.name ?? null, soon)
 const failing = home.failing === UNREAD ? [] : home.failing;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: ready.length, readyUnread: home.readyUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
-  ? mineSays === null ? null : { lead: mineSays, rest: "" }
+  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "" }
   : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, waiting: {
     names: waitingLogins.map((l) => agentShown(l, ownerOfLogin(l))),
     yours: waitingLogins.every((l) => home.owners.includes(ownerOfLogin(l) ?? "") || agentRows.some((r) => r.login === l) || led.some((a) => home.who(a.agentId).login === l)),
     others: agentRows.some((r) => !waitingLogins.includes(r.login)) || led.length > waitsOnThem.length,
     whole: home.askingWhole,
   } });
+/** The opening line in parts: who waits for the reader is a link to them, since that's what only the reader can do. */
+const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }) => {
+  const at = answer.waits === "" ? -1 : text.indexOf(answer.waits);
+  const plain = (words: string) => ({ words: words.trim(), link: false, quiet });
+  return (at < 0 ? [plain(text)] : [plain(text.slice(0, at)), { words: answer.waits, link: true, quiet: false }, plain(text.slice(at + answer.waits.length))]).filter((p) => p.words !== "");
+});
 /** When a limit lifts, after "lifts": "at 5:00 AM", "on Dec 24 at 5:00 AM", or "in 3 hr" where their zone isn't known. */
 function soon(ms: number): string {
   if (currentZone() === undefined) return timeOfDay(ms);
@@ -172,7 +178,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   <header class="hm-head">
     <div class="hm-live" data-live-part="answer">
     {firstRun || answer === null ? <h1>Home</h1> : (
-      <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
+      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.link ? <a class="hm-waits" href="/agents#day-asking">{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
     )}
     </div>
     {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
@@ -393,6 +399,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }
   .hm-rest { color: var(--fg-subtle); }
+  .hm-waits { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .16em; text-decoration-color: var(--border-strong, currentColor); }
+  .hm-waits:hover { text-decoration-color: currentColor; }
   /* Always there, so what became ready since can be put in it; it takes no room of its own. */
   .hm-live { display: contents; }
   .hm-cols, .hm-col { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
