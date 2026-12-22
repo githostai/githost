@@ -27,7 +27,13 @@ export async function readCommit(
 ): Promise<CommitRead> {
   const code = await s.code();
   const [commit, pulls, checks] = await Promise.all([
-    code.commit(at.name, at.oid, { hl: 1, pull: at.from, w: at.hidden }),
+    // Colors that aren't ready come after the page (lib/late-colors.ts).
+    code.commit(at.name, at.oid, {
+      hl: 1,
+      hlWait: 0,
+      pull: at.from,
+      w: at.hidden,
+    }),
     commitPulls(s, at.name, at.oid),
     commitChecks(s, at.repoId, at.oid, at.checksAfter).catch(() => null),
   ]);

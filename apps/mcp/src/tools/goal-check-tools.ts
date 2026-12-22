@@ -30,7 +30,7 @@ const READS_PURPOSE = "reads";
  * assignment is usually the work the goal is.
  */
 const OWED = ["review", "approval", "key"] as const;
-/** At most this many of them: the oldest, as /user/ready orders them. */
+/** At most this many of them: the newest asked, as /user/ready orders them. */
 const MAX_OWED = 5;
 const RESTS = ["waiting", "idle", "stalled"] as const;
 /** What `on` holds at most, and each name's length: auth's MAX_REST_ON. */

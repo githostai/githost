@@ -1941,6 +1941,17 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const html = await (
+      await fetch(`${base}/agents/ada/builder-1`, { headers })
+    ).text();
+    assert.match(
+      html,
+      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+    );
+  });
+
   void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
@@ -2352,6 +2363,34 @@ void describe("server rendering", () => {
     const cookie = ok.headers.get("set-cookie") ?? "";
     assert.ok(cookie.startsWith(`githost_session=${SESSION};`), cookie);
     assert.match(cookie, /HttpOnly/i);
+  });
+
+  void test("a commit's colors that aren't ready don't hold up its page, which says where the rest are", async () => {
+    const at = `/acceptance/atlas/commit/${"a0".repeat(20)}`;
+    const cookie = `githost_session=${SESSION}`;
+    const read = async (path: string): Promise<Response> =>
+      fetch(`${base}${path}`, { headers: { cookie } });
+    const fileOf = (html: string): string =>
+      /data-path="src\/parse\.ts"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const page = await (await read(at)).text();
+    assert.match(page, new RegExp(`data-colors="${at}/colors"`));
+    assert.match(fileOf(page), /splitOutsideQuotes/);
+    assert.doesNotMatch(fileOf(page), /class="t-k"/);
+    const colors = await read(`${at}/colors`);
+    assert.equal(colors.status, 200);
+    const html = await colors.text();
+    assert.match(fileOf(html), /class="t-k"/);
+    // The diff alone: no page around it, and nothing more to ask for.
+    assert.doesNotMatch(html, /<header|data-colors=/);
+    // The reader's own view of the diff is the one that's colored.
+    assert.match(
+      await (await read(`${at}?w=1&diff=split`)).text(),
+      new RegExp(`data-colors="${at}/colors\\?w=1&(?:amp;|#38;)?diff=split"`),
+    );
+    assert.equal(
+      (await read(`/acceptance/atlas/commit/${"ee".repeat(20)}/colors`)).status,
+      404,
+    );
   });
 
   void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
