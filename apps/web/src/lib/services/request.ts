@@ -318,7 +318,8 @@ export function services(init: ServicesInit): Services {
           spend: (what) => budget.spend(what),
           now: Date.now(),
           // What's remembered refuses credentials, so only their own limit is.
-          over: limit === "AnonLimiter" ? address.over : new Map(),
+          over:
+            limit === "AnonLimiter" ? address.over : new Map<string, number>(),
         },
       );
     },
