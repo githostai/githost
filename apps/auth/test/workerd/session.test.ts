@@ -4,6 +4,7 @@
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
+import { GOAL_UNASKED } from "@githost/lib/causes";
 import { reads } from "@githost/directory/d1";
 import { putAgent } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -5963,6 +5964,28 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     }
   });
 
+  it("is woken to be asked about its goal only while it's working on one, not at rest or with none (githost#777)", async () => {
+    for (const [state, wakes] of [
+      ["working", 1],
+      ["idle", 0],
+      ["says_done", 0],
+      ["done", 0],
+    ] as const) {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Goal SET state = ? WHERE accountId = ?",
+          state,
+          AGENT,
+        );
+      });
+      const woken = await cutOff(id, 2, { cut: GOAL_UNASKED });
+      expect(woken.length, state).toBe(wakes);
+    }
+  });
+
   it("isn't woken by this while it waits on its owner's Claude limit: the reset wakes it", async () => {
     await world();
     const id = await started();
@@ -6039,6 +6062,33 @@ describe("a session's Remote Control link", () => {
     ).toMatchObject({
       remoteControlUrl: "https://claude.ai/code/session_02XyZ",
     });
+  });
+});
+
+describe("a question open in a session (githost#760)", () => {
+  it("says to whoever reads the session that it waits, and what kind it is only to the person who may answer", async () => {
+    await world();
+    const id = await started();
+    const read = async (who: "agent" | "person"): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          (await call(AGENT, await seal(who), "GET", "/session", null)).body,
+        ),
+        "asking",
+      );
+    const open = { for: "permission prompt", since: 1_000 };
+    await move(moveOf(id, 1, "running", { asking: open }));
+    expect(await read("person")).toEqual(open);
+    expect(await read("agent")).toEqual({ for: null, since: 1_000 });
+    // A move from a queue that says nothing of it leaves it, and so does a sleep: nobody answered.
+    await move(moveOf(id, 2, "asleep"));
+    expect(await read("person")).toEqual(open);
+    await move(moveOf(id, 3, "running", { asking: null }));
+    expect(await read("person")).toBeNull();
+    // An ended session waits for nobody.
+    await move(moveOf(id, 4, "running", { asking: open }));
+    await move(moveOf(id, 5, "ended"));
+    expect(await read("person")).toBeNull();
   });
 });
 
@@ -8969,6 +9019,32 @@ describe("the owner's list", () => {
       machine: { name: "laptop", displayName: "laptop" },
       since: at,
     });
+  });
+
+  it("is told whom a question open in its session waits for, once it opens and once it's gone (githost#760)", async () => {
+    await world();
+    const id = await started();
+    const open = { for: "permission prompt", since: 1_000 };
+    await move(moveOf(id, 1, "running", { asking: open }));
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      asks: ACCOUNTS.person,
+      asksAt: 1_000,
+      asksOn: "session",
+      asksThing: "question",
+    });
+    // Whoever writes to it meanwhile hears that it waits behind the question (githost#200).
+    expect((await waitsTold()).at(-1)).toBe("question-open");
+    await move(moveOf(id, 2, "running", { asking: null }));
+    expect(await lastRun()).toMatchObject({ asks: null, asksOn: null });
+    expect((await waitsTold()).at(-1)).toBeNull();
+    // One it fell asleep on is over: a message wakes it, and it reads that first.
+    await move(moveOf(id, 3, "running", { asking: open }));
+    await lastRun();
+    expect((await waitsTold()).at(-1)).toBe("question-open");
+    await move(moveOf(id, 4, "asleep"));
+    await lastRun();
+    expect((await waitsTold()).at(-1)).toBeNull();
   });
 
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {

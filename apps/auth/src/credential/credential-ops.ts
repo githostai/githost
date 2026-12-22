@@ -1994,6 +1994,49 @@ function isEnded(
   return ConnectorOps.makerEnded(context, tokenId, now);
 }
 
+/** POST /tokens/link-stands's body: 422 when malformed. */
+function parseLinkMade(body: unknown): Credential.LinkMadeBody {
+  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  const { madeAt, tokens } = body;
+  if (typeof madeAt !== "number" || !Number.isSafeInteger(madeAt))
+    throw invalid("madeAt: a time");
+  if (
+    !Array.isArray(tokens) ||
+    tokens.length > CredentialSql.LINE_MAX ||
+    !tokens.every((id) => typeof id === "string")
+  )
+    throw invalid("tokens: a token's line");
+  return { madeAt, tokens };
+}
+
+/**
+ * Whether a sign-in link this administrator made still works: not once their account has ended, they're no
+ * longer an administrator, they've signed out everywhere since, or the token they made it on, or one that
+ * came from, was revoked. One that only ran out leaves it, as it leaves the tokens it made. One that isn't
+ * here ends it: a row is kept for months after its end, and a link lasts a week at most. Asked as the link is opened and used, so a revoke
+ * needn't find the links, and none is missed that was made beside it.
+ */
+function linkStands(
+  context: Account.Context,
+  { madeAt, tokens }: Credential.LinkMadeBody,
+): boolean {
+  const { sql, entity } = context;
+  if (
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    !entity.siteAdmin
+  )
+    return false;
+  const signedOut = CodespaceSql.selectSignedOut(sql);
+  if (signedOut !== undefined && madeAt <= signedOut) return false;
+  return tokens.every((tokenId) => {
+    const made =
+      CredentialSql.select(sql, { accountId: entity.accountId, tokenId }) ??
+      ConnectorSql.selectGrant(sql, tokenId);
+    return made !== undefined && made.revokedAt === null;
+  });
+}
+
 /**
  * Refuse a giver whose own token here has ended (401). A seal outlasts its token's revoke by up to a
  * minute, and a token made under it then would name one whose revoke has already ended what it made,
@@ -3276,6 +3319,8 @@ export {
   parseIssueBody,
   earlier,
   endGivenBy,
+  linkStands,
+  parseLinkMade,
   endOf,
   endToGive,
   endSession,

@@ -8,6 +8,7 @@
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
 import type { CannotStart } from "@githost/lib/cannot-start";
+import { GOAL_UNASKED } from "@githost/lib/causes";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -1575,6 +1576,7 @@ describe("the outbox", () => {
             remoteControlUrl: null,
             ran: null,
             remoteControlLink: null,
+            asking: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1690,6 +1692,44 @@ describe("a session's Remote Control link", () => {
       up,
       down,
       back,
+    ]);
+  });
+});
+
+describe("a question open in a session (githost#760)", () => {
+  it("tells the Account when it opens and when it's gone, once each, and through a sleep that nobody answered it", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, asking?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, asking }],
+        folders: [],
+      });
+    const open = { for: "permission prompt", since: 1_000 };
+    await report("running");
+    await report("running", open);
+    await report("running", open);
+    await report("asleep", open);
+    await report("running");
+    await report("running");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.asking])).toEqual([
+      ["running", null],
+      ["running", open],
+      ["asleep", open],
+      ["running", null],
     ]);
   });
 });
@@ -1946,6 +1986,46 @@ describe("a turn its computer stopped under", () => {
         CRASHED,
     });
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
+  });
+
+  it("says a goal nobody could ask about as how its turn was cut off, and gives up on the third in a row (githost#777)", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const unasked = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "goal-unasked",
+      });
+      await drain();
+    };
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    };
+    for (const _ of [1, 2]) {
+      await unasked();
+      expect(f.sent.at(-1)).toMatchObject({
+        state: "asleep",
+        why: null,
+        cut: GOAL_UNASKED,
+      });
+      await woken();
+    }
+    await unasked();
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: "failed: githost couldn't be reached as its turn ended, 3 times in a row, so its goal was never asked about: write to it and it goes on",
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    await woken();
+    // It went to sleep by itself, its goal asked about: the row is over.
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await woken();
+    await unasked();
+    expect(f.sent.at(-1)).toMatchObject({ cut: GOAL_UNASKED });
   });
 
   it("starts the row again at a crash after a turn that ended, which an idle session never sleeps for", async () => {

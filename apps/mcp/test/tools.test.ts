@@ -509,6 +509,7 @@ const WHO: Account.WhoAmI = {
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
+    asking: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -567,6 +568,7 @@ const SCOUT_SESSION: Session.View = {
   remoteControl: false,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -1199,6 +1201,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };
