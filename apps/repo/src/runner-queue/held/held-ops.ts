@@ -75,7 +75,7 @@ function reasonNow(
   now: number,
   look: boolean,
 ): HeldSql.RunnerReason | null {
-  const { kind, seenAt, revokedAt } = context.entity;
+  const { kind, seenAt, revokedAt, leftHow } = context.entity;
   if (revokedAt !== null) return null;
   if (kind === "codespace") {
     const waits = heldBy(context);
@@ -93,8 +93,10 @@ function reasonNow(
   if (kind !== "local") return null;
   const inTouch =
     LinkOps.online(context, now) ||
-    now - context.held.runnerAt < IN_TOUCH_MS ||
-    (seenAt !== null && now - seenAt < IN_TOUCH_MS);
+    // Stopped by its person, it said so as it left: nothing there takes a start until it's run again (githost#200).
+    (leftHow !== "shutdown" &&
+      (now - context.held.runnerAt < IN_TOUCH_MS ||
+        (seenAt !== null && now - seenAt < IN_TOUCH_MS)));
   if (!inTouch) return "offline";
   return cannotStart(context) ?? (waitsForRoom(context, look) ? "full" : null);
 }
