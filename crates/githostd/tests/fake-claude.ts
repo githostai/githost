@@ -148,6 +148,11 @@ type Script = {
    * supervisor does for about an hour with a finished, unattached background session.
    */
   stayAlive?: boolean;
+  /**
+   * With `stayAlive`, it's read as `working` still, though idle, and this is what its job's own note says it has
+   * going (`inFlight`), as Claude Code 2.1.348 writes it (githost#859).
+   */
+  inFlight?: { tasks: number; queued: number; kinds: string[] };
   /** A command it starts when it's told to end, and leaves running. Needs `stayAlive`. */
   lastAct?: string[];
   /**
@@ -743,10 +748,20 @@ async function session(id: string): Promise<void> {
   );
   await plugin();
   if (script.stayAlive === true) {
+    const { inFlight } = script;
+    if (inFlight !== undefined) {
+      const job = join(home, "jobs", id);
+      mkdirSync(job, { recursive: true });
+      const updatedAt = new Date().toISOString();
+      writeFileSync(
+        join(job, "state.json"),
+        JSON.stringify({ state: "working", inFlight, updatedAt }),
+      );
+    }
     withRoster((rows) => {
       const r = rows.find((x) => x.id === id);
       if (r !== undefined && r.pid === process.pid) {
-        r.state = "done";
+        r.state = inFlight === undefined ? "done" : "working";
         r.status = "idle";
       }
     });
