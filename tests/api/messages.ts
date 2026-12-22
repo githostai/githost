@@ -32,27 +32,19 @@ export async function run(t: Helpers) {
   const { check, eq, ok, call, bearer, R, BASE } = t;
   const expect: Helpers["expect"] = t.expect;
   const as = (a: { token: string }) => ({ auth: bearer(a) });
-  const ALL = {
-    permissions: { contents: "read", metadata: "read" },
-    repositories: "all",
-  };
   const person = await t.mk("ms-person", "user");
   /** An agent `maker` makes: its login is `<root>/<name>` (an agent's agents have its owner), its first token comes with it. */
-  const agentOf = async (
-    maker: User,
-    name: string,
-    grant?: unknown,
-  ): Promise<User> => ({
+  const agentOf = async (maker: User, name: string): Promise<User> => ({
     name: `${maker.name.split("/")[0]}/${name}`,
     token: (
       await ok<{ token: string }>("POST", "/api/v3/user/agents", {
         ...as(maker),
-        body: { name, ...(grant !== undefined ? { grant } : {}) },
+        body: { name },
       })
     ).token,
   });
   const lead = await agentOf(person, `ms-lead-${R}`);
-  const worker = await agentOf(lead, `ms-worker-${R}`, ALL);
+  const worker = await agentOf(lead, `ms-worker-${R}`);
   const sibling = await agentOf(person, `ms-sibling-${R}`);
   const outsider = await t.mk("ms-outsider", "user");
   const stray = await agentOf(outsider, `ms-stray-${R}`);

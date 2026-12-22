@@ -51,7 +51,7 @@ import {
   wroteOf,
 } from "../inbox-json.ts";
 import { DELIVERY_LINES, MAX_ROLE_CALLS, RECHECKED } from "../inbox-routes.ts";
-import { NOTHING, narrower, parseScope, withheldBy } from "../inbox-scope.ts";
+import { NOTHING, parseScope, withheldBy } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as PushOps from "../push/push-ops.ts";
@@ -2122,18 +2122,16 @@ async function offer(
   most: number = MAX_ROLE_CALLS,
 ): Promise<number> {
   let offered = 0;
-  const scopeNow = (ws: WebSocket): Inbox.Scope | null =>
-    narrower(socketScope(ws), ChainSql.selectScope(context.sql));
   const cleared = await clear(
     context,
     t,
-    context.state.getWebSockets().map(scopeNow),
+    context.state.getWebSockets().map(socketScope),
     false,
     most,
   );
   if (cleared === null) return 0;
   for (const ws of context.state.getWebSockets()) {
-    const delivery = hand(context, t, scopeNow(ws), false, cleared);
+    const delivery = hand(context, t, socketScope(ws), false, cleared);
     if (delivery === null) continue;
     const frame: Inbox.ChannelFrame = { kind: "ready", delivery };
     offered += delivery.threads.length;

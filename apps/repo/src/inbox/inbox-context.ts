@@ -64,8 +64,8 @@ interface InboxTenantPort {
     r: Reads,
     repoIds: readonly number[],
   ): Promise<ReadonlyMap<number, number>>;
-  /** An agent's grant and its version at its home Tenant; 403 `no-grant` when the home holds none (fail closed). */
-  grant(homeId: number, accountId: number): Promise<Reach.GrantAnswer>;
+  /** Whether an agent may act, at its home Tenant; 403 `no-grant` when the home doesn't know it (fail closed). */
+  standing(homeId: number, accountId: number): Promise<Reach.StandingAnswer>;
   /**
    * `POST /reach/roles` at one Tenant: each (repository, account) pair's role, for a settle turn's
    * readability and who's asking. A pair with no role is left out.
@@ -155,7 +155,7 @@ interface InboxKept {
   /** The entity row, read once; its writes (made, retired) update it here too. */
   entity: Inbox.Val;
   /**
-   * The chain and scope the agent last called with, as written (chain-sql.ts hear, hearScope), in
+   * The chain the agent last called with, as written (chain-sql.ts hear), in
    * memory only: a call that brings the same writes nothing and reads nothing for them.
    */
   chainHeard?: string | undefined;

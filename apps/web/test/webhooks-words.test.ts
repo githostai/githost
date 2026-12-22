@@ -7,6 +7,8 @@ import {
   deliveryParam,
   eventOf,
   eventsText,
+  failedLately,
+  hookAsked,
   hookTarget,
   lastDelivery,
   outcomeOf,
@@ -126,6 +128,27 @@ void test("a hook's last delivery: nothing sent yet, answered, or failed with it
       why: "connection refused",
     },
   );
+});
+
+void test("a failure before a good delivery is said for a week, and not when the last one failed", () => {
+  const day = 86_400_000;
+  const now = 100 * day;
+  const hook = (status: "active" | "failed", lastFailedAt: number | null) => ({
+    lastResponse: { code: 200, status, message: null },
+    lastFailedAt,
+  });
+  assert.equal(failedLately(hook("active", now - day), now), now - day);
+  assert.equal(failedLately(hook("active", now - 7 * day), now), undefined);
+  assert.equal(failedLately(hook("active", null), now), undefined);
+  assert.equal(failedLately(hook("failed", now), now), undefined);
+});
+
+void test("a hook's page asks for one kind of delivery only by a word it knows", () => {
+  const asked = (q: string) => hookAsked(new URL("https://x.test/h?" + q));
+  assert.equal(asked("status=failure&cursor=9").status, "failure");
+  assert.equal(asked("status=failure&cursor=9").cursor, "9");
+  assert.equal(asked("status=lost").status, undefined);
+  assert.equal(asked("").status, undefined);
 });
 
 void test("a delivery's event is event.action, as GitHub's X-GitHub-Event and payload say", () => {

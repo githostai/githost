@@ -180,7 +180,7 @@ describe("a token changing itself", () => {
 
 describe("an agent's token", () => {
   it("takes a name and an earlier end from its person, and no permissions", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await rawToken("agent", "fine-grained", "agent");
     const at = (body: unknown) =>
       call(
@@ -202,7 +202,7 @@ describe("an agent's token", () => {
   });
 
   it("is renewed to a later end by its person signed in, and a full one never by itself", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await rawToken("agent", "fine-grained", "agent");
     await rawToken("agent", "personal", "agent");
     // The full seal names token t-full.

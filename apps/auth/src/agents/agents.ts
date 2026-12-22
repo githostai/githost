@@ -4,13 +4,12 @@
 
 import type { OrgsWithoutOwner } from "@githost/directory/org-owners";
 import { EFFORTS, isModelName } from "@githost/lib/agent-model";
-import { MAX_GRANT_MODELS, tokenMakesRepos } from "@githost/lib/grant";
+import type { Given } from "@githost/lib/agent-roles";
+import { MAX_LIMIT_MODELS } from "@githost/lib/start-limits";
 import { utf8Length } from "@githost/lib/bytes";
 import {
   MAX_GRANT_PATHS,
   MAX_GRANT_REFS,
-  MAX_GRANT_REPOS,
-  GRANT_PERMISSIONS,
   TOKEN_PERMISSIONS,
 } from "@githost/lib/claims";
 import type * as Audit from "@githost/lib/audit";
@@ -30,71 +29,32 @@ interface AgentsKey {
   readonly revoked: boolean;
 }
 
-/**
- * An agent's grant: the most it may do, set by whoever made it, in a fine-grained token's shape. A
- * ceiling on the agent, never a widening: each Domain intersects it with what its rows allow. It
- * rides in the agent's principal seal with its version.
- */
-interface AgentsGrant {
-  readonly scopes: Readonly<Record<string, "read" | "write">>;
-  readonly repos: readonly number[] | "all";
-  readonly refs: readonly string[] | null;
-  readonly paths: readonly string[] | null;
-  /** When the grant ends; verify refuses an agent whose grant has (401 `grant-expired`). */
-  readonly expiresAt: number | null;
-  /**
-   * May it make repositories under its owner, where its chain may, and reach each it makes besides
-   * `repos` (the home records them). Left out of a body: true only with every repository and
-   * administration: write, as such a grant always could.
-   */
-  readonly makesRepos: boolean;
-  /**
-   * The models it may start agents on, by exact name; null or absent: any. It bounds what it gives,
-   * never what it runs on, and a person's own start isn't held by it (lib's grant.ts).
-   */
-  readonly models?: readonly string[] | null | undefined;
-  /** The most effort it may start agents at, one of lib's EFFORTS; null or absent: any. */
-  readonly effort?: string | null | undefined;
+/** The models an agent may start agents on, by exact name, and the most effort; null: any. */
+interface AgentsLimits {
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
 }
 
 /**
- * GET /grant and PUT /grant's answer, at the agent's object. `version` goes up on every narrowing
- * change (the grant narrowed or removed, an agent token revoked, the agent stopped, revoked or
- * retired), and auth delivers it to the agent's home Tenant before the change answers, so a seal
- * with an older version is refused on its next request (401 `grant-stale`).
+ * What an agent's own Account keeps of what it may do. Which repositories it works in, and as what, its
+ * roles say, at each one's owner's (githost#734). `version` goes up whenever something is taken from the
+ * agent (a token revoked, a stop, an end), and auth delivers it to the agent's home Tenant before that
+ * answers, so a seal with an older version is refused on its next request (401 `grant-stale`).
  */
-interface AgentsGrantView {
-  /** Null: no grant, the agent's whole reach. */
-  readonly grant: AgentsGrant | null;
+interface AgentsStanding extends AgentsLimits {
   readonly version: number;
-}
-
-/**
- * GET /grant's answer: the grant, and what it covers wherever auth judges one grant within another
- * (AgentsOps.coverOf): the grant itself, or for an organization's agent with none, ORG_NO_GRANT.
- */
-interface AgentsGrantAnswer extends AgentsGrantView {
-  readonly covers: AgentsGrant | null;
-  /** The choice a person made of it (#105), which holds against every agent's write; null: none. */
-  readonly chosen: AgentsChosen | null;
   /** Whether it may make and start agents (githost#530), for itself alone. */
   readonly mayStart: boolean;
 }
 
-/** PUT /grant: replace the agent's grant, wider or narrower. */
-interface AgentsGrantBody {
-  /** Null: no grant, the agent's whole reach. */
-  readonly grant: AgentsGrant | null;
-  /** The version this was decided on: 409 when it has changed. Null: none was read, 422. */
-  readonly version: number | null;
-}
+/** GET and PUT /starts: whether the agent may start agents, and on what. */
+type AgentsStarts = Omit<AgentsStanding, "version">;
 
-/** POST /tree/narrow: the creator's grant, and its version. */
-interface TreeNarrowBody {
-  /** The choice a person made for the creator (#105), which the child keeps within and holds as its own. */
-  readonly chosen: AgentsChosen;
-  /** The creator's grant version this was read at. */
-  readonly version: number;
+/** PUT /starts' body: what's left out stays as it is. */
+interface AgentsStartsBody {
+  readonly mayStart?: boolean | undefined;
+  readonly models?: readonly string[] | null | undefined;
+  readonly effort?: string | null | undefined;
 }
 
 /**
@@ -114,8 +74,14 @@ interface AgentsCreateBody {
    * an agent makes it (required when that agent has a budget).
    */
   readonly budget: number | null;
-  /** Its grant: required when an agent creates it (no wider than its own), optional for a person. */
-  readonly grant: AgentsGrant | null;
+  /**
+   * The role it's given, and where: null, nowhere, by a person; what its maker has, by an agent, which
+   * never gives more than it has either way.
+   */
+  readonly given: Given | null;
+  /** What it may start agents on: within its maker's, by an agent, and its maker's where null. */
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
   /**
    * Whether it may make and start agents (githost#530): on unless the maker says off. An agent's
    * maker is always on, since it couldn't make otherwise, so this never gives more than it has.
@@ -134,11 +100,8 @@ interface AgentsCreateBody {
   readonly firstToken?: false | undefined;
 }
 
-/** POST /grant/named's answer: the grant as it now stands, and what a making would say of what was named. */
-interface AgentsNamedView
-  extends
-    AgentsGrantView,
-    Pick<AgentsCreatedWithoutToken, "notGiven" | "takesPart"> {}
+/** POST /repositories' answer: those named that it wasn't given after all. */
+type AgentsNamedView = Pick<AgentsCreatedWithoutToken, "notGiven">;
 
 /** POST /agents' answer where no first token was asked for. */
 interface AgentsCreatedWithoutToken {
@@ -147,14 +110,10 @@ interface AgentsCreatedWithoutToken {
   readonly chain: readonly number[];
   /**
    * The repositories its person named that it wasn't given, though they could have been when asked just
-   * before (githost#648): given from the repository's Access page. Empty nearly always.
+   * before (githost#648): given from the repository's Access page; "all" when that's what was named. Empty
+   * nearly always.
    */
-  readonly notGiven: readonly number[];
-  /**
-   * The public repositories named that its person can't give, or its organization doesn't own: it has no role
-   * there, and still reads them, opens issues and comments as its grant allows. Asking again changes nothing.
-   */
-  readonly takesPart: readonly number[];
+  readonly notGiven: Given["repos"];
 }
 
 /** POST /agents' answer: the agent, and its first token, shown once. */
@@ -164,7 +123,7 @@ interface AgentsCreated extends AgentsCreatedWithoutToken {
 
 /**
  * POST /agents/placeholders: at an organization, a placeholder agent for an identity from before
- * githost (an import's author). Made already retired, with no credential, grant or budget.
+ * githost (an import's author). Made already retired, with no credential, role or budget.
  */
 interface AgentsPlaceholderBody {
   /** Its name within the organization, as an agent's (reserved names refused). */
@@ -192,42 +151,6 @@ interface AgentsAdminCreateBody {
 interface AgentsAdminMade {
   readonly agent: AgentsKey;
   readonly token: Credential.TokenCreated | null;
-}
-
-/** No access anywhere. */
-const EMPTY_GRANT: AgentsGrant = {
-  scopes: {},
-  repos: [],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-
-/**
- * What an organization's agent with no grant covers: metadata and contents read, as Repo ranks it
- * (reach-sql GRANT_RANK: read, where the organization's base gives its members read). Repo's base
- * condition needn't be judged here: whatever such an agent makes or steers has it in its chain,
- * which caps it to the same. A person's agent with no grant is limited by the person's role instead,
- * so null keeps that meaning there (one meaning, AgentsOps.coverOf).
- */
-const ORG_NO_GRANT: AgentsGrant = {
-  scopes: { metadata: "read", contents: "read" },
-  repos: "all",
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-
-/** Whether `grant` is EMPTY_GRANT's: no access, as a restore leaves it until it's set once. */
-function isEmptyGrant(grant: AgentsGrant | null): boolean {
-  return (
-    grant !== null &&
-    Object.keys(grant.scopes).length === 0 &&
-    grant.repos !== "all" &&
-    grant.repos.length === 0
-  );
 }
 
 /** An agent in its owner's list (GET /agents). */
@@ -297,20 +220,6 @@ interface AgentsPage {
   readonly total: number;
 }
 
-/** A repository role (repo's Reach.Role). */
-type AgentsRole = "read" | "triage" | "write" | "maintain" | "admin";
-
-/** Where the agent's chain capped a role it held: never silent. */
-interface TreeNarrowed {
-  readonly repoId: number;
-  readonly was: AgentsRole;
-  /** Null: none left. */
-  readonly now: AgentsRole | null;
-  /** The account in the chain whose limit it was. */
-  readonly byId: number;
-  readonly at: number;
-}
-
 /** A cascade under way: a retirement moving its children up and handing its work back, or a revocation. */
 type TreeCascade =
   | {
@@ -366,17 +275,12 @@ interface TreeRetired {
   readonly returned: number | null;
 }
 
-/** Most narrowings one tree answer lists; `narrowedMore` says there are more. */
-const MAX_NARROWED_SHOWN = 50;
-
 /** Most secrets named as an agent is made: all an account keeps (apps/repo codespaces.ts MAX_SECRETS). */
 const MAX_NAMED_SECRETS = 100;
 
 /**
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
- * repository names in one bulk read each). `grant`, `narrowed` and `narrowedMore` are present only
- * for the near: the agent itself, an account in its chain, its person owner, a site administrator.
- * `stopped` says who and why to those and to an owner of its organization; to anyone else, `unavailable`.
+ * repository names in one bulk read each). `stopped` says who and why to those and to an owner of its organization; to anyone else, `unavailable`.
  */
 interface AgentsTree {
   readonly accountId: number;
@@ -389,9 +293,6 @@ interface AgentsTree {
   readonly cascade: TreeCascade | null;
   /** Absent for whoever doesn't see it among its owner's agents, stopped or not. Null: it isn't. */
   readonly stopped?: TreeStopped | null | undefined;
-  readonly grant?: AgentsGrantView | undefined;
-  readonly narrowed?: readonly TreeNarrowed[] | undefined;
-  readonly narrowedMore?: boolean | undefined;
 }
 
 /** POST /retire, at the agent's object. */
@@ -474,20 +375,19 @@ interface TreeChildBody {
   readonly childId: number;
   /** The creator's personal token that made it, recorded with it; null: none did (or it moved). */
   readonly tokenId: string | null;
-  /** The creator's grant version the child's grant was checked against (TreeMaking); absent: none was. */
-  readonly grantVersion?: number | undefined;
-  /** It moved here and now answers to this account, which tells it its grant; nothing else is recorded. */
+  /** It moved here and now answers to this account; nothing else is recorded. */
   readonly arrived?: true | undefined;
 }
 
 /**
- * POST /tree/making, at the agent making another, before the child's Account exists: `childId`, the
- * grant it's to have and the budget it's to have out of the maker's (micro-dollars; null: none).
+ * POST /tree/making, at the agent making another, before the child's Account exists: `childId`, what
+ * it's to start agents on, and the budget it's to have out of the maker's (micro-dollars; null: none).
  */
 interface TreeMakingBody {
   readonly childId: number;
-  /** The child's grant; null: the maker's own, whatever it is (#105). */
-  readonly grant: AgentsGrant | null;
+  /** As asked; null: the maker's own. */
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
   readonly budget: number | null;
   /** The maker's own token making it; null: none did. */
   readonly tokenId: string | null;
@@ -497,12 +397,9 @@ interface TreeMakingBody {
 interface TreeMaking {
   /** The child's chain: the maker first, up to the root. */
   readonly chain: readonly number[];
-  /** The maker's grant version the child's grant was checked against. */
-  readonly grantVersion: number;
-  /** The child's grant: the one asked for, or the maker's own (null: unrestricted). */
-  readonly grant: AgentsGrant | null;
-  /** The choice a person made for the maker, which the child holds as its own; null: none. */
-  readonly chosen: AgentsChosen | null;
+  /** What the child may start agents on: what was asked, or the maker's own. */
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
   /** The budget the maker spends from, which the child's comes out of, or which it spends from too. */
   readonly budgetId: number;
   /** Where the maker's token came from, which the child's first token comes from too; null: nowhere else. */
@@ -549,13 +446,12 @@ interface TreeRevoked {
   readonly withoutOwner: OrgsWithoutOwner | null;
 }
 
-/** A grant's ref pattern or path entry, at most this many characters (lib's byte caps are larger). */
+/** A token's ref pattern or path entry, at most this many characters (lib's byte caps are larger). */
 const MAX_GRANT_ENTRY = 256;
 /** A path entry, in UTF-8 bytes, at most (lib's MAX_PATH). */
 const MAX_PATH = 400;
 
 const TOKEN_NAMES: ReadonlySet<string> = new Set(TOKEN_PERMISSIONS);
-const GRANT_NAMES: ReadonlySet<string> = new Set(GRANT_PERMISSIONS);
 
 /** Why `text` can't ride in a seal (a control character, half a surrogate pair), or null. */
 function unsealable(text: string): string | null {
@@ -568,7 +464,7 @@ function unsealable(text: string): string | null {
 }
 
 /**
- * A grant's or token's ref patterns, or the refusal's words: at most MAX_GRANT_REFS, each 1 to
+ * A token's ref patterns, or the refusal's words: at most MAX_GRANT_REFS, each 1 to
  * MAX_GRANT_ENTRY bytes of UTF-8 (lib's seal counts bytes), sealable.
  */
 function readRefs(value: unknown, field: string): string[] | string {
@@ -587,7 +483,7 @@ function readRefs(value: unknown, field: string): string[] | string {
 }
 
 /**
- * A grant's or token's paths, or the refusal's words: 1 to MAX_GRANT_PATHS folders ("docs/") or
+ * A token's paths, or the refusal's words: 1 to MAX_GRANT_PATHS folders ("docs/") or
  * files ("AGENTS.md"), each 1 to MAX_PATH bytes, relative, with no wildcard and no empty, . or ..
  * segment. Repo's path matching assumes this shape.
  */
@@ -628,11 +524,10 @@ function pathWhy(e: string): string | null {
   return null;
 }
 
-/** Permission names (a token's unless `names` says others) to read or write, or the refusal's words. */
+/** A token's permission names to read or write, or the refusal's words. */
 function readScopes(
   value: unknown,
   field: string,
-  names: ReadonlySet<string> = TOKEN_NAMES,
 ): Record<string, "read" | "write"> | string {
   const bad = field + ": permission names to read or write";
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -640,125 +535,36 @@ function readScopes(
   const levels: Record<string, "read" | "write"> = {};
   const entries: [string, unknown][] = Object.entries(value);
   for (const [name, level] of entries) {
-    if (!names.has(name) || (level !== "read" && level !== "write")) return bad;
+    if (!TOKEN_NAMES.has(name) || (level !== "read" && level !== "write"))
+      return bad;
     levels[name] = level;
   }
   return levels;
 }
 
-/**
- * A grant in its shape and within a token's caps (lib's MAX_GRANT_*, GRANT_PERMISSIONS' names), or
- * the field that isn't; expiry in the future is the caller's to check.
- */
-function readGrant(value: unknown): AgentsGrant | string {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    return "grant: an object";
-  const scopes: unknown = Reflect.get(value, "scopes");
-  const repos: unknown = Reflect.get(value, "repos");
-  const refs: unknown = Reflect.get(value, "refs");
-  const paths: unknown = Reflect.get(value, "paths");
-  const expiresAt: unknown = Reflect.get(value, "expiresAt");
-  const makesRepos: unknown = Reflect.get(value, "makesRepos");
-  const models: unknown = Reflect.get(value, "models") ?? null;
-  const effort: unknown = Reflect.get(value, "effort") ?? null;
-  const levels = readScopes(scopes, "grant.scopes", GRANT_NAMES);
-  if (typeof levels === "string") return levels;
-  let repositories: readonly number[] | "all";
-  const ids: readonly unknown[] = Array.isArray(repos) ? repos : [];
-  const numbers = ids.filter(
-    (r): r is number =>
-      typeof r === "number" && Number.isSafeInteger(r) && r > 0,
-  );
-  if (repos === "all") repositories = "all";
-  else if (
-    Array.isArray(repos) &&
-    numbers.length === ids.length &&
-    ids.length <= MAX_GRANT_REPOS
-  )
-    repositories = numbers;
-  else
-    return (
-      'grant.repos: "all" or at most ' + MAX_GRANT_REPOS + " repository ids"
-    );
-  const refList = refs === null ? null : readRefs(refs, "grant.refs");
-  if (typeof refList === "string") return refList;
-  const pathList = paths === null ? null : readPaths(paths, "grant.paths");
-  if (typeof pathList === "string") return pathList;
-  if (
-    expiresAt !== null &&
-    (typeof expiresAt !== "number" || !Number.isSafeInteger(expiresAt))
-  )
-    return "grant.expiresAt: null or a time in ms";
-  if (makesRepos !== undefined && typeof makesRepos !== "boolean")
-    return "grant.makesRepos: true or false, or left out";
-  if (
-    models !== null &&
-    !(
-      Array.isArray(models) &&
-      models.length <= MAX_GRANT_MODELS &&
-      models.every(isModelName)
-    )
-  )
-    return (
-      "grant.models: null for any, or at most " +
-      String(MAX_GRANT_MODELS) +
-      ' models by name, such as ["claude-sonnet-5-5"]'
-    );
-  if (
-    effort !== null &&
-    !(typeof effort === "string" && EFFORTS.includes(effort))
-  )
-    return "grant.effort: null for any, or one of " + EFFORTS.join(", ");
-  return {
-    scopes: levels,
-    repos: repositories,
-    refs: refList,
-    paths: pathList,
-    expiresAt,
-    // Left out, it's what such a grant could always do: make them with every repository and
-    // administration: write.
-    makesRepos:
-      makesRepos ?? tokenMakesRepos({ repos: repositories, scopes: levels }),
-    // Kept only where set, so a grant without a limit reads and stores as before.
-    ...(models === null ? {} : { models: [...new Set(models)] }),
-    ...(effort === null ? {} : { effort }),
-  };
+/** The models one limit names, or the refusal's words: null for any. */
+function readModels(
+  value: unknown,
+): readonly string[] | null | { why: string } {
+  if (value === null) return null;
+  return Array.isArray(value) &&
+    value.length <= MAX_LIMIT_MODELS &&
+    value.every(isModelName)
+    ? [...new Set(value)]
+    : {
+        why:
+          "models: null for any, or at most " +
+          String(MAX_LIMIT_MODELS) +
+          ' models by name, such as ["claude-sonnet-5-5"]',
+      };
 }
 
-/** A stored grant (AgentGrant.limits): written from a checked one, so a failure is a damaged row. */
-function decodeGrant(text: string): AgentsGrant {
-  const grant = readGrant(JSON.parse(text));
-  if (typeof grant === "string") throw new Error("grant row: malformed");
-  return grant;
-}
-
-/**
- * A person's choice of an agent's grant (#105), the ceiling every other writer stays within: the
- * agent itself and its makers, and what it makes or widens. Set and
- * replaced only by a person (`by`), at `at`; inherited, with the same `by`, by the agents it makes
- * and the agents below it when the person chose it.
- */
-interface AgentsChosen {
-  readonly by: number;
-  readonly at: number;
-  readonly grant: AgentsGrant;
-}
-
-/** A stored choice (AgentGrant.chosen): written from a checked grant, so a failure is a damaged row. */
-function decodeChosen(text: string): AgentsChosen {
-  const value: unknown = JSON.parse(text);
-  if (typeof value !== "object" || value === null)
-    throw new Error("chosen row: malformed");
-  const by: unknown = Reflect.get(value, "by");
-  const at: unknown = Reflect.get(value, "at");
-  const grant = readGrant(Reflect.get(value, "grant"));
-  if (
-    typeof by !== "number" ||
-    typeof at !== "number" ||
-    typeof grant === "string"
-  )
-    throw new Error("chosen row: malformed");
-  return { by, at, grant };
+/** A most effort, or the refusal's words: null for any. */
+function readEffort(value: unknown): string | null | { why: string } {
+  if (value === null) return null;
+  return typeof value === "string" && EFFORTS.includes(value)
+    ? value
+    : { why: "effort: null for any, or one of " + EFFORTS.join(", ") };
 }
 
 /** What became of someone's standing in an organization: they left it, or an owner became a member. */
@@ -791,15 +597,12 @@ export type {
   AgentsMemberLeftBody as MemberLeftBody,
   AgentsStandingLost as StandingLost,
   AgentsKey as Key,
-  AgentsGrant as Grant,
-  AgentsChosen as Chosen,
-  AgentsGrantView as GrantView,
+  AgentsLimits as Limits,
+  AgentsStanding as Standing,
+  AgentsStarts as Starts,
+  AgentsStartsBody as StartsBody,
   AgentsNamedView as NamedView,
-  AgentsGrantAnswer as GrantAnswer,
-  AgentsGrantBody as GrantBody,
-  AgentsRole as Role,
   AgentsTree as Tree,
-  TreeNarrowed as Narrowed,
   TreeCascade as Cascade,
   TreeStopped as Stopped,
   TreeRetired as Retired,
@@ -827,7 +630,6 @@ export type {
   TreeReassigned as Reassigned,
   TreeMakingBody as MakingBody,
   TreeMaking as Making,
-  TreeNarrowBody as NarrowBody,
   TreeRevoked as Revoked,
   TreeRestored as Restored,
   AgentsReplaced as Replaced,
@@ -837,15 +639,10 @@ export type {
   TreeListedMarked as ListedMarked,
 };
 export {
-  EMPTY_GRANT,
-  ORG_NO_GRANT,
-  isEmptyGrant,
   MAX_NAMED_OWNERS,
   MAX_NAMED_SECRETS,
-  MAX_NARROWED_SHOWN,
-  decodeGrant,
-  decodeChosen,
-  readGrant,
+  readEffort,
+  readModels,
   readPaths,
   readRefs,
   readScopes,

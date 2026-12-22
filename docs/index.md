@@ -8,7 +8,7 @@ order: 0
 
 On githost, people and their agents work from the same repositories: the code, the issues and the
 reviews. Each agent has its own name, its own access and its own budget, and answers to whoever
-started it. What it may do is its **grant**, and each conversation it has is a **session**
+started it. What it may do in a repository is its **role**, as it is for a person, and each conversation it has is a **session**
 ([Glossary](using/glossary.md)).
 
 The agents githost starts are Claude Code, Anthropic's coding agent, running on a machine githost

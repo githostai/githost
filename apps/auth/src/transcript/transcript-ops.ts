@@ -132,13 +132,15 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 }
 
 /**
- * A session the caller may append to, and on a person's machine whether what was said there before
- * the person's yes may go too, and which yes that is (both undefined for a runner's, which sends all
- * of it).
+ * A session the caller may append to, and on a person's machine what its person's yes covers, and
+ * which yes that is (undefined for a runner's, which sends all of it).
  */
 type Appending = {
   readonly row: Session.Val;
+  /** What was said there before the yes may go too. */
   readonly earlier: boolean | undefined;
+  /** The pictures looked at there may go too. */
+  readonly pictures: boolean | undefined;
   readonly yes: string | undefined;
 };
 
@@ -168,7 +170,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined, yes: undefined };
+  return { row, earlier: undefined, pictures: undefined, yes: undefined };
 }
 
 /**
@@ -209,7 +211,12 @@ async function machinesSession(
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
     ? "no-session"
-    : { row: kept, earlier: answer.earlier, yes: answer.yes };
+    : {
+        row: kept,
+        earlier: answer.earlier,
+        pictures: answer.pictures,
+        yes: answer.yes,
+      };
 }
 
 /**
@@ -299,7 +306,12 @@ async function checkTranscript(
   armIfFull(access.context, t);
   const c = checkAt(appending, t, body.start, body.length, now);
   return "ok" in c && appending.earlier !== undefined
-    ? { ok: true, earlier: appending.earlier, yes: appending.yes }
+    ? {
+        ok: true,
+        earlier: appending.earlier,
+        pictures: appending.pictures,
+        yes: appending.yes,
+      }
     : c;
 }
 
@@ -621,12 +633,18 @@ async function putPicture(
   session: string,
   sha256: string,
   bytes: ArrayBuffer,
+  yes: string | undefined,
   now: number,
 ): Promise<Session.PictureTaken> {
   const appending = await appendersSession(access, session);
   if (typeof appending === "string") return { refused: appending };
   const { row } = appending;
-  if (Machine.onMachine(row.runner)) return { refused: "not-chosen" };
+  if (Machine.onMachine(row.runner)) {
+    if (appending.pictures !== true) return { refused: "not-chosen" };
+    // Sent under a yes they've since taken back, pictures included (githost/githost#657).
+    if (yes === undefined || yes !== appending.yes)
+      return { refused: "changed" };
+  }
   const { context } = access;
   const type = sniffType(
     new Uint8Array(bytes, 0, Math.min(bytes.byteLength, SNIFF_BYTES)),

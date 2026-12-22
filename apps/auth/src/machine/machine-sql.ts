@@ -9,6 +9,7 @@ import migration0005 from "../../migrations/session-machines/0005-earlier.sql";
 import migration0006 from "../../migrations/session-machines/0006-live.sql";
 import migration0007 from "../../migrations/session-machines/0007-mark.sql";
 import migration0008 from "../../migrations/session-machines/0008-old-plugin.sql";
+import migration0009 from "../../migrations/session-machines/0009-pictures.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -49,19 +50,30 @@ const machineMigrations: readonly Migration[] = [
     name: "old-plugin",
     sql: migration0008,
   },
+  {
+    aspect: "session-machines",
+    version: 9,
+    name: "pictures",
+    sql: migration0009,
+  },
 ];
 
-const COLUMNS = "machineId, name, answer, earlier, askedAt, answeredAt";
+const COLUMNS =
+  "machineId, name, answer, earlier, pictures, askedAt, answeredAt";
 
-/** A MachineAnswer row as SQL has it: `earlier` is 0 or 1. */
-type MachineRow = Omit<Machine.Val, "earlier"> & { earlier: number };
+/** A MachineAnswer row as SQL has it: `earlier` and `pictures` are 0 or 1. */
+type MachineRow = Omit<Machine.Val, "earlier" | "pictures"> & {
+  earlier: number;
+  pictures: number;
+};
 
 /** A mark no yes has had: made by SQLite, in the statement that keeps the answer. */
 const NEW_MARK = "lower(hex(randomblob(12)))";
 
-const machineOf = ({ earlier, ...row }: MachineRow): Machine.Val => ({
+const machineOf = ({ earlier, pictures, ...row }: MachineRow): Machine.Val => ({
   ...row,
   earlier: earlier === 1,
+  pictures: pictures === 1,
 });
 
 function selectMachine(
@@ -160,6 +172,7 @@ function ensureMachine(
       name: machine.name,
       answer: "unasked",
       earlier: false,
+      pictures: false,
       askedAt: now,
       answeredAt: null,
     },
@@ -186,9 +199,10 @@ function selectMark(
 }
 
 /**
- * The person's answer, and with `githost` whether earlier conversations go too (only then). A yes
- * after any other answer has a new mark; one that only changes `earlier` is the same yes. False
- * when no such machine is kept, or it already said that.
+ * The person's answer, and with `githost` whether earlier conversations and pictures go too (only
+ * then). A yes after any other answer has a new mark, and so has one that takes pictures back: turned on
+ * again, they'd otherwise seem agreed to all along. One that only changes `earlier`, or adds pictures, is
+ * the same yes. False when no such machine is kept, or it already said that.
  */
 function setAnswer(
   sql: SqlStorage,
@@ -196,25 +210,30 @@ function setAnswer(
   machineId: string,
   answer: "githost" | "machine",
   earlier: boolean,
+  pictures: boolean,
   now: number,
 ): boolean {
   const early = answer === "githost" && earlier ? 1 : 0;
+  const seen = answer === "githost" && pictures ? 1 : 0;
   return (
     sql
       .exec(
         // The right-hand sides read the row as it was: `answer` there is the answer before this one.
-        "UPDATE MachineAnswer SET mark = CASE WHEN ? = 'githost' AND answer <> 'githost' THEN " +
+        "UPDATE MachineAnswer SET mark = CASE WHEN ? = 'githost' AND (answer <> 'githost' OR pictures > ?) THEN " +
           NEW_MARK +
-          " ELSE mark END, answer = ?, earlier = ?, answeredAt = ? " +
-          "WHERE accountId = ? AND machineId = ? AND (answer <> ? OR earlier <> ?) RETURNING machineId",
+          " ELSE mark END, answer = ?, earlier = ?, pictures = ?, answeredAt = ? " +
+          "WHERE accountId = ? AND machineId = ? AND (answer <> ? OR earlier <> ? OR pictures <> ?) RETURNING machineId",
         answer,
+        seen,
         answer,
         early,
+        seen,
         now,
         accountId,
         machineId,
         answer,
         early,
+        seen,
       )
       .toArray().length > 0
   );
@@ -353,7 +372,8 @@ function setMachineAnswer(
 interface Chosen {
   readonly answer: "githost" | "machine" | null;
   readonly earlier: boolean;
-  /** New with each change of the answer, taking it back included. */
+  readonly pictures: boolean;
+  /** New with each change of the answer, taking it or its pictures back included. */
   readonly mark: string;
 }
 
@@ -368,9 +388,10 @@ function selectChoice(
     .exec<{
       answer: "githost" | "machine" | null;
       earlier: number;
+      pictures: number;
       mark: string;
     }>(
-      "SELECT answer, earlier, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      "SELECT answer, earlier, pictures, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
       accountId,
       machineId,
       askedId,
@@ -378,7 +399,12 @@ function selectChoice(
     .toArray()[0];
   return row === undefined
     ? undefined
-    : { answer: row.answer, earlier: row.earlier === 1, mark: row.mark };
+    : {
+        answer: row.answer,
+        earlier: row.earlier === 1,
+        pictures: row.pictures === 1,
+        mark: row.mark,
+      };
 }
 
 /**
@@ -392,11 +418,12 @@ function setChoice(
   askedId: number,
   answer: "githost" | "machine" | null,
   earlier: boolean,
+  pictures: boolean,
   now: number,
 ): void {
   if (answer === null)
     sql.exec(
-      "UPDATE MachineChoice SET answer = NULL, earlier = 0, mark = " +
+      "UPDATE MachineChoice SET answer = NULL, earlier = 0, pictures = 0, mark = " +
         NEW_MARK +
         ", at = ? WHERE accountId = ? AND machineId = ? AND askedId = ? AND answer IS NOT NULL",
       now,
@@ -406,17 +433,18 @@ function setChoice(
     );
   else
     sql.exec(
-      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, mark, at) " +
-        "VALUES (?, ?, ?, ?, ?, " +
+      "INSERT INTO MachineChoice (accountId, machineId, askedId, answer, earlier, pictures, mark, at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, " +
         NEW_MARK +
         ", ?) ON CONFLICT (accountId, machineId, askedId) DO UPDATE SET " +
-        "mark = CASE WHEN answer IS excluded.answer THEN mark ELSE excluded.mark END, " +
-        "answer = excluded.answer, earlier = excluded.earlier, at = excluded.at",
+        "mark = CASE WHEN answer IS excluded.answer AND pictures <= excluded.pictures THEN mark ELSE excluded.mark END, " +
+        "answer = excluded.answer, earlier = excluded.earlier, pictures = excluded.pictures, at = excluded.at",
       accountId,
       machineId,
       askedId,
       answer,
       answer === "githost" && earlier ? 1 : 0,
+      answer === "githost" && pictures ? 1 : 0,
       now,
     );
 }
@@ -434,12 +462,13 @@ function selectChoices(
   // Bare columns beside max() are SQLite's, taken from the row with the max: the latest session's.
   return sql
     .exec<
-      Omit<Machine.Choice, "earlier"> & {
+      Omit<Machine.Choice, "earlier" | "pictures"> & {
         earlier: number | null;
+        pictures: number | null;
         latest: number;
       }
     >(
-      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, c.earlier, max(m.rowid) AS latest " +
+      "SELECT m.machineId, m.name, m.transcripts, c.answer AS choice, c.earlier, c.pictures, max(m.rowid) AS latest " +
         "FROM SessionMachine m LEFT JOIN MachineChoice c ON c.accountId = m.accountId " +
         "AND c.machineId = m.machineId AND c.askedId = m.askedId " +
         "WHERE m.accountId = ? AND m.askedId = ? GROUP BY m.machineId ORDER BY m.name",
@@ -447,12 +476,13 @@ function selectChoices(
       askedId,
     )
     .toArray()
-    .map(({ machineId, name, transcripts, choice, earlier }) => ({
+    .map(({ machineId, name, transcripts, choice, earlier, pictures }) => ({
       machineId,
       name,
       transcripts,
       choice,
       earlier: earlier === 1,
+      pictures: pictures === 1,
     }));
 }
 
