@@ -12,6 +12,8 @@ export const SEND_ID = "sent_id";
 export const SENT_TO = "sent_to";
 export const SENT_TRIES = "sent_tries";
 export const SENT_DO = "sent_do";
+/** In a form whose page isn't what it posts on, as a Project's panel: the path of the issue or pull request. */
+export const SENT_ON = "sent_on";
 /** With `sent_do=update`: what was posted already, as `<kind>:<id>`. */
 export const SENT_MADE = "sent_made";
 const OWN: ReadonlySet<string> = new Set([
@@ -24,7 +26,7 @@ const OWN: ReadonlySet<string> = new Set([
 export const SENT_PAGE = "/-/sent";
 
 const ID = /^[0-9a-f-]{32,36}$/;
-const KINDS = ["issue", "comment", "review", "line-comment"] as const;
+const KINDS = ["issue", "comment", "review", "line-comment", "draft"] as const;
 export type SentKind = (typeof KINDS)[number];
 
 /** What a send posted: on (or as) issue or pull request `number`. */
@@ -53,6 +55,10 @@ export interface Sending {
   readonly id: string;
   /** Where it's posted: a path of this site's. */
   readonly to: string;
+  /** The page of what it's posted on: `to`, but for a form that says otherwise (SENT_ON). */
+  readonly on: string;
+  /** A comment into its writer's own pending review, which nobody else sees yet. */
+  readonly draft: boolean;
   /** How often it has been sent without an answer. */
   readonly tries: number;
   /** Its sender asked to stop it. */
@@ -72,8 +78,7 @@ export const ownPath = (raw: string): string | undefined =>
   /^\/(?![/\\])/.test(raw) ? raw : undefined;
 
 /**
- * The form posted to `from` as one that's posted once; null when it carries no id, or does what the
- * Repo takes no id for: a comment into a pending review, or sending that review.
+ * The form posted to `from` as one that's posted once; null when it carries no id, or has nothing to post.
  */
 export function sendingOf(
   sent: readonly (readonly [string, unknown])[],
@@ -81,12 +86,6 @@ export function sendingOf(
 ): Sending | null {
   const id = textOf(sent, SEND_ID);
   if (!ID.test(id)) return null;
-  if (textOf(sent, "mode") === "review") return null;
-  if (
-    textOf(sent, "action") === "review" &&
-    Number(textOf(sent, "pending")) > 0
-  )
-    return null;
   // With no words there's nothing to post twice: closing it again is closing it.
   if (textOf(sent, "body").trim() === "") {
     if (/^(?:close|close-not-planned|reopen)$/.test(textOf(sent, "action")))
@@ -102,6 +101,10 @@ export function sendingOf(
   return {
     id,
     to,
+    on: ownPath(textOf(sent, SENT_ON)) ?? to,
+    draft:
+      textOf(sent, "action") === "line-comment" &&
+      textOf(sent, "mode") === "review",
     tries: Number.isSafeInteger(tries) && tries > 0 ? tries : 0,
     stopping: there,
   };
@@ -121,14 +124,14 @@ export const anew = (fields: readonly KeptField[]): KeptField[] =>
     f.name === SEND_ID ? { ...f, value: newSendId() } : f,
   );
 
-/** `kind:id` from a form, with the page it's on; undefined when it isn't one. */
-export function postedOf(raw: string, to: string): Posted | undefined {
+/** `kind:id` from a form, with the page of what it's on; undefined when it isn't one. */
+export function postedOf(raw: string, page: string): Posted | undefined {
   const [kind, id = ""] = raw.split(":");
   const known = KINDS.find((k) => k === kind);
   const made = Number(id);
   if (known === undefined || !Number.isSafeInteger(made) || made <= 0)
     return undefined;
-  const on = /^\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)/.exec(to)?.[1];
+  const on = /^\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)/.exec(page)?.[1];
   const number = known === "issue" ? made : Number(on);
   return Number.isSafeInteger(number) && number > 0
     ? { kind: known, number, made }
@@ -140,17 +143,26 @@ const ANCHOR: Readonly<Record<SentKind, string>> = {
   comment: "#issuecomment-",
   review: "#pullrequestreview-",
   "line-comment": "#discussion_r",
+  draft: "#discussion_r",
 };
 
-/** Where what was posted is, from the page `to` its form was on; `done` is said there. */
-export function postedAt(to: string, p: Posted, done?: string): string {
-  const [, repo = "", pull] = /^(\/[^/]+\/[^/]+)\/(pull\/\d+)?/.exec(to) ?? [];
+/** Where what was posted is, from the page `on` of what it's on; `done` is said there. */
+export function postedAt(on: string, p: Posted, done?: string): string {
+  const [, repo = "", pull] = /^(\/[^/]+\/[^/]+)\/(pull\/\d+)?/.exec(on) ?? [];
   const page = `${repo}/${pull ?? `issues/${String(p.number)}`}`;
   const said = done === undefined ? "" : `?${new URLSearchParams({ done })}`;
   return (
     page + said + (p.kind === "issue" ? "" : ANCHOR[p.kind] + String(p.made))
   );
 }
+
+/** What happened to it, said to its writer: a draft is seen by them alone, so it was never "posted". */
+export const madeWord = (draft: boolean): string =>
+  draft ? "added to your review" : "posted";
+
+/** Its earlier send went through before its words were changed. */
+export const saidBefore = (draft: boolean): string =>
+  `This was already ${madeWord(draft)}, in the words it had before you changed them.`;
 
 /** Why a try that came after an unanswered one was refused, without claiming that nothing was posted. */
 export const stillUnsure = (why: string): string =>

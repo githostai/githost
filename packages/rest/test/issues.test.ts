@@ -55,6 +55,25 @@ void describe("issues", () => {
     within(counts, BOUNDS.createIssue, 3);
   });
 
+  void it("answers with the issue it opened when the directory stops answering right after (#858)", async () => {
+    const { deps, collabCalls } = world(mona);
+    const i = await createIssue(
+      {
+        ...deps,
+        get directory() {
+          if (collabCalls.length > 0)
+            throw new Error("D1_ERROR: Network connection lost.");
+          return deps.directory;
+        },
+      },
+      "mona",
+      "kiosk",
+      { title: "Tides" },
+    );
+    assert.equal(i.number, 1);
+    assert.equal(collabCalls.length, 1);
+  });
+
   void it("refuses a missing title, an unknown login and a bad milestone 422, Repo asked only to read the repository for the login", async () => {
     const { deps, counts } = world(mona);
     await assert.rejects(createIssue(deps, "mona", "kiosk", {}), status(422));

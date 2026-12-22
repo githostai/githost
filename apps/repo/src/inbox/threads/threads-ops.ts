@@ -26,6 +26,7 @@ import * as GoneOps from "../gone/gone-ops.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
+import * as SendsOps from "../../sends/sends-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
@@ -456,12 +457,17 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     return contract("shownAt must be a time");
   if (body.answers !== undefined && !isStr(body.answers))
     return contract("answers must be a message's id");
+  if (body.sentId !== undefined && !isStr(body.sentId))
+    return contract("sentId must be a string");
   return {
     text: body.text,
     repoId: body.repoId,
     ...(body.asks === true ? { asks: true } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
     ...(body.answers === undefined ? {} : { answers: body.answers }),
+    ...(body.sentId === undefined
+      ? {}
+      : { sentId: SendsOps.parseId(body.sentId) }),
   };
 }
 
@@ -495,6 +501,26 @@ const noOne = (why: string): never => {
 };
 
 /**
+ * The id a message sent with `sentId` has, null without one (githost/githost#858): the same each time its sender
+ * sends it to `to`, so the message itself says whether an earlier send arrived, and nothing else is kept. Nobody
+ * else's send comes to it. Whom it was sent to is in it, as one agent may stand in for two it was sent to.
+ */
+async function sentAs(
+  sender: Inbox.Sender,
+  to: number,
+  sentId: string | undefined,
+): Promise<string | null> {
+  if (sentId === undefined) return null;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify([sender.id, to, sentId])),
+  );
+  return [...new Uint8Array(digest, 0, 16)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
  * A message from `sender` to this Inbox's owner: one slot of its own (subject Message, keyed by its
  * id), settled like a comment, its whole text in the line. Mutes apply.
  */
@@ -505,7 +531,7 @@ function message(
   how: Reachable,
   /** The retired agent it was sent to; null for one sent here. */
   meantFor: number | null = null,
-  /** The id it already has, when it's passed on: the same one again changes nothing. */
+  /** The id it already has, passed on or sent with an id of its sender's (`sentAs`): the same one again changes nothing. */
   given: string | null = null,
   /** When it was written, when it's passed on later than that. */
   written?: number,
@@ -515,6 +541,28 @@ function message(
     [...crypto.getRandomValues(new Uint8Array(8))]
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
+  // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
+  // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
+  const answer = (): Inbox.MessageAnswer =>
+    SlotsOps.mayWait(context, sender, how.home)
+      ? { messageId: id, uncertain: true }
+      : {
+          messageId: id,
+          ...(sender.id === context.entity.accountId
+            ? {}
+            : WakeOps.waits(context, sender.id)),
+        };
+  const before =
+    given === null
+      ? undefined
+      : SlotsSql.select(context.sql, SlotsOps.messageKey(given));
+  if (before !== undefined)
+    return {
+      ...answer(),
+      sentBefore: {
+        same: SlotsSql.heldOf(before.now)["message"]?.[0] === m.text,
+      },
+    };
   // The message and its timeline copies are one write: what's delivered is also kept.
   const at = context.ports.now();
   const actor: Inbox.Delivery["actor"] = {
@@ -590,7 +638,6 @@ function message(
     // Written to it, not passed on; only a full credential sends one (inbox-domain.ts FULL_CREDENTIAL). One that
     // has called here is at work somewhere, or was, and its wakes are the wake rule's.
     if (
-      given === null &&
       meantFor === null &&
       isAgentId(context.entity.accountId) &&
       sender.id !== context.entity.accountId &&
@@ -613,16 +660,7 @@ function message(
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
   });
-  // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
-  // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
-  if (SlotsOps.mayWait(context, sender, how.home))
-    return { messageId: id, uncertain: true };
-  return {
-    messageId: id,
-    ...(sender.id === context.entity.accountId
-      ? {}
-      : WakeOps.waits(context, sender.id)),
-  };
+  return answer();
 }
 
 /**
@@ -709,6 +747,7 @@ function readKeys(
 
 export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
+  sentAs,
   answered,
   answeredOf,
   judged,

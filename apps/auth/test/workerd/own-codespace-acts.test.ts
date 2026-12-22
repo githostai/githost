@@ -802,6 +802,7 @@ describe("locked, once the token that made it is revoked", () => {
     expect(await read(c.id)).toMatchObject({ state: "Available" });
     expect(await heard(c.id)).not.toContain("POST /machine/down");
     expect(await lastPut(c.id)).toMatchObject({ locked: true, start: false });
+    expect(await lastPut(c.id)).toMatchObject({ shut: "access-ended" });
     const looked = await send(
       "POST",
       `/codespaces/${c.id}/look`,

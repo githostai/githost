@@ -59,6 +59,7 @@ import type { Deps } from "./deps.ts";
 import { count, flag, invalid, oneOf, text, type Body } from "./body.ts";
 import { teamsSeen } from "./teams.ts";
 import {
+  namesAfter,
   namesOf,
   notFound,
   repoAndMentions,
@@ -830,7 +831,7 @@ export async function createReview(
     ...review,
     sentId,
   });
-  const names = await namesOf(deps, [], saidIds(v));
+  const names = await namesAfter(deps, [], saidIds(v));
   return { ...reviewShape(shapingOf(deps, d, names), v), ...sentBefore(v) };
 }
 
@@ -1000,7 +1001,7 @@ async function commentAs(
     ...mentionsIn(comment.body),
     sentId,
   });
-  const names = await namesOf(deps, [], saidIds(m));
+  const names = await namesAfter(deps, [], saidIds(m));
   return {
     ...reviewCommentShape(shapingOf(deps, d, names), m),
     ...sentBefore(m),
@@ -1161,7 +1162,7 @@ export async function enqueuePull(
   };
   const d = await repoNamed(deps, owner, name);
   const e = await enqueue(deps.collab, d.id, number, ask);
-  const names = await namesOf(deps, [], actorIds(e.enqueuer));
+  const names = await namesAfter(deps, [], actorIds(e.enqueuer));
   return queueEntryShape(shapingOf(deps, d, names), e);
 }
 

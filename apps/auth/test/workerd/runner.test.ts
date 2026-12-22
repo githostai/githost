@@ -1269,9 +1269,11 @@ describe("pick", () => {
       null,
     );
     expect(ended.body).toMatchObject({ codespaces: [] });
+    // Named, it's refused with why, to the person whose it is (githost#851).
     expect((await pick(name)).body).toMatchObject({
       picked: false,
-      why: "unknown",
+      why: "shut",
+      shut: "access-ended",
     });
     expect(JSON.stringify((await pick(null)).body)).not.toContain(id);
     expect(
