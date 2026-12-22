@@ -622,7 +622,10 @@ try {
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
     ok(finished.includes("Open what it made"), "what it made still opens");
-    ok(finished.includes("What's next?"), "one more thing is said right there");
+    ok(
+      /What('|&#39;)s next/.test(finished),
+      "one more thing is said right there",
+    );
     await shoot("5-finished", started);
   }
 
