@@ -357,7 +357,7 @@ void test("a start held on its person's codespace says what to do to them, and o
     endedAt: null,
     endedWhy: null,
   };
-  const held = (reason: "sign-in" | "runner" | "stopped") => ({
+  const held = (reason: "sign-in" | "runner" | "stopped" | "limit") => ({
     person: 1,
     on: "codespace" as const,
     reason,
@@ -386,6 +386,10 @@ void test("a start held on its person's codespace says what to do to them, and o
       .head,
     "Waiting for you to let it go on in studio",
   );
+  // A limit keeps it asleep: the page asks which only for her, whose it is.
+  assert.equal(hers.limited, undefined);
+  assert.equal(askedOf(starting, held("limit"), 1, "ada")?.limited, true);
+  assert.equal(askedOf(starting, held("limit"), 2, "ada")?.limited, undefined);
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(
     starting,

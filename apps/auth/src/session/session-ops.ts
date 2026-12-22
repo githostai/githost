@@ -768,6 +768,7 @@ const HELD_WHY: Readonly<
 > = {
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
+  limit: "codespace-limit",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",
@@ -3815,6 +3816,7 @@ const busy = (): HttpError =>
  * when the computer is off or full, as the computer's own queue says (2 calls more), or can't start any agent
  * now. One whose conversation is there waits for it unless it's off, since anywhere else it would begin a new one.
  * So does any while somebody is signing in to Claude there, which is usually over in minutes (githost#639).
+ * For a codespace asleep, whether a limit keeps it so is asked of its owner's Tenant (1 call more).
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -3996,6 +3998,14 @@ async function pickRunner(
       on: onGithost,
     };
   }
+  // Asleep, a limit for the month keeps it so, and what its person would do there waits for that (githost#163).
+  if (
+    codespace &&
+    !picked.online &&
+    picked.waits !== "stopped" &&
+    (await MachineLimitOps.isReached(context, agent.ownerId, access.rid))
+  )
+    return { ...at, waits: "limit", on, ...moved };
   // In its person's codespaces, what it waits for there; one asleep is waking for it, not off.
   if (picked.waits !== undefined)
     return { ...at, waits: picked.waits, on, ...moved };

@@ -178,7 +178,7 @@ waits is its own words. The lists put those asking the reader first within the p
 among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.
 
 **A start held on its person is an ask too** (githost/program#474): on their `codespace` (githost-runner isn't running,
-Claude isn't signed in, or they stopped it) or their `computer` (offline). One on an organization's computer that's
+Claude isn't signed in, they stopped it, or it's asleep at a limit for the month) or their `computer` (offline). One on an organization's computer that's
 offline is held on the organization (#763), so it's nobody's in particular to answer. The machine's queue says it to
 the agent's Account (`PUT /session/machine-ask`), which keeps it and tells it with `account/run` as any ask, `on` the
 kind, `thing` the reason, and the machine's name and the name it shows in two more columns. It stands for the agent's
@@ -189,6 +189,12 @@ organization's computer is named to them all. REST says it as `waiting_for: {on,
 display_name}}`, and the lists in `heldOnWords`' words, as the agent's page does: "Waiting for laptop to come back."
 An agent whose start is held never reads "working". A start held on a machine alone
 (full, or waking) needs nothing from anyone and isn't an ask.
+
+**A codespace asleep at a limit says the limit first** (#163), since nobody can sign in or type `githost-runner` in one
+that can't start. A start held there for its person asks for no machine, so nothing else would find out: the queue asks
+its owner's Tenant once (`held/limit`), keeps the answer in `held_state.limited`, and holds the start for `limit` when
+it's refused. The Tenant then tells the queue when the limit lifts, and the start is held for what it needs of its
+person. Up again, what was answered is over. A new start asks again where the last answer let it start.
 
 **What an agent last said is shown where its issue would show it.** A reader who doesn't answer for the agent gets its newest status in a list when they have a role in the repository it's about, read every other repository its words name, and hold a credential that covers them and their issues. One that names no repository is withheld, unless its scope says who it's for. A list asks only about this owner's repositories (`listing/words-ops.ts`, one call a page), so one that names another owner's has `status_elsewhere`: the agent's own page asks there.
 

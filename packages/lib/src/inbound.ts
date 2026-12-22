@@ -502,10 +502,14 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  /** Of a codespace the first two and `stopped`; of a computer the rest; of either, `full`, which asks nothing of them. */
+  /**
+   * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
+   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   */
   readonly reason:
     | "runner"
     | "sign-in"
+    | "limit"
     | "offline"
     | "stopped"
     | "full"
@@ -1102,6 +1106,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
       (ask["on"] === "codespace" &&
         (reason === "runner" ||
           reason === "sign-in" ||
+          reason === "limit" ||
           reason === "stopped" ||
           reason === "full")))
   );

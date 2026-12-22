@@ -5244,6 +5244,71 @@ describe("a person's own codespace", () => {
     expect(f.helds).toHaveLength(before + 2);
   });
 
+  it("holds a start asleep for the month's limit before what its person would do there, until it's lifted (githost#163)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    await enqueue("a-1", 901);
+    await later(0);
+    const held = (agentId: number, reason: string): unknown =>
+      expect.objectContaining({
+        agentId,
+        ask: expect.objectContaining({ reason }) as unknown,
+      });
+    // Told once, and for that: nobody can sign in, or type anything, where it can't start.
+    expect(f.helds).toEqual([held(901, "limit")]);
+    expect(f.admits).toEqual([A.person]);
+    expect(f.boots).toEqual([]);
+    // Another start asks nothing more, while the Tenant is to say when it lifts.
+    await enqueue("b-1", 902);
+    await later(60_000);
+    expect(f.helds.slice(1)).toEqual([held(902, "limit")]);
+    expect(f.admits).toHaveLength(1);
+    // Lifted, what its person does there is what it waits for.
+    f.minutesRefused = null;
+    await ok(
+      CS,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(0);
+    expect(f.helds.slice(2)).toHaveLength(2);
+    expect(f.helds.slice(2)).toEqual(
+      expect.arrayContaining([held(901, "runner"), held(902, "runner")]),
+    );
+    // Reached again since: a new start asks, and all of them hear.
+    f.minutesRefused = "The month's machine time is used up";
+    await enqueue("c-1", 903);
+    await later(0);
+    expect(f.admits).toHaveLength(2);
+    expect(f.helds.slice(4)).toHaveLength(3);
+    expect(f.helds.slice(4)).toEqual(
+      expect.arrayContaining([
+        held(901, "limit"),
+        held(902, "limit"),
+        held(903, "limit"),
+      ]),
+    );
+  });
+
+  it("holds a start for its person where it's up, whatever the limit", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report({ claude_signed_in: false });
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    const asked = f.admits.length;
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "runner" } });
+    expect(f.admits).toHaveLength(asked);
+  });
+
   it("clears a held start's ask when the start ends while held, and never tells one it took at once", async () => {
     const f = await fresh(CS);
     await ready();

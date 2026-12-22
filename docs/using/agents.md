@@ -334,7 +334,9 @@ page. Either way the choice is kept:
 - **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
-  waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
+  waits while nobody is signed in to Claude there, and the agent's page says so. Where the codespace is asleep and
+  your cloud machines have reached [their limit for the month](limits.md#machine-time-in-a-month), the page says that
+  first, with when it lifts. Agents there work under their
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
@@ -654,7 +656,7 @@ owners' computers go on. Restoring their account brings none back: they add them
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
   it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
   stopped reads it when it's started again, and one whose budget is spent once it's funded. If it's held by a
-  computer that's offline, or by a codespace that its person stopped or hasn't signed in to Claude in, whoever writes
+  computer that's offline, or by a codespace that its person stopped, hasn't signed in to Claude in, or can't start at a limit, whoever writes
   to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.

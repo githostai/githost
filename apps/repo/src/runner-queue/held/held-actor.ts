@@ -3,11 +3,16 @@
 // (held-ops.ts), in one sendBatch to githost-session-moved, as `runner/held` moves. auth's consumer
 // records each as an ask of the runner's person on the agent's Account, or clears it (setMachineAsk).
 //
+// `held/limit` asks the owner's Tenant whether a limit for the month keeps a sleeping codespace from starting, where a
+// start is held there for its person (githost#163). Refused, the Tenant tells it when that lifts (limit/limit-ops.ts).
+//
 // Must not be lost: an ask never cleared keeps saying a start waits on its person after it ran. The
 // rows stay until a send resolves, and are marked told only as they were read, so a change meanwhile is
 // sent again. A failed send queues the next try at backoff; the Account takes a repeat as no change.
 //
 // Interleaving
+// - await admitMinutes: the machine may come up, which ends what's asked, and the limit may be lifted, whose word is
+//   newer than the answer: `lifts` says so.
 // - await sendMachine: a hold that changes meanwhile queues a sweep of its own, whose word is newer.
 // - await sendHelds: requests run meanwhile and may change a reason; told() marks only the rows still
 //   as they were sent, and queues the next page if any is left.
@@ -29,7 +34,12 @@ interface HeldSweepMessage {
   readonly type: "held/sweep";
 }
 
-type HeldMessage = HeldSendMessage | HeldSweepMessage;
+/** A start is held in a sleeping codespace for its person: does a limit keep it asleep whatever they do? */
+interface HeldLimitMessage {
+  readonly type: "held/limit";
+}
+
+type HeldMessage = HeldSendMessage | HeldSweepMessage | HeldLimitMessage;
 
 /** Moves per send: one sendBatch takes at most 100 messages, and each of these is small. */
 const SEND_BATCH = 100;
@@ -109,6 +119,15 @@ async function receiveHeldMessage(
     await tellPerson(context);
     return;
   }
+  if (message.type === "held/limit") {
+    const { ownerId, runnerId } = context.entity;
+    const { lifts } = context.held;
+    const refused = await context.ports.admitMinutes(ownerId, runnerId);
+    context.storage.transactionSync(() => {
+      HeldOps.answered(context, refused !== null, lifts, Date.now());
+    });
+    return;
+  }
   const page = HeldSql.selectUntold(context.sql, SEND_BATCH);
   if (page.length === 0) return;
   try {
@@ -142,6 +161,14 @@ const heldPolicies: Queue.Policies<HeldMessage> = {
     // Every open job read (MAX_OPEN_JOBS, 1,000) and each held or released: a held row read and up to
     // two written for each, 2,000 read and 2,000 written, and a fifth more.
     rows: { read: 2400, written: 2400 },
+  },
+  "held/limit": {
+    kind: "must-not-be-lost",
+    why: "A start in a sleeping codespace that no limit lets start would go on asking its person to sign in there. Queued since what's asked is another object's. The port answers and never throws: no answer is no limit.",
+    // Its owner's Tenant: may it start?
+    cost: 1,
+    // What was answered, and the hold as it then stands.
+    rows: { read: 20, written: 10 },
   },
   "held/send": {
     kind: "must-not-be-lost",

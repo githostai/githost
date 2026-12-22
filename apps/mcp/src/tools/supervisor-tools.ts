@@ -1101,6 +1101,14 @@ function heldWords(
       (yours ? "write" : "writes") +
       " to it."
     );
+  if (held.reason === "limit")
+    return (
+      "It hasn't started: " +
+      (held.machine === null ? "the codespace it goes to" : where) +
+      " can't start, since " +
+      (yours ? "your" : who + "'s") +
+      " cloud machines have reached a limit for the month. It can once that's raised or the month turns."
+    );
   const need =
     held.reason === "sign-in"
       ? (yours ? "You haven't" : who + " hasn't") +
@@ -1572,6 +1580,8 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
       return ", where Claude Code doesn't trust the agents' folder: the start waits until someone runs `githost-runner trust` there. `agent` says how it stands.";
     case "signing-in":
       return ", where a sign-in to Claude is open in the terminal: the start waits until it's finished. `agent` says how it stands.";
+    case "limit":
+      return ", its person's codespace, which is asleep and can't start: their cloud machines have reached a limit for the month. The start waits until that's raised or the month turns. `agent` says how it stands.";
     case "stopped":
       return ", its person's codespace, which they stopped: the start waits until they let it go on there. `agent` says how it stands.";
   }
