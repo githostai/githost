@@ -37,6 +37,8 @@ interface SignInAccess {
   readonly env: Env;
   readonly caller: Caller;
   readonly rid: string;
+  /** Why a site administrator asks, in their words, where they said. */
+  readonly reason: string | undefined;
   readonly directory: Reads;
   readonly signin: Reads;
 }
@@ -76,7 +78,8 @@ const adminAct = (
   access: SignInAccess,
   now: number,
   why: Audit.Why | null = null,
-): SignInActs.SignInAct => SignInActs.byAdmin(actorOf(access), now, why);
+): SignInActs.SignInAct =>
+  SignInActs.byAdmin(actorOf(access), now, why, access.reason);
 
 /** The person the claim acts for, when they're a site administrator; 403 otherwise (1 subrequest). */
 async function requireSiteAdmin(access: SignInAccess): Promise<number> {

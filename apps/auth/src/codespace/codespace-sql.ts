@@ -19,9 +19,11 @@ import migration0013 from "../../migrations/codespace/0013-crashes.sql";
 import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
 import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import migration0016 from "../../migrations/codespace/0016-save.sql";
+import migration0017 from "../../migrations/codespace/0017-folders.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { Maker } from "../audit/audit-acts.ts";
 import * as Codespace from "./codespace.ts";
@@ -63,6 +65,7 @@ const migrations: readonly Migration[] = [
     sql: migration0015,
   },
   { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
+  { aspect: "codespace", version: 17, name: "folders", sql: migration0017 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -462,6 +465,25 @@ function setUnpushed(
     git?.behind ?? null,
     git?.at ?? null,
     unpushed === null ? null : JSON.stringify(unpushed),
+    id,
+  );
+}
+
+/** The folders agents have in it, as last said: read for one alone, never a list (1 R). */
+function selectFolders(sql: SqlStorage, id: string): AgentFolders | undefined {
+  const kept = sql
+    .exec<{ readonly folders: string | null }>(
+      "SELECT folders FROM Codespace WHERE id = ?",
+      id,
+    )
+    .toArray()[0]?.folders;
+  return kept == null ? undefined : agentFoldersOf(JSON.parse(kept));
+}
+
+function setFolders(sql: SqlStorage, id: string, folders: AgentFolders): void {
+  sql.exec(
+    "UPDATE Codespace SET folders = ?1 WHERE id = ?2 AND folders IS NOT ?1",
+    JSON.stringify(folders),
     id,
   );
 }
@@ -1067,6 +1089,8 @@ export {
   setExpiry,
   setHeld,
   setUnpushed,
+  selectFolders,
+  setFolders,
   setSettings,
   setSetup,
   setSignedIn,

@@ -176,7 +176,13 @@ async function planFetch(
       `built by the engine: ${complete ? "not done" : incomplete(head, readable !== undefined, keys.length > 0)}`,
     );
   if (complete && head.done && head.haves.length === 0) {
-    const declined = cloneDeclined(packs);
+    // Nor when a want may need a hidden pack, which is never streamed: a public repository's saved work,
+    // asked for by someone who can write there.
+    const declined =
+      cloneDeclined(packs) ??
+      (packsFor(context, head.wants, packs).some((p) => p.hidden)
+        ? "a want may be only in a hidden pack"
+        : undefined);
     if (declined === undefined) {
       const streamed = packs.filter((p) => !p.hidden);
       const keys = streamed.map((p) => p.key);

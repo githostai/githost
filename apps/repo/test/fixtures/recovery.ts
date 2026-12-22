@@ -42,14 +42,16 @@ const goBack = (stub: Stub, moment: Moment): Promise<Pitr.Was | null> =>
     return was;
   });
 
+/** `POST /pitr/ended`, as api says it on a recovered repository, for the administrator `by`. */
 async function endPitr(
   stub: Stub,
   body: unknown,
+  by = 1,
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   const seal = await testSeal({
     iss: "api",
     key: TEST_KEYS.apiPrivate,
-    sub: { kind: "service", purpose: "admin", for: 1 },
+    sub: { kind: "service", purpose: "admin", for: by },
   });
   const response = await stub.fetch("https://repo/pitr/ended", {
     method: "POST",
