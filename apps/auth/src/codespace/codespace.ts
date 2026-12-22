@@ -172,9 +172,9 @@ const TOKEN_MS = 60 * 60_000;
 /** How many of them one codespace keeps, live or not: githostd asks for another only as one ends. */
 const TOKENS_KEPT = 5;
 /**
- * What it may do in the codespace's repository, as far as its person may: what a day's work there takes,
- * workflow files included. Not what makes a credential that would outlast it or changes who may do what
- * (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't that repository's
+ * What it may do in each repository its person can reach, as far as they may there: what a day's work takes,
+ * workflow files included. Not what makes a repository, or a credential that would outlast it, or changes who
+ * may do what (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't a repository's
  * (Projects). GitHub's leaves those out too.
  */
 const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
@@ -413,9 +413,9 @@ type CodespaceActed = { readonly name: string } & (
 );
 
 /**
- * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: it was
- * made with no repository; its person can't read that repository any more; or codespaces aren't allowed on
- * it, `by` the organization that decided so where one did.
+ * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: its
+ * person can't read its repository any more, or codespaces aren't allowed on it, `by` the organization that
+ * decided so where one did.
  */
 type CodespaceCredential =
   | {
@@ -425,7 +425,7 @@ type CodespaceCredential =
     }
   | {
       readonly token: null;
-      readonly why: "no-repository" | "no-access";
+      readonly why: "no-access";
     }
   | {
       readonly token: null;

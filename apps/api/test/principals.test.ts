@@ -527,6 +527,31 @@ describe("managing an organization's agents", () => {
   });
 });
 
+describe("what git and gh use in a codespace", () => {
+  it("makes no repository, token, agent or key, and answers no invitation", async () => {
+    const w = fakeWorld();
+    for (const [method, path, body] of [
+      ["POST", "/user/repos", { name: "pier" }],
+      ["POST", "/orgs/acceptance/repos", { name: "pier" }],
+      ["PATCH", "/user/repository_invitations/1", undefined],
+      ["DELETE", "/user/repository_invitations/1", undefined],
+      ["PATCH", "/user/memberships/orgs/acceptance", { state: "active" }],
+      ["POST", "/user/agents", { name: "builder" }],
+      ["POST", "/user/keys", { title: "k", key: "ssh-ed25519 AAAA" }],
+      ["POST", "/user/web-session", undefined],
+    ] as const)
+      expect(
+        (
+          await call(w, method, "/api/v3" + path, {
+            auth: "Bearer " + w.accounts.codespace.token,
+            ...(body === undefined ? {} : { body }),
+          })
+        ).status,
+        method + " " + path,
+      ).toBe(403);
+  });
+});
+
 describe("DELETE /api/v3/admin/users/:username", () => {
   it("asks the account's own object on the caller's seal, and answers 204", async () => {
     const w = fakeWorld();

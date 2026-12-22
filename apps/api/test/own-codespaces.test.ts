@@ -627,7 +627,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       "/api/v3/user/codespaces",
       "/api/v3/repos/acceptance/pin/codespaces",
     ]) {
-      for (const who of ["narrow", "wide"] as const) {
+      for (const who of ["narrow", "wide", "codespace"] as const) {
         const w = world();
         const refused = await call(w, "POST", path, {
           auth: "Bearer " + w.accounts[who].token,

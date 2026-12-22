@@ -27,7 +27,7 @@ import type * as Service from "../service/service.ts";
  * token, minted for its runner; n: a runner's credential, whose tail is its owner's id (a Runner
  * row's hash, src/runner/); w: an agent's session in its browser, the page cookie (`ghw_`); b: the
  * one-time code a session's token gets to sign a browser in with (`ghb_`, only /signin/session takes
- * it); m: a codespace's terminal's, its person's, for its one repository (src/codespace/). Only p and s are
+ * it); m: a codespace's terminal's, its person's (src/codespace/). Only p and s are
  * Token rows; a, w and b are kept beside their session (credential/0002, 0009), and m beside its codespace.
  */
 type TokenKind = "p" | "s" | "u" | "r" | "c" | "a" | "n" | "w" | "b" | "m";

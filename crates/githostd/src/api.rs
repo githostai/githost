@@ -181,7 +181,7 @@ pub enum PersonsCredential {
         expires_at: i64,
         login: String,
     },
-    /// `why`: `no-repository`, `no-access` or `not-allowed`, with `by`, the organization that decided.
+    /// `why`: `no-access` or `not-allowed`, with `by`, the organization that decided.
     None {
         why: String,
         #[serde(default)]

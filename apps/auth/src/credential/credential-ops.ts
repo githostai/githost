@@ -614,8 +614,8 @@ async function verifySessionToken(
 }
 
 /**
- * Verify what a codespace's terminal uses (kind `m`, codespace-credential-ops.ts): its person's, limited to the
- * codespace's one repository, while the codespace is there and may use it. Both are read at each use, so
+ * Verify what a codespace's terminal uses (kind `m`, codespace-credential-ops.ts): its person's, in every
+ * repository they can reach, while the codespace is there and they may be in it. Both are read at each use, so
  * deleting the codespace ends it. Never full, so it's refused wherever a limited token is. Its requests charge
  * the person's own buckets, and what it does is shown as theirs, as what they type on any computer is.
  */
@@ -639,14 +639,13 @@ async function verifyCodespaceToken(
     entity.retiredAt !== null ||
     found === undefined ||
     found.expiresAt <= params.now ||
-    found.codespace.on === null ||
     Codespace.shutBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
   const limits: Credential.Limits = {
     permissions: Codespace.TOKEN_MAY,
-    repositories: [found.codespace.on.repoId],
+    repositories: "all",
     refs: null,
     paths: null,
   };
