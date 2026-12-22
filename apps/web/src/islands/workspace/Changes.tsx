@@ -201,7 +201,12 @@ export function Changes({
                 <h2>{many(waiting.length, "commit")} not pushed</h2>
                 <ul className="ws-ch-commits">
                   {waiting.map((x) => (
-                    <li key={x.id}>{x.subject}</li>
+                    <li key={x.id}>
+                      {x.subject}
+                      {x.by !== undefined && (
+                        <span className="ws-ch-by"> by {x.by}</span>
+                      )}
+                    </li>
                   ))}
                 </ul>
               </>

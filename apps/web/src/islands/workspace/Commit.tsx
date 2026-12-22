@@ -133,7 +133,7 @@ export function Commit({
                     ? ""
                     : waiting === 0
                       ? " and push"
-                      : ` and push ${String(waiting + 1)} commits`
+                      : ` and push it with ${String(waiting)} earlier commit${waiting === 1 ? "" : "s"}`
                 }`}
           </button>
           <button
