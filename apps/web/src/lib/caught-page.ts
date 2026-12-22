@@ -11,9 +11,21 @@
 // After a form is read, Astro refuses to rewrite the request, whose body is spent: a page that answers
 // a form it won't take with the not-found page throws, and would go out as a 500 too. The page shown
 // is a request of its own then.
+//
+// A post that isn't a form, to a page that reads one, is the sender's mistake: a 400 in plain words, since
+// only a script sends one. Every page reads its form with `request.formData()`, so it's told here, by what
+// workerd throws, and not in each page.
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api-error.ts";
 import { isUnanswered } from "./unanswered.ts";
+
+/** What workerd's `formData()` throws for a body that isn't a form: no type, another type, no boundary, or cut short. */
+function notAForm(e: unknown): boolean {
+  return (
+    e instanceof TypeError &&
+    /form-?data|content-type|boundary string|multipart message/i.test(e.message)
+  );
+}
 
 /** Where to rewrite to: the path, or a request for it where this one's body has been read. */
 export function pageAt(
@@ -29,8 +41,9 @@ export function pageAt(
 }
 
 /**
- * `page()`, or a rewrite to the refusal page (403) or the not-found page (404) when it threw one, or to
- * where `silent` says when a call it made got no answer; null `silent` leaves that to the error page.
+ * `page()`, or a rewrite to the refusal page (403) or the not-found page (404) when it threw one, or a
+ * 400 when what was posted isn't a form, or a rewrite to where `silent` says when a call it made got no
+ * answer; null `silent` leaves that to the error page.
  */
 export async function caughtPage(
   page: () => Promise<Response>,
@@ -48,6 +61,14 @@ export async function caughtPage(
           : undefined;
     if (status === 403) return next("/-/refused");
     if (status === 404) return next("/404");
+    if (notAForm(e))
+      return new Response(
+        "This address takes a form, and what was sent isn't one. Send it as application/x-www-form-urlencoded or multipart/form-data.\n",
+        {
+          status: 400,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        },
+      );
     if (silent !== null && isUnanswered(e)) return next(await silent());
     throw e;
   }

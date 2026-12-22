@@ -2226,7 +2226,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/repo-stands",
     accepts: [service(["auth"], "runner-queue/moved")],
-    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    // The repository its goal names, from the directory, or where else it may write, from its home (1), and its
+    // maker or its person told (1).
     subrequests: 2,
     rows: { read: 60, written: 18 },
     summary:

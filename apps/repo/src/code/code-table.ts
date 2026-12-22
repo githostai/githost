@@ -14,9 +14,9 @@ const CODE_SERVICE_ROUTES: readonly Route[] = [
     path: "/code/:action",
     whileStopped: true,
     accepts: CODE,
-    subrequests: 5,
+    subrequests: 6,
     summary:
-      "A code read (CodeReadRequest → CodeAnswered | CodeFailed | Refused; a stream's bytes): the directory D1, then RepoDomain /code/:action, which answers a JSON action itself; a blob's bytes from the code cache (KV `reads`, 1) or from EngineDomain (1), kept when at most 1 MiB (1); an archive's from EngineDomain, piped (built and read back there).",
+      "A code read (CodeReadRequest → CodeAnswered | CodeFailed | Refused; a stream's bytes): the directory D1, then RepoDomain /code/:action, which answers a JSON action itself, and beside it who may know of the repository (1: the facts, or its owner's Tenant); a blob's bytes from the code cache (KV `reads`, 1) or from EngineDomain (1), kept when at most 1 MiB (1); an archive's from EngineDomain, piped (built and read back there).",
   },
 ];
 
