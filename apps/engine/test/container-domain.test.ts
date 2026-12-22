@@ -329,11 +329,11 @@ void describe("ContainerDomain", () => {
       "standard-1",
       "door",
       undefined,
-      { MINE: "v", GITHOST_URL: "x", GITHOST_SECRET_ENV: "MINE" },
+      { MINE: "v", GITHOST_URL: "x", GITHOST_PERSONS_SECRET_ENV: "MINE" },
       { SSL_CERT_FILE: "/ca" },
     );
     assert.equal(env?.["MINE"], "v");
-    assert.equal(env["GITHOST_SECRET_ENV"], "MINE");
+    assert.equal(env["GITHOST_PERSONS_SECRET_ENV"], "MINE");
     assert.equal(env["GITHOST_URL"], "https://githost.example");
     // What every session there is passed is the key door's certificates alone.
     assert.equal(env["GITHOST_PASS_ENV"], "SSL_CERT_FILE");

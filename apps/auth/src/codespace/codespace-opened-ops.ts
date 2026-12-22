@@ -38,12 +38,14 @@ async function opened(
   const said = person.name.trim();
   const { on, displayName: name } = c;
   const git = { name: said === "" ? login : said, email };
+  const page = context.env.PUBLIC_ORIGIN + "/codespaces/" + c.name;
   if (on === null)
-    return { name, login, git, on, refused: null, devcontainer: null };
+    return { name, page, login, git, on, refused: null, devcontainer: null };
   const { repoId, ref, devcontainerPath, setupCommit } = on;
   if (!(await CodespaceToldOps.askAccess(context, c, rid)))
     return {
       name,
+      page,
       login,
       git,
       on: { repoId, ref },
@@ -63,6 +65,7 @@ async function opened(
         );
   return {
     name,
+    page,
     login,
     git,
     on: { repoId, ref },
