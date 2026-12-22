@@ -1928,6 +1928,31 @@ describe("membership", () => {
     ).toEqual({ accountIds: [], members: [], next: null });
   });
 
+  it.each(["person", "stranger"] as const)(
+    "cancels the invitation of somebody only invited so far, as %s",
+    async (who) => {
+      // buildWorld's: stranger is invited to join.
+      const waiting = async () =>
+        Object(await ok(t(), "GET", "/reach/invitations", as("person"))) as {
+          invitations: { inviteId: number; inviteeId: number; kind: string }[];
+        };
+      const [invited] = (await waiting()).invitations.filter(
+        (i) => i.kind === "org" && i.inviteeId === A.stranger,
+      );
+      expect(invited).toBeDefined();
+      await ok(t(), "DELETE", "/reach/members/" + String(A.stranger), as(who));
+      expect((await waiting()).invitations).not.toContainEqual(invited);
+      const accept = await call(
+        t(),
+        "POST",
+        `/reach/invitations/${String(invited?.inviteId)}/accept`,
+        as("stranger"),
+      );
+      expect(accept.status).toBe(404);
+      await accept.text();
+    },
+  );
+
   it("tells auth a member left, so the tokens the member made for the org's agents end", async () => {
     const leftQueued = () =>
       runInDurableObject(
@@ -8102,6 +8127,21 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     expect((await held()).invitations).toContainEqual(waiting);
     await ok(org(), "DELETE", path, removing("stranger"));
     expect((await held()).invitations).not.toContainEqual(waiting);
+    // Nobody declined it: it ended as the account was removed.
+    const [last] = await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'invitation' ORDER BY seq DESC LIMIT 1",
+          )
+          .toArray(),
+    );
+    expect(JSON.parse(last?.entry ?? "null")).toMatchObject({
+      who: { id: A.stranger },
+      by: null,
+      from: { why: "account-removed" },
+    });
     // A role there counts, as a member's or on one repository.
     await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
     expect((await held()).tenants).toBe(1);

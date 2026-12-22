@@ -152,6 +152,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
+  "account-removed": "as that account was removed",
   "writers-said-no":
     "as its organization stopped people bringing their own agents",
   retired: "as the agent was retired",

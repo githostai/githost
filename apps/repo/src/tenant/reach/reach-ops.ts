@@ -1229,7 +1229,8 @@ async function othersIfOwner(
 const NOBODY: ReadonlySet<number> = new Set();
 
 /**
- * `DELETE /reach/members/:accountId`: an owner removes a member, or a member leaves. The home the
+ * `DELETE /reach/members/:accountId`: an owner removes a member, or a member leaves; for somebody only
+ * invited so far, the invitation to join is canceled. The home the
  * change goes to (null: none), which the route delivers to before it answers. `keep`: a person keeps the
  * repositories they were given by name (PUT /orgs/{org}/outside_collaborators); only an owner says so.
  */
@@ -1262,14 +1263,19 @@ async function removeMember(
     // Again, since the directory was asked in between: the caller may own this no longer.
     if (!own) TenantAuth.requireOwner(access, "write");
     const current = ReachSql.selectMember(context.sql, accountId);
-    if (current === undefined)
-      return keep
-        ? refuse(
-            403,
-            "not-a-member",
-            "Only a member of the organization is made an outside collaborator",
-          )
-        : null;
+    if (current === undefined) {
+      if (keep)
+        return refuse(
+          403,
+          "not-a-member",
+          "Only a member of the organization is made an outside collaborator",
+        );
+      // Only invited so far: their invitation is canceled, as on GitHub, so nothing still lets them in.
+      const invite = ReachSql.removeOrgInvitationOf(context.sql, accountId);
+      return invite === undefined
+        ? null
+        : ViewsOps.uninvited(context, accountId, invite, now);
+    }
     if (current.role === "owner")
       OwnersOps.requireAnother(context, accountId, others);
     // A person's team places stay for the mark of their leaving (AccessSetOps.left, below) to refuse
@@ -4164,10 +4170,14 @@ async function removeInvitation(
   }
   // auth removes an account, and withdraws that account's own invitations alone.
   else if (removed !== row.inviteeId) return;
-  AuditActs.byCaller(access, Date.now(), () => {
+  const now = Date.now();
+  const end = (): void => {
     ReachSql.removeInvitation(context.sql, inviteId);
-    ViewsOps.uninvited(context, row.inviteeId, row, Date.now());
-  });
+    ViewsOps.uninvited(context, row.inviteeId, row, now);
+  };
+  // An account's removal is nobody's answer to its invitations: they didn't decline them.
+  if (removed === undefined) AuditActs.byCaller(access, now, end);
+  else AuditActs.following(context, now, "account-removed", end);
   // Gone from the invitee's list on their next read.
   await ViewsOps.deliverNow(context, row.inviteeId);
 }

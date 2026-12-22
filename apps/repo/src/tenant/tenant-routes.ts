@@ -552,7 +552,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, the member leaving, or an agent's person), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, the member leaving, or an agent's person), or cancel the invitation to join of somebody who isn't one yet: their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     // A person's places on teams and their rows go after, from the queue (reach/withdrawn), refused by the
     // mark of their leaving meanwhile. Measured 76 read and 23 written for a member on no team, 56 and 22
     // for one on every team, at 5 and 120 of everything alike, and 66 and 19 for an agent, on no team
