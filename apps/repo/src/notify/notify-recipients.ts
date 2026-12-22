@@ -14,6 +14,8 @@ interface RecipientsInput {
   readonly authorId: number;
   readonly assignees: readonly number[];
   readonly mentions: readonly number[];
+  /** The agents that said they can't go on until its actor answered: this is the answer (githost#746). */
+  readonly answers: readonly number[];
   /**
    * A page of its subscribers (Notify.PARTICIPANT_PAGE at most), with what subscribed each: one who
    * took part hears as a commenter (`comment`), one subscribed otherwise (a status, a watch) as
@@ -218,6 +220,12 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
   // One who unsubscribed hears only what names them: a mention here, or (below) the event naming them.
   for (const id of input.unsubscribed)
     if (out.get(id) !== "mention") out.delete(id);
+  // What it asked for: closer than being in the thread, and heard though it unsubscribed.
+  for (const a of input.answers)
+    if (out.get(a) !== "mention") {
+      out.set(a, "answered_you");
+      onlyInThread.delete(a);
+    }
   if (input.named !== null && namedReason !== undefined) {
     out.set(input.named, namedReason);
     onlyInThread.delete(input.named);

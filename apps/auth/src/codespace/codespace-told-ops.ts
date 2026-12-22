@@ -5,6 +5,7 @@ import type { OrgCodespaces } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { signService } from "../sign.ts";
+import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
@@ -125,8 +126,17 @@ async function askUse(
   // Ended, what wasn't pushed is to be kept (codespace-keep-ops.ts); back, nothing is, and the next end keeps afresh.
   context.storage.transactionSync(() => {
     CodespaceSql.setAccess(sql, c.id, { may: use.may, ownerId }, now);
-    if (use.may) CodespaceSql.dropKeep(sql, c.id);
-    else {
+    if (use.may) {
+      CodespaceSql.dropKeep(sql, c.id);
+      // Locked while its access had ended, when it was left up to have its work kept.
+      const back = CodespaceSql.selectById(sql, c.id);
+      if (
+        c.accessEndedAt !== null &&
+        back !== undefined &&
+        back.locked !== null
+      )
+        CodespaceActOps.stopLocked(context, back, now);
+    } else {
       const keep = CodespaceKeepOps.open(context, c, now);
       if (keep !== undefined) CodespaceActor.queueKeep(sql, keep, now);
     }

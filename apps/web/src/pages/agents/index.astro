@@ -67,7 +67,7 @@ const [page, stopped] = await Promise.all([
 const rows = page?.rows ?? [];
 // What the open box's comment would be read by: its repository, one read, only while one is open.
 const on = steered.open === null ? null : (rows.find((r) => r.login.toLowerCase() === steered.open?.agent.toLowerCase())?.said?.issue ?? null);
-const [anyone, links, askedRepos] = await Promise.all([on === null || !("number" in on) ? null : anyoneReads(services, on.repo), readStatusLinks(services, rows.flatMap((r) => [...(r.said === null ? [] : [r.said]), ...(r.goal === null ? [] : [{ text: r.goal.sentence, issue: null }])])), askedIn(services, rows)]);
+const [anyone, links, askedRepos] = await Promise.all([on === null || !("number" in on) ? null : anyoneReads(services, on.repo), readStatusLinks(services, rows.flatMap((r) => [...(r.said === null ? [] : [r.said]), ...(r.goal === null ? [] : [{ text: r.goal.sentence, issue: null }])])), askedIn(services, rows, me?.name ?? "")]);
 
 const self = me?.name?.toLowerCase() ?? "";
 const mayActOn = (owner: string) => owner.toLowerCase() === self || orgs.some((o) => o.role === "owner" && o.org.toLowerCase() === owner.toLowerCase());

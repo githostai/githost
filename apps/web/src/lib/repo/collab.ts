@@ -830,6 +830,8 @@ export function eventOf(
         ...base,
         comment: { id: d.comment, author: who(d.commentAuthor) },
       };
+    case "restored":
+      return { ...base, restored: d.thing };
     case "locked":
       return { ...base, lock_reason: d.lockReason };
     case "sub_issue_added":
