@@ -7,7 +7,7 @@ import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
-import type { Listing } from "@githost/repo/tenant";
+import { Listing } from "@githost/repo/tenant";
 import { namesOf } from "@githost/rest/names";
 import {
   readyThrough,
@@ -202,7 +202,7 @@ function asksYouOf(
   return page.agents
     .flatMap((a) =>
       a.asks === null ||
-      a.asks.account !== ctx.principal.id ||
+      !Listing.asksOf(a.asks, ctx.principal.id) ||
       a.retiredAt !== null ||
       stuck.has(owner + "/" + a.login)
         ? []

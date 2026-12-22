@@ -510,7 +510,7 @@ export function heldOf(
  * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
  * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
  * them: the machine and why are theirs. An organization's computer auth names to them all, and it's nobody's in
- * particular (githost#763).
+ * particular (githost#763). One that's full waits for room, which is nobody's to give.
  */
 export function askedOf(
   live: AgentSession | undefined,
@@ -532,9 +532,10 @@ export function askedOf(
   const name = machine.displayName;
   return {
     words,
-    yours: mine,
+    // Room is nobody's to give.
+    yours: mine && held.reason !== "full",
     didnt: false,
-    ...(held.on === "codespace"
+    ...(held.on === "codespace" && held.reason !== "full"
       ? {
           place: {
             name,

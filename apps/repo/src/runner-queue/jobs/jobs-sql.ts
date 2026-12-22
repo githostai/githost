@@ -121,6 +121,26 @@ function selectQueuedStarts(
     .toArray();
 }
 
+/**
+ * Up to `most` of the starts and wakes in line for a place, but for those their person's Stop holds: through
+ * jobs_open, at most MAX_OPEN_JOBS.
+ */
+function selectWaitingForRoom(
+  sql: SqlStorage,
+  most: number,
+): { readonly id: string; readonly agentId: number }[] {
+  return sql
+    .exec<{ id: string; agentId: number }>(
+      "SELECT job_id AS id, agent_id AS agentId FROM " +
+        OPEN +
+        " AND state = 'queued' AND held_at IS NULL AND kind IN (" +
+        NEEDS_ROOM.map((k) => "'" + k + "'").join(", ") +
+        ") LIMIT ?",
+      most,
+    )
+    .toArray();
+}
+
 /** The kinds of job that run a session, which their codespace's person can hold (codespace-ops.ts). */
 const RUNS = "kind IN ('start', 'wake', 'resume', 'fresh')";
 /** The jobs held so: a few rows of their own index. */
@@ -332,6 +352,20 @@ function busy(sql: SqlStorage): number {
         "(SELECT count(*) FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND kind IN ('start', 'resume')) AS n",
     )
     .one().n;
+}
+
+/** Whether `busy` has reached `capacity`, reading no more sessions and jobs than that. */
+function isFull(sql: SqlStorage, capacity: number): boolean {
+  return (
+    sql
+      .exec<{ readonly n: number }>(
+        "SELECT count(*) AS n FROM (SELECT 1 FROM sessions WHERE state != 'ended' AND state = 'running' " +
+          "UNION ALL SELECT 1 FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND kind IN ('start', 'resume') " +
+          "LIMIT ?)",
+        capacity,
+      )
+      .one().n >= capacity
+  );
 }
 
 /**
@@ -728,6 +762,7 @@ export {
   SILENT_MS,
   jobsMigrations as migrations,
   busy,
+  isFull,
   countWaiting,
   countOpen,
   countToDo,
@@ -755,6 +790,7 @@ export {
   selectWaiting,
   selectOpen,
   selectQueuedStarts,
+  selectWaitingForRoom,
   selectOpening,
   selectUntaken,
   selectPrunedBefore,

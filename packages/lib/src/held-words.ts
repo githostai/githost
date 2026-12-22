@@ -147,16 +147,28 @@ export function heldWords(h: Held): HeldWords {
  * A start held on the agent's person: their codespace not ready for it, or their computer off or unable to start it. To that person
  * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
  * the machine and why are theirs. Their organization's computer is named to them all and is nobody's in particular
- * (`mine` false; githost#763).
+ * (`mine` false; githost#763). One that's full asks nothing of anybody, so everyone is told it's room it waits for.
  */
 export function heldOnWords(h: {
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
+  readonly reason:
+    | "runner"
+    | "sign-in"
+    | "offline"
+    | "stopped"
+    | "full"
+    | CannotStart;
   readonly name: string | null;
   readonly person: string | null;
   readonly mine: boolean;
 }): HeldWords {
-  if (h.name === null || (!h.mine && h.on === "codespace"))
+  const unnamed = h.name === null || (!h.mine && h.on === "codespace");
+  if (unnamed && h.reason === "full")
+    return {
+      head: "Waiting for room",
+      line: "Waiting for room where it runs. It starts by itself when another agent there finishes.",
+    };
+  if (h.name === null || unnamed)
     return {
       head: "Waiting",
       line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
@@ -165,7 +177,8 @@ export function heldOnWords(h: {
     ? heldWords({
         on: "computer",
         name: h.name,
-        waits: cannotStartOf(h.reason) ?? "offline",
+        waits:
+          h.reason === "full" ? "full" : (cannotStartOf(h.reason) ?? "offline"),
         mine: h.mine,
       })
     : heldWords({
@@ -174,7 +187,7 @@ export function heldOnWords(h: {
         waking: false,
         standingBy: h.reason !== "runner",
         signedIn: h.reason !== "sign-in",
-        full: false,
+        full: h.reason === "full",
         stopped: h.reason === "stopped",
       });
 }

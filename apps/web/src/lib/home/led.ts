@@ -3,7 +3,12 @@
 import { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
-import { isHeldStart, machineOf, type Spoke } from "../account/spoke-words.ts";
+import {
+  isForRoom,
+  isHeldStart,
+  machineOf,
+  type Spoke,
+} from "../account/spoke-words.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -112,7 +117,11 @@ export function ledOf(
         saidAt: a.saidAt,
         goal: goalOf(a),
         asksYou:
-          viewerId !== null && a.asks?.account === viewerId ? a.asks.at : null,
+          viewerId !== null &&
+          a.asks?.account === viewerId &&
+          !isForRoom(a.asks)
+            ? a.asks.at
+            : null,
         ask:
           a.asks !== null &&
           (a.asks.account === viewerId || isHeldStart(a.asks))

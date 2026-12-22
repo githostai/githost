@@ -157,6 +157,19 @@ describe("waiting_for_me", () => {
       agent("newer", { ...none, ...asks(PERSON.id, 20, "message") }),
       agent("older", { ...none, ...asks(PERSON.id, 10, "mention") }),
       agent("other", { ...none, ...asks(PERSON.id + 1, 5, "message") }),
+      // For room on their own computer, which nobody has to answer (githost#763).
+      agent("roomless", {
+        ...none,
+        asks: {
+          account: PERSON.id,
+          at: 1,
+          on: "computer",
+          repoId: null,
+          thing: "full",
+          machine: "studio",
+          machineName: "studio",
+        },
+      }),
     ]);
     const lines = text.split("\n").filter((l) => l.startsWith("- "));
     expect(
@@ -165,6 +178,7 @@ describe("waiting_for_me", () => {
     expect(text).toContain("answer with `comment`");
     expect(text).toContain("`timeline` with this agent");
     expect(text).not.toContain("other can");
+    expect(text).not.toContain("roomless");
     expect(at(data, "waiting_for_you", 0)).toMatchObject({
       agent: "mona/older",
       on: "mention",

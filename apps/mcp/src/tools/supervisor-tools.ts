@@ -1081,6 +1081,14 @@ function heldWords(
         : "computer"
       : held.on + " " + held.machine.displayName;
   const their = yours ? "your " + where : who + "'s " + where;
+  if (held.reason === "full")
+    return (
+      "It's waiting for room " +
+      (held.machine === null
+        ? "where it runs"
+        : (held.on === "codespace" ? "in " : "on ") + where) +
+      ". It starts by itself when another agent there finishes."
+    );
   if (held.reason === "stopped")
     return (
       (yours ? "You" : who) +

@@ -396,6 +396,26 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
     line: "Waiting for mara before it can start. It starts by itself then.",
     at: null,
   });
+  // For room: named to the person whose machine it is, said to anyone, and nobody's to answer.
+  assert.deepEqual(heldAsk(held("computer", "full", "laptop"), 7), {
+    head: "Waiting for room on laptop",
+    line: "Waiting for room on laptop. It starts by itself when one finishes.",
+    at: null,
+  });
+  assert.deepEqual(heldAsk(held("codespace", "full", null), 8, "mara"), {
+    head: "Waiting for room",
+    line: "Waiting for room where it runs. It starts by itself when another agent there finishes.",
+    at: null,
+  });
+  const waits = {
+    ...spoke(1, "harbor/maps", 1, "On it."),
+    asks: held("computer", "full", "laptop"),
+  };
+  assert.equal(asksYou(waits, 7), false);
+  assert.equal(
+    asksYou({ ...waits, asks: held("computer", "offline", "laptop") }, 7),
+    true,
+  );
   // Told the codespace anyway, it still says only that it waits on its person.
   assert.doesNotMatch(
     heldAsk(held("codespace", "sign-in", "garden"), 8)?.line ?? "",
