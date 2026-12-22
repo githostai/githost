@@ -3,6 +3,7 @@
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { pathSegment as seg } from "../client-url.ts";
+import * as ForksClient from "../forks/forks-client.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Merge from "./merge.ts";
@@ -105,14 +106,17 @@ async function enableAutoMerge(
   ).json<Pulls.AutoMerge>();
 }
 
-/** `PUT /pulls/:n/update-branch`: the base's tip into the head branch. */
+/**
+ * `PUT /pulls/:n/update-branch`: the base's tip into the head branch. One in a fork is the fork's to
+ * move, so the base answers what to ask it for, and it's asked as the same caller (a second call).
+ */
 async function updateBranch(
   access: CollabAccess,
   repoId: number,
   number: number,
   req: Merge.UpdateBranch,
 ): Promise<Merge.UpdatedBranch> {
-  return (
+  const done = await (
     await callRepo(
       access,
       repoId,
@@ -120,7 +124,10 @@ async function updateBranch(
       pullPath(number) + "/update-branch",
       req,
     )
-  ).json<Merge.UpdatedBranch>();
+  ).json<Merge.UpdatedBranch | Merge.Elsewhere>();
+  if (!("elsewhere" in done)) return done;
+  const { repoId: fork, update } = done.elsewhere;
+  return ForksClient.inHead(ForksClient.updateFromBase(access, fork, update));
 }
 
 /** `DELETE /pulls/:n/auto-merge`. */
