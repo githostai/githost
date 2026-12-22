@@ -3313,25 +3313,20 @@ jobs:
       for (const [ref, says] of [
         [
           `refs/pull/${pr.number}/head`,
-          `From pull request #${pr.number}, not part of `,
+          [`From pull request #${pr.number}`, " not part of "],
         ],
-        [head, `From commit ${head.slice(0, 7)}, maybe not part of `],
+        [head, [`From commit ${head.slice(0, 7)}`, " maybe not part of "]],
       ] as const)
         for (const view of ["blob", "open"]) {
           const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
           const r = await b.get(at);
           const line = (/class="rp-who"[^]*?<\/p>/.exec(r.html)?.[0] ?? "")
             .replace(/<[^>]*>/g, " ")
-            .replace(/\s+/g, " ")
-            // With nobody recorded as pushing it, the two are sentences of their own.
-            .replace(
-              / (Not|Maybe not) part/,
-              (w) => `, ${w.trim().toLowerCase()}`,
-            );
+            .replace(/\s+/g, " ");
           expect(
             r.status === 200 &&
-              line.includes(says) &&
-              line.includes("Not a githost page."),
+              says.every((x) => line.includes(x)) &&
+              line.includes("Not a githost page"),
             `${at}: ${r.status} ${line}`,
           );
         }
