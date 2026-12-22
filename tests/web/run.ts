@@ -14825,7 +14825,7 @@ jobs:
         shows(clash.html, "Someone changed this meanwhile.") &&
           shows(
             clash.html,
-            "“Sketch the onboarding” wasn&#39;t moved. Its Status is Todo now.",
+            "“Sketch the onboarding” wasn&#39;t moved. Status is now Todo.",
           ) &&
           columnOf(clash.html, "Sketch the onboarding") === "Todo",
         "a stale expect wasn't a conflict that left the item as it is",
