@@ -6591,9 +6591,9 @@ describe("the wake check", () => {
     ]);
     await press("PUT");
     expect(await stopped()).toBe(1);
-    // Let go on, it's still not running: a message waits until it's started.
+    // Let go on, nothing holds it any more, whether or not a session of it has started since.
     await press("DELETE");
-    expect(await stopped()).toBe(1);
+    expect(await stopped()).toBe(0);
     await started();
     expect(await stopped()).toBe(0);
   });
@@ -7067,6 +7067,39 @@ describe("an agent whose session was canceled", () => {
     inAccount(AGENT, (c) => {
       c.sql.exec("UPDATE Session SET startedBy = ? WHERE id = ?", by, id);
     });
+
+  it("isn't said to keep a message waiting once its stop is lifted, whether or not it ever ran (githost#200)", async () => {
+    await world();
+    const press = async (method: "PUT" | "DELETE"): Promise<void> => {
+      const done = await call(
+        AGENT,
+        await seal("person"),
+        method,
+        "/stop",
+        null,
+      );
+      expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    };
+    const told = (): Promise<unknown> =>
+      inAccount(
+        AGENT,
+        (c) => SessionSql.selectState(c.sql, AGENT)?.toldWaits ?? null,
+      );
+    // Never started, as one that works outside githost on its own token.
+    await press("PUT");
+    expect(await told()).toBe("stopped");
+    await press("DELETE");
+    expect(await told()).toBeNull();
+    // Stopped as it worked: what its person writes once that's lifted starts it again.
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await press("PUT");
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    expect(await told()).toBe("stopped");
+    await press("DELETE");
+    expect(await told()).toBeNull();
+    expect(await asking()).toEqual({ wake: false, why: "started" });
+  });
 
   it("goes on with its conversation for what's addressed to it since, once however often it's asked", async () => {
     await world();
