@@ -175,8 +175,9 @@ void test("a file is read only once the call is allowed: before that, a comment 
     next: (e: unknown) => Promise<unknown>,
   ) => Promise<unknown>;
   const hooked: { event: string; handler: Handler }[] = [];
-  register((event: string, matcher: unknown, handler: Handler) => {
+  register((event: string, matcher: unknown, handler?: Handler) => {
     if (
+      handler !== undefined &&
       typeof matcher === "object" &&
       matcher !== null &&
       "tool" in matcher &&
