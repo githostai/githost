@@ -316,26 +316,30 @@ function apply(
             now,
           );
     if (place === "cancelled") continue;
-    const made =
-      r.environment &&
-      CiEnvironmentOps.begin(
-        access.context,
-        plan,
-        run,
-        job.check,
-        r.environment,
-        now,
-      );
-    const env = met ?? made;
+    const to = r.environment;
+    const env =
+      to === undefined
+        ? undefined
+        : // Begun whatever it met: that's what makes one there was none of.
+          (CiEnvironmentOps.begin(
+            access.context,
+            plan,
+            run,
+            job.check,
+            to,
+            now,
+          ) ?? met);
     CiPlansSql.setReady(
       sql,
       checkId,
       r,
-      r.environment && {
-        name: r.environment.name,
-        id: env?.environmentId,
-        rules: env && JSON.stringify(env.rules),
-      },
+      to === undefined
+        ? undefined
+        : {
+            name: to.name,
+            id: env?.environmentId,
+            rules: env === undefined ? undefined : JSON.stringify(env.rules),
+          },
       place === "running" ? "place" : "group",
     );
     if (place === "running") CiPlansSql.armPump(sql, now);
