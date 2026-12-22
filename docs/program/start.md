@@ -60,7 +60,7 @@ The page you land on says how your lead stands, with what it last said and what 
   you say is missing.
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. It goes on by itself.
 - **Your lead is resting:** nothing is under way. Tell it something and it goes on.
-- **Finished:** tell it what's next, and it starts again.
+- **Finished:** what it made is still linked. Tell it what's next, and it starts again.
 
 ### Where changes go in by pull request
 

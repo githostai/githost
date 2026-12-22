@@ -607,14 +607,16 @@ try {
     strictEqual(notYet.status, 303, said(notYet.html));
     await stands(/is (working|resting|waiting)/);
     const twice = await rest("POST", `${goal}/claim`, asLead, {
-      evidence: [],
+      evidence: [{ kind: "deployment", ref: made.replace("http:", "https:") }],
     });
     ok(twice.status < 300, JSON.stringify(twice));
     await stands(/says it's done/);
     const done = await answer("done", "I found my grandmother's street.");
     strictEqual(done.status, 303, said(done.html));
     await stands(/Finished/);
-    ok((await page(started)).html.includes("You said it"), "who said so");
+    const finished = (await page(started)).html;
+    ok(finished.includes("You said it"), "who said so");
+    ok(finished.includes("It points to"), "what it made is still linked");
     await shoot("5-finished", started);
   }
 

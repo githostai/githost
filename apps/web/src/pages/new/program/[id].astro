@@ -206,7 +206,7 @@ const progress =
               )}
               {now.question !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open its session</a></p>}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
-              {stands === "says-done" && goal !== null && goal.evidence.length > 0 && (
+              {(stands === "says-done" || stands === "finished") && goal !== null && goal.evidence.length > 0 && (
                 <p class="fm-made">It points to {goal.evidence.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{e.ref.replace(/^https:\/\//, "")}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (

@@ -61,7 +61,7 @@ export interface StartedGoal {
   readonly mine: boolean;
   readonly version: number | null;
   readonly mayCall: boolean;
-  /** What it points to as it says it's done, each as its reader names it, and where it opens. */
+  /** What it pointed to when it said it's done, each as its reader names it, and where it opens. */
   readonly evidence: readonly { readonly ref: string; readonly href: string }[];
   /** Whether it was the viewer who called it done. */
   readonly calledByMe: boolean;
@@ -118,6 +118,12 @@ function opensAt(ref: string): string | null {
   return /^https:\/\/\S+$/.test(ref) && URL.canParse(ref) ? ref : null;
 }
 
+const linksTo = (evidence: readonly Goal.Evidence[]): StartedGoal["evidence"] =>
+  evidence.flatMap(({ ref }) => {
+    const href = opensAt(ref);
+    return href === null ? [] : [{ ref, href }];
+  });
+
 function goalFrom(
   read: Goal.Read | null,
   viewerId: number,
@@ -132,10 +138,7 @@ function goalFrom(
       mine: goal.setBy === viewerId,
       version: goal.version,
       mayCall,
-      evidence: (goal.claim?.evidence ?? []).flatMap(({ ref }) => {
-        const href = opensAt(ref);
-        return href === null ? [] : [{ ref, href }];
-      }),
+      evidence: linksTo(goal.claim?.evidence ?? []),
       calledByMe,
     };
   return met === null
@@ -146,7 +149,9 @@ function goalFrom(
         mine: true,
         version: null,
         mayCall: false,
-        evidence: [],
+        evidence: linksTo(
+          lastCall?.verdict === "done" ? lastCall.evidence : [],
+        ),
         calledByMe,
       };
 }
