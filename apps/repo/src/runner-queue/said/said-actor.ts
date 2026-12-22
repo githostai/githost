@@ -42,7 +42,8 @@ function queueSaid(context: Ctx.Context, now: number): void {
   const { entity } = context;
   if (
     entity.kind === "container" ||
-    entity.saidTold === saidOf(entity, JobsSql.taken(context.sql))
+    entity.saidTold ===
+      saidOf(entity, JobsSql.taken(context.sql, entity.capacity))
   )
     return;
   QueueSql.ensure<SaidMessage>(context.sql, MESSAGE, {
@@ -60,8 +61,8 @@ function note(context: Ctx.Context, now: number): void {
   const { entity, sql, places } = context;
   if (entity.kind === "container" || entity.saidTold === null) return;
   const changes = SessionsSql.changes(sql);
-  if (places?.changes === changes) return;
-  const taken = JobsSql.taken(sql);
+  if ((places?.changes ?? 0) === changes) return;
+  const taken = JobsSql.taken(sql, entity.capacity);
   if (places?.taken !== taken) queueSaid(context, now);
   context.places = { taken, changes: SessionsSql.changes(sql) };
 }
@@ -73,7 +74,7 @@ async function receiveSaidMessage(
   const { context } = access;
   const { entity } = context;
   const now = Date.now();
-  const taken = JobsSql.taken(context.sql);
+  const taken = JobsSql.taken(context.sql, entity.capacity);
   const said = saidOf(entity, taken);
   if (entity.saidTold === said) return;
   try {

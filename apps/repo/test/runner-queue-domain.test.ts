@@ -2274,7 +2274,7 @@ describe("sessions", () => {
       "POST",
       "/jobs",
       session("session"),
-      start("t-1", A.agent, "tess"),
+      start("t-1", 902, "tess"),
     );
     await drain();
     expect(said()).toMatchObject({ taken: 2 });

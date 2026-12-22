@@ -335,19 +335,20 @@ function busy(sql: SqlStorage): number {
 }
 
 /**
- * Places taken or about to be: sessions running or starting, and those asleep with a wake in line. Not one its
- * person's Stop holds, which goes nowhere until they let it. For whoever picks a computer (said/said-actor.ts):
- * unlike `busy`, a start counts from when it's queued.
+ * Places taken or about to be, counted up to `most`: sessions running or starting, and those asleep with a wake in
+ * line. Not one its person's Stop holds, which goes nowhere until they let it. For whoever picks a computer
+ * (said/said-actor.ts): unlike `busy`, a start counts from when it's queued. Read from the live sessions, each
+ * with its agent's own jobs, however many wait there.
  */
-function taken(sql: SqlStorage): number {
+function taken(sql: SqlStorage, most: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT (SELECT count(*) FROM sessions WHERE state != 'ended' AND state IN ('running', 'starting')) + " +
-        "(SELECT count(DISTINCT session) FROM jobs INDEXED BY jobs_open WHERE state != 'done' AND kind = 'wake' " +
-        "AND held_at IS NULL AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = jobs.session AND s.state = 'asleep')) - " +
-        "(SELECT count(*) FROM " +
-        HELD +
-        " AND kind != 'wake' AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = jobs.session AND s.state = 'starting')) AS n",
+      "SELECT count(*) AS n FROM (SELECT 1 FROM sessions s WHERE s.state != 'ended' AND (s.state = 'running' OR " +
+        "(s.state = 'starting' AND NOT EXISTS (SELECT 1 FROM jobs j INDEXED BY jobs_held WHERE j.held_at IS NOT NULL " +
+        "AND j.state != 'done' AND j.agent_id = s.agent_id AND j.session = s.session_id)) OR " +
+        "(s.state = 'asleep' AND EXISTS (SELECT 1 FROM jobs j INDEXED BY jobs_open_agent WHERE j.state != 'done' " +
+        "AND j.agent_id = s.agent_id AND j.session = s.session_id AND j.kind = 'wake' AND j.held_at IS NULL))) LIMIT ?)",
+      most,
     )
     .one().n;
 }
