@@ -103,9 +103,11 @@ interface SecretVal {
   readonly agents: Agents;
 }
 
-/** A secret as GET /secrets lists it: with whether it's selected for no agent, one, or several. */
+/** A secret as GET /secrets lists it: with whether it's selected for no agent, one, or several, and for no repository. */
 interface SecretListed extends SecretVal {
   readonly selectedAgents: 0 | 1 | "several";
+  /** It's for the repositories selected, and none is: no start gets it. */
+  readonly forNoRepo: boolean;
 }
 
 interface Secrets {
