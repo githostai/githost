@@ -5,6 +5,7 @@ import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
 const REPO = "harbor/tides";
+const LATER = "Tar the slip";
 const TITLE = "Which gauge do we trust at low water?";
 /** How long a notification may take to arrive or change: queues carry it. */
 const WITHIN_MS = 60_000;
@@ -167,6 +168,36 @@ export default async function walk(w: Walk): Promise<void> {
   await four("question-read");
   await page.getByRole("link", { name: "All", exact: true }).click();
   await four("all");
+
+  // Asked something else since, she meets that first, and a plain comment on the first doesn't lift it back.
+  const second = await send<{ number: number }>(
+    "POST",
+    `/api/v3/repos/${REPO}/issues`,
+    ines,
+    { title: LATER, body: "The tar is in." },
+  );
+  await send(
+    "POST",
+    `/api/v3/repos/${REPO}/issues/${String(second.number)}/comments`,
+    ines,
+    { body: "@mara do we close the slip while it dries?" },
+  );
+  await lands("asked later, it comes first", async () =>
+    (await ready.first().innerText()).includes(LATER),
+  );
+  await send(
+    "POST",
+    `/api/v3/repos/${REPO}/issues/${String(issue.number)}/comments`,
+    ines,
+    { body: "They still disagree this morning." },
+  );
+  await becomes("a plain comment there makes the first unread again", true);
+  await page.goto(`${base}/notifications`);
+  check(
+    "and it stays where it was asked",
+    (await ready.first().innerText()).includes(LATER),
+    await ready.first().innerText(),
+  );
 
   await send(
     "POST",

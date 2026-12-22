@@ -7,6 +7,7 @@ import migration0014 from "../../../migrations/directory/0014-no-archived-fill.s
 import migration0015 from "../../../migrations/directory/0015-has-wiki.sql";
 import migration0016 from "../../../migrations/directory/0016-has-issues.sql";
 import migration0017 from "../../../migrations/directory/0017-is-template.sql";
+import migration0018 from "../../../migrations/directory/0018-public-by-pushed.sql";
 import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -36,6 +37,12 @@ const directoryMigrations: readonly Migration[] = [
     version: 17,
     name: "is-template",
     sql: migration0017,
+  },
+  {
+    aspect: "directory",
+    version: 18,
+    name: "public-by-pushed",
+    sql: migration0018,
   },
   // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
   { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
@@ -709,46 +716,120 @@ export type {
   ListedRow,
   NamedRow,
   RepoKeyset,
+  ReadableQuery,
   RepoPageQuery,
 };
+/** Which of a reader's repositories a list takes entries from. */
+interface ReadableQuery {
+  readonly rank: ReachSql.RankSql;
+  /** Where any they read by a role are to be found; null: anywhere. */
+  readonly among: ReachSql.Among | null;
+  /** Public ones too, which anyone reads. */
+  readonly orPublic: boolean;
+  /** Those alone, or those that aren't; null, both. */
+  readonly archived: boolean | null;
+  /** Public ones alone, or those that aren't; null, both. */
+  readonly isPublic: boolean | null;
+  /** Those with a wiki, of this owner (a login, in lower case) when it's named. */
+  readonly wikiOf?: { readonly owner: string | undefined } | undefined;
+  readonly limit: number;
+}
+
 /**
- * The repositories a reader's list may take entries from, the most recently pushed first: at most `limit` of
- * those that `rank` reaches (and among `granted`, when a token limits them). `archived`: those alone, or
- * those that aren't; null, both.
+ * The repositories a reader's list may take entries from, the most recently pushed first: at most `limit`.
+ * What it reads grows with those the reader is given, never with those the owner has: `among` are looked up
+ * by id and ranked from the newest until there are enough, and the public ones, or all of them for a
+ * reader given all, are walked from the newest.
  */
 function selectReadable(
   sql: SqlStorage,
-  q: {
-    readonly rank: ReachSql.RankSql;
-    readonly granted: readonly number[] | null;
-    /** Public ones too, though `granted` leaves them out: a read a visitor could make. */
-    readonly orPublic: boolean;
-    readonly archived: boolean | null;
-    readonly publicOnly: boolean;
-    readonly limit: number;
-  },
+  q: ReadableQuery,
 ): { readonly repoId: number; readonly isPublic: boolean }[] {
-  const where = ["(" + q.rank.sql + ") > 0"];
-  const args: (number | string)[] = [...q.rank.args];
-  if (q.granted !== null) {
-    where.push(
-      "(r.repo_id IN (SELECT value FROM json_each(?))" +
-        (q.orPublic ? " OR r.visibility = 'public')" : ")"),
-    );
-    args.push(JSON.stringify(q.granted));
-  }
+  type Row = {
+    readonly repoId: number;
+    readonly isPublic: 0 | 1;
+    readonly pushedAt: number;
+  };
+  const kept: string[] = [];
+  const keptArgs: string[] = [];
   if (q.archived !== null)
-    where.push("r.archived = " + (q.archived ? "1" : "0"));
-  if (q.publicOnly) where.push("r.visibility = 'public'");
-  return sql
-    .exec<{ readonly repoId: number; readonly isPublic: 0 | 1 }>(
-      "SELECT r.repo_id AS repoId, r.visibility = 'public' AS isPublic FROM repos r WHERE " +
-        where.join(" AND ") +
-        " ORDER BY r.pushed_at DESC, r.repo_id DESC LIMIT ?",
-      ...args,
-      q.limit,
+    kept.push("r.archived = " + (q.archived ? "1" : "0"));
+  if (q.isPublic !== null)
+    kept.push("r.visibility " + (q.isPublic ? "=" : "<>") + " 'public'");
+  if (q.wikiOf !== undefined) {
+    kept.push("r.has_wiki = 1");
+    if (q.wikiOf.owner !== undefined) {
+      kept.push(
+        "EXISTS (SELECT 1 FROM accounts o WHERE o.account_id = r.owner_id AND lower(o.login) = ?)",
+      );
+      keptArgs.push(q.wikiOf.owner);
+    }
+  }
+  const page = (
+    from: string,
+    where: readonly string[],
+    args: readonly (number | string)[],
+    limit: number,
+  ): Row[] =>
+    sql
+      .exec<Row>(
+        "SELECT r.repo_id AS repoId, r.visibility = 'public' AS isPublic, r.pushed_at AS pushedAt FROM " +
+          from +
+          " WHERE " +
+          [...where, ...kept].join(" AND ") +
+          " ORDER BY r.pushed_at DESC, r.repo_id DESC LIMIT ?",
+        ...args,
+        ...keptArgs,
+        limit,
+      )
+      .toArray();
+  const ranked = "(" + q.rank.sql + ") > 0";
+  const lookedUp = (among: ReachSql.Among): Row[] => {
+    // Finding one costs a few rows and ranking it several times that, so only as many as are wanted are ranked.
+    const found = page(
+      "repos r",
+      ["r.repo_id IN (" + among.sql + ")"],
+      among.args,
+      -1,
+    );
+    const given: Row[] = [];
+    for (let i = 0; i < found.length && given.length < q.limit; i += q.limit) {
+      const some = found.slice(i, i + q.limit);
+      const reads = new Set(
+        sql
+          .exec<{ readonly repoId: number }>(
+            "SELECT r.repo_id AS repoId FROM repos r WHERE r.repo_id IN (SELECT value FROM json_each(?)) AND " +
+              ranked,
+            JSON.stringify(some.map((r) => r.repoId)),
+            ...q.rank.args,
+          )
+          .toArray()
+          .map((r) => r.repoId),
+      );
+      given.push(...some.filter((r) => reads.has(r.repoId)));
+    }
+    return given;
+  };
+  const given =
+    q.among === null
+      ? page("repos r", [ranked], q.rank.args, q.limit)
+      : lookedUp(q.among);
+  const open =
+    q.orPublic && q.isPublic !== false
+      ? page(
+          "repos r INDEXED BY repos_public_by_pushed",
+          ["r.visibility = 'public'"],
+          [],
+          q.limit,
+        )
+      : [];
+  // Each is the newest of its own, so the newest of both are here.
+  const newest = new Map([...given, ...open].map((r) => [r.repoId, r]));
+  return [...newest.values()]
+    .toSorted((a, b) =>
+      a.pushedAt === b.pushedAt ? b.repoId - a.repoId : b.pushedAt - a.pushedAt,
     )
-    .toArray()
+    .slice(0, q.limit)
     .map((r) => ({ repoId: r.repoId, isPublic: r.isPublic === 1 }));
 }
 

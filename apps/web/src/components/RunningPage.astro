@@ -10,8 +10,9 @@
  * of others has nobody recorded, and then it says only where the page is. A pull request's version, or a bare
  * commit's, isn't said to be the repository's.
  *
- * Nothing in it moves the page as it's used: what shows only once the page has saved something has its room from the
- * start.
+ * Nothing in it moves the page as it's used: what shows only once the page has saved something ("Saved in this browser,
+ * not on githost", for the neighbor who fills in a list and thinks everybody sees it) has its room from the start, or on
+ * a phone takes the names'. So "⋯" is always there, and begins with every name whole.
  *
  * `fills`: it's the whole window ("Open it"). Otherwise it stands in the file's page, and on a phone, where a page
  * that scrolls inside another is hard to use, it's the whole screen all the same.
@@ -44,7 +45,9 @@ const { repo, repoId, ref, version, path, changes, allChanges, fills = false } =
 const me = Astro.locals.me;
 // What they're called, one read, only where the commit's name is weighed against it. Unread, it's said as another's.
 const called = pushedByMe(changes, me?.name ?? null) && changes[0]?.author.name !== me?.name ? await viewerAccount(Astro.locals.services).then((u) => [u.name], () => []) : [];
-const line = lineOf({ repo, version, changes, all: allChanges, me: me?.name ?? null, called, shown: (login) => agentNamed(login, undefined, undefined, me).shown });
+const about = { repo, version, changes, all: allChanges, me: me?.name ?? null, called, shown: (login: string) => agentNamed(login, undefined, undefined, me).shown };
+const line = lineOf(about);
+const named = lineOf({ ...about, whole: true });
 const file = path.split("/").at(-1) ?? path;
 const folder = path.split("/").slice(0, -1).join("/");
 const code = `${blobPath(repo, ref, path)}&plain=1`;
@@ -54,14 +57,20 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
     <a class="icon-btn rp-back" data-back href={treePath(repo, ref, folder)} aria-label={`Back to ${repo}'s files`}><Icon name="arrow-left" /></a>
     <p class:list={["rp-who", { "rp-own": line.own }]}>
       <strong>{line.first}</strong>
-      <span class="rp-where"><span class="rp-in">{line.then}</span>{line.own && <span class="rp-saved" data-saved hidden> · Saved in this browser</span>}</span>
+      <span class="rp-where"><span class="rp-in">{line.then}</span><span class="rp-saved" data-saved hidden><span class="rp-dot">{line.own ? " · " : " "}</span>Saved in this browser, not on githost{!line.own && "."}</span></span>
     </p>
-    <div class="rp-kept" data-kept>
+    <div class="rp-kept">
       <Menu label="More about this page" icon="kebab-horizontal" align="end">
-        <button class="menu-item" type="button" data-forget>Start afresh…</button>
+        <div class="menu-note rp-named">
+          <p class="menu-title">{named.first}</p>
+          <p>{named.then}</p>
+          <p>{path}</p>
+        </div>
+        <a class="menu-item rp-see" href={code}>See its code</a>
+        <button class="menu-item" type="button" data-forget hidden>Start afresh…</button>
       </Menu>
     </div>
-    <Button size="sm" class="rp-code" href={code}>Code</Button>
+    <Button size="sm" class="rp-code" href={code}>See its code</Button>
     {!fills && <Button size="sm" class="rp-open" href={openPath(repo, ref, path)}>Open it</Button>}
   </div>
   <p class="rp-says" role="status" data-says hidden></p>
@@ -81,15 +90,15 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
   /* Somebody else's is said whole, however long a name is. */
   .rp-who > * { display: block; overflow-wrap: anywhere; }
   .rp-where { font-size: var(--text-meta); color: var(--fg-muted); }
-  /* The reader's own gives the page the room: two rows, its names cut. The whole name is under Code. */
+  /* The reader's own gives the page the room: two rows, its names cut. They're whole in the menu. */
   .rp-own > strong, .rp-own .rp-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rp-own .rp-where { display: flex; }
   .rp-own .rp-in { min-inline-size: 0; }
-  .rp-saved { flex: none; white-space: pre; }
+  .rp-own .rp-saved { flex: none; white-space: pre; }
   .rp-saved[hidden] { display: none; }
-  /* Its room is there before it is: come with the first thing saved, it would push the page down under a thumb. */
   .rp-kept { flex: none; }
-  .rp-kept:not([data-on]) { visibility: hidden; }
+  .rp-named { padding-inline: var(--space-inline); overflow-wrap: anywhere; }
+  .rp-see { display: none; }
   .rp-says { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); background: var(--bg-attention-subtle); border-block-end: 1px solid var(--border-default); overflow-wrap: anywhere; }
   .rp-page { flex: 1; min-block-size: 0; }
   .rp-page :global(iframe) { display: block; inline-size: 100%; block-size: 100%; border: 0; background: #fff; color-scheme: normal; } /* global: the script makes the frame. White, as a browser's own page is before a page says otherwise */
@@ -107,7 +116,13 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
     .rp { visibility: visible; }
     .rp:not(.fills) { position: fixed; inset: 0; z-index: var(--z-overlay); }
     .rp:not(.fills) .rp-page { flex: 1; block-size: auto; }
-    .rp:not(.fills) :is(.rp-back, .rp-code) { display: inline-flex; }
-    .rp :global(.rp-open) { display: none; }
+    .rp:not(.fills) .rp-back { display: inline-flex; }
+    .rp :global(:is(.rp-open, .rp-code)) { display: none; }
+    .rp-see { display: flex; }
+    /* Two rows from the start for somebody else's, so "Saved…" has one to take when it comes: the names give way, and are whole in the menu. */
+    .rp-who:not(.rp-own) .rp-where { min-block-size: 2lh; }
+    .rp-where:has(.rp-saved:not([hidden])) .rp-in { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-own .rp-where:has(.rp-saved:not([hidden])) .rp-in, .rp-dot { display: none; }
+    .rp-saved { display: block; }
   }
 </style>

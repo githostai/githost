@@ -180,7 +180,9 @@ impl Host for State {
         let port = if key.trim().is_empty() {
             crate::tunnel_log::PORT
         } else {
-            let (sshd, _left_out) = crate::tunnel_sshd::start(&key, &user, &self.env).await?;
+            let cloning = self.door.cloning();
+            let (sshd, _left_out) =
+                crate::tunnel_sshd::start(&key, &user, &self.env, cloning).await?;
             let port = sshd.port;
             self.sshds.lock().unwrap().push(sshd);
             port

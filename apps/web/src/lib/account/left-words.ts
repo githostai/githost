@@ -13,13 +13,15 @@ function leftTitle(l: LeftRow): string {
   return l.folder === "." ? "Everything in its folder" : l.folder;
 }
 
-/** "12 files, 3.4 MB", or null where there's no download. */
+/** "12 files, 3.4 MB", its size alone where only commits are in it, or null where there's no download. */
 const leftSize = (l: LeftRow): string | null =>
   l.bytes === null || l.files === null
     ? null
-    : (l.files === 1 ? "1 file" : l.files.toLocaleString("en-US") + " files") +
-      ", " +
-      bytes(l.bytes);
+    : (l.files === 0
+        ? ""
+        : l.files === 1
+          ? "1 file, "
+          : l.files.toLocaleString("en-US") + " files, ") + bytes(l.bytes);
 
 /** Why it isn't on githost, a sentence of its own; null for what the title says already. */
 function leftWhy(l: LeftRow): string | null {
@@ -50,7 +52,7 @@ function leftLead(rows: readonly LeftRow[]): string {
   const have = rows.filter((l) => l.may && l.bytes !== null).length;
   return (
     (rows.every((l) => l.folder === NO_REPOSITORY)
-      ? "Files it kept in no repository weren't saved to githost."
+      ? "githost saves only what's in a repository."
       : "What it hadn't pushed couldn't be saved to githost.") +
     (have === 0
       ? ""

@@ -121,8 +121,9 @@ const SSHD_OWN: &[&str] = &[
 
 /// The environment file: `env` as shell `export`s (each `'` written `'\''`, which carries any
 /// byte but NUL), BASH_ENV unset at its end so it's read once. A name a shell can't take, and a
-/// value holding NUL, are left out and named in the second list.
-pub fn env_file(env: &[(String, String)]) -> (String, Vec<String>) {
+/// value holding NUL, are left out and named in the second list. `cloning`: a codespace's repository is on its way,
+/// so a command waits for it first (first_shell.rs `before_command`); a shell shown to somebody says so itself.
+pub fn env_file(env: &[(String, String)], cloning: bool) -> (String, Vec<String>) {
     let mut ok = Vec::new();
     let mut left = Vec::new();
     for (k, v) in env {
@@ -137,6 +138,9 @@ pub fn env_file(env: &[(String, String)]) -> (String, Vec<String>) {
     }
     let mut text = crate::runner::exports(&ok);
     text.push_str("unset BASH_ENV\n");
+    if cloning {
+        text.push_str("case $- in *c*) githost-runner before-command </dev/null ;; esac\n");
+    }
     (text, left)
 }
 
@@ -250,11 +254,12 @@ impl Drop for Sshd {
 static STARTS: AtomicU64 = AtomicU64::new(0);
 
 /// Start an sshd that lets `key` in as `user`, its sessions getting `env`. Says, as its second
-/// part, the names left out of the environment (never their values).
+/// part, the names left out of the environment (never their values). `cloning`: as `env_file` has it.
 pub async fn start(
     key: &str,
     user: &str,
     env: &[(String, String)],
+    cloning: bool,
 ) -> Result<(Sshd, Vec<String>), String> {
     let line = key_line(key)?;
     let (root, tmpfs) = root();
@@ -274,7 +279,7 @@ pub async fn start(
         let written = (|| -> std::io::Result<()> {
             create(&dir.join("authorized_keys"), line.as_bytes())?;
             if tmpfs {
-                let (text, l) = env_file(env);
+                let (text, l) = env_file(env, cloning);
                 left = l;
                 create(&dir.join("env"), text.as_bytes())?;
             }
@@ -402,7 +407,7 @@ mod tests {
             ("BAD NAME".to_string(), "x".to_string()),
             ("1X".to_string(), "x".to_string()),
         ];
-        let (text, left) = env_file(&env);
+        let (text, left) = env_file(&env, false);
         assert_eq!(left, vec!["BAD NAME".to_string(), "1X".to_string()]);
         assert!(!text.contains("HOME="));
         // bash reads it back exactly.
@@ -412,6 +417,36 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8(out.stdout).unwrap(), env[0].1);
+    }
+
+    #[test]
+    fn a_command_waits_for_the_clone_and_keeps_its_input() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("before-command-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let waits = d.join("githost-runner");
+        std::fs::write(&waits, "#!/bin/sh\ncat\necho \"$1\" >&2\n").unwrap();
+        std::fs::set_permissions(&waits, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(d.join("in"), "theirs").unwrap();
+        let path = format!("{}:/usr/bin:/bin", d.display());
+        let said = |cloning: bool| {
+            let (text, _) = env_file(&[("PATH".into(), path.clone())], cloning);
+            std::fs::write(d.join("env"), text).unwrap();
+            // As sshd runs `ssh host 'cat; bash -c true'`: what it starts doesn't wait again.
+            let out = std::process::Command::new("bash")
+                .args(["-c", "cat; bash -c true"])
+                .env("BASH_ENV", d.join("env"))
+                .stdin(std::fs::File::open(d.join("in")).unwrap())
+                .output()
+                .unwrap();
+            (
+                String::from_utf8(out.stdout).unwrap(),
+                String::from_utf8(out.stderr).unwrap(),
+            )
+        };
+        assert_eq!(said(true), ("theirs".into(), "before-command\n".into()));
+        assert_eq!(said(false), ("theirs".into(), String::new()));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

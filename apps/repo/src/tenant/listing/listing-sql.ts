@@ -20,6 +20,7 @@ import listingResting0001 from "../../../migrations/listing-resting/0001-since.s
 import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
 import listingRunCause0002 from "../../../migrations/listing-run-cause/0002-fill.sql";
 import listingClaudeWaits0001 from "../../../migrations/listing-claude-waits/0001-index.sql";
+import listingClaudeWaits0002 from "../../../migrations/listing-claude-waits/0002-saved-sign-in.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
@@ -96,6 +97,12 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "index",
     sql: listingClaudeWaits0001,
+  },
+  {
+    aspect: "listing-claude-waits",
+    version: 2,
+    name: "saved-sign-in",
+    sql: listingClaudeWaits0002,
   },
   // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
   {
@@ -189,7 +196,7 @@ function selectClaudeWaits(
   return sql
     .exec<{ readonly id: number }>(
       "SELECT account_id AS id FROM agent_listing INDEXED BY agent_listing_claude_waits " +
-        "WHERE run_state = 'asleep' AND run_cause IN ('no-key', 'key-refused', 'credential') " +
+        "WHERE run_state = 'asleep' AND run_cause IN ('no-key', 'key-refused', 'sign-in-refused', 'credential') " +
         "AND account_id > ? AND account_id <= ? AND revoked_at IS NULL ORDER BY account_id LIMIT ?",
       agent === null ? after : agent - 1,
       agent ?? Number.MAX_SAFE_INTEGER,
@@ -753,14 +760,19 @@ function setRevoked(
   );
 }
 
+type BudgetsAbove = {
+  readonly path: string;
+  readonly budgeted: readonly number[];
+};
+
 /**
  * Agent `accountId`'s path, and which of the agents on it, itself included, have a budget of their own;
- * undefined when it has no row here. A row for each on the path, which is capped (MAX_PATH_DEPTH).
+ * undefined when it has no row here. Three rows for each on the path, which is capped (MAX_PATH_DEPTH).
  */
 function selectBudgetsAbove(
   sql: SqlStorage,
   accountId: number,
-): { readonly path: string; readonly budgeted: readonly number[] } | undefined {
+): BudgetsAbove | undefined {
   const path = sql
     .exec<{ path: string }>(
       "SELECT path FROM agent_listing WHERE account_id = ?",
@@ -772,7 +784,8 @@ function selectBudgetsAbove(
     .exec<{ id: number }>(
       "SELECT account_id AS id FROM agent_listing " +
         "WHERE account_id IN (SELECT value FROM json_each(?)) AND budget IS NOT NULL",
-      JSON.stringify(CreatorPath.idsOf(path)),
+      // The path's first is the owner, who has no row here.
+      JSON.stringify(CreatorPath.idsOf(path).slice(1)),
     )
     .toArray()
     .map((r) => r.id);
@@ -1450,6 +1463,7 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
     .toArray();
 }
 
+export type { BudgetsAbove };
 export {
   selectClaudeWaits,
   beforeOf,
