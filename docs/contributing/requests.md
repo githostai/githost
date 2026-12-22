@@ -25,7 +25,7 @@ Local development enforces neither, so a design that breaks one passes every tes
 
 ### Work no request is waiting for
 
-Nobody sees it fail, and no route's number covers it: an alarm, a queue, a timer, an open connection, or what goes on after the answer. Ask of anything new: **what here can run longer than one answer, and what does it call each time round?** A terminal's connection once asked every five minutes whether it was still allowed, for as long as it stayed open. auth may make a few dozen calls, so a quiet terminal would have run out within hours, and every test passed.
+Nobody sees it fail, and no route's number covers it: an alarm, a queue, a timer, an open connection, or what goes on after the answer. Ask of anything new: **what here can run longer than one answer, and what does it call each time round?** A terminal's connection once asked every five minutes whether it was still allowed, for as long as it stayed open. By auth's limit then, 23, a quiet terminal would have run out within two hours, and every test passed.
 
 | Work                                    | What bounds it                                                                                                                                                                                                                                                                  |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,7 +36,7 @@ Nobody sees it fail, and no route's number covers it: an alarm, a queue, a timer
 
 `pnpm check:workers` fails when a class has an alarm with no number, or when a file keeps a connection, an interval or work after its answer without a comment beside it that begins `Unasked calls:`, saying what that calls and what bounds it. The check reads only that something is said, so make sure that it's true. It doesn't look for `setTimeout`, because most wait inside a request that has declared its calls: a timer that sets itself again needs the same care.
 
-**What isn't known about Cloudflare's limit:** its documentation doesn't say whether an alarm is held to a Worker's own limit, whose allowance a timer's calls come out of, or whether requests that overlap in one object share one. githost takes the strictest answer to the first two: an alarm is held to the limit, and a timer's calls count against the request that started it.
+**The tests are the guard, not Cloudflare's limit.** On December 22, 2026 a trial Worker with `limits.subrequests` at 10 made 12 calls from one Durable Object to another in each of 21 requests, and none was stopped. Nor were a timer's 40, or an alarm's 12. The trial didn't cover a `fetch()`, R2, D1, KV or a call to another Worker. Cloudflare documents the limit and may enforce it any day, so githost keeps to the strictest reading: an alarm is held to its Worker's limit, and a timer's calls count against the request that started it.
 
 **Count the invocations across a chain yourself.** The counts above are for each Worker. If your route calls a Worker that calls another, stay well under 32. Prefer one call that does the work to several that each start a Worker.
 

@@ -173,8 +173,8 @@ export interface WorkerResources {
   /**
    * The most subrequests one invocation makes: its worst route, consumer batch, alarm or cron, from
    * the Worker's own route table. Its `limits.subrequests` is this plus a margin (subrequestLimit),
-   * so an invocation that would make more is refused in production rather than billed. Every
-   * Worker declares one: none is left on the platform's default (check:workers).
+   * which Cloudflare documents as refusing an invocation that makes more; don't count on it
+   * (subrequestLimit). Every Worker declares one: none is left on the platform's default (check:workers).
    */
   readonly subrequests: number;
   /**
@@ -202,6 +202,11 @@ export type ResourcesOf = (mode: Mode) => WorkerResources;
  * its route table says its worst invocation makes, and the serve's count holds every route to its
  * own bound; the margin is room for what a bound can't see (a runtime that starts counting a call
  * it didn't), not for a route that outgrows its bound. A quarter, and at least 2.
+ *
+ * It may not stop a runaway. In a trial on December 22, 2026, a limit of 10 didn't stop 12 calls from one Durable
+ * Object to another, in 21 requests of 21, nor a timer's 40. fetch(), R2, D1, KV and calls to another Worker weren't tried,
+ * nor a Worker over its limit for hours. The tests that hold each invocation to its number are the guard, and this is
+ * what we'd meet if Cloudflare enforced it (docs/contributing/requests.md).
  */
 export function subrequestLimit(bound: number): number {
   return bound + Math.max(2, Math.ceil(bound / 4));
