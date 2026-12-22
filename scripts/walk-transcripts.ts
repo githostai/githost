@@ -343,6 +343,24 @@ export default async function walk(w: Walk): Promise<void> {
     (await main()).includes(`Nothing more from ${COMPUTER} is sent.`),
   );
   await four("computer-no");
+
+  // Taking the computer off the list is asked first, and Cancel leaves it there.
+  await page.getByRole("link", { name: "Remove computer…" }).click();
+  await page.getByRole("heading", { name: `Remove ${COMPUTER}?` }).waitFor();
+  await four("computer-remove");
+  await page.setViewportSize({ width: 390, height: 900 });
+  check(
+    "at 390 a long name wraps inside its button, and its button inside the card",
+    await page.evaluate<boolean>(
+      `[...document.querySelectorAll(".confirm-acts .btn, .tr-choose .btn")].every((b) => { const box = b.closest(".confirm, .tr-choose").getBoundingClientRect(); return b.getBoundingClientRect().right <= box.right && b.scrollWidth <= b.clientWidth; })`,
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("link", { name: "Cancel" }).click();
+  check(
+    "Cancel leaves the computer on the list",
+    (await main()).includes("Remove computer…"),
+  );
   const b = await open("the next session");
   await b.say("B: said while the answer was no");
   await b.looks("image/gif", UNDER_NO);
