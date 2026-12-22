@@ -477,20 +477,18 @@ try {
   );
   check("the sign-in is as it was after a wake", same(), same());
   await shoot("standing-by");
-  // Its turn is over at githost before the codespace is stopped: a message answered as its machine stops is
-  // given again with the next one, and the made-up model does only the first thing it's told.
-  await until("the turn over at githost", async () => {
-    const usage = field(
-      await api("GET", sessions, token),
-      "sessions",
-      0,
-      "reported_usage",
-    );
-    return field(usage, "activity") === "idle" &&
-      Date.parse(String(field(usage, "activity_since"))) >= sent - 1000
-      ? true
-      : undefined;
-  });
+  /** The agent's turn over at githost, one that ended after `since`. A message sent sooner joins the turn, or is given
+   * again with the next one, and the made-up model does only the first thing it's told. */
+  const rested = async (since: number): Promise<void> => {
+    await until("the turn over at githost", async () => {
+      const usage = field(await first(), "reported_usage");
+      return field(usage, "activity") === "idle" &&
+        Date.parse(String(field(usage, "activity_since"))) >= since - 1000
+        ? true
+        : undefined;
+    });
+  };
+  await rested(sent);
 
   // The codespace itself goes to sleep, and a message to its agent wakes it: a new container from its saved
   // disk, standing by again by itself, the agent going on there.
@@ -707,6 +705,8 @@ try {
       : "still in the conversation",
   );
 
+  await rested(at0);
+
   // Its person stops it in the middle of the agent's turn, with a commit of their own never pushed.
   await tool(token, "send", {
     to: [agent],
@@ -799,11 +799,7 @@ try {
   );
 
   // Retired while its codespace sleeps, with a file it never pushed. That wakes nothing: the next start saves it.
-  await until("the agent resting", async () =>
-    field(await first(), "reported_usage", "activity") === "idle"
-      ? true
-      : undefined,
-  );
+  await rested(letGo);
   const work = inside(
     `find / -xdev -type d -name .git -path '*/agents/*/${AGENT}/*' 2>/dev/null | head -1 | xargs -r dirname`,
   );
