@@ -19,7 +19,7 @@ import { AGENT_IDS, MODS_ID } from "@githost/directory/read";
 import type { HookChanges } from "@githost/engine/contract";
 import type { HooksService } from "@githost/hooks/client";
 import { sandboxRuntime } from "@githost/hooks/sandbox";
-import type { SandboxEventInput } from "@githost/hooks/types";
+import type { Run, SandboxEventInput } from "@githost/hooks/types";
 import { EVENTS } from "@githost/hooks/types";
 import type { Account } from "@githost/github-shapes/users";
 import { WEBHOOK_EVENTS } from "@githost/github-shapes/webhooks";
@@ -2788,6 +2788,8 @@ describe("who reads what a mod's run said", () => {
     role?: "read" | "triage",
     fixer: TenantListing.StartableState = "unseen",
     asked: TenantListing.StartableBody[] = [],
+    /** `fix`, the hook that's registered, has failed too, and gone well since. */
+    failed = false,
   ) =>
     await inWorld(
       quiet,
@@ -2859,6 +2861,16 @@ describe("who reads what a mod's run said", () => {
           0,
         );
         sql.exec("UPDATE push_hook_runs SET wrote = 1 WHERE hook = 'out'");
+        if (failed)
+          PushHooksSql.insertRuns(
+            sql,
+            "wren",
+            [
+              { ...run, hook: "fix", outcome: "threw" },
+              { ...run, hook: "fix", outcome: "pass", message: null },
+            ],
+            Date.now(),
+          );
         const response = await routePushHooks(
           {
             ...w.access,
@@ -2955,6 +2967,85 @@ describe("who reads what a mod's run said", () => {
         { hook: "fix", agent: "octo/fixer", checked: false, problem: null },
       ]);
     }
+  });
+
+  it("lists a failure that a later run hid, with what it said only for whoever can write here", async () => {
+    const as = async (id: number) =>
+      (await listed(person(id), undefined, "unseen", [], true)).failed;
+    expect(await as(WRITER)).toEqual([
+      expect.objectContaining({
+        hook: "fix",
+        outcome: "threw",
+        message: `config.ts:3 has a key: ${KEY}`,
+      }),
+    ]);
+    const told = await as(STRANGER);
+    expect(told).toEqual([
+      expect.objectContaining({ ...NOTHING, hook: "fix", outcome: "threw" }),
+    ]);
+    expect(JSON.stringify(told)).not.toMatch(/secret-plan|wren|cause/);
+  });
+
+  it("keeps each registered hook's latest failure for a week, until register.ts changes", async () => {
+    await inWorld(quiet, async (w) => {
+      await land(w, quiet, landedBy(ADMIN));
+      const { sql } = w.access.context;
+      const registered = PushHooksSql.selectRegistration(sql);
+      const now = Date.now();
+      const run = {
+        ref: "",
+        old: "",
+        new: "",
+        hook: "fix",
+        event: "issues.labeled",
+        outcome: "pass",
+        message: null,
+        ms: 1,
+        bundle: registered?.bundle ?? null,
+      } as const;
+      const put = (runs: readonly Partial<Run>[], at = now) =>
+        PushHooksSql.insertRuns(
+          sql,
+          "wren",
+          runs.map((r) => ({ ...run, ...r })),
+          at,
+        );
+      const found = (drafts = false, at = now, r = registered) =>
+        PushHooksSql.selectFailed(sql, r, drafts, at).map((x) => x.seq);
+      put([{}, { hook: "gone", outcome: "threw" }, { outcome: "skipped" }]);
+      expect(found()).toEqual([]);
+      const [threw] = put([{ outcome: "threw" }, {}, {}]);
+      expect(found()).toEqual([threw]);
+      // A start that wasn't made counts, though the hook itself ran.
+      const [unstarted] = put([
+        { message: "didn't start octo/fixer: no budget" },
+        {},
+      ]);
+      expect(found()).toEqual([unstarted]);
+      // One about a draft release is for those who can write here.
+      const [draft] = put([{ outcome: "timeout", draft: true }]);
+      expect(found(true)).toEqual([draft]);
+      expect(found()).toEqual([unstarted]);
+      expect(found(true, now + 8 * 86_400_000)).toEqual([]);
+      expect(
+        found(
+          true,
+          now,
+          registered === null
+            ? null
+            : { ...registered, bundle: "e".repeat(40) },
+        ),
+      ).toEqual([]);
+      // Found by the hook, never by reading every run.
+      put(Array.from({ length: 500 }, () => ({})));
+      const cursor = sql.exec(
+        `SELECT seq FROM push_hook_runs WHERE hook = 'fix'
+           AND (outcome IN ('threw', 'cut', 'timeout') OR substr(message, 1, 12) = 'didn''t start')
+         ORDER BY seq DESC LIMIT 1`,
+      );
+      expect(cursor.toArray()).toEqual([{ seq: draft }]);
+      expect(cursor.rowsRead).toBeLessThanOrEqual(2);
+    });
   });
 
   it("tells a CI job or a mod nothing it said, even one whose token writes", () => {

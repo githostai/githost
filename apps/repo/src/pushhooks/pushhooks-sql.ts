@@ -24,6 +24,7 @@ import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
 import migration0014 from "../../migrations/pushhooks/0014-start-refused.sql";
 import migration0016 from "../../migrations/pushhooks/0016-running.sql";
 import migration0017 from "../../migrations/pushhooks/0017-secrets.sql";
+import migration0018 from "../../migrations/pushhooks/0018-failed.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -61,6 +62,7 @@ const pushhooksMigrations: readonly Migration[] = [
   },
   { aspect: "pushhooks", version: 16, name: "running", sql: migration0016 },
   { aspect: "pushhooks", version: 17, name: "secrets", sql: migration0017 },
+  { aspect: "pushhooks", version: 18, name: "failed", sql: migration0018 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -564,6 +566,45 @@ function selectStopped(sql: SqlStorage, drafts: boolean): RunRow[] {
   return [...latest.values()];
 }
 
+/** How long a failed run is told of once its hook has run again. */
+const FAILED_MS = 7 * DAY_MS;
+/** Of a hook's newest failed runs, how many are looked at for one this reader may see. */
+const FAILED_LOOK_BACK = 10;
+
+/**
+ * Each of `r`'s hooks' latest run that failed, or didn't start its agent, within FAILED_MS and by the register.ts
+ * registered now: one an edited file has had is no news of this one. Later runs don't end it. A hook hears more
+ * than it acts on, so a run that ended well may only have had nothing to do. One indexed look a hook.
+ */
+function selectFailed(
+  sql: SqlStorage,
+  r: Registration | null,
+  drafts: boolean,
+  now: number,
+): RunRow[] {
+  return (r?.hooks ?? []).flatMap((h) => {
+    const row = sql
+      .exec<RunDbRow & { readonly draft: number }>(
+        `SELECT ${RUN_COLUMNS}, draft FROM push_hook_runs
+         WHERE hook = ?
+           AND (outcome IN ('threw', 'cut', 'timeout') OR substr(message, 1, 12) = 'didn''t start')
+         ORDER BY seq DESC LIMIT ?`,
+        h.name,
+        drafts ? 1 : FAILED_LOOK_BACK,
+      )
+      .toArray()
+      .find((x) => drafts || x.draft === 0);
+    if (
+      row === undefined ||
+      row.bundle !== r?.bundle ||
+      row.at < now - FAILED_MS
+    )
+      return [];
+    const { draft: _, ...kept } = row;
+    return [runOf(kept)];
+  });
+}
+
 /**
  * The newest runs, newest first: at most `limit` + 1 (the one more says there are more), older
  * than run `before` when given.
@@ -726,6 +767,7 @@ export {
   finishRun,
   selectOutcome,
   selectStopped,
+  selectFailed,
   setRunBundle,
   selectSchedules,
   insertSchedule,
