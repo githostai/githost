@@ -2091,9 +2091,9 @@ async function main() {
           permissions: { contents: "read" },
           repositories: [own.full_name],
         });
-        // ghp_, 43 characters, then .<version>.<account id> (docs/api/auth.md, "Tokens").
+        // github_pat_, 43 characters, then .<version>.<account id> (docs/api/auth.md, "Tokens").
         expect(
-          /^ghp_[A-Za-z0-9_-]{43}\.\d+\.\d+$/.test(ro.token) &&
+          /^github_pat_[A-Za-z0-9_-]{43}\.\d+\.\d+$/.test(ro.token) &&
             ro.token.endsWith(`.${tess.id}`) &&
             ro.expires_at !== null,
           `format ${JSON.stringify(ro)} (account ${tess.id})`,

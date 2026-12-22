@@ -674,7 +674,8 @@ export function reviewCommentShape(
     line: m.line,
     original_line: m.originalLine,
     side: m.side,
-    subject_type: m.line === null ? "file" : "line",
+    // Every one is on a line: null once a later push changed it.
+    subject_type: "line",
     reactions: reactionsShape(url, m.reactions),
     // Ours: the thread this comment is in (its root's id), and whether it's resolved.
     thread_id: m.inReplyTo ?? m.commentId,

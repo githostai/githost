@@ -651,6 +651,7 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
         const repository = repositoryOf(str(o["url"], 500));
         const ref = str(o["ref"], 300);
         const sha = str(o["sha"], 64);
+        const download = Inbound.leftDownloadOf(o["download"]);
         const r = o["result"];
         const result: RunnerQueue.KeptWork["result"] =
           r === "nothing" || r === "skipped" || r === "failed" ? r : undefined;
@@ -668,6 +669,7 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
             ...(ref !== undefined && sha !== undefined ? { ref, sha } : {}),
             ...(result !== undefined ? { result } : {}),
             ...(notes.length > 0 ? { notes } : {}),
+            ...(download !== undefined ? { download } : {}),
           },
         ];
       })
@@ -1167,6 +1169,7 @@ async function state(
           to === "asleep" &&
           (b["cause"] === "machine-stopped" ||
             b["cause"] === "harness-failed" ||
+            b["cause"] === "command-stopped" ||
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]

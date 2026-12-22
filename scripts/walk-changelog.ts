@@ -455,7 +455,7 @@ body:
             height: size?.width === 390 ? 440 : 520,
           });
           const list = view.frameLocator("section.rp iframe");
-          // By the keyboard: in a window this low, a click here ticks nothing.
+          // By the keyboard: a click this soon after the window changed size ticks nothing.
           await list.getByLabel("Tent").press("Space");
           await list.getByLabel("Sleeping bags").press("Space");
         },

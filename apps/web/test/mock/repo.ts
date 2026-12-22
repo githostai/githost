@@ -2548,6 +2548,9 @@ function atlasLog() {
   ];
 }
 
+/** How atlas goes, for a test of sending: null as ever. */
+type Going = "silent" | "lost" | null;
+
 export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
@@ -2557,6 +2560,9 @@ export class RepoDomain {
   readonly notes: boolean;
   /** `r15` is acceptance/tides, `r16` hopper's private letters: they don't answer, until told to (`__answer`). */
   silent: boolean;
+  going: Going = null;
+  /** What each send's id made: its words, or null for one that was withdrawn. */
+  readonly sends = new Map<string, { said: string; path: string } | null>();
   /** `r13` is legacy, its history pushed in one go. */
   readonly legacy: boolean;
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
@@ -2571,6 +2577,49 @@ export class RepoDomain {
     this.deleted =
       ctx.id.name === "r11" || ctx.id.name === "r12" ? ctx.id.name : null;
   }
+  /** One id posts once, as the Repo has it (apps/repo/src/sends): "none" for what carries none, "made" the first time. */
+  async sendOnce(request: Request): Promise<Response | "none" | "made"> {
+    const { pathname } = new URL(request.url);
+    const settled = /^\/sends\/([^/]+)\/settle$/.exec(pathname)?.[1];
+    if (settled !== undefined) {
+      const was = this.sends.get(settled) ?? null;
+      if (was === null) this.sends.set(settled, null);
+      return json({
+        sent:
+          was === null
+            ? null
+            : {
+                kind: "comment",
+                number: Number(was.path.split("/")[2]),
+                made: 52,
+                at: now,
+              },
+      });
+    }
+    if (!/^\/(?:issues|pulls)\/\d+\/(?:comments|reviews)$/.test(pathname))
+      return "none";
+    const b = (await request.json()) as { sentId?: string; body?: string };
+    if (b.sentId === undefined) return "none";
+    const was = this.sends.get(b.sentId);
+    const said = b.body ?? "";
+    if (was === undefined) {
+      this.sends.set(b.sentId, { said, path: pathname });
+      return "made";
+    }
+    return was === null
+      ? json({ type: "withdrawn", message: "This wasn't posted" }, 409)
+      : json(
+          {
+            repoId: 7,
+            commentId: 52,
+            reviewId: 21,
+            body: was.said,
+            reactions: { total: 0, counts: NO_REACTIONS },
+            sentBefore: { same: was.said === said },
+          },
+          201,
+        );
+  }
   async fetch(request: Request): Promise<Response> {
     // The test's switch: it answers again, as an empty repository.
     if (new URL(request.url).pathname === "/__answer") {
@@ -2578,7 +2627,29 @@ export class RepoDomain {
       this.empty = true;
       return new Response(null, { status: 204 });
     }
-    if (this.silent) return new Promise((r) => setTimeout(r, 60_000));
+    // The test's switch over atlas: "silent" answers nothing; "lost" makes what's sent, and never says so.
+    if (new URL(request.url).pathname === "/__going") {
+      this.going = ((await request.json()) as { going: Going }).going;
+      return json({ made: [...this.sends.values()] });
+    }
+    if (this.silent || this.going === "silent")
+      return new Promise((r) => setTimeout(r, 60_000));
+    // The comment a send posted (sendOnce), changed.
+    if (
+      request.method === "PATCH" &&
+      new URL(request.url).pathname === "/issues/comments/52"
+    ) {
+      const { body } = (await request.json()) as { body: string };
+      for (const [id, one] of this.sends)
+        if (one !== null) this.sends.set(id, { ...one, said: body });
+      return json({ repoId: 7, commentId: 52, body });
+    }
+    if (request.method === "POST") {
+      const once = await this.sendOnce(request.clone());
+      if (this.going === "lost" && once !== "none")
+        return new Promise((r) => setTimeout(r, 60_000));
+      if (once instanceof Response) return once;
+    }
     if (this.hidden)
       return json({ type: "not-found", message: "Not Found" }, 404);
     if (this.empty) return emptyRepo(request);

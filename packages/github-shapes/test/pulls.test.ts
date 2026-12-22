@@ -480,7 +480,7 @@ void describe("review comments and threads", () => {
     );
     assert.equal(reply.in_reply_to_id, 5);
     assert.equal(reply.thread_id, 5);
-    assert.equal(reply.subject_type, "file");
+    assert.equal(reply.subject_type, "line");
     assert.equal(reply.thread_resolved, true);
   });
 
