@@ -11,8 +11,10 @@ async function ask(
   method: "GET" | "POST",
   path: string,
   who: "person" | "nobody" = "person",
+  publicRepos: readonly number[] = [],
 ) {
   const w = fakeWorld({
+    publicRepos,
     repo: () => {
       throw new Error("Durable Object reset: https://repo/internal");
     },
@@ -67,6 +69,21 @@ describe("a repository that isn't answering", () => {
       expect(hidden.status).toBe(404);
       expect(hidden).toEqual(missing);
     }
+  });
+
+  it("reads the same signed out whether its owner's Tenant answers or not: missing, or by name if it's public", async () => {
+    const at = PIN + "/issues/5";
+    const missing = await ask(
+      undefined,
+      "GET",
+      "/api/v3/repos/acceptance/nowhere/issues/5",
+      "nobody",
+    );
+    expect(missing.status).toBe(404);
+    expect(await ask(undefined, "GET", at, "nobody")).toEqual(missing);
+    const open = await ask(undefined, "GET", at, "nobody", [501]);
+    expect(open.status).toBe(503);
+    expect(open.text).toContain("acceptance/pin isn't answering just now");
   });
 
   it("isn't named where its owner's Tenant is silent too", async () => {
