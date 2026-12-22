@@ -995,10 +995,13 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
-    // What it may do: where it works and whether it starts agents, each with its limits, the second
-    // changed in place; then its whole grant in sentences, its limit on pushes as it's written.
+    // What it may do: its role in each repository, taken away in place, and whether it starts agents.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
-    assert.match(may, /and can change code there/);
+    assert.match(may, /Works in the repositories below\./);
+    assert.match(
+      may,
+      />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
+    );
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
     // With the form open, its Save is the page's one loud button: the form awaits an answer, so
@@ -1010,11 +1013,6 @@ void describe("server rendering", () => {
     );
     assert.match(open, /<form id="starts"[^>]*data-awaits/);
     assert.doesNotMatch(page, /<form id="starts"/);
-    assert.match(may, /Can read and change contents\./);
-    assert.match(
-      may,
-      /Pushes and merges only to <code[^>]*>refs\/heads\/agent\/\*<\/code>\./,
-    );
     // And what it lets it start agents on (githost#236).
     assert.match(
       may,
@@ -1067,12 +1065,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
     // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
     assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
-    // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one would only
-    // spend.
-    assert.match(
-      ledger,
-      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Whoever administers it can give it one: its <a href="\/acceptance\/atlas\/people"[^>]*>People<\/a> page says who\./,
-    );
+    // Its answer is the way on: a wake without one would only spend.
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
     assert.doesNotMatch(ledger, /value="wake"/);
@@ -1524,7 +1517,7 @@ void describe("server rendering", () => {
     assert.match(graceCreds, /href="\/grace\?confirm=cut-off#credentials"/);
     assert.match(
       await (await get("/grace?confirm=cut-off")).text(),
-      /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
+      /grace is signed out of every browser, and every token and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
     // Where auth won't list the tokens, the card says so and both ways to act stay (githost#457).
     const hopper = await (await get("/hopper")).text();
@@ -1552,7 +1545,7 @@ void describe("server rendering", () => {
     assert.equal(cut.status, 303);
     assert.match(
       new URL(cut.headers.get("location")!, base).searchParams.get("done")!,
-      /grace is signed out everywhere: every token, web session and connected app of grace's ends within a minute/,
+      /grace is signed out of every browser, and every token and connected app of grace's ends, within a minute/,
     );
     // The answer leads to the agents she made, which only an administrator may list: triage, and
     // courier, which triage made, for an organization.
@@ -1626,7 +1619,10 @@ void describe("server rendering", () => {
     const asks = await (
       await get("/settings/sign-in?confirm=sign-out-everywhere")
     ).text();
-    assert.match(asks, /this one too[\s\S]*?Your agents keep working/);
+    assert.match(
+      asks,
+      /this one too[\s\S]*?Your 10 codespaces stop, and the 4 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
+    );
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
     // Her one linked account is GitHub, which this instance no longer offers, so nothing would let her
@@ -1661,7 +1657,7 @@ void describe("server rendering", () => {
           headers: { cookie: stampOf(out) },
         })
       ).text(),
-      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute\. Your agents keep working[\s\S]*?your agents<\/strong>, to revoke/,
+      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute, and any codespaces of yours stop\. Your agents elsewhere keep working[\s\S]*?your agents<\/strong>, to revoke/,
     );
     assert.match(
       await (await get("/settings/agents?check=1")).text(),
@@ -5534,7 +5530,7 @@ void describe("server rendering", () => {
       mine,
       /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
-    // Revoked last, saying when it was created: its grants stay while it's
+    // Revoked last, saying when it was created: its roles stay while it's
     // revoked, so no count reads as none.
     assert.match(mine, /ada\/builder-1[\s\S]*ada\/old-bot/);
     assert.match(
@@ -5549,7 +5545,7 @@ void describe("server rendering", () => {
     // Settings › Agents.
     assert.match(
       mine,
-      /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's agents</,
+      /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's settings</,
     );
     // An org's agents, for its owner: the same panel, on the org's Account, in its settings.
     assert.match(
@@ -6300,7 +6296,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       await removing("acceptance/scout"),
-      /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
+      /Remove acceptance\/scout from acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
     );
     // And the saved keys they gave, by repository, each to untick; what's unticked goes before they do (githost#422).
     const use = `7.2.${String(2 ** 40 + 1)}`;
@@ -6638,7 +6634,7 @@ void describe("server rendering", () => {
       /data-login="acceptance\/triage"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(
       triage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /added directly, limited to Read by its grant\s*team core's Maintain doesn't reach agents/,
+      /added directly\s*team core's Maintain doesn't reach agents/,
     );
     assert.ok(
       page.indexOf('id="people-read"') <
@@ -8015,57 +8011,6 @@ void describe("server rendering", () => {
       ),
       /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
     );
-    // One that works only elsewhere says so, with what was chosen still there.
-    const elsewhere = await (
-      await post({
-        action: "change",
-        login: "acceptance/scout",
-        permission: "maintain",
-        patterns: "",
-        paths: "docs/",
-      })
-    ).text();
-    assert.match(
-      elsewhere,
-      /acceptance\/scout can(?:'|&#39;)t be given access here\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
-    );
-    assert.doesNotMatch(elsewhere, /Couldn't save\./);
-    assert.match(elsewhere, /value="maintain" checked/);
-    // An organization's owner can't set their member's agent's grant: they're told who can.
-    assert.match(
-      elsewhere,
-      /acceptance can add acceptance\/atlas to them; then save this\./,
-    );
-    assert.doesNotMatch(elsewhere, /value="change-widen"/);
-    const mine = await (
-      await post({
-        action: "add",
-        login: "ada/builder-1",
-        permission: "maintain",
-        patterns: "",
-        paths: "",
-      })
-    ).text();
-    assert.match(
-      mine,
-      /Add acceptance\/atlas to them, and it gets what you chose here\.[\s\S]*?name="action" value="add-widen"[^>]*>Add acceptance\/atlas and save</,
-    );
-    // Its own person may, and the refusal offers both in one act: the repository added to its grant,
-    // then the role (push here: the mock refuses maintain whatever the grant says).
-    const widened = await post({
-      action: "change-widen",
-      login: "acceptance/scout",
-      permission: "push",
-      patterns: "",
-      paths: "",
-    });
-    assert.equal(widened.status, 303);
-    assert.match(
-      decodeURIComponent(
-        (widened.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
-      /done=acceptance\/scout can now work in acceptance\/atlas, as Write\./,
-    );
     // Another owner's agent with nothing here yet is invited, and its person accepts for it.
     const invitedAgent = await post({
       action: "add",
@@ -8080,20 +8025,6 @@ void describe("server rendering", () => {
         (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
       ),
       /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
-    );
-    // Somebody else's agent: auth refuses its grant, and nothing is given.
-    const notTheirs = await (
-      await post({
-        action: "add-widen",
-        login: "ada/builder-1",
-        permission: "push",
-        patterns: "",
-        paths: "",
-      })
-    ).text();
-    assert.match(
-      notTheirs,
-      /Couldn(?:'|&#39;)t save\.[\s\S]*Only whoever may set its grant can/,
     );
     // One its person brought, writing here: who, and that it's held to them; changing it makes it an
     // administrator's, and removing it holds.
@@ -8194,7 +8125,7 @@ void describe("server rendering", () => {
       ),
       /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then\./,
     );
-    // An organization's own agent takes a role its grant allows; one past it is refused in the Tenant's words.
+    // An organization's own agent is given a role as anyone else is.
     const lookout = {
       action: "add",
       login: "acceptance/lookout",
@@ -8205,13 +8136,6 @@ void describe("server rendering", () => {
       where(await post({ ...lookout, permission: "pull" })),
       /done=acceptance\/lookout can now reach the repository as Read\./,
     );
-    const own = await post({ ...lookout, permission: "admin" });
-    assert.equal(own.status, 200);
-    const refused = await own.text();
-    assert.match(refused, /at most write on any repository/);
-    assert.doesNotMatch(refused, /That didn(?:'|&#39;)t work/);
-    assert.match(refused, /How to change its grant<\/a>/);
-    assert.match(refused, /value="acceptance\/lookout"/);
     // A role sent without its limits isn't taken as having none.
     assert.match(
       where(
@@ -9203,6 +9127,13 @@ void describe("server rendering", () => {
         waits,
         />(?:Failed|Waking)<|<form[^>]*data-wake-on-open|value="wake"/,
       );
+      // The page of a codespace that's open as the minutes run out asks for the same.
+      const heard: unknown = await (
+        await ask("/-/machine/limit?codespace=harbor-2222222222222222")
+      ).json();
+      assert.partialDeepStrictEqual(heard, {
+        limit: { kind: "minutes", mine: true, page: "/settings/billing/plan" },
+      });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
       assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
@@ -9281,7 +9212,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=harbor is up, and scout goes on now\./,
+      /done=scout goes on in harbor\./,
     );
     // Its row answers the press, with nothing left to press twice, and the page follows it from there.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -9300,7 +9231,7 @@ void describe("server rendering", () => {
     );
     const answered = landed.slice(from, landed.indexOf("</li>", from));
     assert.match(answered, /Agents awake/);
-    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.match(answered, /scout goes on now\./);
     assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
     assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
@@ -9328,12 +9259,14 @@ void describe("server rendering", () => {
     const up = row("harbor");
     assert.match(up, /scout waits, since you stopped this codespace/);
     assert.match(up, /value="let-go"[^>]*>\s*Let scout go on\s*</);
+    assert.match(up, /name="goes" value="scout goes on"/);
     const press = await fetch(base + T, {
       method: "POST",
       body: new URLSearchParams([
         ["action", "let-go"],
         ["name", "harbor-2222222222222222"],
         ["said", "harbor"],
+        ["goes", "scout goes on"],
       ]),
       headers: { cookie: `githost_session=${SESSION}`, origin: base },
       redirect: "manual",
@@ -9342,7 +9275,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=Agents you stopped in harbor go on now\./,
+      /done=scout goes on in harbor\./,
     );
     // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -9354,7 +9287,7 @@ void describe("server rendering", () => {
     const landed = (await after.text()).replaceAll("&#39;", "'");
     const from = landed.search(/id="harbor-\d{16}"/);
     const answered = landed.slice(from, landed.indexOf("</li>", from));
-    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.match(answered, /scout goes on now\./);
     assert.doesNotMatch(answered, /scout waits|value="let-go"/);
   });
 
@@ -9553,11 +9486,11 @@ void describe("server rendering", () => {
         ["name", WEEKS],
         ["said", "week-numbers"],
       ),
-      /done=week-numbers is starting\./,
+      /done=You started week-numbers\./,
     );
     assert.match(
       await press(["action", "stop"], ["name", HARBOR], ["name", "gone-1"]),
-      /done=1 codespace is going to sleep\./,
+      /done=You put 1 codespace to sleep\./,
     );
     assert.match(
       await press(["action", "delete"], ["name", "gone-1"]),
@@ -9567,6 +9500,45 @@ void describe("server rendering", () => {
       await press(["action", "start"]),
       /failed=Choose at least one/,
     );
+    // Those signing out everywhere stopped are above the rest, with when each was made, and go back together or one by one.
+    const out = list.slice(
+      list.indexOf("Stopped when you were signed out everywhere"),
+      list.indexOf("Other codespaces"),
+    );
+    assert.match(
+      out,
+      /name="name" value="atlas-8{16}"[\s\S]*?name="name" value="tern-(?:10){8}"[\s\S]*?value="put-back"[^>]*>Put them back as they were</,
+    );
+    assert.match(
+      out,
+      /The one that was running starts, and the rest stay asleep, with agents let in where they were before\. If someone else got into your account, first delete any you didn't make\./,
+    );
+    assert.equal(out.match(/>Made </g)?.length, 2);
+    assert.match(out, /aria-label="Put atlas back as it was"/);
+    assert.match(out, /ask=delete&(?:amp;|#38;)?name=atlas-8{16}/);
+    // One stopped for a revoked token isn't among them: it says so on its own row.
+    assert.doesNotMatch(out, /probe/);
+    assert.match(
+      list,
+      /It's stopped, because the token that made it, <strong[^>]*>laptop scripts<\/strong>, was revoked/,
+    );
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["name", `tern-${"10".repeat(8)}`],
+      ),
+      /done=2 codespaces are back\. Those that were running are starting again\./,
+    );
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+      ),
+      /done=atlas is back, asleep as it was\./,
+    );
+    // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.
     const many = await text(send(`${C}?select=1`));
     assert.match(
@@ -10300,6 +10272,41 @@ void describe("in a browser", () => {
       assert.equal(await count(), "2");
       assert.ok((await scrolledTo()) < 100);
       assert.ok((await scrolledTo()) >= 0);
+      // A phone's keyboard moves what's seen down, and the line goes with it.
+      const pushed = await ctx.newPage();
+      await pushed.addInitScript(() => {
+        const seen = Object.assign(new EventTarget(), {
+          offsetTop: 0,
+          offsetLeft: 0,
+        });
+        Object.defineProperty(globalThis, "visualViewport", { value: seen });
+        Object.assign(globalThis, {
+          pushDown: (by: number) => {
+            seen.offsetTop = by;
+            seen.dispatchEvent(new Event("scroll"));
+          },
+        });
+      });
+      for (const view of ["open", "blob"]) {
+        await pushed.goto(`${base}/acceptance/atlas/${view}?path=tally.html`);
+        await pushed.frameLocator("[data-page] iframe").locator("#n").waitFor();
+        const top = (): Promise<number> =>
+          pushed.locator(".rp-who").evaluate((who) => {
+            const r = who.getBoundingClientRect();
+            const on = document.elementFromPoint(r.left + 20, r.top + 5);
+            return on !== null && who.contains(on) ? r.top : -1;
+          });
+        const lay = await top();
+        assert.ok(lay >= 0, view);
+        const down = lay + 100;
+        await pushed.evaluate(`pushDown(${String(down)})`);
+        const went = await top();
+        assert.ok(went >= down && went < down + 20, `${view}: ${String(went)}`);
+        await pushed.evaluate("pushDown(0)");
+        assert.equal(await top(), lay, view);
+      }
+      await pushed.close();
+      await page.bringToFront();
       // A link goes nowhere by itself: the page around it offers it.
       await shown.getByRole("link", { name: "Soup" }).click();
       const leave = says.getByRole("link", {

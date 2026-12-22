@@ -1,6 +1,6 @@
 // An organization's agents and the repositories they're given, as an administrator does it, signed in as
-// mara on the seeded team (scripts/look.ts --walk): an agent made with a grant reaches what it names, a role
-// set by hand holds or is refused in words, a repository taken from an agent goes from the ones it made,
+// mara on the seeded team (scripts/look.ts --walk): an agent made with repositories works in those, a role
+// set by hand holds, a repository taken from an agent goes from the ones it made,
 // and an agent whose person leaves loses what it had. Only made-up people and organizations.
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
@@ -123,19 +123,16 @@ export default async function walk(w: Walk): Promise<void> {
       private: true,
       auto_init: true,
     });
-  const grant = {
-    permissions: { contents: "write" },
-    repositories: ["harbor/alpha", "harbor/bravo"],
-  };
+  const given = { repositories: ["harbor/alpha", "harbor/bravo"] };
   const agent = async (
     path: string,
     token: string,
     name: string,
-    its: object = grant,
+    its: object = given,
   ): Promise<string> =>
-    String((await must("POST", path, token, { name, grant: its }))["token"]);
+    String((await must("POST", path, token, { name, ...its }))["token"]);
 
-  // Made as the program makes its agents: by the organization's owner, with a grant.
+  // Made as the program makes its agents: by the organization's owner, with its repositories.
   const desk = await agent("/api/v3/orgs/harbor/agents", seed.token, "desk");
   await until("a new agent in alpha", "write", () => can(desk, "alpha"));
   await until("a new agent in bravo", "write", () => can(desk, "bravo"));
@@ -148,73 +145,24 @@ export default async function walk(w: Walk): Promise<void> {
     (await permission("harbor/desk", "charlie")) === "none",
   );
 
-  const above = await set("harbor/desk", "alpha", "admin");
-  check(
-    "admin on alpha is refused, saying the most it can have",
-    above.status === 422 &&
-      JSON.stringify(above.body).includes("at most write"),
-    above,
-  );
-
-  /** Sent to a repository for one agent, as its start form does (`?add=1&login=`), and tries to add it. */
-  const addHere = async (repo: string, login: string): Promise<string> => {
-    await page.goto(
-      `${base}/harbor/${repo}/settings/access?add=1&login=${encodeURIComponent(login)}`,
-    );
-    check(
-      `${login} is in the form on ${repo}`,
-      (await page.getByLabel("Login").inputValue()) === login,
-    );
-    await Promise.all([
-      page.waitForEvent("load"),
-      page.locator("#grant button[type=submit]").click(),
-    ]);
-    check(
-      `and is still there once it's refused`,
-      (await page.getByLabel("Login").inputValue()) === login,
-    );
-    return page.locator("#grant").innerText();
-  };
-  const regrant = async (its: object): Promise<void> => {
-    const at = "/api/v3/agents/harbor/desk/grant";
-    const { version } = await must("GET", at, seed.token);
-    await must("PUT", at, seed.token, { version, grant: its });
-  };
-  // Added to its grant, then lowered by hand: what's asked is what it has.
-  const wider = {
-    ...grant,
-    repositories: [...grant.repositories, "harbor/charlie"],
-  };
-  await regrant(wider);
-  await until("charlie once its grant names it", "write", () =>
-    can(desk, "charlie"),
-  );
+  // Given one more by hand, to read.
   check(
     "read on charlie is taken",
     (await set("harbor/desk", "charlie", "read")).status < 300,
   );
-  await until("charlie, lowered by hand", "read", () => can(desk, "charlie"));
+  await until("charlie, given by hand", "read", () => can(desk, "charlie"));
   check(
     "its permission in charlie reads read",
     (await permission("harbor/desk", "charlie")) === "read",
     await permission("harbor/desk", "charlie"),
-  );
-  await regrant(wider);
-  await new Promise((d) => setTimeout(d, 3_000));
-  check(
-    "and stays read when its grant is saved again",
-    (await can(desk, "charlie")) === "read",
   );
   check(
     "alpha stays write",
     (await permission("harbor/desk", "alpha")) === "write",
   );
 
-  // An agent it makes has at most what it has, and loses what it loses.
-  const helper = await agent("/api/v3/user/agents", desk, "desk-helper", {
-    permissions: { contents: "write" },
-    repositories: wider.repositories,
-  });
+  // An agent it makes works wherever it does, as it does, and loses what it loses.
+  const helper = await agent("/api/v3/user/agents", desk, "desk-helper", {});
   await until("its helper in alpha", "write", () => can(helper, "alpha"));
   await until("its helper in charlie", "read", () => can(helper, "charlie"));
   await page.goto(`${base}/harbor/alpha/settings/access`);
@@ -265,7 +213,7 @@ export default async function walk(w: Walk): Promise<void> {
     "its maker still has nothing there",
     (await can(desk, "alpha")) === "nothing",
   );
-  // The same, from the repository's access page: a role past the grant is refused in words, a lower one holds.
+  // The same, from the repository's access page: a lower role holds, there and below.
   const choose = async (role: string): Promise<string> => {
     await page.goto(
       `${base}/harbor/bravo/settings/access?edit=${encodeURIComponent("harbor/desk")}`,
@@ -278,13 +226,6 @@ export default async function walk(w: Walk): Promise<void> {
     await page.waitForTimeout(1_000);
     return page.locator("main").innerText();
   };
-  const refused = await choose("admin");
-  check(
-    "the page refuses admin, saying the most it can have",
-    refused.includes("at most write"),
-    refused.slice(0, 1200),
-  );
-  await shots("access-refused");
   const lowered = await choose("pull");
   check(
     "the page takes read",
@@ -307,7 +248,6 @@ export default async function walk(w: Walk): Promise<void> {
     role: "owner",
   });
   const scribe = await agent("/api/v3/user/agents", ines.token, "scribe", {
-    permissions: { contents: "write" },
     repositories: ["harbor/bravo"],
   });
   check(
@@ -345,28 +285,19 @@ export default async function walk(w: Walk): Promise<void> {
   const own = cookies.find((c) => c.name === "githost_session");
   if (own === undefined) throw new Error("no session cookie");
   await w.context.addCookies([{ ...own, value: ines.session }]);
-  // Their own agent, whose grant names only bravo: the refusal offers delta added to it, and the role, in one act.
-  const elsewhere = await addHere("delta", "ines/scribe");
-  check(
-    "the page says it works only elsewhere, and offers to add delta",
-    elsewhere.includes("ines/scribe can't be given access here.") &&
-      elsewhere.includes(
-        "Add harbor/delta to them, and it gets what you chose here.",
-      ),
-    elsewhere.slice(0, 500),
+  // They add their own agent to it, from its start form's link.
+  await page.goto(
+    `${base}/harbor/delta/settings/access?add=1&login=${encodeURIComponent("ines/scribe")}`,
   );
-  await shots("access-elsewhere");
+  check(
+    "ines/scribe is in the form on delta",
+    (await page.getByLabel("Login").inputValue()) === "ines/scribe",
+  );
   await Promise.all([
     page.waitForEvent("load"),
-    page.getByRole("button", { name: "Add harbor/delta and save" }).click(),
+    page.locator("#grant button[type=submit]").click(),
   ]);
-  const given = await page.locator("main").innerText();
-  check(
-    "one press adds delta to its grant and gives the role",
-    given.includes("ines/scribe can now work in harbor/delta, as Write."),
-    given.slice(0, 500),
-  );
-  await until("delta, given in one act", "write", () => can(scribe, "delta"));
+  await until("delta, given on its page", "write", () => can(scribe, "delta"));
   await shots("access-given");
   await w.context.addCookies([own]);
   // Somebody who only writes brings their own agent, and whoever administers the repository sees it.
@@ -379,16 +310,6 @@ export default async function walk(w: Walk): Promise<void> {
     "ines writes to echo",
     (await set("ines", "echo", "write")).status < 300,
   );
-  const its = "/api/v3/agents/ines/scribe/grant";
-  const held = await must("GET", its, ines.token);
-  const heldGrant = held["grant"] as { repositories: string[] };
-  await must("PUT", its, ines.token, {
-    version: held["version"],
-    grant: {
-      ...heldGrant,
-      repositories: [...heldGrant.repositories, "harbor/echo"],
-    },
-  });
   const brought = await set("ines/scribe", "echo", "write", ines.token);
   check(
     "ines brings scribe to echo, writing there",
@@ -444,15 +365,6 @@ export default async function walk(w: Walk): Promise<void> {
     invited.slice(0, 500),
   );
   await shots("access-invited");
-  const widen = await must("GET", its, ines.token);
-  const widenGrant = widen["grant"] as { repositories: string[] };
-  await must("PUT", its, ines.token, {
-    version: widen["version"],
-    grant: {
-      ...widenGrant,
-      repositories: [...widenGrant.repositories, "harbor/charlie"],
-    },
-  });
   await w.context.addCookies([{ ...own, value: ines.session }]);
   await page.goto(`${base}/harbor/charlie/invitations`);
   const theirs = await page.locator("main").innerText();

@@ -7,6 +7,7 @@ import migration0001 from "../../migrations/stream/0001-initial.sql";
 import migration0002 from "../../migrations/stream/0002-grant-seq.sql";
 import migration0003 from "../../migrations/stream/0003-epoch.sql";
 import migration0004 from "../../migrations/stream/0004-no-due.sql";
+import migration0005 from "../../migrations/stream/0005-standing.sql";
 import * as Stream from "./stream.ts";
 
 /** The stream aspect's migrations, spread into the Domain's list. Append only. */
@@ -15,6 +16,7 @@ const streamMigrations: readonly Migration[] = [
   { aspect: "stream", version: 2, name: "grant-seq", sql: migration0002 },
   { aspect: "stream", version: 3, name: "epoch", sql: migration0003 },
   { aspect: "stream", version: 4, name: "no-due", sql: migration0004 },
+  { aspect: "stream", version: 5, name: "standing", sql: migration0005 },
 ];
 
 /**
@@ -30,17 +32,17 @@ function selectCursor(sql: SqlStorage): Stream.Cursor {
     .exec<{
       lastSeq: number;
       acked: number;
-      grantSeq: number | null;
+      standingSeq: number | null;
       epoch: number;
     }>(
       "SELECT " +
         LAST_SEQ +
-        " AS lastSeq, acked, grantSeq, epoch FROM StreamCursor WHERE id = 1",
+        " AS lastSeq, acked, standingSeq, epoch FROM StreamCursor WHERE id = 1",
     )
     .one();
 }
 
-/** Number `fact` and keep it: its seq. One row written, and the cursor's too for a grant. */
+/** Number `fact` and keep it: its seq. One row written, and the cursor's too for a standing. */
 function appendEvent(sql: SqlStorage, fact: Stream.Fact, at: number): number {
   const seq = selectCursor(sql).lastSeq + 1;
   sql
@@ -50,10 +52,10 @@ function appendEvent(sql: SqlStorage, fact: Stream.Fact, at: number): number {
       JSON.stringify({ ...fact, seq, at }),
     )
     .one();
-  if (fact.type === "account/grant")
+  if (fact.type === "account/standing")
     sql
       .exec(
-        "UPDATE StreamCursor SET grantSeq = ? WHERE id = 1 RETURNING id",
+        "UPDATE StreamCursor SET standingSeq = ? WHERE id = 1 RETURNING id",
         seq,
       )
       .one();
@@ -95,7 +97,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<
   "account/caps",
   "account/revoked",
   "account/retired",
-  "account/grant",
+  "account/standing",
   "account/chain",
   // No longer recorded (githost#373). One recorded before is still sent, never deleted here: its seq
   // could be given out again. This goes once no Account holds one.
@@ -154,7 +156,7 @@ function startEpoch(sql: SqlStorage, epoch: number): void {
   sql.exec("DELETE FROM StreamEvent RETURNING seq").toArray();
   sql
     .exec(
-      "UPDATE StreamCursor SET epoch = ?, lastSeq = 0, acked = 0, grantSeq = NULL WHERE id = 1 RETURNING id",
+      "UPDATE StreamCursor SET epoch = ?, lastSeq = 0, acked = 0, standingSeq = NULL WHERE id = 1 RETURNING id",
       epoch,
     )
     .one();

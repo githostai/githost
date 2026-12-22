@@ -2,8 +2,9 @@
 // an identity from before githost, made an agent of its organization already retired, so history
 // can name it. An owner makes one, or an org agent that may start agents; never anyone else. A real
 // agent's name, live or retired, is 409 naming it; a placeholder there already is answered again.
-// It holds the empty grant and no credential, and every path that could revive or empower it
+// It has no role and no credential, and every path that could revive or empower it
 // refuses it.
+import type { Given } from "@githost/lib/agent-roles";
 import { env, runInDurableObject } from "cloudflare:test";
 import { reads } from "@githost/directory/d1";
 import { placeholdersByNames } from "@githost/directory/read";
@@ -11,7 +12,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
-import * as Agents from "../../src/agents/agents.ts";
+import type * as Agents from "../../src/agents/agents.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -23,15 +24,8 @@ import {
   setMembers,
 } from "./replay.ts";
 
-/** Contents write in repository 501. */
-const WRITES: Agents.Grant = {
-  scopes: { contents: "write" },
-  repos: [501],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
+/** Write in repository 501. */
+const WRITES: Given = { role: "write", repos: [501] };
 
 /** In 2025: before githost. */
 const THEN = Date.UTC(2025, 5, 1);
@@ -102,14 +96,14 @@ function idOf(answer: Answer): number {
 /** The organization's person makes a real agent of it, which may start agents unless `mayStart` is false. */
 async function real(
   name: string,
-  grant: Agents.Grant,
+  given: Given,
   mayStart = true,
 ): Promise<Agent> {
   const made = await send(ACCOUNTS.org, await owner(), "POST", "/agents", {
     name,
     displayName: null,
     budget: null,
-    grant,
+    given,
     mayStart,
   });
   expect(made.status).toBe(201);
@@ -142,6 +136,19 @@ const entityOf = (id: number) =>
     return context.entity;
   });
 
+/** What a placeholder's Account says it may do: start nothing. */
+const NOTHING: Agents.Standing = {
+  version: 0,
+  mayStart: false,
+  models: null,
+  effort: null,
+};
+
+const standingOf = (id: number) =>
+  runInDurableObject(stub(id), (_i, state) =>
+    AgentsSql.selectStanding(state.storage.sql, id),
+  );
+
 beforeEach(async () => {
   await makeWorld(AGENTS_FIXTURES.create);
   expect((await construct("org")).status).toBe(201);
@@ -150,7 +157,7 @@ beforeEach(async () => {
 });
 
 describe("a placeholder agent", () => {
-  it("is made retired, with the empty grant and no token, its identity's time shown and the real one in its audit log", async () => {
+  it("is made retired, with nothing given and no token, its identity's time shown and the real one in its audit log", async () => {
     const before = Date.now();
     const made = await placeholder(await owner(), "sweep-account");
     expect(made.status).toBe(201);
@@ -168,10 +175,7 @@ describe("a placeholder agent", () => {
       revokedAt: null,
     });
     expect(entity.retiredAt).toBeGreaterThanOrEqual(before);
-    const grant = await runInDurableObject(stub(id), (_i, state) =>
-      AgentsSql.selectGrant(state.storage.sql, id),
-    );
-    expect(grant).toEqual({ version: 0, grant: Agents.EMPTY_GRANT });
+    expect(await standingOf(id)).toEqual(NOTHING);
 
     // Who really made it, and when, as its audit log says.
     const audit = await runInDurableObject(stub(id), (_i, state) =>
@@ -213,7 +217,7 @@ describe("a placeholder agent", () => {
       name: "sweep-account",
       displayName: null,
       budget: null,
-      grant: null,
+      given: null,
     });
     expect(twin.status).toBe(422);
   });
@@ -328,7 +332,8 @@ describe("a placeholder agent", () => {
       ],
       ["POST", "/session/wake", null],
       ["POST", "/tokens/replace", null],
-      ["PUT", "/grant", { version: 0, grant: WRITES }],
+      ["PUT", "/starts", { mayStart: true }],
+      ["POST", "/repositories", WRITES],
       ["POST", "/budget/fund", { amount: 1_000_000 }],
       ["PUT", "/budget", { budget: 1_000_000, was: null }],
     ];
@@ -337,12 +342,9 @@ describe("a placeholder agent", () => {
       expect(refused.status, method + " " + path).toBeGreaterThanOrEqual(400);
       expect(refused.status, method + " " + path).toBeLessThan(500);
     }
-    // Its grant, named plainly.
-    const grant = await send(id, seal, "PUT", "/grant", {
-      version: 0,
-      grant: WRITES,
-    });
-    expect(field(grant.body, "message")).toBe(
+    // Said plainly.
+    const given = await send(id, seal, "POST", "/repositories", WRITES);
+    expect(field(given.body, "message")).toBe(
       "octo-org/old-bot is only a name, for what was done before it was here: it never acts here",
     );
     // Handed to another agent.
@@ -358,12 +360,9 @@ describe("a placeholder agent", () => {
     expect(handed.status).toBeGreaterThanOrEqual(400);
     expect(handed.status).toBeLessThan(500);
 
-    // Nothing above changed it: still retired, still the empty grant, no token.
+    // Nothing above changed it: still retired, still with nothing, no token.
     expect(await entityOf(id)).toMatchObject({ placeholder: true });
     expect((await entityOf(id)).retiredAt).not.toBeNull();
-    const after = await runInDurableObject(stub(id), (_i, state) =>
-      AgentsSql.selectGrant(state.storage.sql, id),
-    );
-    expect(after).toEqual({ version: 0, grant: Agents.EMPTY_GRANT });
+    expect(await standingOf(id)).toEqual(NOTHING);
   });
 });

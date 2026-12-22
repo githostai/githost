@@ -99,10 +99,10 @@ export async function seedMore({
   readonly project: Pick<typeof Project, "makeProject" | "projectFacts">;
   readonly join: Pick<typeof Join, "joinComputer">;
   /**
-   * Every permission the older version lets a grant name (its claims.ts GRANT_PERMISSIONS), so a stored
-   * grant holds each one that version could store, with nobody keeping a list in step.
+   * From a version that gave an agent a grant (before githost#734), every permission it lets one name, so a stored
+   * grant holds each one that version could store. Null: an agent is made with a role on its repositories.
    */
-  readonly grants: readonly string[];
+  readonly grants: readonly string[] | null;
 }): Promise<More> {
   const hal = manifest.principals["hal"]?.token ?? "";
   const ada = manifest.principals["ada"]?.token ?? "";
@@ -209,34 +209,38 @@ export async function seedMore({
       },
     );
     reads.set("key", async () => await asAda.json("GET", KEY));
-    // ---- Agents granted every permission the older version can grant, write where it takes it: uporg's own,
-    // one on a repository and one on all of them. A permission the next version drops must leave each grant working,
-    // wherever a copy of it is kept.
+    // ---- Agents that write, uporg's own: one in a repository and one in all of them. Made by a version that
+    // granted permissions, with every one it could: what the next version makes of the grant must leave each working.
     const portPath = `/api/v3/repos/uporg/svc/issues/${String(port)}`;
     for (const [name, repositories] of [
       ["granted", ["uporg/svc"]],
       ["granted-all", "all"],
     ] as const) {
-      // uporg's own: an organization's agent has what its grant gives there, and a person's reaches no
-      // organization repository by its grant alone.
       const made = await asHal.json<{ token: string }>(
         "POST",
         `/api/v3/orgs/${PROJECT_OWNER}/agents`,
         {
           body: {
             name,
-            grant: {
-              permissions: Object.fromEntries(
-                grants.map((p) => [p, p === "metadata" ? "read" : "write"]),
-              ),
-              repositories,
-            },
+            ...(grants === null
+              ? { repositories, role: "write" }
+              : {
+                  grant: {
+                    permissions: Object.fromEntries(
+                      grants.map((p) => [
+                        p,
+                        p === "metadata" ? "read" : "write",
+                      ]),
+                    ),
+                    repositories,
+                  },
+                }),
           },
           ok: [201],
         },
       );
       const as = client(base, made.token);
-      // A grant reaches the agent's home a moment after it's made: until then the agent may do nothing.
+      // What it's given reaches the agent's home a moment after it's made: until then the agent may do nothing.
       for (let i = 0; ; i++) {
         try {
           await as.json("GET", portPath);
@@ -255,7 +259,7 @@ export async function seedMore({
       }));
       next.push(async () => {
         try {
-          const said = `Said by ${name}, granted everything, after the upgrade.`;
+          const said = `Said by ${name}, which writes there, after the upgrade.`;
           await as.json("POST", `${portPath}/comments`, {
             body: { body: said },
             ok: [201],

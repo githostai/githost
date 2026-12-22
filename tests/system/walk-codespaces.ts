@@ -205,10 +205,8 @@ try {
   });
   const agent = await rest("POST", "/api/v3/user/agents", token, {
     name: "walker",
-    grant: {
-      permissions: { contents: "write", issues: "write" },
-      repositories: [shop],
-    },
+    repositories: [shop],
+    role: "write",
   });
   await rest(
     "PUT",

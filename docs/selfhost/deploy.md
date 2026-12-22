@@ -352,9 +352,9 @@ export GITHOST_DEPLOYMENTS_TOKEN=…                                         # m
 export GITHOST_DEPLOY_LABEL=12                                              # optional: what you call this deploy
 ```
 
-Give it a token that may only write deployments on that one repository. On githost, that's an agent whose grant is
-`{"permissions": {"deployments": "write"}, "repositories": ["you/githost"]}`
-([grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
+Give it a token that may only write deployments on that one repository. On githost, that's a
+[fine-grained token](../using/access.md#personal-access-tokens-pats) of yours for that repository alone, with
+`deployments: write`. If you give it an end date, renew it before then, or the deploys after it go unrecorded.
 
 The deployment is of the checkout's full commit, in an environment named for the host, made once the deploy
 starts changing anything. It's `in_progress` while the deploy runs, then `success` once every Worker serves

@@ -69,6 +69,7 @@ type ReachMessage =
   | ReachInvitedOps.InvitedMessage
   | ReachInvitedOps.InviteOverMessage
   | ReachToldOps.ToldMessage
+  | ReachAgentToldOps.AgentMemberMessage
   | ReachAgentToldOps.AgentRoleMessage
   | ReachAgentToldOps.BelowMessage
   | ReachAgentToldOps.BroughtLimitsMessage;
@@ -228,6 +229,14 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/agent-member": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that made somebody's agent a member of this organization: the only way its person, who wasn't asked, hears of it and that they can take it out (githost#734). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    cost: 2,
+    // The organization and the agent's member row, each by its key, and the queue's own. Worked out from the
+    // code, not measured.
+    rows: { read: 8, written: 2 },
+  },
   "told/below": {
     kind: "must-not-be-lost",
     why: "Queued in the act of one page of a withdrawal's cascade: the only way the agents below whose roles it took or lowered hear why (githost#686). A failed call throws with nothing more queued, and the drain tries it again; the Inbox keeps one line per event.",
@@ -303,6 +312,9 @@ async function receiveReachMessage(
       return;
     case "told/agent-role":
       await ReachAgentToldOps.tell(access.context, message);
+      return;
+    case "told/agent-member":
+      await ReachAgentToldOps.tellMember(access.context, message);
       return;
     case "told/below":
       await ReachAgentToldOps.tellBelow(access.context, message);

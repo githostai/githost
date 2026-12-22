@@ -3,8 +3,7 @@
  * A repository's people on one sheet, a group a role in GitHub's order (lib/people.ts), one row a
  * principal, people and agents mixed (the critter and an "agent" label tell them apart). A row: who and for whom; under
  * it a MetaLine with where its role comes from ("via team geo"), and the next source when there is
- * one. Each group pages on its own: its Show more lists that group alone. An organization's agent holds its grant's role: where the role it was added with would give
- * it more, the row names both ("added directly, limited to Read by its grant"); a team of its with
+ * one. Each group pages on its own: its Show more lists that group alone. No team's role reaches an agent: one of its with
  * a higher role is named as not reaching it ("team geo's Write doesn't reach agents"). Empty groups aren't drawn; a group's count
  * shows where its `total` is known.
  *
@@ -14,7 +13,7 @@ import IdentityMark from "../IdentityMark.astro";
 import Who from "../Who.astro";
 import { refLimitWords } from "../../lib/access";
 import { teamPath } from "../../lib/format";
-import { grantLimited, ROLE_NAME } from "../../lib/people";
+import { ROLE_NAME } from "../../lib/people";
 import type { PeopleGroup, PersonSource } from "../../lib/people";
 interface Props {
   /** The repository's owner: an organization's teams and membership are named by it. */
@@ -28,7 +27,7 @@ interface Props {
 const { owner, groups, id = "people", more } = Astro.props;
 /** Where a source's role comes from, in the row's words: "via team geo", "as a member of acme". */
 const how = (s: PersonSource) =>
-  s.kind === "team" ? "via team" : s.kind === "org" ? (s.role === "admin" ? `as an owner of ${owner}` : `as a member of ${owner}`) : s.kind === "owner" ? "as the owner" : s.kind === "grant" ? "by its grant" : s.kind === "all" ? `on all of ${owner}'s repositories` : "added directly";
+  s.kind === "team" ? "via team" : s.kind === "org" ? (s.role === "admin" ? `as an owner of ${owner}` : `as a member of ${owner}`) : s.kind === "owner" ? "as the owner" : s.kind === "all" ? `on all of ${owner}'s repositories` : "added directly";
 ---
 <div class="sheet people">
   {groups.map((g) => (
@@ -36,8 +35,7 @@ const how = (s: PersonSource) =>
       <h2 id={`${id}-${g.key}`} class="sheet-group-h">{g.title}{g.total !== undefined && <span class="count-quiet">{g.total}</span>}</h2>
       <ul class="sheet-rows">
         {g.people.map((p) => {
-          const limited = grantLimited(p);
-          const [top, next, ...more] = limited ? p.sources.slice(1) : p.sources;
+          const [top, next, ...more] = p.sources;
           const team = (s: PersonSource) => s.kind === "team" && s.team ? <> <a href={teamPath(owner, s.team)}>{s.team}</a></> : null;
           return (
             <li class="item-row" data-login={p.login}>
@@ -46,7 +44,7 @@ const how = (s: PersonSource) =>
                 <p class="pp-who"><Who name={p.login} kind={p.type} forWhom={p.owner} mark={false} showKind /></p>
                 {top && (
                   <p class="meta-line facts-line">
-                    <span>{how(top)}{team(top)}{limited && `, limited to ${ROLE_NAME[limited.to]} by its grant`}{top.kind === "direct" && p.refs?.length ? <>, limited to {p.refs.map((x, i) => <>{i > 0 && ", "}<span title={x}>{refLimitWords(x)}</span></>)}</> : null}{top.kind === "direct" && p.paths?.length ? <>, changing only {p.paths.map((x, i) => <>{i > 0 && ", "}<code>{x}</code></>)}</> : null}</span>
+                    <span>{how(top)}{team(top)}{top.kind === "direct" && p.refs?.length ? <>, limited to {p.refs.map((x, i) => <>{i > 0 && ", "}<span title={x}>{refLimitWords(x)}</span></>)}</> : null}{top.kind === "direct" && p.paths?.length ? <>, changing only {p.paths.map((x, i) => <>{i > 0 && ", "}<code>{x}</code></>)}</> : null}</span>
                     {p.maker && <span>made by {p.maker}</span>}
                     {p.teamAbove && <span>team <a href={teamPath(owner, p.teamAbove.team)}>{p.teamAbove.team}</a>'s {ROLE_NAME[p.teamAbove.role]} doesn't reach agents</span>}
                     {p.cappedBy && <span>capped by {p.cappedBy}, who has {p.role === null ? "no role" : `only ${ROLE_NAME[p.role]}`} here</span>}

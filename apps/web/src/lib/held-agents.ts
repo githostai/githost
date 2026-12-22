@@ -43,6 +43,11 @@ const goesOn = (press: string, held: HeldAgents): string =>
 export const goOn = (held: HeldAgents): string =>
   `${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
 
+/** Who a press's own line says goes on, read back out of it for the row it was about: "scout goes on". */
+export const whoWentOn = (line: string): string =>
+  /(?:^|, and )([^,]+ (?:goes|go) on)(?: in |\.$)/.exec(line)?.[1] ??
+  "The agents you stopped here go on";
+
 export const startWords = (held: HeldAgents): string => goesOn("Start", held);
 
 /** Where it's up already, and only they wait: "Let scout go on". */
