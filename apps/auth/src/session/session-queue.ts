@@ -268,11 +268,20 @@ async function consume<M>(
   handle: Handle<M>,
   kept?: Kept<M>,
 ): Promise<void> {
+  const waits = kept === undefined ? retryDelay : keptDelay;
   for (const message of batch.messages) {
-    const body = message.body;
+    const { attempts, body } = message;
     if (!accepts(body)) {
-      console.error(batch.queue + ": a message no consumer accepts");
-      message.ack();
+      if (kept === undefined) {
+        console.error(batch.queue + ": a message no consumer accepts");
+        message.ack();
+        continue;
+      }
+      // Newer than this code, as in the middle of a deploy: the code that knows it does its work.
+      console.error(
+        `${attempts >= STUCK_FROM ? "STUCK " : ""}${batch.queue}: a message this code can't read (attempt ${String(attempts)})`,
+      );
+      message.retry({ delaySeconds: waits(attempts) });
       continue;
     }
     try {
@@ -290,17 +299,13 @@ async function consume<M>(
         );
         message.ack();
       } else {
-        const { attempts } = message;
         console.error(
           kept !== undefined && attempts >= STUCK_FROM
             ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
             : batch.queue + ": failed",
           error,
         );
-        message.retry({
-          delaySeconds:
-            kept === undefined ? retryDelay(attempts) : keptDelay(attempts),
-        });
+        message.retry({ delaySeconds: waits(attempts) });
       }
     }
   }

@@ -82,6 +82,10 @@ describe("work that ends somebody's access", () => {
     expect(await deliver(consume, body, 11, 403)).toBe("again in 3600");
     // No such account: there's nothing to end.
     expect(await deliver(consume, body, 11, 404)).toBe("let go");
+    // One this code can't read is kept for the code that can.
+    const newer = { kind: "newer" };
+    expect(await deliver(consume, newer, 11, 500)).toBe("again in 3600");
+    expect(String(said.mock.lastCall?.[0])).toMatch(/^STUCK /);
   });
 
   it("is let go before Cloudflare deletes it, so githost-dead hears", () => {
