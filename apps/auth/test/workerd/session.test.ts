@@ -6007,6 +6007,99 @@ describe("removing a folder from an agent's home", () => {
   });
 });
 
+describe("a saved key the agent was given (githost#757)", () => {
+  const tell = async (path: string, body: object): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "POST",
+      path,
+      { agentId: AGENT, name: "SHIP_KEY", asked: true, ...body },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+  const given = (asked: boolean) =>
+    tell("/session/key-given", { kind: "key/given", key: "a101.7", asked });
+  const heard = async () =>
+    (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .filter((m) => m.path === "/deliver")
+      .map((m) => m.body as { reason: string; subject: { title: string } })
+      .filter((b) => b.subject.title.includes("SHIP_KEY"))
+      .map((b) => [b.reason, b.subject.title]);
+
+  it("is set in the machine its session runs on, and it hears nothing until that's done", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await given(true);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: {
+        kind: "key",
+        session: id,
+        key: { id: "a101.7", name: "SHIP_KEY", asked: true },
+      },
+    });
+    expect(await heard()).toEqual([]);
+    await tell("/session/runner-key", {
+      kind: "runner/key",
+      job: "j1",
+      notSet: null,
+      hosts: [
+        "api.example.com",
+        "b.example.com",
+        "c.example.com",
+        "d.example.com",
+      ],
+    });
+    // It asked, so it's woken by the answer.
+    expect(await heard()).toEqual([
+      [
+        "delegated",
+        expect.stringMatching(
+          /^You have SHIP_KEY: \$SHIP_KEY is .* to api\.example\.com, b\.example\.com, c\.example\.com, and 1 more,/,
+        ),
+      ],
+    ]);
+    await tell("/session/runner-key", {
+      kind: "runner/key",
+      job: "j2",
+      asked: false,
+      notSet: "name-taken",
+      hosts: [],
+    });
+    expect((await heard())[1]).toEqual([
+      "state_change",
+      expect.stringContaining("another key or secret of that name is"),
+    ]);
+  });
+
+  it("comes with its next start where nothing runs, which an agent that asked is told, and is never set on a computer", async () => {
+    await world();
+    await given(false);
+    expect(await heard()).toEqual([]);
+    await given(true);
+    expect(await heard()).toEqual([
+      ["delegated", expect.stringContaining("from its next start")],
+    ]);
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const refused = (type: string) => nextEnqueue({ refuse: type });
+    await refused("not-up");
+    await given(false);
+    expect(await heard()).toHaveLength(1);
+    await refused("no-keys-here");
+    await tell("/session/key-given", {
+      kind: "key/given",
+      key: "a101.8",
+      asked: false,
+    });
+    expect((await heard())[1]).toEqual([
+      "state_change",
+      expect.stringContaining("can't be used on this computer"),
+    ]);
+  });
+});
+
 describe("a computer that went offline with the agent on it, back", () => {
   it("turns its maker's line to back online, linking to the computer's page, when someone else owns the computer (githost#229)", async () => {
     await world();
@@ -9610,6 +9703,10 @@ describe("the owner's list", () => {
       reason: "full",
       machine: null,
     });
+    // Still being set up: the same.
+    await held({ ...ask, reason: "setup" });
+    expect(await lastRun()).toMatchObject({ asksThing: "setup" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-setup");
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });

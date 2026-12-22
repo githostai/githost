@@ -826,9 +826,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Its tokens, when asked, as GET /tokens reads them, at most the tokens cap: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
     rows: { read: 10600, written: 0 },
     accepts: [principal],
-    subrequests: 16,
+    subrequests: 17,
     summary:
-      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); and what it used from budgets it doesn't hold itself, by session and in all (12 at most). 404 for an account that isn't an agent.",
+      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); what it used from budgets it doesn't hold itself, by session and in all (12 at most); and what was used besides model calls, of its owner's Tenant (1). 404 for an account that isn't an agent.",
   },
   {
     aspect: "agents",
@@ -2192,6 +2192,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/first",
+    accepts: [service(["auth"], "message-start")],
+    // Whether the organization's people may (1), the writer's limits (1), the budget above it (≤ 7), the owner's
+    // runner pick (1) and the runner's queue (1); or, refused, the writer told (1).
+    subrequests: 12,
+    rows: { read: 180, written: 50 },
+    summary:
+      "Someone wrote to this agent, which has never called its Inbox (githost-mod-start's message-start, githost#813): started as the writer, if nothing shows it has ever been at work here or anywhere else, they could start it by hand and it isn't suspended or out of budget; else left as it is, and a writer who could have started it is told why it wasn't. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/moved",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 3,
@@ -2220,6 +2232,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 30, written: 4 },
     summary:
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/key-given",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Its machine's queue (1), or the agent told (1), or both.
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent was given a saved key (githost-session-moved's key/given, githost#757): where its session's machine is running, a job sets it there (1), and how that went comes back (POST /session/runner-key). Where it isn't, its next start sets it, and an agent that asked is told, which wakes it (1); one on a computer, where no saved key is set, is told so. 204 either way.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/runner-key",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What became of a key given to the agent while its machine ran (githost-session-moved's runner/key): the agent is told it's set, or why not (1). One that asked for it is woken by it.",
   },
   {
     aspect: "repo-stands",
@@ -2651,9 +2684,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/budget",
     accepts: [principal, service(FRONTS, "budget")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530).",
+      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
     rows: { read: 10, written: 0 },
   },
   {

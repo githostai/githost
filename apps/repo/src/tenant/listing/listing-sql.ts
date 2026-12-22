@@ -753,6 +753,32 @@ function setRevoked(
   );
 }
 
+/**
+ * Agent `accountId`'s path, and which of the agents on it, itself included, have a budget of their own;
+ * undefined when it has no row here. A row for each on the path, which is capped (MAX_PATH_DEPTH).
+ */
+function selectBudgetsAbove(
+  sql: SqlStorage,
+  accountId: number,
+): { readonly path: string; readonly budgeted: readonly number[] } | undefined {
+  const path = sql
+    .exec<{ path: string }>(
+      "SELECT path FROM agent_listing WHERE account_id = ?",
+      accountId,
+    )
+    .toArray()[0]?.path;
+  if (path === undefined) return undefined;
+  const budgeted = sql
+    .exec<{ id: number }>(
+      "SELECT account_id AS id FROM agent_listing " +
+        "WHERE account_id IN (SELECT value FROM json_each(?)) AND budget IS NOT NULL",
+      JSON.stringify(CreatorPath.idsOf(path)),
+    )
+    .toArray()
+    .map((r) => r.id);
+  return { path, budgeted };
+}
+
 /** It's retired or deleted: its row goes, and its creator counts one fewer. */
 function remove(sql: SqlStorage, accountId: number): void {
   const gone = sql
@@ -1437,6 +1463,7 @@ export {
   recount,
   remove,
   select,
+  selectBudgetsAbove,
   selectByLogin,
   setChain,
   setChoice,

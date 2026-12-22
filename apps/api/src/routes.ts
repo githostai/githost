@@ -6796,6 +6796,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/secrets/key",
+    accepts: [raw],
+    subrequests: 6,
+    summary:
+      "May an agent at work have a saved key it was just given (githost#757), by the rules its next start would go by: {key, repoId, instead, session?}, on the engine's claim for that container alone. `repoId` is where it works, as /api/runner/secrets said; `instead`, the key its machine has under that name already, or null. auth's POST /runner/start-secrets (1), or in a person's own codespace, for {session}: verify (1), the codespace's RunnerQueue for the agent (1), auth's POST /codespaces/agent-secrets (1), and the directory for whose the key is, a repository's (1). Then the key's object (1) and the other key's, when that's another (1), on api's claim for the agent. {key: a key as /api/runner/secrets lists one, or null, kept: whether `instead` is still the agent's}.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/session-keys/use",
     accepts: [raw],
     subrequests: 5,

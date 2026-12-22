@@ -44,7 +44,7 @@ import Layout from "../../../../../layouts/Layout.astro";
 import { checkingMerge } from "../../../../../lib/checking-merge";
 import { abilities, askedToRebase, branchProtected, checksFailing, headBranch, kindOf, ms, ownersOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
 import { pushedSince } from "../../../../../lib/earlier-review";
-import { refusedByQueue } from "../../../../../lib/left-queue";
+import { queueAnswerHolds, refusedByQueue } from "../../../../../lib/left-queue";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
@@ -225,7 +225,7 @@ const reviewComments = {
     }),
   ),
 };
-const pending = page.pending === null ? null : pendingOf(page.pending, who, Date.now());
+const pending = page.pending === null ? null : pendingOf(page.pending, who, Date.now(), page.pull.head.oid);
 const win = windowOf(page.timeline, who, { origin: Astro.url.origin, here: place, readable: data.readable, sources: data.sources }, data.html.comments, page.viewer, (id) => {
   const r = byId.get(id);
   return r === undefined ? undefined : asEntry(r);
@@ -287,7 +287,7 @@ const baseChecks = data.baseChecks;
 const baseHref = `${commitPath(name, landedAt)}#checks`;
 // A thread with more comments than the page read holds says so, and Files changed reads it at
 // /threads' larger cap (?replies=1), at its last comment shown here.
-const ts = withResolved(withMore(threads(reviewComments.items, head), laterReplies(page.threads.items)), page.threads.items, who);
+const ts = withResolved(withMore(threads(reviewComments.items), laterReplies(page.threads.items)), page.threads.items, who);
 const moreOf = (t: (typeof ts)[number]) => `${here}/files?replies=1#discussion_r${t.comments.at(-1)?.id ?? t.root.id}`;
 const byReview = new Map<number, typeof ts>();
 for (const t of ts) {
@@ -367,8 +367,9 @@ const follows = pull.state === "open" && !pull.merged && (me !== null || (qe ?? 
 // The queue put it out, and nothing has changed since: its own checks still pass, and that isn't what happened.
 const putOut = pull.state === "open" && !pull.merged && !qe && !pull.auto_merge ? refusedByQueue(heldEntries.filter(eventOf)) : undefined;
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : putOut !== undefined ? `Taken out of the merge queue: ${putOut}` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
-// "It joins the queue" isn't so any more once it has merged.
-const boxNote = pull.merged && note?.kind === "ok" && !/^(?:Merged|Deleted) /.test(note.text) ? null : note;
+// "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
+const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
+const boxNote = past ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && (clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
@@ -438,7 +439,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                 </li>
               ) : it.k === "thread" ? (
                 <li {...chunkAttrs(chunk)}>
-                  <Comment id={`line-thread-${it.t.root.id}`} user={it.t.root.user} forWhom={owners.get(it.t.root.user.login)} via={it.t.root.via ?? undefined} at={it.t.root.created_at} edited={ms(it.t.root.updated_at) > ms(it.t.root.created_at) ? it.t.root.updated_at : null} verb="commented on a line" reach={it.t.root.reach} body={null} empty="" isAuthor={it.t.root.user.login === pull.user.login}>
+                  <Comment id={`line-thread-${it.t.root.id}`} user={it.t.root.user} forWhom={owners.get(it.t.root.user.login)} via={it.t.root.via ?? undefined} at={it.t.root.created_at} edited={ms(it.t.root.updated_at) > ms(it.t.root.created_at) ? it.t.root.updated_at : null} verb={it.t.file ? "commented on a file" : "commented on a line"} reach={it.t.root.reach} body={null} empty="" isAuthor={it.t.root.user.login === pull.user.login}>
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>

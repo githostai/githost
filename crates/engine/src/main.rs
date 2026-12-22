@@ -463,6 +463,12 @@ fn writer(mut req: tiny_http::Request) -> Box<dyn Write + Send + 'static> {
 
 fn respond_json<T: Serialize>(req: tiny_http::Request, status: u16, body: &T) {
     let body = serde_json::to_vec(body).unwrap_or_default();
+    // Why a call failed, said here once for them all: whoever asked may keep only the status. Not 503,
+    // which is busy or a set that changed, and is asked again.
+    if status == 500 {
+        let path = req.url().split('?').next().unwrap_or_default();
+        eprintln!("engine: {path}: failed: {}", String::from_utf8_lossy(&body[..body.len().min(1000)]));
+    }
     let h = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
     answer(req, tiny_http::Response::from_data(body).with_status_code(status).with_header(h));
 }
@@ -1355,7 +1361,7 @@ fn fill_stream(until: std::time::Instant) -> Res<FillStream> {
     while *n >= FILL_STREAMS {
         let left = until.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
-            return Err(Box::new(flight::Busy("fill streams", started.elapsed())));
+            return Err(Box::new(flight::Busy::after("fill streams", started.elapsed())));
         }
         n = freed.wait_timeout(n, left).unwrap_or_else(|e| e.into_inner()).0;
     }
@@ -2180,7 +2186,7 @@ fn fill_one(cfg: &Cfg, repo: &str, k: &str, until: std::time::Instant, room: &Ro
                 Ok(g) => break g,
                 Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
                 Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() >= until => {
-                    return Err(Box::new(flight::Busy("fills", wait.elapsed())));
+                    return Err(Box::new(flight::Busy::after("fills", wait.elapsed())));
                 }
                 Err(std::sync::TryLockError::WouldBlock) => {
                     thread::sleep(pause);

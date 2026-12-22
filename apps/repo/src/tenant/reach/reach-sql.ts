@@ -2114,6 +2114,7 @@ function candidates(
  * agent that owns it, the owning org's owners, and whoever holds admin here directly (not limited to
  * some branches or paths) or through a team. Never `except`. Each source reads `limit` rows at most.
  * An agent's id is past every person's (isAgentId), so `below` leaves agents out.
+ * Five sources is all one statement can join: SQLite here is built to take no more.
  */
 function administrators(
   sql: SqlStorage,
@@ -3080,6 +3081,28 @@ function putAgentKeyName(
       .toArray();
 }
 
+/** Whether its home has it that the agent may use this key now, under that name. */
+function hasAgentKey(
+  sql: SqlStorage,
+  scope: string,
+  key: Reach.AgentKeyName,
+  now: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM agent_key_names WHERE agent_id = ? AND name = ? AND scope = ? AND number = ? " +
+          "AND (until IS NULL OR until > ?)",
+        key.agentId,
+        key.name,
+        scope,
+        key.number,
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The keys called `name` the agent has, wherever they're kept: a repository's first, then an account's. */
 function selectKeysNamed(
   sql: SqlStorage,
@@ -3388,6 +3411,7 @@ export {
   deleteAgentKeys,
   countWritingAgents,
   insertAgentKeyAccount,
+  hasAgentKey,
   putAgentKeyName,
   selectAgentKeyAccounts,
   selectKeysNamed,

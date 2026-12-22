@@ -1273,8 +1273,31 @@ const TENANT_ROUTES: readonly Route[] = [
     // in flight, after up to RELEASE (10) expired ones are released and usage/expired queued past
     // them. 1 R / 4 W past the floor measured. A cloud
     // machine's stretch writes its month and its user's, each user's twice for the index of who used the
-    // most: 11 W measured across a month's turn, and a notice's record and its queueing come on top.
+    // most: 11 W measured across a month's turn, and an agent's two more for what it used (agent-time). A notice's
+    // record and its queueing come on top.
     rows: { read: 30 + 20, written: 16 + 20 },
+  },
+  {
+    aspect: "agent-time",
+    method: "POST",
+    path: "/usage/agents/:agentId/ci",
+    accepts: [service(["repo"], "usage")],
+    subrequests: 0,
+    summary:
+      "The CI of a finished run attempt this owner's agent set going, {chargeKey, seconds}, once by the key: added to what the budget it spends from used (githost#456). Charged to nobody here: the run's payer has its own.",
+    // The key kept and two old ones pruned, the agents above it by id, and two totals.
+    rows: { read: 40, written: 10 },
+  },
+  {
+    aspect: "agent-time",
+    method: "GET",
+    path: "/usage/agents/:agentId/time",
+    accepts: [service(["auth"], "usage")],
+    subrequests: 0,
+    summary:
+      "What an agent used besides model calls, {machineMs, ciSeconds, own, countedSince}: ?over=budget, everyone spending from its budget; ?over=self, itself, out of the budget it spends from. `own` is the part of it that's its own. Its machine's stretch so far is in both. Auth says who may read it, with its budget.",
+    // Its budget's total and its own, each by key, its running machine by index and, for its own, the agents above it by id.
+    rows: { read: 25, written: 0 },
   },
   {
     aspect: "usage",
