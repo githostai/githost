@@ -301,9 +301,7 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     ]);
     expect((await ask("person", "GET", "/left/site")).status).toBe(200);
     expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
-    expect(
-      await lines("stranger"),
-    ).toEqual([]);
+    expect(await lines("stranger")).toEqual([]);
   });
 
   it("goes for good when deleted, its folder with the last, and its line is over", async () => {
@@ -490,9 +488,7 @@ describe("an organization's agent", () => {
     await noted([kept("site", { repository: "hubot/r501", download: zip(0) })]);
     expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
     expect(await notices("stranger")).toEqual([]);
-    expect(
-      await lines("stranger"),
-    ).toEqual([]);
+    expect(await lines("stranger")).toEqual([]);
     expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
     expect(await notices("org")).toHaveLength(1);
   });

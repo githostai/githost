@@ -526,7 +526,10 @@ async function drop(access: Access, folder: string): Promise<void> {
     await dropped(await leftCall(access, left.runner, "DELETE", null));
   context.storage.transactionSync(() => {
     LeftSql.remove(sql, folder);
-    if (!LeftSql.selectAll(sql).some((l) => !Left.isLoose(l)))
+    if (
+      !Left.isLoose(left) &&
+      !LeftSql.selectAll(sql).some((l) => !Left.isLoose(l))
+    )
       queueLine(context);
   });
 }
