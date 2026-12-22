@@ -1811,6 +1811,22 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       )
     ).status;
 
+  it("has its session opened by its maker and the organization's owners, and by neither once they left (githost#127)", async () => {
+    const maker = await signedIn("person");
+    const owner = await signedIn("stranger");
+    const { id, token } = await makeAgent(maker, "deployer");
+    const session = await begin(id, token);
+    const open = async (seal: string) =>
+      (await call(id, seal, "GET", "/session/" + session)).status;
+    await setMembers("org", ["stranger"], ["person"]);
+    expect([await open(maker), await open(owner)]).toEqual([200, 200]);
+    // A comment the agent wrote may still link it for a maker who left (repo's acts-sessions.ts): it opens to nothing.
+    await setMembers("org", ["stranger"], []);
+    expect([await open(maker), await open(owner)]).toEqual([404, 200]);
+    await setMembers("org", ["person"], []);
+    expect(await open(owner)).toBe(404);
+  });
+
   it("asks the member at the top of its chain, whose answer stops when they leave the organization", async () => {
     // Only an owner makes the organization's agent; its maker is a member by the time it connects.
     const made = await makeAgent(await signedIn("person"), "scout");

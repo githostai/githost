@@ -385,11 +385,13 @@ const pressed = new Map<string, unknown>();
 /**
  * What a press on ada's codespaces answers: makes them, one press once, refusing a branch named "gone" as auth
  * does; acts on those named, one named "gone" not being there; and changes one,
- * asking first where it's asleep longer than she'd keep it.
+ * asking first where it's asleep longer than she'd keep it. Past a limit (`limited`) nothing starts and
+ * nothing is made, as auth refuses it, but one that signing out everywhere stopped comes back asleep.
  */
 async function codespacePress(
   request: Request,
   path: string,
+  limited: boolean,
 ): Promise<Response | undefined> {
   if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
     return undefined;
@@ -401,6 +403,12 @@ async function codespacePress(
   const body = (await request.clone().json()) as Record<string, unknown>;
   const refuse = (status: number, type: string, message: string): Response =>
     json(JSON.stringify({ type, message }), status);
+  const before = body["asBefore"] === true;
+  if (
+    limited &&
+    (path === "/codespaces" || (path === "/codespaces/start" && !before))
+  )
+    return refuse(403, "over-limit", "You've used December's machine minutes");
   if (path === "/codespaces") {
     if (body["ref"] === "gone")
       return refuse(422, "no-branch", "The repository has no branch gone");
@@ -435,7 +443,7 @@ async function codespacePress(
       names.map((name) =>
         name.startsWith("gone-")
           ? { name, done: false, why: "not-found" }
-          : { name, done: true },
+          : { name, done: true, ...(limited && before && { asleep: true }) },
       ),
     ),
   );
@@ -495,22 +503,12 @@ export class AccountDomain {
       return request.headers.get("authorization") === "Bearer stop-claim"
         ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
         : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
-    // Past a limit nothing starts and nothing is made, as auth refuses it.
-    if (
-      this.name === "a101" &&
-      this.env.LIMIT !== "none" &&
-      request.method === "POST" &&
-      (path === "/codespaces" || path === "/codespaces/start")
-    )
-      return json(
-        JSON.stringify({
-          type: "over-limit",
-          message: "You've used December's machine minutes",
-        }),
-        403,
-      );
     if (this.name === "a101" && request.method !== "GET") {
-      const answer = await codespacePress(request, path);
+      const answer = await codespacePress(
+        request,
+        path,
+        this.env.LIMIT !== "none",
+      );
       if (answer !== undefined) return answer;
     }
     // ada decides on her own secrets and the acceptance org's.
@@ -2146,6 +2144,35 @@ async function sessionRoutes(
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
           before: 5_000_000,
+          final: false,
+          pluginOld: false,
+        }),
+      );
+    // From a line a little before the moment asked for: 09:42 AM and 09:55 AM in Los Angeles.
+    if (id === "s3" && new URL(request.url).searchParams.has("at"))
+      return json(
+        JSON.stringify({
+          from: 3_000_000,
+          text: ["2026-12-17T17:42:00.000Z", "2026-12-17T17:55:00.000Z"]
+            .map(
+              (timestamp, i) =>
+                JSON.stringify({
+                  type: "assistant",
+                  timestamp,
+                  message: {
+                    role: "assistant",
+                    content: [
+                      {
+                        type: "text",
+                        text: i === 0 ? "Just before." : "Just after.",
+                      },
+                    ],
+                  },
+                }) + "\n",
+            )
+            .join(""),
+          next: null,
+          before: 3_000_000,
           final: false,
           pluginOld: false,
         }),

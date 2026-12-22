@@ -60,6 +60,11 @@ From the API, GitHub's collaborators endpoint takes the limits too: `PUT
 `permission` keeps the limits already set; `null` lifts one. `DELETE` takes a role away. With your own login, it's how
 you leave a repository you were added to.
 
+To leave a repository somebody added you to, open its **Members** page (**Everyone with access**, on its Overview) and choose
+**Leave this repository…** under **Your access**. **Settings › Repositories** lists the ones shared with you, each with the same.
+It says first what goes with your role: your agents' roles there, and any codespaces you have on it. A role that comes with a team
+or an organization ends when you leave those: **Leave…** is on the organization's **People** page, for everyone but its only owner.
+
 ## Invitations
 
 Being added is the invitee's to accept, as on GitHub: an invitation reaches them as a

@@ -1260,22 +1260,24 @@ type FailingReport = {
 };
 
 /**
- * What reports `context` failing at `head`: its failing check run, then its failing status. Two
+ * What reports `context` failing at `head` (or, asked for, still running): its check run, then its status. Two
  * primary-key probes and their rows.
  */
 function failingReports(
   sql: SqlStorage,
   head: Repo.Oid,
   context: string,
+  state: "failure" | "pending" = "failure",
 ): FailingReport[] {
   return sql
     .exec<FailingReport>(
       "SELECT c.check_id AS checkId, c.run_id AS runId, c.details_url AS url FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id " +
-        "WHERE l.head_oid = ?1 AND l.name = ?2 AND l.rank = 0 " +
+        "WHERE l.head_oid = ?1 AND l.name = ?2 AND l.rank = ?3 " +
         "UNION ALL SELECT NULL AS checkId, NULL AS runId, s.target_url AS url FROM ci_status_latest l JOIN ci_statuses s ON s.status_id = l.status_id " +
-        "WHERE l.oid = ?1 AND l.context = ?2 AND l.rank = 0",
+        "WHERE l.oid = ?1 AND l.context = ?2 AND l.rank = ?3",
       head,
       context,
+      state === "failure" ? 0 : 1,
     )
     .toArray();
 }

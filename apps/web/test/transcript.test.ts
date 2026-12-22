@@ -13,6 +13,7 @@ import {
   type Row,
   toolBase,
   toolName,
+  toolWhat,
 } from "../src/lib/transcript.ts";
 
 const T0 = Date.UTC(2026, 11, 14, 9, 0);
@@ -687,6 +688,22 @@ void test("what Claude Code writes itself on opening a cut-off conversation isn'
   assert.deepEqual(
     rows.map((r) => (r.kind === "said" ? r.text : r.kind)),
     ["API Error: 500", "No response requested."],
+  );
+});
+
+void test("a message to a subagent says what it's about, not the id it went to", () => {
+  const to = "a4180ec8f2d2d6865";
+  assert.equal(
+    toolWhat("SendMessage", {
+      to,
+      summary: "Sort the names",
+      message: "Sort.",
+    }),
+    "Sort the names",
+  );
+  assert.equal(
+    toolWhat("SendMessage", { to, message: "Sort the names.\nThen stop." }),
+    "Sort the names.",
   );
 });
 

@@ -448,3 +448,21 @@ void test("the one agent a cause stopped is named, whatever the cause (githost#4
     "2 agents are out of Claude usage",
   );
 });
+
+void test("a sign-in saved for Remote Control is the reader's own to save again, and only for their own agent", () => {
+  const act = (viewer: string) => {
+    const i = {
+      ...incident("sign-in-refused", 1),
+      asleep: true,
+      agent: { login: "harbor/scout" },
+    };
+    const [t] = troublesOf(stops([i]), viewer);
+    return [t?.title, t?.detail, t?.act?.kind];
+  };
+  const [title, detail] = [
+    "scout can't use the Claude sign-in saved for Remote Control",
+    "Save a new one, and it goes on by itself.",
+  ];
+  assert.deepEqual(act("harbor"), [title, detail, "sign-in"]);
+  assert.deepEqual(act("mara"), [title, detail, "agents"]);
+});
