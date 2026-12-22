@@ -3849,9 +3849,10 @@ describe("each route's calls, within its row", () => {
     );
   });
 
-  it("GET /budget and GET /usage/goals: the chain's membership", async () => {
+  it("GET /budget and GET /usage/goals: the chain's membership, and the budget's time", async () => {
     await world();
-    // A reader in the chain, still a member of the owner's: one call to its Tenant each.
+    // A reader in the chain, still a member of the owner's: one call to its Tenant each. The budget asks the same
+    // Tenant for what machines and CI used, too.
     await setChain("agent", ["stranger", "person"]);
     await setMembers("person", [], ["stranger"]);
     const reader = await callerOf(await seal("stranger"));
@@ -3861,10 +3862,11 @@ describe("each route's calls, within its row", () => {
     const goals = await counted(ACCOUNTS.agent, reader, (access) =>
       UsageOps.getGoals(access, new URLSearchParams()),
     );
-    expect(budget).toEqual(["t" + String(ACCOUNTS.person)]);
+    const tenant = "t" + String(ACCOUNTS.person);
+    expect(budget).toEqual([tenant, tenant]);
     // The ceiling is its route's, for a reader that's asked its Tenant.
     expect(budget.length).toBeLessThanOrEqual(ceiling("GET /budget"));
-    expect(goals).toEqual(["t" + String(ACCOUNTS.person)]);
+    expect(goals).toEqual([tenant]);
     expect(goals.length).toBeLessThanOrEqual(ceiling("GET /usage/goals"));
   });
 });

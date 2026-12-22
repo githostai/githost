@@ -1,6 +1,7 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
+import { reviewSaid } from "./earlier-review";
 import { notAllowed, refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
@@ -102,6 +103,12 @@ export interface LineComment {
   head?: string | undefined;
 }
 
+/** Where a review isn't on the newest commit: the commit it's on, and what's been pushed since, in words. */
+export interface Earlier {
+  readonly at: string;
+  readonly since: string;
+}
+
 /**
  * The writes the pull request forms make (pullAction): reviews and line comments, the merge
  * and its queue, on repo's clients (lib/repo/pull-writes.ts). People are named by login; ids
@@ -123,7 +130,7 @@ export interface PullWrites {
     body?: string | undefined;
     head?: string | undefined;
     sendId?: string | undefined;
-  }): Promise<{ id: number }>;
+  }): Promise<{ id: number; earlier?: Earlier | undefined }>;
   /** The viewer's pending review (`draft`), submitted with this verdict. */
   submitPending(
     draft: number,
@@ -132,6 +139,7 @@ export interface PullWrites {
     id: number;
     /** Who its summary and drafts named and weren't told, in words (bodies.ts leftOutNotice). */
     leftOut?: string | undefined;
+    earlier?: Earlier | undefined;
   }>;
   /** A line comment into the viewer's pending review (`draft`; 0 starts one). */
   addPending(draft: number, c: LineComment): Promise<void>;
@@ -148,7 +156,8 @@ export interface PullWrites {
   editLine(comment: string, body: string, was?: string): Promise<void>;
   deleteLine(comment: string): Promise<void>;
   editReview(review: string, body: string, was?: string): Promise<void>;
-  applySuggestion(comment: string): Promise<{ sha: string }>;
+  /** `inFork`: the commit is in the fork the head is in, and the pull request follows it in a moment. */
+  applySuggestion(comment: string): Promise<{ sha: string; inFork: boolean }>;
   /** Resolve or unresolve the thread `comment` is in. */
   resolve(comment: string, resolved: boolean): Promise<void>;
   merge(m: {
@@ -168,16 +177,22 @@ export interface PullWrites {
   /** Auto-merge on: it joins the queue once it's ready. */
   mergeWhenReady(): Promise<{ base: string }>;
   setDraft(draft: boolean): Promise<void>;
+  /** Whether the base's maintainers may push to a fork's branch; refused where that would give nobody anything. */
+  allowMaintainers(allow: boolean): Promise<void>;
   /** The base's latest commits into the head branch; refused when `head` is no longer its tip. */
   updateBranch(u: {
     method: "merge" | "rebase";
     head?: string | undefined;
-  }): Promise<void>;
+  }): Promise<{ inFork: boolean }>;
   /** Out of the queue (`queued`), or auto-merge off. */
   dequeue(queued: boolean): Promise<void>;
   /** Deletes the merged pull's head branch, by name; refused when it isn't done with (Merge.MergeBox.doneWith). */
   deleteHead(): Promise<string>;
 }
+
+/** Said after a commit to a fork's branch: the fork tells the pull request of it after the write. */
+const FOLLOWS =
+  "The pull request takes it in a moment: reload if this page doesn't show it yet.";
 
 /**
  * Close or reopen, after the comment sent with it was posted: a refusal then says the comment is
@@ -474,12 +489,15 @@ export async function pullAction(
           event,
           ...(body !== "" ? { body } : {}),
         });
-        const sent =
+        const sent = reviewSaid(
           event === "APPROVE"
             ? "Approved, with your review comments."
             : event === "REQUEST_CHANGES"
               ? "Review sent: the author sees your comments together."
-              : "Review sent.";
+              : "Review sent.",
+          event,
+          r.earlier,
+        );
         return {
           done: r.leftOut === undefined ? sent : `${sent} ${r.leftOut}`,
           anchor: `pullrequestreview-${r.id}`,
@@ -494,12 +512,15 @@ export async function pullAction(
         sendId: sendIdOf(form),
       });
       return {
-        done:
+        done: reviewSaid(
           event === "APPROVE"
             ? "Approved."
             : event === "REQUEST_CHANGES"
               ? "Feedback sent. The author sees it in the conversation and its event feed."
               : "Review comment posted.",
+          event,
+          r.earlier,
+        ),
         anchor: `pullrequestreview-${r.id}`,
       };
     }
@@ -593,14 +614,28 @@ export async function pullAction(
         anchor: "merge",
       };
     }
+    case "maintainers": {
+      const allow = formText(form, "allow") === "1";
+      await w.allowMaintainers(allow);
+      return {
+        done: allow
+          ? "Maintainers can push to this branch."
+          : "Maintainers can no longer push to this branch.",
+        anchor: "side-maintainers",
+      };
+    }
     case "update-branch": {
       const method = formText(form, "method") === "rebase" ? "rebase" : "merge";
-      await w.updateBranch({ method, head: formText(form, "head") });
+      const { inFork } = await w.updateBranch({
+        method,
+        head: formText(form, "head"),
+      });
       return {
         done:
-          method === "rebase"
+          (method === "rebase"
             ? "Branch updated: its commits are rebased onto the base branch."
-            : "Branch updated: the base branch is merged into it.",
+            : "Branch updated: the base branch is merged into it.") +
+          (inFork ? " " + FOLLOWS : ""),
         anchor: "merge",
       };
     }
@@ -718,7 +753,11 @@ export async function pullAction(
       const id = formText(form, "comment");
       const r = await w.applySuggestion(id);
       return {
-        done: `Suggestion applied as ${r.sha.slice(0, 8)}: the pull request has a new head.`,
+        done:
+          `Suggestion applied as ${r.sha.slice(0, 8)}` +
+          (r.inFork
+            ? `, in the fork. ${FOLLOWS}`
+            : ": the pull request has a new head."),
       };
     }
     default:

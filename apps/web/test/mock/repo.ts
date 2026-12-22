@@ -1730,6 +1730,24 @@ const pulls = [
     at: now - 5 * H,
   }),
 ];
+/** Two from a fork, on their own pages alone: ada's, letting nobody push to it, and builder-1's, which does. */
+const forkPulls = [
+  { by: ADA, number: 77, allows: false },
+  { by: BUILDER, number: 78, allows: true },
+].map(({ by, number, allows }) => {
+  const p = pull(number, "Fix a typo", by, {
+    head: "fix-typo",
+    mergeable: "clean",
+    at: now - H,
+  });
+  return {
+    ...p,
+    head: { ...p.head, repoId: 77 },
+    maintainerCanModify: allows,
+  };
+});
+const pullAt = (number: number) =>
+  [...pulls, ...forkPulls].find((p) => p.number === number);
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
@@ -1869,7 +1887,8 @@ async function notesRepo(request: Request): Promise<Response> {
     defaultBranch: "main",
     state: "live",
     generation: 0,
-    parentId: null,
+    // Forked from atlas, whose #3 let grace push here (its /log).
+    parentId: 7,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -1909,6 +1928,29 @@ async function notesRepo(request: Request): Promise<Response> {
       next: null,
     });
   }
+  if (request.method === "POST" && url.pathname === "/commits")
+    return json(
+      { commit: oid(0x6b), tree: oid(0x6c), old: oid(0xa1), blobs: {} },
+      201,
+    );
+  if (url.pathname === "/log")
+    return json({
+      items: [
+        {
+          ...update(
+            1,
+            "refs/heads/topic",
+            oid(0xa2),
+            oid(0xa1),
+            102,
+            "push",
+            now - H,
+          ),
+          through: { repoId: 7, number: 3 },
+        },
+      ],
+      next: null,
+    });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
   if (url.pathname === "/issues/finished") return json({ items: [] });
@@ -2506,7 +2548,19 @@ function atlasLog() {
       "merge",
       t - 30 * H,
     ),
-    update(s + 2, "refs/tags/v0.1", zero, oid(0x9f), ADA, "push", t - 48 * H),
+    // As in a fork: a pull request in the repository it came from let this push in.
+    {
+      ...update(
+        s + 2,
+        "refs/tags/v0.1",
+        zero,
+        oid(0x9f),
+        ADA,
+        "push",
+        t - 48 * H,
+      ),
+      through: { repoId: 42, number: 12 },
+    },
     update(
       s + 1,
       "refs/heads/main",
@@ -2976,7 +3030,7 @@ export class RepoDomain {
     // A pull's merge box: #3 conflicts (a blocker for everyone), the others merge clean.
     const boxed = /^\/pulls\/(\d+)\/merge$/.exec(url.pathname)?.[1];
     if (boxed !== undefined && request.method === "GET") {
-      const p = pulls.find((x) => x.number === Number(boxed));
+      const p = pullAt(Number(boxed));
       if (p === undefined)
         return json({ type: "not-found", message: "Not Found" }, 404);
       const conflict = p.mergeable === "conflicting";
@@ -3249,6 +3303,21 @@ export class RepoDomain {
         Array.isArray(b.comments)
           ? b.comments.filter((x): x is number => typeof x === "number")
           : [];
+      // A fork's branch is the fork's to move: what to ask it for (ada's notes stands in for the fork).
+      if (forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`)))
+        return json({
+          elsewhere: {
+            repoId: 10,
+            commit: {
+              branch: "fix-typo",
+              expect: oid(0xa1),
+              message: "Apply suggestion from code review",
+              edits: [],
+            },
+          },
+          applied: asked,
+          revision: 2,
+        });
       return json({ sha: oid(0x5a), applied: asked, revision: 2 }, 201);
     }
     // A pull's page read: its window's review (ada's comment), one thread with a line comment by
@@ -3259,7 +3328,7 @@ export class RepoDomain {
     );
     const pullPaged = pullRead?.[1];
     if (pullPaged !== undefined) {
-      const p = pulls.find((x) => x.number === Number(pullPaged));
+      const p = pullAt(Number(pullPaged));
       if (p === undefined)
         return json({ type: "not-found", message: "Not Found" }, 404);
       const yes = { allowed: true, reason: null, hint: null };
@@ -3270,7 +3339,9 @@ export class RepoDomain {
         reviewId: null,
         author: { accountId: BUILDER, ownerId: ADA },
         authorRelation: "MEMBER",
-        body: "Quotes inside quotes are doubled, as RFC 4180 says.",
+        body: forkPulls.some((f) => f.number === p.number)
+          ? "Say which RFC.\n\n```suggestion\n  // Doubled, as RFC 4180 says.\n```"
+          : "Quotes inside quotes are doubled, as RFC 4180 says.",
         path: "src/parse.ts",
         line: 2,
         side: "RIGHT",
@@ -3847,8 +3918,11 @@ export class RepoDomain {
         url.searchParams.get("state"),
       );
     const one = /^\/pulls\/(\d+)$/.exec(url.pathname);
+    const forked = forkPulls.find((p) => p.number === Number(one?.[1]));
+    if (forked !== undefined && request.method === "PATCH")
+      return json({ ...forked, ...Object(await request.json()) });
     if (one !== null && request.method === "GET") {
-      const p = pulls.find((x) => x.number === Number(one[1]));
+      const p = pullAt(Number(one[1]));
       return p === undefined
         ? json({ error: "no such pull request" }, 404)
         : json({
@@ -5126,6 +5200,14 @@ const TENANTS: Record<
             refs: null,
             paths: null,
             saving: true,
+          },
+          // old-bot, revoked: it keeps its row, to have it again if it's restored.
+          {
+            accountId: 1_099_511_627_779,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
           },
           {
             accountId: SCOUT,

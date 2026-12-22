@@ -198,9 +198,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "sign-in")],
     subrequests: 0,
     summary:
-      "A web session for an account auth's sign-in resolved (GitHub, Google, OIDC).",
-    // As POST /sessions: 16 read and 16 written in all (removal.test.ts).
-    rows: { read: 20, written: 20 },
+      "A web session for an account auth's sign-in resolved (GitHub, Google, OIDC). 403 `method-paused` where the way in was added from something that leaked, and the person has another that wasn't.",
+    // As POST /sessions: 16 read and 16 written in all (removal.test.ts). A method added from something keeps what,
+    // 2 written an id, and it and the person's others are looked for among what leaked: usually none, one or two ids,
+    // at most the 100 a line keeps each.
+    rows: { read: 1020, written: 220 },
   },
   {
     aspect: "credential",
@@ -383,13 +385,34 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "credential",
     method: "GET",
-    path: "/tokens/:tokenId/line",
-    // The token, then a row for each token above it: at most the 100 a line keeps, 2 R each.
-    rows: { read: 220, written: 0 },
+    path: "/line",
+    // The token, then a row for each token above it, and what else a leak follows: at most the 100 a line keeps, 2 R each.
+    rows: { read: 620, written: 0 },
     accepts: [service(["auth"], "sign-in")],
     subrequests: 0,
     summary:
-      "auth, for this account, as its person adds a sign-in method or an administrator makes a sign-in link with one of its tokens: {tokens}, that token, what made it, and so on up, for the signin database to keep. 401 once the token has ended.",
+      "auth, for this account, as its administrator makes a sign-in link: ?token=, one of its tokens or connections, ?webSession=, a browser of theirs, or both. {tokens}, that token, what made it, and so on up, and {from}, the browsers it was made in and what else only a leak follows, for the signin database to keep. 401 once either has ended.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/session/line",
+    accepts: [raw],
+    subrequests: 0,
+    // As GET /line, and the session itself.
+    rows: { read: 640, written: 0 },
+    summary:
+      "auth's sign-in, on a person's own web session, as they add a sign-in method in that browser: {tokens}, the token that opened it with what made that, empty where they signed in, and {from}, the session itself and what else only a leak follows. 401 once it's signed out.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/leaked/asked",
+    accepts: [service(["auth"], "sign-in")],
+    subrequests: 0,
+    rows: { read: 2010, written: 0 },
+    summary:
+      "auth, for this account: {ids: [≤1,000]}, what a sign-in method or link was added from: {ids}, those that leaked here.",
   },
   {
     aspect: "credential",
@@ -803,9 +826,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Its tokens, when asked, as GET /tokens reads them, at most the tokens cap: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
     rows: { read: 10600, written: 0 },
     accepts: [principal],
-    subrequests: 16,
+    subrequests: 17,
     summary:
-      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); and what it used from budgets it doesn't hold itself, by session and in all (12 at most). 404 for an account that isn't an agent.",
+      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); what it used from budgets it doesn't hold itself, by session and in all (12 at most); and what was used besides model calls, of its owner's Tenant (1). 404 for an account that isn't an agent.",
   },
   {
     aspect: "agents",
@@ -2203,7 +2226,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/repo-stands",
     accepts: [service(["auth"], "runner-queue/moved")],
-    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    // The repository its goal names, from the directory, or where else it may write, from its home (1), and its
+    // maker or its person told (1).
     subrequests: 2,
     rows: { read: 60, written: 18 },
     summary:
@@ -2523,15 +2547,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "transcript",
     method: "PUT",
     path: "/transcripts/:session/subagents/:call",
-    accepts: [runner],
+    accepts: [runner, principal, service(FRONTS, "session")],
     // The put, and up to MAX_REVOKE_NOW (4) other accounts' credentials found in it ended, as an append's are,
-    // with the agent's version delivered once (1).
-    subrequests: 6,
+    // with the agent's version delivered once (1); before it, for a machine's session, its person still in
+    // the organization (1) and their answer (1).
+    subrequests: 8,
     // It counts the session's MAX_SUBAGENTS before the put and after, from the code. Its row and its
     // transcript's, and the object it replaces let go: 6 written (transcript-subagents.test.ts).
     rows: { read: 430, written: 12 },
     summary:
-      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
+      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner, or the agent itself for its own session on a person's machine, naming the `yes` it's sent under, while that yes covers subagents: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
   },
   {
     aspect: "transcript",
@@ -2626,9 +2651,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/budget",
     accepts: [principal, service(FRONTS, "budget")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530).",
+      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
     rows: { read: 10, written: 0 },
   },
   {
@@ -3011,8 +3036,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/credential/leaked",
     // At most 32 hashes, each a live token ended with its notice, a walk to what came from it and a look for the apps
     // it connected (credential-rows.test.ts). A token that made tokens or connected apps adds a page of each, and the
-    // codespaces those made, locked, as DELETE /tokens/:tokenId: 456 R, 378 W at 30.
-    rows: { read: 3000, written: 1200 },
+    // codespaces those made, locked, as DELETE /tokens/:tokenId: 456 R, 378 W at 30. What each led to by way of a
+    // browser is 11 R a hash with none, and 1 W to remember it leaked: 3173 R, 675 W at 32.
+    rows: { read: 4000, written: 1200 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,
     accepts: [service(["auth", "repo"], "leaked")],
@@ -3178,7 +3204,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
     method: "GET",
     path: "/signin/:provider/callback",
     shed: "address",
-    subrequests: 10,
+    subrequests: 11,
     redirects: [
       "/signin",
       "/join",
@@ -3187,7 +3213,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
       "/settings/sign-in",
     ],
     summary:
-      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with the token that opened the browser if one did (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
+      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity and their others in signin (1), the account's session (1), after the account of an administrator whose link added it (1), where it may be paused. Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with what the browser came from (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
   },
   {
     method: "POST",
@@ -3451,17 +3477,30 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/service/signin/identities",
     accepts: [service(["web", "api"], "identities")],
-    subrequests: 1,
-    summary: "The signed-in person's linked identities.",
+    // Signin, and each account something of theirs was added from: theirs, and an administrator's for each link.
+    subrequests: 11,
+    summary:
+      "The signed-in person's linked identities, each with its `standing`: `good`, `paused` or `leaked` (what it was added from leaked, and whether they've another way in that isn't in question).",
   },
   {
     aspect: "signin",
     method: "GET",
     path: "/service/signin/accounts/:login/identities",
     accepts: [service(["web", "api"], "admin")],
-    subrequests: 2,
+    subrequests: 13,
     summary:
-      "A person's linked identities: administrators (1), the person by login in the directory (1), signin (1).",
+      "A person's linked identities, as they see them: administrators (1), the person by login in the directory (1), signin (1), and each account one was added from (≤ 10).",
+  },
+  {
+    aspect: "signin",
+    method: "POST",
+    path: "/service/signin/identities/:provider/:subject/keep",
+    accepts: [service(["web"], "identities")],
+    // Their identities (1), whether what this one or their others were added from leaked (2), what the caller came
+    // from and whether that did (2), and an unlink's own four.
+    subrequests: 9,
+    summary:
+      "A paused way to sign in is its person's after all: unlinked and linked again by them, so nothing it was added from is held against it. The person themselves, as for an unlink. 404 for one that isn't theirs, 409 for one that isn't paused, 403 on a browser or token that itself came from something that leaked.",
   },
   {
     aspect: "signin",

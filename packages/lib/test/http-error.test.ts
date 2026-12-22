@@ -4,6 +4,7 @@ import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   acceptedPermissions,
+  errorText,
   fromHttpErrorResponse,
   HttpError,
   type PlanLimit,
@@ -37,6 +38,20 @@ void describe("HttpError across a Domain's edge", () => {
     deepStrictEqual(
       [got.status, got.type, got.message, got.planLimit],
       [403, "over-limit", "no room", planLimit],
+    );
+  });
+
+  void it("keeps why an engine's call failed for the log, and sends it to nobody", async () => {
+    const got = await fromHttpErrorResponse(
+      Response.json({ error: "a pack of unknown length" }, { status: 500 }),
+    );
+    strictEqual(
+      errorText(got),
+      "HttpError 500: Status 500; cause: Error: a pack of unknown length",
+    );
+    strictEqual(
+      (await toHttpErrorResponse(got).text()).includes("unknown length"),
+      false,
     );
   });
 

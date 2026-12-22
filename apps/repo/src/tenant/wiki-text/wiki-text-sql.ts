@@ -2,11 +2,16 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/wiki-text/0001-pages.sql";
+import migration0002 from "../../../migrations/wiki-text/0002-repository.sql";
 import type * as WikiText from "./wiki-text.ts";
 
 const wikiTextMigrations: readonly Migration[] = [
   { aspect: "wiki-text", version: 1, name: "pages", sql: migration0001 },
+  { aspect: "wiki-text", version: 2, name: "repository", sql: migration0002 },
 ];
+
+/** A repository as the index's word for it, in its own column. */
+const repoWord = (repoId: number): string => "r" + String(repoId);
 
 /** Write `page`, replacing what its repository sent for that file before. */
 function upsertPage(sql: SqlStorage, page: WikiText.Page): void {
@@ -22,19 +27,20 @@ function upsertPage(sql: SqlStorage, page: WikiText.Page): void {
       page.updatedBy,
     )
     .one();
-  sql.exec("DELETE FROM wiki_text_fts WHERE rowid = ?", id);
+  sql.exec("DELETE FROM wiki_words WHERE rowid = ?", id);
   sql.exec(
-    "INSERT INTO wiki_text_fts (rowid, title, text) VALUES (?, ?, ?)",
+    "INSERT INTO wiki_words (rowid, title, text, repo) VALUES (?, ?, ?, ?)",
     id,
     page.title,
     page.text,
+    repoWord(page.repoId),
   );
 }
 
 function removePage(sql: SqlStorage, repoId: number, path: string): void {
   // The index entry first: its subquery reads the row about to go.
   sql.exec(
-    "DELETE FROM wiki_text_fts WHERE rowid IN (SELECT id FROM wiki_text WHERE repo_id = ? AND path = ?)",
+    "DELETE FROM wiki_words WHERE rowid IN (SELECT id FROM wiki_text WHERE repo_id = ? AND path = ?)",
     repoId,
     path,
   );
@@ -48,7 +54,7 @@ function removePage(sql: SqlStorage, repoId: number, path: string): void {
 /** Every page of `repoId`'s wiki: the repository left this Tenant. */
 function removeRepoPages(sql: SqlStorage, repoId: number): void {
   sql.exec(
-    "DELETE FROM wiki_text_fts WHERE rowid IN (SELECT id FROM wiki_text WHERE repo_id = ?)",
+    "DELETE FROM wiki_words WHERE rowid IN (SELECT id FROM wiki_text WHERE repo_id = ?)",
     repoId,
   );
   sql.exec("DELETE FROM wiki_text WHERE repo_id = ?", repoId);
@@ -58,7 +64,7 @@ type StoredPage = Omit<WikiText.Page, "repoId">;
 
 const STORED_PAGE =
   "SELECT w.path, f.title, f.text, w.updated_at AS updatedAt, w.updated_by AS updatedBy " +
-  "FROM wiki_text w CROSS JOIN wiki_text_fts f ON f.rowid = w.id WHERE w.repo_id = ? ";
+  "FROM wiki_text w CROSS JOIN wiki_words f ON f.rowid = w.id WHERE w.repo_id = ? ";
 
 /** Those of `paths` that are pages of `repoId`'s wiki. */
 function selectPages(
@@ -94,6 +100,7 @@ function selectPagesAfter(
 
 export {
   wikiTextMigrations as migrations,
+  repoWord,
   removePage,
   removeRepoPages,
   selectPages,

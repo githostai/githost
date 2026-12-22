@@ -507,7 +507,7 @@ export function userSettingsNav(
     {
       key: "tokens",
       label: "Tokens",
-      icon: "key",
+      icon: "id-badge",
       href: settingsPath("tokens"),
       enabled: viewer.human !== false,
     },

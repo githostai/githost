@@ -74,6 +74,8 @@ const ownerAnswer: CanAnswer = {
   },
   pushes: true,
   withheld: [],
+  through: null,
+  byOrg: false,
   bypass: null,
   bypasser: false,
   skipped: [],

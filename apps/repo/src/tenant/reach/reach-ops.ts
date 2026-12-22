@@ -303,6 +303,13 @@ async function role(
       sql,
       q.homeId === null ? accounts : [...accounts, q.homeId],
     ),
+    // Asked only where there's no role to go by: someone let in since has one.
+    shutOut:
+      lowest === 0 &&
+      accounts.some(
+        (id) => isAgentId(id) && ReachSql.isShutOut(sql, q.repoId, id),
+      ),
+    org: context.entity.kind === "Organization",
     countsAs: countsAs(context, q.repoId, accounts),
     cappedBy: cappedBy(context, accounts, ranks),
     version: home?.version ?? null,

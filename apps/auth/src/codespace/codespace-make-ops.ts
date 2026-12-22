@@ -12,9 +12,11 @@ import type * as Repo from "@githost/repo/repo";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
+import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
+import * as LineageOps from "../lineage/lineage-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
@@ -231,6 +233,12 @@ async function make(
         },
         now,
       );
+      LineageOps.keep(context, id, {
+        webSession: LineageOps.webSessionOf(
+          AccountOps.principalOf(access)?.credential,
+        ),
+        madeWithId: maker.madeWithId,
+      });
       AuditSql.entry(context.sql, {
         what: "computer",
         who: null,

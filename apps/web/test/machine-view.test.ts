@@ -101,6 +101,8 @@ void test("a held start says what holds it, as auth writes it", () => {
   assert.deepEqual(heldStartOf(body(studio)), studio);
   for (const reason of ["offline", "claude-missing"])
     assert.equal(heldStartOf(body({ ...studio, reason }))?.reason, reason);
+  for (const reason of ["runner", "limit", "stopped", "full"])
+    assert.equal(heldStartOf(body({ ...wren, reason }))?.reason, reason);
   // Someone else's machine isn't named.
   assert.equal(heldStartOf(body({ ...wren, machine: null }))?.machine, null);
   // Nothing holds it, or it isn't as auth writes it: only starting, with nothing guessed.
