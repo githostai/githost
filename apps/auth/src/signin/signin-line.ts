@@ -1,7 +1,6 @@
 // The full-access token a way to sign in is added with, or an administrator's sign-in link made with, read at
 // its account as either is made (signin-d1.ts made_with): this database can't follow a token's row later.
 import type * as Audit from "@githost/lib/audit";
-import { HttpError } from "@githost/lib/http-error";
 import type * as Client from "../client.ts";
 import type { Env } from "../cloudflare.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
@@ -52,18 +51,12 @@ async function linkStands(
   link: Pick<SignInD1.LinkRow, "created_by" | "created_at" | "made_with">,
 ): Promise<boolean> {
   const line = SignInD1.lineOf(link.made_with);
-  try {
-    const { stands } = await CredentialClient.linkStands(
-      await accountAccess(access, link.created_by),
-      { accountId: link.created_by },
-      { madeAt: link.created_at, tokens: line?.tokens ?? [] },
-    );
-    return stands;
-  } catch (error) {
-    // Their account is gone for good.
-    if (error instanceof HttpError && error.status === 404) return false;
-    throw error;
-  }
+  const { stands } = await CredentialClient.linkStands(
+    await accountAccess(access, link.created_by),
+    { accountId: link.created_by },
+    { madeAt: link.created_at, tokens: line?.tokens ?? [] },
+  );
+  return stands;
 }
 
 export { linkStands, tokenLine, tokenOf };

@@ -23,6 +23,7 @@ const dead = err === "link";
 const later = err === "later";
 const error = dead ? null : errorText(err);
 if (dead) Astro.response.status = 410;
+if (later) Astro.response.status = 503;
 ---
 <AuthSheet
   title={dead ? "This sign-in link doesn't work" : login ? `Sign in as ${login}` : "Sign in with your link"}
