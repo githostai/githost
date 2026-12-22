@@ -437,7 +437,7 @@ const proposeProgram: Tool = {
         type: "string",
         maxLength: 100,
         description:
-          "The new repository's name, in their account. Left out, one is made from their words.",
+          "The new repository's name: two or three words for what it is, like dinner-ideas.",
       },
       repository: {
         type: "string",
@@ -466,13 +466,12 @@ const proposeProgram: Tool = {
       },
       proposal: {
         type: "string",
-        description:
-          "One you proposed before, to change it, start it or see how it stands.",
+        description: "One you proposed before.",
       },
       start: {
         type: "boolean",
         description:
-          "Start it, on githost or in their codespaces, once they've agreed. Without `proposal`, needs `budget_usd`. If it can't start from here, the answer says why.",
+          "Start it, once they've agreed. Without `proposal`, needs `budget_usd`. If it can't start from here, the answer says why.",
       },
     },
     [],
