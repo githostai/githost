@@ -855,6 +855,10 @@ fn program_version(exe: &Path) -> Option<String> {
         .flatten()
 }
 
+/// The most lines with a picture that go in one upload, but the last: each is a request of its own, made in the
+/// loop that also reports and sees who's awake.
+const PICTURES_AT_ONCE: usize = 8;
+
 /// Why some of a transcript wasn't sent (`Runner::stopped_short`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Stopped {
@@ -8190,11 +8194,18 @@ impl Runner {
         let mut had = s.transcript_offset;
         let mut off = 0;
         let mut resent = 0;
+        // Where this upload stops for now, so a backlog of pictures never holds up the loop it's in: the next
+        // one goes on from there. A last one has no next.
+        let stop = said
+            .pictured
+            .get(PICTURES_AT_ONCE)
+            .filter(|_| !last)
+            .map_or(said.text.len(), |(at, _)| *at);
         // Bounded: any two pieces in a row hold more than MAX_PIECE, since the second begins with the line the
         // first had no room for. Plus a few offset corrections from githost, and three pieces sent again with
         // the try that gives up on one.
         for _ in 0..2 * (said.text.len() / MAX_PIECE) + 8 {
-            let end = piece_end(&said.text, off, last);
+            let end = piece_end(&said.text, off, last).min(stop.max(off));
             let fin = last && end == said.text.len();
             // With nothing to send, githost is still asked whether its copy ends here.
             if end == off && !fin && (in_step || !standing) {
@@ -11556,6 +11567,10 @@ mod tests {
         std::thread::spawn(move || {
             for (nth, mut rq) in answering.incoming_requests().enumerate() {
                 let url = rq.url().to_string();
+                if url.contains("/transcript/pictures/") {
+                    let _ = rq.respond(tiny_http::Response::from_string("{}"));
+                    continue;
+                }
                 let offset = url.split_once("offset=").unwrap().1;
                 let offset: usize = offset.split('&').next().unwrap().parse().unwrap();
                 let mut body = Vec::new();
@@ -11791,6 +11806,24 @@ mod tests {
             assert_eq!(h.session().transcript_offset, words.len() as u64);
             server.unblock();
         }
+        // A backlog goes a few at a time, and all of it as the session ends.
+        let (host, copy, server) = takes_transcripts("", 0);
+        let many = looked(&png(1, 1)).repeat(2 * PICTURES_AT_ONCE + 1);
+        let h = holding(
+            "pictures-many",
+            &host,
+            json!({}),
+            &(said_line("one") + &many),
+        );
+        let lines = || copy.lock().unwrap().iter().filter(|b| **b == b'\n').count();
+        h.send(false);
+        assert_eq!(lines(), 1 + PICTURES_AT_ONCE);
+        h.send(false);
+        assert_eq!(lines(), 1 + 2 * PICTURES_AT_ONCE);
+        h.write(&many);
+        h.send(true);
+        assert_eq!(lines(), 1 + 2 * (2 * PICTURES_AT_ONCE + 1));
+        server.unblock();
         // githost isn't reached: nothing is counted as sent.
         let h = holding(
             "pictures-alone",

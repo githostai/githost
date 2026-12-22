@@ -2419,8 +2419,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The R2 put; before it, for a machine's session, its person still in the organization (1) and their
     // answer (1).
     subrequests: 3,
-    // Read from the code, not measured: the appenders' check, its row and its index, its transcript's row,
-    // the agent's MAX_PICTURES counted by that index, and the oldest let go.
+    // Its row and its index, its transcript's row, and the oldest let go: 10 written at its most
+    // (transcript-pictures.test.ts). It reads the agent's MAX_PICTURES by that index, from the code.
     rows: { read: 230, written: 12 },
     summary:
       "A picture the session's agent looked at, its bytes the body and their SHA-256 its name, put in R2 (1), at most 4 MiB: from the session's runner. The same one again puts nothing. Past the agent's last 200, its oldest goes. Refused as the transcript's other parts are, and `not-a-picture` where the first bytes are no PNG, JPEG, GIF or WebP.",

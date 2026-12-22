@@ -39,12 +39,13 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
     // Its items are the keys it moves to the gone list and the keys it deletes. What it reads past
     // those is every transcript kept with its session, twice: which go now, and when the next does.
     // An agent keeps 200 sessions at most (KEEP_SESSIONS), so it stops growing there.
-    // Pictures: the agent's MAX_PICTURES (200) at most, moved to the gone list with their transcripts.
+    // Pictures: the agent's MAX_PICTURES (200) at most, moved to the gone list with their transcripts,
+    // for 603 written (transcript-pictures.test.ts).
     // Measured at a full pass, before pictures (1,000 keys moved, 1,000 deleted, 200 transcripts kept): 13,814 read,
     // 4,005 written.
     rows: {
       read: 1400,
-      written: 800,
+      written: 1000,
       each: {
         read: 7,
         written: 2,
