@@ -9281,14 +9281,15 @@ void describe("server rendering", () => {
       assert.ok(from !== -1, name);
       return page.slice(from, page.indexOf("</li>", from));
     };
-    // Those with an agent waiting for this press lead their group, ahead of the others by name.
-    const group = page.slice(
-      page.lastIndexOf("<section", page.search(/id="week-numbers-\d{16}"/)),
+    // Those with an agent waiting for this press lead their group, ahead of the others whatever their names.
+    const order = [
+      ...page.matchAll(/class="tt-q-row[^"]*" id="([a-z-]+)-\d{16}"/g),
+    ].map((m) => m[1]);
+    const asleepOnes = order.filter((n) =>
+      ["atlas", "ledger", "scratch", "week-numbers"].includes(n ?? ""),
     );
-    assert.match(
-      /class="tt-q-row[^"]*" id="([^"]+)"/.exec(group)?.[1] ?? "",
-      /^week-numbers-/,
-    );
+    assert.deepEqual(asleepOnes.slice(0, 2), ["scratch", "week-numbers"]);
+    assert.ok(asleepOnes.length > 2);
     const asleep = row("week-numbers");
     assert.match(asleep, /scout waits, since you stopped this codespace/);
     assert.match(asleep, /value="start"[^>]*>\s*Wake\s*</);
