@@ -13,10 +13,10 @@
 // going stopped the agent is back (POST /session/back). A Claude secret was saved, and the agent sleeps for want
 // of one (POST /session/claude-saved). 1 call a message.
 //
-// Each message is acked or retried on its own. A message no consumer accepts, or a refusal that
-// will answer the same next time (a 4xx: the agent is gone, the runner refused), is acked and
-// logged. Anything else (a 408 or 429 among them) is retried after 2, 10, then 30 s, and past the queue's max_retries goes to
-// githost-dead (resources.ts), which logs it.
+// Each message is acked or retried on its own. A refusal that will answer the same next time (a 4xx: the agent is gone,
+// the runner refused) is acked and logged. Anything else (a 408 or 429 among them) is retried after 2, 10, then 30 s, and
+// past the queue's max_retries goes to githost-dead (resources.ts), which logs it. So is a message this code can't read:
+// in a deploy repo's Worker goes up some seconds before auth's, and what it sends that's new waits for the auth that knows it.
 //
 // The auth Worker's queue() (src/index.ts) routes each batch here by its queue.
 import type { MessageBatch } from "@cloudflare/workers-types";
@@ -270,8 +270,8 @@ async function consume<M>(
   for (const message of batch.messages) {
     const body = message.body;
     if (!accepts(body)) {
-      console.error(batch.queue + ": a message no consumer accepts");
-      message.ack();
+      console.error(batch.queue + ": a message this code can't read");
+      message.retry({ delaySeconds: retryDelay(message.attempts) });
       continue;
     }
     try {
