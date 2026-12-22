@@ -56,8 +56,8 @@ export interface Walk {
   base: string;
   /** What the seed made: `pulls` and `issues` by key, mara's `token`. */
   seed: Seeded;
-  /** The page as it stands, as <name>.webp; `full` for the whole page. */
-  shot: (name: string, full?: boolean) => Promise<void>;
+  /** The page as it stands, as <name>.webp; `full` for the whole page. `of`: another page than the walk's own. */
+  shot: (name: string, full?: boolean, of?: Page) => Promise<void>;
   /**
    * One part of the page at `path`, for the changelog or /features (scripts/cuts.ts): for a desktop and a phone, in
    * light and dark. `ready` runs on each before its picture, to open a menu, say.
@@ -372,8 +372,8 @@ try {
           base,
           seed,
           check: says,
-          shot: async (file, full = false) => {
-            const png = await capture(page, { full });
+          shot: async (file, full = false, of = page) => {
+            const png = await capture(of, { full });
             if (!over) await keep(`${mark}${file}`, png);
           },
           cut: async (file, path, { ready, ...part }) => {

@@ -957,7 +957,7 @@ void describe("server rendering", () => {
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
       on,
-      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
+      /You<\/strong> <span class="via"[^>]*>via “agent-programs”<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
     );
     assert.match(
       on,
@@ -1033,6 +1033,8 @@ void describe("server rendering", () => {
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
+    assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
     // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
     // page opens, would only spend.
     assert.match(
@@ -1042,6 +1044,20 @@ void describe("server rendering", () => {
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
     assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
+    // It works in ada's codespace: its page opens its place there, and its session's page names it.
+    assert.match(
+      ledger,
+      /href="\/codespaces\/harbor-2222222222222222\?agent=ada\/ledger-bot"[^>]*>[\s\S]{0,1500}?<\/svg>Open in harbor<\/a>/,
+    );
+    assert.match(
+      await (await get("/agents/ada/ledger-bot/sessions/s14")).text(),
+      /<dt[^>]*>Codespace<\/dt><dd[^>]*><a href="\/codespaces\/harbor-2222222222222222\?agent=ada\/ledger-bot"[^>]*>harbor<\/a>/,
+    );
+    // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
+    assert.match(
+      await (await get("/agents/ada/builder-1")).text(),
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
+    );
     // On its other pages, the state alone: the message is on this one.
     const itsSessions = await (
       await get("/agents/ada/ledger-bot?tab=sessions")
@@ -1703,12 +1719,12 @@ void describe("server rendering", () => {
     assert.doesNotMatch(after.html, /Stop…/);
     assert.doesNotMatch(after.html, /Renew…/);
     assert.doesNotMatch(panel, /Start it again/);
-    // Start it again lifts the stop, and that's all: the page is as it was.
-    const lifted = await post({ action: "again" });
+    // Start it again takes the stop off, and starts the agent where githost ran it.
+    const lifted = await post({ action: "again", ran: "1" });
     assert.equal(lifted.status, 303);
     assert.match(
       new URL(lifted.headers.get("location")!, base).searchParams.get("done")!,
-      /builder-1 is started again: it does what it(?:'|&#39;)s asked, from where it was\./,
+      /builder-1 is starting again, from where it was\./,
     );
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
   });
@@ -1744,9 +1760,9 @@ void describe("server rendering", () => {
     assert.match(html, /<label for="stay-0"[^>]*>TILE_CDN_TOKEN<\/label>/);
     assert.match(html, /value="again"[^>]*>Start builder-1</);
     // Unticked, it's taken away, and then the agent starts.
-    const without = await post("/again", { action: "again", shown: use });
+    const without = await post("/again?ran=1", { action: "again", shown: use });
     assert.equal(without.status, 303);
-    assert.match(said(without), /started again.*you unticked is taken away\./);
+    assert.match(said(without), /starting again.*you unticked is taken away\./);
     // Refused by the repository, nothing starts.
     await post("", { action: "suspend", why: "" });
     const refused = await post("/again", { action: "again", shown: "7.9.5" });
@@ -7071,7 +7087,7 @@ void describe("server rendering", () => {
     // Which aren't running, for it: read from itself down (the mock has none below builder-1), so
     // none of ada's others, and never the refusal its owner's whole tree would be.
     const itsStopped = await getAs("/agents/stopped", AGENT_SESSION);
-    assert.match(itsStopped, /You haven(?:'|&#39;)t started any agents/);
+    assert.match(itsStopped, /No agent has stopped/);
     assert.doesNotMatch(itsStopped, /Only those who answer|ledger-bot|helper/);
     // An organization she isn't in is nobody's: 404. (Her own, acceptance, is the one the API hides:
     // ACCEPTANCE_ORG.)
@@ -8798,6 +8814,23 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("putting a codespace to sleep says what sets the agents there going again (program#474)", async () => {
+    const ask = async (q: string) =>
+      (
+        await fetch(`${base}/codespaces?${q}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    // harbor has two agents at work, docs has none.
+    assert.match(
+      await ask("ask=stop&name=harbor-2222222222222222"),
+      /They go on from where they were when you start harbor again, or ask them for something\. Nothing else wakes them\./,
+    );
+    const docs = await ask("ask=stop&name=docs-7777777777777777");
+    assert.match(docs, /Put docs to sleep\?/);
+    assert.doesNotMatch(docs, /wakes (?:it|them)\./);
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {

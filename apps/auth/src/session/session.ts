@@ -13,6 +13,7 @@ import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
+import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
@@ -457,6 +458,12 @@ type SessionPending = "guide" | "runner";
 type SessionShort = "offline" | "full";
 
 /**
+ * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
+ * to finish, a sign-in to Claude, or its person to let agents work there again.
+ */
+type SessionStartWaits = SessionShort | InCodespaces.Waits;
+
+/**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
  * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
  */
@@ -470,8 +477,8 @@ type SessionOverflow = SessionShort | "removed";
 interface SessionStarted extends SessionView {
   readonly pending: readonly SessionPending[];
   readonly again: boolean;
-  /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
-  readonly waits?: SessionShort;
+  /** Why it isn't running yet: what it waits for where it went, which has it then. */
+  readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
 }
@@ -634,7 +641,22 @@ interface SessionListHeld {
   readonly since: number;
 }
 
+/** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
+interface SessionLost {
+  /** The computer, by name. */
+  readonly computer: string;
+  /** When githost found it offline, in ms. */
+  readonly since: number;
+  /**
+   * Something woke the agent, and it starts somewhere else then, in ms, if it may and the computer isn't back;
+   * null: nothing has, so it only waits for the computer.
+   */
+  readonly movesAt: number | null;
+}
+
 interface SessionList {
+  /** Its live session waits for a computer that's offline; null when it doesn't. */
+  readonly lost: SessionLost | null;
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
@@ -1598,6 +1620,8 @@ type SessionStateRow = {
   readonly toldComputer: string | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
+  /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
+  readonly linkTold: string | null;
 };
 
 /**
@@ -1669,6 +1693,12 @@ function mayBrowse(
 const UNHEARD_TOLD_MS = 10 * 60_000;
 
 /**
+ * How long a running session's Remote Control link stays down before its person hears: a guess, past
+ * the minute or so between its runner's looks, so a link that comes back by itself says nothing.
+ */
+const LINK_TOLD_MS = 5 * 60_000;
+
+/**
  * How long a session has from coming up until nothing taking its messages counts against it: its plugin
  * is still starting, and a mark in that time offers a restart to someone who only has to wait. As long as
  * a page gives an agent to answer (apps/web agent-state.ts REACH.worstMs).
@@ -1736,6 +1766,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionStartWaits as StartWaits,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
@@ -1747,6 +1778,7 @@ export type {
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
+  SessionLost as Lost,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
@@ -1825,6 +1857,7 @@ export {
   listedRetryMs,
   COMING_UP_MS,
   UNHEARD_TOLD_MS,
+  LINK_TOLD_MS,
   RESTING_TOLD_MS,
   readGoal,
   viewOfSession as viewOf,

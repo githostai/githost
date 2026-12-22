@@ -582,6 +582,15 @@ async function list(call: RestCall, login: string): Promise<Response> {
     sessions: page.sessions.map((s) => sessionOut(r.agent, s, name)),
     // What its next session starts on; null where nobody chose.
     chosen: page.chosen,
+    // It waits for a computer that went offline, and moves then if something woke it.
+    lost:
+      page.lost === null
+        ? null
+        : {
+            computer: page.lost.computer,
+            since: iso(page.lost.since),
+            moves_at: iso(page.lost.movesAt),
+          },
     pruned_before: iso(page.prunedBefore),
   };
   const response = json(body);
