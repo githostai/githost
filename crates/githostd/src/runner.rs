@@ -2647,6 +2647,14 @@ impl Runner {
         match crate::machine_door::serve(door.clone(), at, port) {
             Ok(bound) => {
                 crate::door_bridge::door_at(bound);
+                #[cfg(unix)]
+                if inside && let Err(e) = door.serve_ssh_shells(&self.home) {
+                    let w = format!(
+                        "shells over `gh codespace ssh` here end with their connection: {e}"
+                    );
+                    record(&self.home, json!({ "warning": w }));
+                    self.warnings.lock().unwrap().push(w);
+                }
                 *self.machine_door.lock().unwrap() = Some(door);
             }
             Err(e) => {
