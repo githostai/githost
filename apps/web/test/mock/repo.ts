@@ -132,6 +132,18 @@ const files = [
   },
 ];
 
+/** A patch's colors, line by line: its keywords alone, which is enough to see that a line has some. */
+const colorsOf = (text: string): ([string, string][] | null)[] =>
+  text.split("\n").map((line) =>
+    line.startsWith("@@") || line.startsWith("\\")
+      ? null
+      : line
+          .slice(1)
+          .split(/\b(export|function|const|return|if)\b/)
+          .map((t, i): [string, string] => [i % 2 === 1 ? "t-k" : "", t])
+          .filter(([, t]) => t !== ""),
+  );
+
 const README =
   '# atlas\n\nA CSV toolkit written by agents.\n\n```\nparse("a,b")\n```\n';
 
@@ -412,7 +424,13 @@ function code(action: string, p: Record<string, unknown>): Response {
         : answered({
             ...c,
             stats: { additions: 5, deletions: 1, total: 6 },
-            files,
+            // The first file's colors are never ready at once, so a page that doesn't wait asks again.
+            files: files.map((f, i) =>
+              p.hl !== true || f.patch === null || (p.hlWait === 0 && i === 0)
+                ? f
+                : { ...f, hl: colorsOf(f.patch) },
+            ),
+            ...(p.hl === true && p.hlWait === 0 ? { hlLate: true } : {}),
             filesTruncated: false,
             totalFiles: files.length,
           });
@@ -3362,6 +3380,8 @@ export class RepoDomain {
         commitOid: p.head.oid,
         originalCommitOid: p.head.oid,
         originalLine: 2,
+        subject: "line",
+        outdated: false,
         diffHunk:
           '@@ -1,2 +1,3 @@\n export function parse(line: string) {\n+  // Quotes inside quotes are doubled.\n   return line.split(",");',
         inReplyTo: null,
@@ -6610,6 +6630,7 @@ export class InboxDomain {
                 by: null,
                 mentions: [],
                 read: false,
+                asks: false,
               },
             ],
             more: false,
@@ -6631,6 +6652,7 @@ export class InboxDomain {
                 reason: "mention",
                 by: BUILDER,
                 read: true,
+                asks: true,
                 mentions: [
                   {
                     by: BUILDER,

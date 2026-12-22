@@ -27,7 +27,7 @@ import { mentionWords, type On } from "../../lib/account/ask-words";
 import { agentOf } from "../../lib/inbox/subject";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
-import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
+import { asksWhenArchived, readyOrder } from "../../lib/ready-list";
 import { READY_WORDS, stillReady } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, loadFound } from "../../lib/page";
@@ -150,11 +150,7 @@ const onPage = new Set(listed.items.map((t) => t.id));
 const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.id))].filter(
   (t) => (view === "all" || !aside(t)) && !(view === "participating" && t.repository === null && t.repository_hidden === undefined && t.subject.type !== "Message"),
 );
-/**
- * Ready for you by lib/ready-list.ts's one rule, as Home has it: what's gone wrong (an incident first),
- * then what asks you by name, then what your agents have waiting on you; the longest waiting first.
- */
-const tierOf = (t: Inbox.Thread): number => readyTier(threadKind(t), true);
+/** When a thread's newest news came, which Ready for you goes by (lib/ready-list.ts readyOrder). */
 const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
 /** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
@@ -243,11 +239,11 @@ const waitingFull = waitingRead?.full ?? false;
 const waiting = (waitingRead?.items ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
 /**
  * Folded by repository and act, as repeats are: a run of agents' trials in one repository is one line
- * that opens its pull requests, not a screen of them. The longest waiting leads its line.
+ * that opens its pull requests, not a screen of them. The newest leads its line.
  */
 const waitingLines = [
   ...Map.groupBy(
-    waiting.toSorted((a, b) => a.since - b.since),
+    waiting.toSorted((a, b) => b.since - a.since),
     (w) => `${w.repo}\u0000${w.kind}`,
   ).values(),
 ];
@@ -260,10 +256,10 @@ const askers = new Set(ready.flatMap((t) => (t.actor?.type === "Bot" && (t.reaso
 const agentLines = standing.items.filter((a) => a.kind === "done" || !(a.kind === "stopped" ? noticed : askers).has(a.login.toLowerCase()));
 /** Ready for you, threads and the index's pull requests together, in the rule's order. */
 const readyAll = [
-  ...readyLines.map((line) => ({ tier: tierOf(line[0]), since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),
-  ...agentLines.map((agent) => ({ tier: readyTier(agent.kind === "stopped" ? "failure" : "ask", true), since: agent.since ?? 0, line: undefined, w: undefined, agent, more: 0, others: 0 })),
+  ...readyLines.map((line) => ({ incident: line[0].subject.type === "Incident", since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),
+  ...agentLines.map((agent) => ({ incident: false, since: agent.since ?? 0, line: undefined, w: undefined, agent, more: 0, others: 0 })),
   ...waitingLines.map(([w, ...rest]) => ({
-    tier: Math.min(w!.tier, ...rest.map((r) => r.tier)),
+    incident: false,
     since: w!.since,
     line: undefined,
     w: w!,
@@ -380,7 +376,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
-                    <p class="facts-line n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">The newest, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open them: the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
                 </li>

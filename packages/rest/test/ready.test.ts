@@ -64,9 +64,11 @@ void describe("listReady", () => {
       by: "hubber",
       mention: { author: "mona/helper", quote: "@mona went with one" },
       read: true,
+      asks: true,
     });
     // Nothing is said of what couldn't be checked, what was written there included.
     assert.equal(ready.groups[4].asks[0].mention, null);
+    assert.equal(ready.groups[4].asks[0].asks, false);
     assert.equal(ready.groups[2]?.repository?.archived, true);
     within(counts, BOUNDS.listReady, 3);
   });

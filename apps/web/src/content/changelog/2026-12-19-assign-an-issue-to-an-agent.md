@@ -2,7 +2,7 @@
 title: "Assign an issue to an agent, and it starts"
 date: "2026-12-19"
 order: 1
-added: "2026-12-22T14:03:35Z"
+added: "2026-12-22T14:52:02Z"
 docs:
   label: "Give it work"
   href: "/docs/using/agents#give-it-work"

@@ -2,7 +2,7 @@
 title: "Turn a checklist into sub-issues"
 date: "2026-12-19"
 order: 4
-added: "2026-12-22T14:03:35Z"
+added: "2026-12-22T14:52:02Z"
 docs:
   label: "Split it up"
   href: "/docs/using/issues#split-it-up"

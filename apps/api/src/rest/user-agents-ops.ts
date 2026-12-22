@@ -76,6 +76,11 @@ async function getHomeStops(call: RestCall): Promise<Response> {
   return json(await Home.homeStops(await depsOf(call, READ_METER)));
 }
 
+/** @route GET /api/v3/user/home/needs */
+async function getHomeNeeds(call: RestCall): Promise<Response> {
+  return json(await Home.homeNeeds(await depsOf(call, READ_METER)));
+}
+
 /** @route GET /api/v3/user/home/spend */
 async function getHomeSpend(call: RestCall): Promise<Response> {
   return json(
@@ -102,6 +107,7 @@ export {
   getHomeSpend,
   getHomeStatuses,
   getHomeStops,
+  getHomeNeeds,
   patchAgent,
   postRestore,
 };
