@@ -35,7 +35,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
 ---
 <p class="cs-facts">
   <span>
-    {c.repo === null ? "No repository" : c.repo === "lost" ? "A repository you can't open any more" : <><Icon name="repo" inline />{" "}<a href={repoPath(c.repo.name)}>{c.repo.name}</a></>}
+    {c.repo === null ? "No repository" : c.repo === "lost" ? "A repository you can't open anymore" : <><Icon name="repo" inline />{" "}<a href={repoPath(c.repo.name)}>{c.repo.name}</a></>}
     {c.repo !== null && c.repo !== "lost" && c.ref !== null && <> on <code>{c.ref}</code></>}
   </span>
   <span>{machineOf(c.size).display_name.split(",")[0]}</span>

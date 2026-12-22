@@ -4620,7 +4620,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "No mirror any more (members:admin). 204; 404 when there was none. Directory repoByName (1), the Repo (1).",
+      "No mirror anymore (members:admin). 204; 404 when there was none. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
