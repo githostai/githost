@@ -9,7 +9,14 @@
  * at most a handful a draft), with the session cookie; api has the same read for tokens. Where it
  * answers 404 (a person, or nobody), no line shows.
  */
-import { agentPath, issuePath, repoPath } from "./format.ts";
+import {
+  agentPath,
+  issuePath,
+  ownCodespacePath,
+  repoPath,
+  sessionPath,
+} from "./format.ts";
+import { heldOnWords } from "@githost/lib/held-words";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =
@@ -48,6 +55,20 @@ export interface ReachRead {
   funder: string;
   /** The viewer is the agent's person or in its chain: they see Start it… and Fund it…. */
   manage: boolean;
+  /** Its session is on its way up. */
+  starting: boolean;
+  /** `stopped` because someone stopped it: it stays so until it's started again. */
+  halted: boolean;
+  /** What its start waits on its person for; null: nothing, or not the viewer's to know. */
+  held: {
+    person: string;
+    on: "codespace" | "computer";
+    reason: "runner" | "sign-in" | "offline" | "stopped";
+    /** Which one: to that person alone. */
+    machine: { name: string; display_name: string } | null;
+  } | null;
+  /** Whether it has read its assignment, where an issue was asked about; null where that isn't kept. */
+  read?: { at: string | null; session: string | null } | null;
 }
 
 /** The page the comment box is on: an issue or a pull request. */
@@ -63,8 +84,13 @@ export const MAX_ROWS = 5;
 export const MAX_READS = 8;
 
 /** The read's URL for an agent, for a repository. */
-export const reachUrl = (login: string, repo: string): string =>
-  `/-/read/reach?${new URLSearchParams({ agent: login, repo: fullName(repo) })}`;
+export const reachUrl = (
+  login: string,
+  repo: string,
+  issue?: number,
+  review = false,
+): string =>
+  `/-/read/reach?${new URLSearchParams({ agent: login, repo: fullName(repo), ...(issue === undefined ? {} : { issue: String(issue) }), ...(review ? { review: "1" } : {}) })}`;
 
 /** The repository's full name, `owner/name`: the page's handle is the bare name for acceptance's. */
 const fullName = (repo: string): string => repoPath(repo).slice(1);
@@ -134,7 +160,18 @@ export type Piece = {
   text: string;
   href?: string | undefined;
   cls?: string | undefined;
+  /** A moment (ISO), said as how long ago it was; `text` is empty. */
+  at?: string | undefined;
 };
+
+const startIt = (login: string): Piece[] => [
+  { text: " " },
+  { text: "Start it…", href: agentPath(login), cls: "reach-go" },
+];
+const fundIt = (login: string): Piece[] => [
+  { text: " " },
+  { text: "Fund it…", href: `${agentPath(login)}#budget`, cls: "reach-go" },
+];
 
 /**
  * The state, said first, as pieces after the agent's name: "is working on this issue.", "is working on
@@ -182,25 +219,13 @@ export function statePieces(
       p.push({
         text: ` is stopped. It reads this when ${r.owner} starts it again.`,
       });
-      if (r.manage)
-        p.push(
-          { text: " " },
-          { text: "Start it…", href: agentPath(login), cls: "reach-go" },
-        );
+      if (r.manage) p.push(...startIt(login));
       break;
     case "exhausted":
       p.push({
         text: ` is out of budget. It reads this once ${r.funder} funds it.`,
       });
-      if (r.manage)
-        p.push(
-          { text: " " },
-          {
-            text: "Fund it…",
-            href: `${agentPath(login)}#budget`,
-            cls: "reach-go",
-          },
-        );
+      if (r.manage) p.push(...fundIt(login));
       break;
     case "elsewhere":
       // Its goal is in a repository this page can't name: say where it is no further.
@@ -210,6 +235,97 @@ export function statePieces(
   if (isWorking(r.state) || r.state === "asleep")
     p.push({ text: ` ${nowWords(r, viewer)}` });
   return p;
+}
+
+/** How long an assignment's start or wake may take to show, before the page stops saying it's coming. */
+export const COMING_MS = 60_000;
+
+/**
+ * Whether an agent has read the issue or pull request it was assigned, or asked to `review`, as pieces after
+ * its name (githost#756): when it read it, or when it will, or what that waits for. Null where there's nothing to say: the viewer is outside, or
+ * the agent took the issue itself. `since`: how long ago it was assigned, in ms.
+ */
+export function assignedPieces(
+  login: string,
+  r: ReachRead | OutsideRead,
+  here: ReachHere,
+  viewer: string,
+  since: number,
+  review = false,
+): Piece[] | null {
+  if (r.state === "uncertain" || r.read === undefined || r.read === null)
+    return null;
+  const { at, session } = r.read;
+  if (at !== null) {
+    const p: Piece[] = [
+      { text: " read this " },
+      {
+        text: "",
+        at,
+        href: session === null ? undefined : sessionPath(login, session),
+      },
+      { text: "." },
+    ];
+    // It read it, and can't go on with it now.
+    if (r.state === "exhausted") {
+      p.push({ text: " It's out of budget now." });
+      if (r.manage) p.push(...fundIt(login));
+    } else if (r.halted) {
+      p.push({ text: " It's stopped now." });
+      if (r.manage) p.push(...startIt(login));
+    }
+    return p;
+  }
+  if (r.state === "exhausted" || r.halted)
+    return statePieces(login, r, here, viewer);
+  if (r.held !== null) {
+    const { machine, on, reason, person } = r.held;
+    const p: Piece[] = [
+      { text: " isn't running yet. " },
+      {
+        text: heldOnWords({
+          on,
+          reason,
+          name: machine?.display_name ?? null,
+          person: person === "" ? null : person,
+        }).line,
+      },
+    ];
+    if (machine !== null && on === "codespace")
+      p.push(
+        { text: " " },
+        {
+          text: "Open it…",
+          href: `${ownCodespacePath(machine.name)}?view=terminal`,
+          cls: "reach-go",
+        },
+      );
+    return p;
+  }
+  if (r.state === "away") return statePieces(login, r, here, viewer);
+  // Assigning it is what wakes or starts it, unless whoever assigned it couldn't: then it soon says so.
+  if (r.starting || (!isWorking(r.state) && since < COMING_MS))
+    return [{ text: " is waking. It reads this as it starts." }];
+  if (r.state === "asleep")
+    return [{ text: " is asleep. It reads this when it next wakes." }];
+  if (r.state === "stopped")
+    return [
+      { text: " isn't running. It reads this when it next starts." },
+      ...(r.manage ? startIt(login) : []),
+    ];
+  // Started on it, it has it, whatever it has read since.
+  if (
+    !review &&
+    r.goal !== null &&
+    r.goal.number === here.number &&
+    fullName(r.goal.repo) === fullName(here.repo)
+  )
+    return [
+      {
+        text: ` is working on this ${here.kind === "pull" ? "pull request" : "issue"}.`,
+      },
+    ];
+  return statePieces(login, r, here, viewer);
 }
 
 /** What being asked to look now does. A wake that spends someone else's budget says whose. */

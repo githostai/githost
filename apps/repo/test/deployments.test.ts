@@ -146,6 +146,8 @@ function fakes(
         }),
       },
       directory: {
+        kin: () =>
+          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
         claimWiki: () => Promise.reject(new Error("unused")),
         wikiOf: async () => null,
         settle: () => Promise.reject(new Error("unused")),

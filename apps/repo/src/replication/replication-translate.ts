@@ -56,6 +56,7 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
     archived: repo.settings.archived,
     publicStatuses: repo.settings.publicStatuses,
     hasWiki: repo.settings.hasWiki,
+    hasIssues: repo.settings.hasIssues,
   };
 }
 

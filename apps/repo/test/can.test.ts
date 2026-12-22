@@ -281,6 +281,12 @@ async function decideCounted(
           }),
         },
         directory: {
+          kin: () =>
+            Promise.resolve({
+              ids: new Map(),
+              movedFrom: [],
+              parentOwners: [],
+            }),
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
           wikiOf: async () => null,
@@ -1914,6 +1920,12 @@ describe("can: path grants", () => {
             }),
           },
           directory: {
+            kin: () =>
+              Promise.resolve({
+                ids: new Map(),
+                movedFrom: [],
+                parentOwners: [],
+              }),
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
             wikiOf: async () => null,

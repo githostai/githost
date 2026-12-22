@@ -19,6 +19,12 @@ interface DirectoryCodeOwners {
   readonly ids: ReadonlyMap<string, number>;
 }
 
+interface DirectoryKin {
+  readonly ids: ReadonlyMap<string, number>;
+  readonly movedFrom: readonly number[];
+  readonly parentOwners: readonly number[];
+}
+
 /** What claiming a repository's wiki found (packages/directory claimWiki). */
 type DirectoryWikiClaim =
   | { readonly claimed: { readonly id: number; readonly name: string } }
@@ -99,6 +105,18 @@ interface DirectoryPort {
    */
   logins(ids: readonly number[]): Promise<ReadonlyMap<number, string>>;
   /**
+   * Whose the owner `names` are, for a workflow that calls another repository's (ci/ci-called-ops.ts), in
+   * one D1 batch: ids by name lowercased, of `names` (an old one through its redirect) and of the
+   * accounts `ids`, deleted ones too; whom `repoId` moved from, as far as its redirects still say; and
+   * the owner of the repository it's a fork of, with those that one's redirects name.
+   */
+  kin(
+    repoId: number,
+    parentId: number | null,
+    ids: readonly number[],
+    names: readonly string[],
+  ): Promise<DirectoryKin>;
+  /**
    * Ids by login, the other way (a person's or an organization's login, a renamed one through its
    * redirect, an agent's `owner/name`), lowercased, in one D1 batch (the directory's MAX_LOOKUP a query): a
    * restore's people. Logins not found are left out, and so are retired agents unless asked for.
@@ -145,5 +163,6 @@ export type {
   DirectoryWikiClaim as WikiClaim,
   DirectoryPort as Port,
   DirectoryCodeOwners as CodeOwners,
+  DirectoryKin as Kin,
 };
 export { MAX_OWNER_NAMES };

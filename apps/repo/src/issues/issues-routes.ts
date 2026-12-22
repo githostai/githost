@@ -96,7 +96,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type its front matter names and its text; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; the folder's YAML forms by name, not offered; and each file left out, with why (the engine's tree and blobs, 2). None before a first commit.",
+      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates and YAML forms in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type it names, and its text or its fields; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; and each file left out, with why (the engine's tree and blobs, 2). None before a first commit.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -174,6 +174,17 @@ const ISSUES_ROUTES: readonly Route[] = [
       "Make an unticked checklist item of the issue's body an issue of its own, {item, title?, body?, mentions?}, its last sub-issue, and the item a plain line naming it, `- item (#12)` (issues:write; the author or triage). Where it can't be a sub-issue (Issues.Promoted's parentRefused says why) it's opened all the same. 422 when there's no such item, or on a pull request. 201 with Issues.Promoted.",
     // Rows: measured at most 266 R / 44 W past the floor (rows, system and api suites, 2026-12-20: api-2 43/13, rows 266/44, system 234/44), and a quarter more.
     rows: { read: 350, written: 57 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
+    path: "/issues/:number(\\d+)/handed/:id(\\d+)",
+    accepts: read,
+    subrequests: 4,
+    summary:
+      "Whether agent `id` has read its newest assignment to the issue or pull request, or with ?review=1 the newest request for its review (issues:read), {heard: Issues.MentionHeard | null}: null where none was kept (it took it itself). Who may be told is the front's to judge (rest reach.ts).",
+    // One row by its key, past what any read of an issue costs.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "issues",

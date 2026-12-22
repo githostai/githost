@@ -296,6 +296,8 @@ async function repository(
         }),
       },
       directory: {
+        kin: () =>
+          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => {},
@@ -2219,10 +2221,11 @@ describe("RepoService POST /git/receive", () => {
         .one().pushedAt,
     }));
     // What the payer's Tenant is sent for the push: the facts with pushedAt and that the default
-    // branch has no finished checks (from the ref write), then the feed row.
+    // branch has no finished checks (from the ref write), then the feed row, then what an organization's
+    // webhooks would hear. That one always goes: only the Tenant knows whether there are any (githost#604).
     const replicated = (await pending(r.repoId))
       .filter((p) => p.dest.startsWith("tenant:"))
-      .slice(-3)
+      .slice(-4)
       .map((p): unknown => JSON.parse(p.event));
     expect(after).toEqual({
       main: A,
@@ -2255,6 +2258,14 @@ describe("RepoService POST /git/receive", () => {
         openPulls: 0,
       },
       { type: "feed/event", kind: "refs.pushed", actorId: OWNER_ID },
+      {
+        type: "repo/hooks",
+        repoId: r.repoId,
+        events: [
+          { event: "push", action: null },
+          { event: "create", action: null },
+        ],
+      },
     ]);
     await drain(r.repoId);
     expect(r.tenant.settles.map((x) => [x.reservationId, x.bytes])).toEqual([

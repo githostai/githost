@@ -8,10 +8,12 @@ import {
   Courier,
   type ConversationFile,
   lostLines,
+  lostNow,
   marks,
   port,
   renderLine,
   type Line,
+  type Port,
 } from "../hooks/register.ts";
 import { bareHost, startStub, type Stub } from "./stub.ts";
 
@@ -164,10 +166,6 @@ void describe("what a conversation lost", () => {
       await lostLines([40, 1].map(acked), cleared, none, began),
       [ring(40), ring(1)],
     );
-    assert.deepEqual(
-      await lostLines([40, 1].map(acked), undefined, none, later),
-      [ring(40), ring(1)],
-    );
   });
 
   void test("nothing from a summarized conversation: its file keeps what the summary replaced", async () => {
@@ -231,6 +229,88 @@ void describe("what a conversation lost", () => {
   });
 });
 
+void describe("what's lost, while Claude Code hasn't written the conversation", () => {
+  const ask = (
+    held: readonly string[] | undefined,
+    file?: ConversationFile,
+  ): Promise<string[] | undefined> =>
+    lostNow(
+      { file: async () => file, held: async () => held },
+      [10, 1].map(acked),
+      none,
+      later,
+    );
+  const row = (n: number): string => JSON.stringify(given(n));
+  const summary =
+    "This session is being continued from a previous conversation";
+
+  void test("nobody can tell while Claude Code holds nothing either, or can't be asked", async () => {
+    assert.equal(await ask(undefined), undefined);
+    assert.equal(
+      await lostNow(
+        {
+          file: async () => undefined,
+          held: () => Promise.reject(new Error("no")),
+        },
+        [10, 1].map(acked),
+        none,
+        later,
+      ),
+      undefined,
+    );
+  });
+
+  void test("nobody can tell from a summary alone, but one line since it answers for those before", async () => {
+    assert.equal(await ask([summary, "go on"]), undefined);
+    assert.deepEqual(await ask([summary, row(10)]), []);
+    assert.deepEqual(await ask([summary, row(1)]), [ring(10)]);
+  });
+
+  void test("a copy's file with only its first turn says no more than none", async () => {
+    const first = {
+      type: "user",
+      timestamp: at(601),
+      message: { content: "" },
+    };
+    assert.equal(await ask([summary, "go on"], fileOf([first])), undefined);
+    assert.equal(await ask(undefined, fileOf([first])), undefined);
+    assert.deepEqual(await ask([row(10)], fileOf([first])), []);
+    // Begun anew with nothing before it: all of it went with the conversation it replaced.
+    assert.deepEqual(await ask(["Begin."], fileOf([first])), [
+      ring(10),
+      ring(1),
+    ]);
+  });
+
+  void test("all of it, when the conversation holds none", async () => {
+    assert.deepEqual(await ask(["Begin."]), [ring(10), ring(1)]);
+  });
+
+  void test("nothing that's held, though the file doesn't have it yet", async () => {
+    assert.deepEqual(await ask([row(10)], fileOf([given(1)])), []);
+    assert.deepEqual(await ask(undefined, fileOf([given(1)])), [ring(10)]);
+  });
+
+  void test("held is what the model is sent, a line that went in beside a turn included", async () => {
+    const base = bareHost();
+    const held = (rows: readonly object[]) =>
+      port({
+        ...base,
+        session: { ...base.session, messages: async () => rows },
+      }).held();
+    const text = `githost delivery ${delivery(10)}: 1 subject`;
+    const rows = await held([
+      { role: "user", content: [{ type: "text", text }] },
+      { role: "assistant", content: [{ type: "text", text: "Done." }] },
+    ]);
+    assert.equal(rows?.length, 1);
+    assert.deepEqual(await ask(rows), []);
+    // One that only knows the messages' words can't say what went in beside a turn.
+    assert.equal(await held([{ role: "user", text }]), undefined);
+    assert.equal(await held([]), undefined);
+  });
+});
+
 void describe("the plugin, as its session starts", () => {
   const stubs: Stub[] = [];
   after(async () => {
@@ -239,6 +319,7 @@ void describe("the plugin, as its session starts", () => {
   const courier = async (
     file: ConversationFile | undefined,
     logs: string[],
+    over: Partial<Port> = {},
   ) => {
     const stub = await startStub();
     stubs.push(stub);
@@ -272,7 +353,9 @@ void describe("the plugin, as its session starts", () => {
       ...p,
       take: async () => ({ delivery: null }),
       file: async () => file,
+      held: async () => undefined,
       log: (t) => void logs.push(t),
+      ...over,
     });
     return { stub, c };
   };
@@ -289,12 +372,125 @@ void describe("the plugin, as its session starts", () => {
     );
   });
 
+  void test("gives nothing again on a wake into a copy, which has no file until its first turn", async () => {
+    const logs: string[] = [];
+    let file: ConversationFile | undefined;
+    let held: string[] | undefined;
+    const { stub, c } = await courier(undefined, logs, {
+      file: async () => file,
+      held: async () => held,
+    });
+    // Claude Code has nothing to say yet, however long that lasts.
+    for (let i = 0; i < 5; i++) await c.tick();
+    held = [1, 2].map((n) => JSON.stringify(given(n)));
+    await c.tick();
+    file = fileOf([given(1), given(2)]);
+    await c.tick();
+    assert.deepEqual({ lost: stub.lost, logs }, { lost: [], logs: [] });
+  });
+
+  void test("gives again, before it takes anything, what a copy that has no file yet went back to before", async () => {
+    const { stub, c } = await courier(undefined, [], {
+      held: async () => [JSON.stringify(given(1)), "carry on"],
+    });
+    stub.setAcknowledged([5, 1].map((n) => ({ line: ring(n), at: at(n) })));
+    await c.tick();
+    await c.tick();
+    assert.deepEqual(stub.lost, [[ring(5)]]);
+  });
+
   void test("says nothing on an ordinary wake", async () => {
     const logs: string[] = [];
     const { stub, c } = await courier(fileOf([given(1), given(2)]), logs);
     await c.tick();
     assert.deepEqual(stub.lost, []);
     assert.deepEqual(logs, []);
+  });
+
+  void test("still takes what waits on a githost without the tool, however that's said (githost#758)", async () => {
+    // Claude Code's words, seen with a real one, then githost's own.
+    for (const words of [
+      'no tool "recheck_deliveries" on a server named "githost"',
+      "unknown tool: recheck_deliveries",
+    ])
+      for (const how of ["thrown", "answered"] as const) {
+        let asked = 0;
+        let takes = 0;
+        const p = port({
+          ...bareHost(),
+          mcp: {
+            connect: async () => ({ isConnected: true }),
+            call: async (_server, name) => {
+              if (name === "recheck_deliveries") {
+                asked++;
+                if (how === "thrown") throw new Error(words);
+                return {
+                  content: [{ type: "text", text: words }],
+                  isError: true,
+                };
+              }
+              if (name === "take_delivery") takes++;
+              return {
+                content: [],
+                isError: false,
+                structuredContent:
+                  name === "session"
+                    ? { agent: true, session: null }
+                    : { delivery: null },
+              };
+            },
+          },
+          clock: {
+            every: () => undefined,
+            sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
+          },
+        });
+        const c = new Courier(p);
+        await c.tick();
+        await c.tick();
+        assert.deepEqual({ asked, takes }, { asked: 1, takes: 2 }, words);
+      }
+  });
+
+  void test("a recheck that fails for any other reason stops no take, and is let be after three", async () => {
+    let asked = 0;
+    let takes = 0;
+    const logs: string[] = [];
+    const { c } = await courier(undefined, logs, {
+      recheck: async () => {
+        asked++;
+        throw new Error("something new");
+      },
+      take: async () => {
+        takes++;
+        return { delivery: null };
+      },
+    });
+    for (let i = 0; i < 6; i++) await c.tick();
+    assert.deepEqual({ asked, takes, logs }, { asked: 3, takes: 6, logs: [] });
+  });
+
+  void test("a recheck that fails while githost is out of reach is tried again until it's back", async () => {
+    let down = true;
+    let asked = 0;
+    const out = async <T>(v: T): Promise<T> => {
+      if (down) throw new Error("not connected");
+      return v;
+    };
+    const { stub, c } = await courier(fileOf([given(1), given(2)]), [], {
+      recheck: async () => {
+        asked++;
+        return await out({ lines: [] });
+      },
+      take: async () => await out({ delivery: null }),
+    });
+    for (let i = 0; i < 60; i++) await c.tick();
+    const before = asked;
+    assert.ok(before > 3, String(before));
+    down = false;
+    for (let i = 0; i < 80; i++) await c.tick();
+    assert.equal(asked, before + 1);
+    assert.deepEqual(stub.lost, []);
   });
 
   void test("gives nothing again when the conversation can't be read", async () => {

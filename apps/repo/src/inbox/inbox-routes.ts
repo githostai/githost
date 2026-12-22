@@ -141,7 +141,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "forward")],
     subrequests: 0,
     summary:
-      "At a person's own Inbox, from an agent's that answers to them: they wrote to the agent, so what it had sent them and their session was handed is read. A message they weren't shown stays unread. The newest unread lines with no repository are looked through, a fixed number.",
+      "At a person's own Inbox, from an agent's that answers to them: they wrote to the agent, so what it had sent them and their session was handed is read, and with `shownAt` (they wrote on its page, drawn then), what it had sent by then. A message they weren't shown stays unread. The newest unread lines with no repository are looked through, a fixed number.",
     // A look's fill of lines read, each with its slot: measured, 345 read and 98 written.
     rows: { read: 420, written: 118 },
   },

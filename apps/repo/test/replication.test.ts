@@ -145,6 +145,12 @@ async function withRepo<T>(
             },
           },
           directory: {
+            kin: () =>
+              Promise.resolve({
+                ids: new Map(),
+                movedFrom: [],
+                parentOwners: [],
+              }),
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
             restore: async () => {},
@@ -553,11 +559,18 @@ describe("replication: recording", () => {
       "mentioned 2/" + String(Ingest.MAX_PEOPLE),
     ]);
     expect(out.inboxes).toBe(0);
+    // The repository itself first, so its owner's lists say its settings as they are.
     expect(out.events[0]).toMatchObject({
+      type: "repo/facts",
+      archived: false,
+      hasIssues: true,
+      hasWiki: false,
+    });
+    expect(out.events[1]).toMatchObject({
       type: "repo/label",
       label: { name: "Bug" },
     });
-    expect(out.events[1]).toMatchObject({
+    expect(out.events[2]).toMatchObject({
       type: "repo/milestone",
       milestone: { number: 1, title: "v1", deleted: false },
     });
@@ -583,6 +596,7 @@ describe("replication: recording", () => {
     ]);
     // Every entry comes before anyone of it: the Tenant adds nobody to one it hasn't.
     expect(out.events.map((e) => e.type)).toEqual([
+      "repo/facts",
       "repo/label",
       "repo/milestone",
       ...entries.map((e) => e.type),

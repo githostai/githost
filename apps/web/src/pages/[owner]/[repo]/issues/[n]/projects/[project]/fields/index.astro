@@ -48,7 +48,7 @@ if (form !== undefined) {
   try {
     const done = await saveItemFields(s, at, posted, was);
     if ("bad" in done) {
-      refused = `Nothing was saved: ${done.bad}`;
+      refused = done.bad;
       at = done.now ?? at;
     } else {
       const said = done.changed.length === 0 ? `Nothing changed in ${at.project.title}.` : `Set ${listed(done.changed)} in ${at.project.title}.`;
@@ -56,7 +56,7 @@ if (form !== undefined) {
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    refused = `Nothing was saved: ${failure(e)}`;
+    refused = failure(e);
   }
 }
 const pull = back.endsWith(`/pull/${String(num)}`);

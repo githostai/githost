@@ -128,7 +128,7 @@ const isOver = (state: string): boolean =>
   state === "ended" || state === "failed";
 
 const STATE_WORDS: Record<string, string> = {
-  starting: "Starting: its words appear once its computer has started it.",
+  starting: "Starting: its words appear here once it has started.",
   // Waiting for a place: the page above says why, and there's nothing of its own yet to say.
   queued: "",
   running: "Live: new words appear as it works.",

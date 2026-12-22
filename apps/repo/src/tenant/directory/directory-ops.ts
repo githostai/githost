@@ -89,6 +89,7 @@ function entry(
     openPulls: r.openPulls,
     archived: r.archived === 1,
     hasWiki: r.hasWiki === 1,
+    hasIssues: r.hasIssues === 1,
     role: reader.kind === "account" ? ReachSql.roleAt(r.rank) : null,
   };
 }

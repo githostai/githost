@@ -5,6 +5,7 @@
 
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
+import type * as Listing from "../listing/listing.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import type * as Status from "../status/status.ts";
@@ -170,6 +171,11 @@ interface AgentsNowAnswer {
      * once (its listing's run and machine, as `waitsForPlace` reads them for the lists and REST).
      */
     readonly waitsForPlace: boolean;
+    /**
+     * Whom it can't go on without, as its listing keeps it; null when nobody, or a start held on somebody
+     * else's machine, which is theirs alone to hear.
+     */
+    readonly asks: Listing.Asks | null;
   }[];
   readonly refused: readonly number[];
 }

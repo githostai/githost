@@ -104,7 +104,7 @@ A replayed event applies as of now, after what its stream delivered since. A sta
 
 `GET /api/v3/orgs/:org/audit-log?per_page=&after=&what=&why=` (GitHub's route) is for the
 organization's owners, on a session or a token for every repository with `administration: read`,
-and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, newest first, who
+and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, by when each happened and the latest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
 teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
 agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,

@@ -2,14 +2,14 @@
 // the clock given: the primary window is fixed, from its first counted request to its reset, and the
 // secondary limit slides. tests/api/limits.ts holds the rest end to end, where no window ends.
 import { env, runInDurableObject } from "cloudflare:test";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import type { Caps, Meter } from "@githost/lib/ratelimit";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as RateLimitMemory from "../../src/ratelimit/ratelimit-memory.ts";
 import * as RateLimitOps from "../../src/ratelimit/ratelimit-ops.ts";
+import * as RateLimitSql from "../../src/ratelimit/ratelimit-sql.ts";
 import * as Account from "../../src/account/account.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
-import { SESSION_FIXTURES } from "../fixtures/session.ts";
-import { makeWorld } from "./replay.ts";
 
 const ACCOUNT = ACCOUNTS.agent;
 
@@ -24,7 +24,7 @@ const meter = (m: Partial<Meter> = {}): Meter => ({
   ...m,
 });
 
-/** `fn` with the agent's Account storage, a fresh wake's memory, and a charge at `at` ms past T0. */
+/** `fn` with an Account's storage and no caps, a fresh wake's memory, and a charge at `at` ms past T0. */
 async function onAccount(
   fn: (
     charge: (
@@ -38,6 +38,8 @@ async function onAccount(
   await runInDurableObject(
     env.AccountDomain.getByName(Account.objectName({ accountId: ACCOUNT })),
     (_instance, state) => {
+      applyAspectMigrations(state.storage, RateLimitSql.migrations);
+      RateLimitSql.deleteCap(state.storage.sql, ACCOUNT);
       const store: RateLimitMemory.Store = {
         sql: state.storage.sql,
         rate: RateLimitMemory.empty(),
@@ -61,10 +63,6 @@ const capped = (store: RateLimitMemory.Store, caps: Partial<Caps> | null) =>
   RateLimitOps.setCaps(store, ACCOUNT, { caps }, T0);
 
 describe("rate limits as time passes", () => {
-  beforeEach(async () => {
-    await makeWorld(SESSION_FIXTURES.start);
-  });
-
   it("holds the primary limit to the window's end, then starts a new one with the next request", async () => {
     await onAccount((charge, store) => {
       capped(store, { core: 2 });

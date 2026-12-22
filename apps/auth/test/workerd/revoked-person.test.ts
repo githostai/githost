@@ -771,7 +771,7 @@ describe("an organization's agent still being made as someone it answers to lose
     );
 
   /** An agent the other owner heads that makes agents, with a full token `by` gave it. */
-  async function maker(by: "person" | "admin") {
+  async function maker(by: "person" | "itself") {
     const answer = await call(
       ACCOUNTS.org,
       await seal("stranger"),
@@ -786,10 +786,12 @@ describe("an organization's agent still being made as someone it answers to lose
     );
     expect(answer.status, JSON.stringify(answer.body)).toBe(201);
     const id = Number(field(answer.body, "agent", "accountId"));
-    // An owner of the organization's replaces its tokens; an administrator of the site's rotates its first.
+    // An owner of the organization replaces its tokens; the agent rotates its own first one.
     const given = await call(
       id,
-      await seal(by),
+      by === "person"
+        ? await seal(by)
+        : await ownSeal(id, String(field(answer.body, "token", "token"))),
       "POST",
       by === "person"
         ? "/tokens/replace"
@@ -989,8 +991,8 @@ describe("an organization's agent still being made as someone it answers to lose
     await world();
     await setMembers("org", ["stranger"], ["person"]);
     const own = await made("org", "org-fine", "stranger");
-    // A site administrator who isn't a member here may make an agent a token.
-    const by = await maker("admin");
+    // An agent isn't a member here, and may make itself a token.
+    const by = await maker("itself");
     const child = await below(by, "org-below");
     expect(await asks()).toBe(0);
     await settle(ACCOUNTS.org);
