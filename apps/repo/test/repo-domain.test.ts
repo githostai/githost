@@ -2384,6 +2384,52 @@ describe("Repo shell", () => {
       `move ${id} ${String(TAKEN_OWNER)} ${String(OWNER)}`,
     ]);
   });
+
+  it("keeps the name a hand-back gave it when the move after it fails, for the next try (githost#858)", async () => {
+    const f = fakes();
+    const { directory } = f.ports;
+    const move = directory.move.bind(directory);
+    let moves = 0;
+    Reflect.set(
+      directory,
+      "move",
+      async (...args: Parameters<typeof move>): ReturnType<typeof move> => {
+        moves += 1;
+        if (moves === 2) throw new Error("the directory isn't answering");
+        return await move(...args);
+      },
+    );
+    const { stub } = await repo("public", f);
+    const handBack = async (): Promise<Response> =>
+      await stub.fetch("https://repo/transfer", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: { kind: "service", purpose: "retire", for: TAKEN_OWNER },
+            })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: OWNER,
+          to: TAKEN_OWNER,
+          toTenant: OWNER,
+          reason: "retire",
+        } satisfies Repo.Transfer),
+      });
+    const failed = await handBack();
+    await failed.text();
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    const again = await handBack();
+    expect(again.status).toBe(200);
+    expect(await again.json<Repo.Val>()).toMatchObject({
+      ownerId: TAKEN_OWNER,
+      name: "web-scout-2",
+    });
+  });
 });
 
 describe("the record of who changed whether a repository can be reached", () => {
