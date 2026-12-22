@@ -9044,12 +9044,30 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}`, origin: base },
       redirect: "manual",
     });
+    const to = press.headers.get("location") ?? "";
     assert.match(
-      decodeURIComponent(
-        (press.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
+      decodeURIComponent(to.replaceAll("+", " ")),
       /done=Agents you stopped in harbor go on now\./,
     );
+    // Its row answers the press, with nothing left to press twice, and the page follows it from there.
+    const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
+    const landed = (
+      await (
+        await fetch(new URL(to, base), {
+          headers: {
+            cookie: [`githost_session=${SESSION}`, ...stamped].join("; "),
+          },
+        })
+      ).text()
+    ).replaceAll("&#39;", "'");
+    assert.match(landed, /<div data-live-page data-live/);
+    const from = landed.indexOf(
+      'data-live-part="about:harbor-2222222222222222"',
+    );
+    const answered = landed.slice(from, landed.indexOf("</li>", from));
+    assert.match(answered, /Agents working/);
+    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
     assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
     assert.doesNotMatch(

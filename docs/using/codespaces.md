@@ -72,8 +72,8 @@ codespace keeps the image it was made on.
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
-size, the agents there, and what it's doing: waiting for you to sign in, standing by, awake,
-asleep or couldn't start. When some are waiting for a sign-in, the top of the page says so, with a link to
+size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents working,
+awake, asleep or couldn't start. The list keeps itself up to date as they start and stop. When some are waiting for a sign-in, the top of the page says so, with a link to
 their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
@@ -119,6 +119,7 @@ there can't act as you. Without a domain for apps, `gh codespace ports forward 3
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
   by itself within seconds.

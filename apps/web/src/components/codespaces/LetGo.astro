@@ -27,7 +27,7 @@ const press = c.held.count === 0 || c.accessEnded !== null || c.locked !== null 
       : null;
 ---
 {press !== null && (
-  <form method="post" action={codespacesPath()} class="cs-goes">
+  <form method="post" action={codespacesPath()} class="cs-goes" data-live-key={press.word}>
     <input type="hidden" name="name" value={c.name} />
     <input type="hidden" name="said" value={c.displayName} />
     <input type="hidden" name="letGo" value="1" />
