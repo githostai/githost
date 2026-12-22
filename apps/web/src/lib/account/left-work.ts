@@ -47,11 +47,14 @@ export function leftWorkOf(d: {
 /**
  * What a live agent left in codespaces it no longer runs in (`sessions`, newest first), each codespace's newest: what
  * waits for that codespace to start, or stays there. What was saved, or is gone, is its session's page's to say: there
- * is nothing to do about it. One it went back to since has its folder again, so nothing is left there.
+ * is nothing to do about it. One it has worked in again since has its folder back, so nothing is left there: a
+ * start there that never ran changes nothing.
  */
 export function leftElsewhere(
   sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
     readonly state: string;
+    /** Claude's own id for it, once it ran. */
+    readonly nativeId: string | null;
   })[],
 ): readonly LeftWork[] {
   return sessions
@@ -59,7 +62,11 @@ export function leftElsewhere(
       (d, i) =>
         d.state === "ended" &&
         (d.retiredWork === "later" || d.retiredWork === "left") &&
-        !sessions.slice(0, i).some((newer) => newer.runner === d.runner),
+        !sessions
+          .slice(0, i)
+          .some(
+            (newer) => newer.runner === d.runner && newer.nativeId !== null,
+          ),
     )
     .map(leftWorkOf);
 }
@@ -105,7 +112,7 @@ export function leftWorkWords(
           warn: true,
         }
       : {
-          line: `What ${whose} hadn't pushed is saved when ${on ?? "its codespace"} next starts.`,
+          line: `What ${whose} hadn't pushed isn't saved until ${on ?? "its codespace"} next starts.`,
           more: null,
           warn: false,
         };

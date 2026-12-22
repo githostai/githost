@@ -55,7 +55,7 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
 
 void test("a retired agent's work in a codespace: waiting for its next start, tried again, staying there, or gone", () => {
   assert.deepEqual(said("later", null), {
-    line: "What it hadn't pushed is saved when harbor next starts.",
+    line: "What it hadn't pushed isn't saved until harbor next starts.",
     more: null,
     warn: false,
   });
@@ -94,7 +94,16 @@ void test("what a live agent left in a codespace it no longer runs in: only what
     runner: string,
     retiredWork: "saved" | "later" | "left" | "none" | "gone" | null,
     state = "ended",
-  ) => ({ id, runner, state, place: "codespace", retiredWork, kept: null });
+    nativeId: string | null = id,
+  ) => ({
+    id,
+    nativeId,
+    runner,
+    state,
+    place: "codespace",
+    retiredWork,
+    kept: null,
+  });
   const left = (...sessions: ReturnType<typeof ran>[]) =>
     leftElsewhere(sessions).map((w) => w.session);
   assert.deepEqual(
@@ -110,6 +119,11 @@ void test("what a live agent left in a codespace it no longer runs in: only what
     left(ran("s9", "harbor", null, "asleep"), ran("s8", "harbor", "left")),
     [],
   );
+  // A start there that never ran leaves it as it was.
+  assert.deepEqual(
+    left(ran("s9", "harbor", null, "ended", null), ran("s8", "harbor", "left")),
+    ["s8"],
+  );
   assert.deepEqual(
     left(
       ran("s9", "laptop", null, "running"),
@@ -124,6 +138,6 @@ void test("what a live agent left in a codespace it no longer runs in: only what
   assert.ok(one !== undefined);
   assert.equal(
     leftWorkWords(one, "harbor", "an earlier session")?.line,
-    "What an earlier session hadn't pushed is saved when harbor next starts.",
+    "What an earlier session hadn't pushed isn't saved until harbor next starts.",
   );
 });
