@@ -1023,8 +1023,8 @@ async function changes(
 /**
  * The session's whole transcript, as its harness wrote it, as a download: streamed from the one R2
  * object auth assembles it into (program#390), never held here. Until it's assembled, 202 with
- * Retry-After and how far it is. Headers say which bytes it holds (past 512 MiB the oldest go) and
- * whether the session had closed.
+ * Retry-After and how far it is. Headers say which bytes it holds (past 512 MiB the oldest go), where
+ * the transcript ends now, and whether the session had closed.
  */
 async function wholeTranscript(
   call: RestCall,
@@ -1061,6 +1061,7 @@ async function wholeTranscript(
     "content-length",
     "x-githost-transcript-from",
     "x-githost-transcript-to",
+    "x-githost-transcript-now",
     "x-githost-transcript-complete",
   ]) {
     const v = from.get(name);

@@ -1545,6 +1545,8 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
       return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
     case "not-standing-by":
       return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
+    case "stopped":
+      return ", its person's codespace, which they stopped: the start waits until they let it go on there. `agent` says how it stands.";
   }
 }
 
