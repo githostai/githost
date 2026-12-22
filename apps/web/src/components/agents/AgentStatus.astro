@@ -14,7 +14,7 @@
  *
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
-import { causeWords } from "@githost/auth/cause-words";
+import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
 import { actOf, asksYou, heldAsk, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
@@ -89,6 +89,8 @@ const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : tr
 const keyRefused = trouble?.kind === "fault" && trouble.cause === "key-refused";
 // The same of a sign-in saved for Remote Control, which is its person's own: whose isn't known here for an organization's agent, so its page says it.
 const signInRefused = trouble?.kind === "fault" && trouble.cause === "sign-in-refused";
+/** Nobody's choice, and not a month's limit it waits out: what stopped it, and what puts that right. */
+const fault = trouble?.kind === "fault" ? causeAndRemedy(trouble.cause, trouble.until, trouble.asleep, shown) : null;
 const readersOwn = owner.toLowerCase() === viewer?.toLowerCase();
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
@@ -163,7 +165,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           {trouble.kind === "unheard" ? (
             <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
-            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+            <p>{MONTHLY.has(trouble.cause)
+              ? <><strong>Waiting: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</>
+              : <><strong>Stopped{trouble.since !== null && <> <Time at={trouble.since} format="words" /></>}: {fault?.why}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
