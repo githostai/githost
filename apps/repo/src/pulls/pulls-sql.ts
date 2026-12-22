@@ -1363,8 +1363,9 @@ function selectOpenRequestsOf(
 }
 
 /**
- * The review requests on `authorId`'s open pull requests, at most `limit`, by number: what a retired
- * agent asked of others, which nobody is asking any more (agent-work's handBack).
+ * The review requests `authorId` made on its own open pull requests, at most `limit`, by number: what a retired
+ * agent asked of others, which nobody is asking any more (agent-work's handBack). One somebody else made there is
+ * still theirs.
  */
 function selectOpenRequestsOn(
   sql: SqlStorage,
@@ -1373,9 +1374,10 @@ function selectOpenRequestsOn(
 ): { readonly number: number; readonly reviewerId: number }[] {
   return sql
     .exec<{ number: number; reviewerId: number }>(
-      "SELECT r.number, r.reviewer_id AS reviewerId FROM pull_reviewers r JOIN issues i ON i.number = r.number " +
-        "WHERE r.kind = 'account' AND i.author_id = ? AND i.state = 'open' " +
+      "SELECT r.number, r.reviewer_id AS reviewerId FROM pull_reviewers r JOIN issues i ON i.number = r.number JOIN acts a ON a.id = r.act " +
+        "WHERE r.kind = 'account' AND i.author_id = ? AND i.state = 'open' AND a.account_id = ? " +
         "ORDER BY r.number, r.reviewer_id LIMIT ?",
+      authorId,
       authorId,
       limit,
     )
