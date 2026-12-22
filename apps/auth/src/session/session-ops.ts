@@ -869,6 +869,8 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         asksMachineName: null,
         answered: null,
         answeredAt: null,
+        // Its newer run, told after this, says whether the agent waits.
+        waits: true,
         goal: null,
         stopped: null,
       },
@@ -1110,6 +1112,7 @@ function recordRun(
           }),
       answered: answered?.account ?? null,
       answeredAt: answered?.at ?? null,
+      waits: (rest ?? restOfLast(context, compact))?.as === "waiting",
       goal:
         live === undefined || live.goal === null
           ? null
@@ -1119,6 +1122,19 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/** What the session that just ended said at its last turn's end, with none live. */
+function restOfLast(
+  context: Account.Context,
+  compact: Session.Run,
+): Session.Rest | null {
+  return compact.last === null
+    ? null
+    : GoalSql.selectRest(context.sql, {
+        accountId: context.entity.accountId,
+        id: compact.last,
+      });
 }
 
 /**

@@ -10932,6 +10932,39 @@ describe("the owner's list", () => {
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
   });
 
+  it("is told whether its last turn's end waits on something, also once the session has ended (githost#834)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const rested = (as: "waiting" | "idle"): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        if (live === undefined) throw new Error("no session");
+        SessionOps.keepRest(c, live, {
+          as,
+          on: as === "waiting" ? ["review"] : [],
+          what: [],
+          personOnly: false,
+          at: Date.now(),
+          wakeAt: null,
+          lookAt: null,
+        });
+      });
+    // Nothing said yet: as far as githost knows, it waits on nothing.
+    expect(await lastRun()).toMatchObject({ waits: false });
+    await rested("waiting");
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", waits: true });
+    await move(moveOf(id, 3, "running"));
+    await rested("idle");
+    await move(moveOf(id, 4, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", waits: false });
+    await move(moveOf(id, 5, "running"));
+    await rested("waiting");
+    await move(moveOf(id, 6, "ended"));
+    expect(await lastRun()).toMatchObject({ state: "none", waits: true });
+  });
+
   it("says what stopped the agent that nobody chose, and what would put it right, as that changes", async () => {
     await world();
     const id = await started();

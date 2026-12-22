@@ -14086,6 +14086,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       asksMachineName: null,
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped: null,
     });
