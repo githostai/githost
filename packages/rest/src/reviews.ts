@@ -415,7 +415,14 @@ export async function applySuggestions(
     throw invalid("comments must be a list of review comment ids");
   const message = text(b, "commit_message");
   const d = await repoNamed(deps, owner, name);
-  return await applyStored(deps.collab, d.id, number, ids, message);
+  const { sha, applied, revision } = await applyStored(
+    deps.collab,
+    d.id,
+    number,
+    ids,
+    message,
+  );
+  return { sha, applied, revision };
 }
 
 /**

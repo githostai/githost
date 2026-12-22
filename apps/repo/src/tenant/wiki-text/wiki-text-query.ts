@@ -60,9 +60,8 @@ function wordsOf(
     });
   return {
     match:
-      where === undefined
-        ? asked.match
-        : "{" + where + "} : (" + asked.match + ")",
+      // Never its repository's word, which is in the index too.
+      "{" + (where ?? "title text") + "} : (" + asked.match + ")",
     terms: terms.slice(0, MAX_TERMS),
   };
 }

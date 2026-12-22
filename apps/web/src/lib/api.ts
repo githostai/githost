@@ -144,6 +144,8 @@ export interface LogEntry {
   archived?: string | null;
   /** Whom the agent acted for (provenance), or null. */
   on_behalf_of?: { login: string; id: number | null } | null;
+  /** In a fork: the pull request, in the repository it was forked from, that let its maker push here. */
+  through?: number;
 }
 /** A kept tip (`GET /api/v3/repos/{o}/{r}/archived-refs`, docs/api/archived-refs.md). */
 export interface ArchivedRef {

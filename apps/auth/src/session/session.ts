@@ -537,6 +537,15 @@ interface SessionOn {
   readonly kind: "computer" | "codespace" | "githost";
   /** Null for githost's container, and for a codespace to anyone but its person. */
   readonly name: string | null;
+  /**
+   * The codespace, to its person alone: its address, whether it's asleep, and whether Claude is signed in there as it
+   * last said (null: it hasn't said). A sign-in can end while it's asleep, so only one that's up is sure.
+   */
+  readonly codespace?: {
+    readonly name: string;
+    readonly asleep: boolean;
+    readonly signedIn: boolean | null;
+  };
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
