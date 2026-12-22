@@ -79,17 +79,17 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   </section>
   <section class="set-sec" aria-labelledby="deliveries-h">
     <div class="set-head hook-d-top">
-      <div>
-        <h2 id="deliveries-h">Recent deliveries</h2>
-        <p class="set-sub">The newest 500 that went well and the newest 500 that failed are kept, for up to 30 days{of.org && ", even if their repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
+      <h2 id="deliveries-h">Recent deliveries</h2>
+      <p class="set-sub">The newest 500 that went well and the newest 500 that failed are kept, for up to 30 days{of.org && ", even if their repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
+      <div class="hook-d-bar">
+        <ListState label="Which deliveries" items={kinds} />
+        {hook.active && (
+          <form method="post" action={here}>
+            <Button type="submit" size="sm" name="action" value="ping">Ping</Button>
+          </form>
+        )}
       </div>
-      {hook.active && (
-        <form method="post" action={here}>
-          <Button type="submit" size="sm" name="action" value="ping">Ping</Button>
-        </form>
-      )}
     </div>
-    <ListState label="Which deliveries" items={kinds} />
     <Pagination label="Delivery pages" newest={cursor !== "" ? withParam(listUrl, "cursor", null) : undefined} older={read.older === undefined ? undefined : withParam(listUrl, "cursor", read.older)}>
       <div class="set-sheet">
         {read.deliveries.length === 0 ? <p class="set-empty">{none}</p> : (
@@ -154,11 +154,11 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
   .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
   .hook-d-repo { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .hook-d-top > div { display: flex; flex-direction: column; gap: var(--space-pair); }
   .hook-d-top h2, .hook-d-top .set-sub { margin: 0; }
   .hook-d-none { font-weight: var(--fw-normal); color: var(--fg-muted); }
-  .hook-d-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
-  .hook-d-top form { margin: 0; }
+  .hook-d-top { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-pair); }
+  .hook-d-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); margin-block-start: var(--space-pair); }
+  .hook-d-bar form { margin: 0; }
   .hook-d-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
   .hook-d-acts form { margin: 0; }
   .hook-d-open { margin-block-start: var(--space-parts); padding-block-start: var(--space-parts); border-block-start: 1px solid var(--border-muted); min-width: 0; }
