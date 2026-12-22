@@ -28,6 +28,8 @@ interface FakeJob {
   readonly instance?: Plan.Instance;
   /** `runs-on: self-hosted`: what it asks of a computer. */
   readonly computer?: Plan.Computer;
+  /** Where it deploys. */
+  readonly environment?: Plan.Deploys;
   readonly permissions?: { readonly [scope: string]: string };
   /** It calls the reusable workflow at this path, passing these of its secrets on: the called name, then its own. */
   readonly uses?: string;
@@ -329,6 +331,9 @@ function step(i: Plan.Step): Plan.Stepped {
           allSecrets: def.allSecrets ?? false,
           ...(def.instance === undefined ? {} : { instance: def.instance }),
           ...(def.computer === undefined ? {} : { computer: def.computer }),
+          ...(def.environment === undefined
+            ? {}
+            : { environment: def.environment }),
         });
       }
     }

@@ -413,9 +413,10 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
  * runs in their own Claude Code is on no computer that's registered. Never an id.
  */
 export function ranOn(s: AgentSession, runner: string | null): string {
-  if (s.place === "codespace") return "githost";
+  if (s.place === "githost") return "githost";
   if (runner !== null) return runner;
   if (onMachine(s.runner)) return "a person's own computer";
+  if (s.place === "codespace") return "a codespace";
   return s.place === "computer" ? "a computer" : "its machine";
 }
 

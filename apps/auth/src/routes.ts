@@ -42,11 +42,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
-    // Served before the account's own state is read: the storage's bookmarks, no rows (spend.test.ts,
-    // "a point-in-time recovery's request").
-    rows: { read: 0, written: 0 },
+    // Served before the account's own state is read: the storage's bookmarks, and the oldest entry of the
+    // audit log still on its way (its row in audit_out and in the log).
+    rows: { read: 4, written: 0 },
     summary:
-      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served before the account's own state is read.",
+      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days); 503 pitr-waiting for a time asked while the audit log's last entries are on their way to its home, for at most 5 minutes. Served before the account's own state is read.",
   },
   {
     aspect: "account",
@@ -67,7 +67,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery). 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
     rows: { read: 130, written: 100 },
   },
   {
@@ -1016,7 +1016,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "runner",
     method: "GET",
     path: "/runners",
-    accepts: [principal],
+    // Its codespaces too, where a chat about to start a program could run it in one.
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 1,
     summary:
       "The account's runners: the person itself, or an org member (whichMembers).",

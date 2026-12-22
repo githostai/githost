@@ -2970,6 +2970,11 @@ void describe("server rendering", () => {
     const job = await (await get("/acceptance/atlas/actions/jobs/22")).text();
     // A writer re-runs one job of a finished run (and the jobs that need it), back on the run's page.
     assert.match(job, /Re-run this job/);
+    // One that names an environment links to its deployments.
+    assert.match(
+      await (await get("/acceptance/atlas/actions/jobs/23")).text(),
+      /href="\/acceptance\/atlas\/deployments[^"]*production"/,
+    );
     const postJob = (jobId: number) =>
       fetch(`${base}/acceptance/atlas/actions/jobs/${String(jobId)}`, {
         method: "POST",
@@ -6729,14 +6734,18 @@ void describe("server rendering", () => {
       /Out of Claude usage\. It goes on by itself where it left off, <time/,
     );
     // On a computer that's off nothing wakes it until githost-runner runs there again.
-    for (const id of ["s10", "s11"]) {
+    // s11 was at work as ada stopped it there, so it says that was her doing.
+    for (const [id, says] of [
+      ["s10", /It goes on once githost-runner runs on studio again\./],
+      [
+        "s11",
+        /You stopped githost-runner on studio\. It carries on when you run it again\./,
+      ],
+    ] as const) {
       const off = await (
         await get(`/agents/ada/builder-1/sessions/${id}`)
       ).text();
-      assert.match(
-        off,
-        /It goes on once githost-runner runs on studio again\./,
-      );
+      assert.match(off, says);
       assert.doesNotMatch(
         off,
         /Nothing for it to do now|A comment, a message or an assignment/,
@@ -7192,6 +7201,18 @@ void describe("server rendering", () => {
     const itsStopped = await getAs("/agents/stopped", AGENT_SESSION);
     assert.match(itsStopped, /No agent has stopped/);
     assert.doesNotMatch(itsStopped, /Only those who answer|ledger-bot|helper/);
+    // The one she just restarted says it's starting, with nothing to press, while its old row is still listed;
+    // two minutes on, the row speaks for itself again.
+    const stoppedRow = (page: string): string =>
+      rowOf(page, "/agents/ada/ledger-bot");
+    const restarted = (at: number) =>
+      getAs(`/agents/stopped?done=x&again=ada%2Fledger-bot&at=${at}`, SESSION);
+    const justNow = stoppedRow(await restarted(Date.now()));
+    assert.match(justNow, />Starting</);
+    assert.doesNotMatch(justNow, /Restart ledger-bot/);
+    const later = stoppedRow(await restarted(Date.now() - 3 * 60_000));
+    assert.doesNotMatch(later, />Starting</);
+    assert.match(later, /Restart ledger-bot/);
     // An organization she isn't in is nobody's: 404. (Her own, acceptance, is the one the API hides:
     // ACCEPTANCE_ORG.)
     const org = await fetch(`${base}/agents?org=nobody-here`, {
@@ -7962,7 +7983,7 @@ void describe("server rendering", () => {
     // administrator's, and removing it holds.
     assert.match(
       page,
-      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and its reviews count as ada(?:'|&#39;)s, so ada(?:'|&#39;)s approval of its work doesn(?:'|&#39;)t count\./,
+      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here\. Its reviews count as ada(?:'|&#39;)s, so neither(?:'|&#39;)s approval counts on the other(?:'|&#39;)s work\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=ada%2Fledger-bot"),
@@ -8010,7 +8031,7 @@ void describe("server rendering", () => {
           login: "acceptance/lookout",
         }),
       ),
-      /done=acceptance\/lookout no longer has direct access\./,
+      /done=acceptance\/lookout can't work here any more\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
@@ -8088,7 +8109,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       where(await post({ action: "remove", login: "acceptance/scout" })),
-      /done=acceptance\/scout no longer has direct access\./,
+      /done=acceptance\/scout can't work here any more\./,
     );
     assert.match(
       where(await post({ action: "cancel-invite", id: "11", login: "hopper" })),
@@ -9097,12 +9118,23 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(press.status, 303);
+    const to = press.headers.get("location") ?? "";
     assert.match(
-      decodeURIComponent(
-        (press.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
+      decodeURIComponent(to.replaceAll("+", " ")),
       /done=Agents you stopped in harbor go on now\./,
     );
+    // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
+    const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
+    const after = await fetch(new URL(to, base), {
+      headers: {
+        cookie: [`githost_session=${SESSION}`, ...stamped].join("; "),
+      },
+    });
+    const landed = (await after.text()).replaceAll("&#39;", "'");
+    const from = landed.search(/id="harbor-\d{16}"/);
+    const answered = landed.slice(from, landed.indexOf("</li>", from));
+    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.doesNotMatch(answered, /scout waits|value="let-go"/);
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {
