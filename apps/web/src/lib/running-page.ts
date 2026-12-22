@@ -92,6 +92,39 @@ export function linkWords(
       };
 }
 
+/**
+ * How far down the line goes from where it lies to be at the top of what's seen, within the `room` it has: a phone's
+ * keyboard, or a pinch, moves what's seen away from the top of the window, and a fixed or sticky line stays behind.
+ */
+export const lineShift = (seen: number, lies: number, room: number): number =>
+  Math.max(0, Math.min(seen - lies, room));
+
+/** Keeps the line at the top of what's seen, whatever moves that. */
+function keepInSight(section: HTMLElement, line: HTMLElement): void {
+  const seen = window.visualViewport;
+  if (seen === null) return;
+  let shift = 0;
+  const follow = (): void => {
+    const at = line.getBoundingClientRect();
+    const lies = at.top - shift;
+    const fixed = getComputedStyle(section).position === "fixed";
+    shift = lineShift(
+      seen.offsetTop,
+      lies,
+      section.getBoundingClientRect().bottom - lies - at.height,
+    );
+    // Sideways only where the page fills the window: elsewhere it would widen the page around it.
+    const aside = fixed ? seen.offsetLeft : 0;
+    line.style.transform =
+      shift === 0 && aside === 0
+        ? ""
+        : `translate(${String(aside)}px, ${String(shift)}px)`;
+  };
+  seen.addEventListener("resize", follow);
+  seen.addEventListener("scroll", follow);
+  addEventListener("scroll", follow, { passive: true });
+}
+
 function run(section: HTMLElement): void {
   const { running: src, remembers, title } = section.dataset;
   const place = section.querySelector<HTMLElement>("[data-page]");
@@ -219,6 +252,8 @@ function run(section: HTMLElement): void {
     yes.focus();
   });
   shown();
+  const line = section.querySelector<HTMLElement>("[data-line]");
+  if (line !== null) keepInSight(section, line);
   start();
 }
 

@@ -49,7 +49,7 @@ const folder = path.split("/").slice(0, -1).join("/");
 const code = `${blobPath(repo, ref, path)}&plain=1`;
 ---
 <section class:list={["rp", { fills }]} aria-label={`${file}, running`} data-running={framePath(repo, ref, path)} data-remembers={[Astro.locals.services.viewerId ?? 0, repoId, version, path].join(":")} data-title={file}>
-  <div class="rp-bar">
+  <div class="rp-bar" data-line>
     <a class="icon-btn rp-back" href={treePath(repo, ref, folder)} aria-label={`Back to ${repo}'s files`}><Icon name="arrow-left" /></a>
     <p class="rp-who">
       <strong>{who !== null ? `${made?.alone === true ? "Made by" : "Last changed by"} ${who}` : (from ?? repo)}</strong>
@@ -74,7 +74,8 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
 </script>
 <style>
   .rp { display: flex; flex-direction: column; min-block-size: 0; background: var(--bg-canvas); }
-  .rp-bar { background: var(--bg-canvas); display: flex; flex: none; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--pad-inline); border-block-end: 1px solid var(--border-default); }
+  /* Over the page, where it's moved to stay in sight (lib/running-page.ts keepInSight). */
+  .rp-bar { position: relative; z-index: 1; background: var(--bg-canvas); display: flex; flex: none; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--pad-inline); border-block-end: 1px solid var(--border-default); }
   .rp-who { flex: 1; min-inline-size: 0; margin: 0; font-size: var(--text-sm); }
   /* Whole, however long a name is: cut, it could lose "Not a githost page". */
   .rp-who > * { display: block; overflow-wrap: anywhere; }

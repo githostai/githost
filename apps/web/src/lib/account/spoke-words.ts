@@ -57,6 +57,11 @@ export interface Spoke {
       readonly displayName: string;
     } | null;
   } | null;
+  /**
+   * Whom it asked has written back, by account id, and it hasn't gone on yet: `asks` is null then. Nothing says
+   * it's the answer. Null where nobody has, or not told.
+   */
+  readonly wroteBack: { readonly id: number; readonly at: number } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */

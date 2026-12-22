@@ -330,6 +330,107 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
     Found { repos: out, whole }
 }
 
+/// How a note says files of a repository weren't saved with the rest of its work.
+const LEFT_OUT: &str = "file(s) left out";
+
+/// Whether a repository's note says some of its files weren't saved, though the rest was.
+pub fn says_left_out(note: &str) -> bool {
+    note.contains(LEFT_OUT)
+}
+
+/// The files in an agent's folder that are in none of its repositories: no end saves them, so the folder
+/// has the only copy.
+#[derive(Debug, Default, PartialEq)]
+pub struct Loose {
+    pub files: usize,
+    /// The first few, by where they are in the folder.
+    pub named: Vec<String>,
+    /// Every folder was looked in. Otherwise there may be more.
+    pub whole: bool,
+}
+
+/// Files `Loose` names.
+const NAMED: usize = 3;
+
+/// [`Loose`] in `workdir`, nearest first. A folder that can't be read may
+/// hold some, so it isn't `whole`. What's never the agent's work isn't counted: githost-runner's own
+/// folder, and the Finder's `.DS_Store`.
+pub fn loose(workdir: &Path) -> Loose {
+    let until = Instant::now() + Reach::FAR.time;
+    let mut out = Loose {
+        whole: true,
+        ..Loose::default()
+    };
+    let mut opened = 0;
+    let mut next = VecDeque::from([workdir.to_path_buf()]);
+    while let Some(d) = next.pop_front() {
+        if std::fs::symlink_metadata(d.join(".git")).is_ok() {
+            continue;
+        }
+        if opened == Reach::FAR.folders || Instant::now() > until {
+            out.whole = false;
+            break;
+        }
+        opened += 1;
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            out.whole = false;
+            continue;
+        };
+        let mut entries = Vec::new();
+        for x in rd {
+            match x {
+                Ok(x) => entries.push(x),
+                Err(_) => out.whole = false,
+            }
+        }
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for x in entries {
+            let name = x.file_name();
+            if name == ".DS_Store" || (d == workdir && name == RUNNERS_OWN) {
+                continue;
+            }
+            if x.file_type().is_ok_and(|t| t.is_dir()) {
+                next.push_back(x.path());
+                continue;
+            }
+            out.files += 1;
+            if out.named.len() < NAMED {
+                let at = x.path();
+                let at = at.strip_prefix(workdir).unwrap_or(&at);
+                out.named.push(at.display().to_string());
+            }
+        }
+    }
+    out
+}
+
+impl Loose {
+    /// Nothing is there that only this folder has.
+    pub fn none(&self) -> bool {
+        self.files == 0 && self.whole
+    }
+
+    /// `40 files in no repository: a.txt, b.txt, c.txt and 37 more`.
+    pub fn said(&self) -> String {
+        if self.files == 0 {
+            return "folders that couldn't be looked in, which may hold files".into();
+        }
+        let more = self.files - self.named.len();
+        format!(
+            "{}{} file{} in no repository: {}{}",
+            if self.whole { "" } else { "at least " },
+            self.files,
+            if self.files == 1 { "" } else { "s" },
+            self.named.join(", "),
+            if more == 0 {
+                String::new()
+            } else {
+                format!(" and {more} more")
+            }
+        )
+    }
+}
+
 /// Every stash, newest first, as `git stash list` names them. Its log is read as the file git keeps, since
 /// `refs/stash` itself is only the newest.
 fn stashes(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
@@ -1379,13 +1480,13 @@ fn snapshot(
     }
     if skipped_big > 0 {
         notes.push(format!(
-            "{skipped_big} file(s) over {} MiB left out",
+            "{skipped_big} {LEFT_OUT}, over {} MiB each",
             lim.file_bytes >> 20
         ));
     }
     if skipped_cap > 0 {
         notes.push(format!(
-            "{skipped_cap} file(s) left out past the {} MiB / {} file cap",
+            "{skipped_cap} {LEFT_OUT}, past the {} MiB / {} file cap",
             lim.total_bytes >> 20,
             lim.files
         ));

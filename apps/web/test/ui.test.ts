@@ -1517,7 +1517,7 @@ void describe("server rendering", () => {
     assert.match(graceCreds, /href="\/grace\?confirm=cut-off#credentials"/);
     assert.match(
       await (await get("/grace?confirm=cut-off")).text(),
-      /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
+      /grace is signed out of every browser, and every token and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
     // Where auth won't list the tokens, the card says so and both ways to act stay (githost#457).
     const hopper = await (await get("/hopper")).text();
@@ -1545,7 +1545,7 @@ void describe("server rendering", () => {
     assert.equal(cut.status, 303);
     assert.match(
       new URL(cut.headers.get("location")!, base).searchParams.get("done")!,
-      /grace is signed out everywhere: every token, web session and connected app of grace's ends within a minute/,
+      /grace is signed out of every browser, and every token and connected app of grace's ends, within a minute/,
     );
     // The answer leads to the agents she made, which only an administrator may list: triage, and
     // courier, which triage made, for an organization.
@@ -1619,7 +1619,10 @@ void describe("server rendering", () => {
     const asks = await (
       await get("/settings/sign-in?confirm=sign-out-everywhere")
     ).text();
-    assert.match(asks, /this one too[\s\S]*?Your agents keep working/);
+    assert.match(
+      asks,
+      /this one too[\s\S]*?Your 10 codespaces stop, and the 4 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
+    );
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
     // Her one linked account is GitHub, which this instance no longer offers, so nothing would let her
@@ -1654,7 +1657,7 @@ void describe("server rendering", () => {
           headers: { cookie: stampOf(out) },
         })
       ).text(),
-      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute\. Your agents keep working[\s\S]*?your agents<\/strong>, to revoke/,
+      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute, and any codespaces of yours stop\. Your agents elsewhere keep working[\s\S]*?your agents<\/strong>, to revoke/,
     );
     assert.match(
       await (await get("/settings/agents?check=1")).text(),
@@ -9124,6 +9127,13 @@ void describe("server rendering", () => {
         waits,
         />(?:Failed|Waking)<|<form[^>]*data-wake-on-open|value="wake"/,
       );
+      // The page of a codespace that's open as the minutes run out asks for the same.
+      const heard: unknown = await (
+        await ask("/-/machine/limit?codespace=harbor-2222222222222222")
+      ).json();
+      assert.partialDeepStrictEqual(heard, {
+        limit: { kind: "minutes", mine: true, page: "/settings/billing/plan" },
+      });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
       assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
@@ -9202,7 +9212,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=harbor is up, and scout goes on now\./,
+      /done=scout goes on in harbor\./,
     );
     // Its row answers the press, with nothing left to press twice, and the page follows it from there.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -9221,7 +9231,7 @@ void describe("server rendering", () => {
     );
     const answered = landed.slice(from, landed.indexOf("</li>", from));
     assert.match(answered, /Agents awake/);
-    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.match(answered, /scout goes on now\./);
     assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
     assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
@@ -9249,12 +9259,14 @@ void describe("server rendering", () => {
     const up = row("harbor");
     assert.match(up, /scout waits, since you stopped this codespace/);
     assert.match(up, /value="let-go"[^>]*>\s*Let scout go on\s*</);
+    assert.match(up, /name="goes" value="scout goes on"/);
     const press = await fetch(base + T, {
       method: "POST",
       body: new URLSearchParams([
         ["action", "let-go"],
         ["name", "harbor-2222222222222222"],
         ["said", "harbor"],
+        ["goes", "scout goes on"],
       ]),
       headers: { cookie: `githost_session=${SESSION}`, origin: base },
       redirect: "manual",
@@ -9263,7 +9275,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=Agents you stopped in harbor go on now\./,
+      /done=scout goes on in harbor\./,
     );
     // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -9275,7 +9287,7 @@ void describe("server rendering", () => {
     const landed = (await after.text()).replaceAll("&#39;", "'");
     const from = landed.search(/id="harbor-\d{16}"/);
     const answered = landed.slice(from, landed.indexOf("</li>", from));
-    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.match(answered, /scout goes on now\./);
     assert.doesNotMatch(answered, /scout waits|value="let-go"/);
   });
 
@@ -9474,11 +9486,11 @@ void describe("server rendering", () => {
         ["name", WEEKS],
         ["said", "week-numbers"],
       ),
-      /done=week-numbers is starting\./,
+      /done=You started week-numbers\./,
     );
     assert.match(
       await press(["action", "stop"], ["name", HARBOR], ["name", "gone-1"]),
-      /done=1 codespace is going to sleep\./,
+      /done=You put 1 codespace to sleep\./,
     );
     assert.match(
       await press(["action", "delete"], ["name", "gone-1"]),
@@ -9488,6 +9500,45 @@ void describe("server rendering", () => {
       await press(["action", "start"]),
       /failed=Choose at least one/,
     );
+    // Those signing out everywhere stopped are above the rest, with when each was made, and go back together or one by one.
+    const out = list.slice(
+      list.indexOf("Stopped when you were signed out everywhere"),
+      list.indexOf("Other codespaces"),
+    );
+    assert.match(
+      out,
+      /name="name" value="atlas-8{16}"[\s\S]*?name="name" value="tern-(?:10){8}"[\s\S]*?value="put-back"[^>]*>Put them back as they were</,
+    );
+    assert.match(
+      out,
+      /The one that was running starts, and the rest stay asleep, with agents let in where they were before\. If someone else got into your account, first delete any you didn't make\./,
+    );
+    assert.equal(out.match(/>Made </g)?.length, 2);
+    assert.match(out, /aria-label="Put atlas back as it was"/);
+    assert.match(out, /ask=delete&(?:amp;|#38;)?name=atlas-8{16}/);
+    // One stopped for a revoked token isn't among them: it says so on its own row.
+    assert.doesNotMatch(out, /probe/);
+    assert.match(
+      list,
+      /It's stopped, because the token that made it, <strong[^>]*>laptop scripts<\/strong>, was revoked/,
+    );
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["name", `tern-${"10".repeat(8)}`],
+      ),
+      /done=2 codespaces are back\. Those that were running are starting again\./,
+    );
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+      ),
+      /done=atlas is back, asleep as it was\./,
+    );
+    // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.
     const many = await text(send(`${C}?select=1`));
     assert.match(
@@ -10221,6 +10272,41 @@ void describe("in a browser", () => {
       assert.equal(await count(), "2");
       assert.ok((await scrolledTo()) < 100);
       assert.ok((await scrolledTo()) >= 0);
+      // A phone's keyboard moves what's seen down, and the line goes with it.
+      const pushed = await ctx.newPage();
+      await pushed.addInitScript(() => {
+        const seen = Object.assign(new EventTarget(), {
+          offsetTop: 0,
+          offsetLeft: 0,
+        });
+        Object.defineProperty(globalThis, "visualViewport", { value: seen });
+        Object.assign(globalThis, {
+          pushDown: (by: number) => {
+            seen.offsetTop = by;
+            seen.dispatchEvent(new Event("scroll"));
+          },
+        });
+      });
+      for (const view of ["open", "blob"]) {
+        await pushed.goto(`${base}/acceptance/atlas/${view}?path=tally.html`);
+        await pushed.frameLocator("[data-page] iframe").locator("#n").waitFor();
+        const top = (): Promise<number> =>
+          pushed.locator(".rp-who").evaluate((who) => {
+            const r = who.getBoundingClientRect();
+            const on = document.elementFromPoint(r.left + 20, r.top + 5);
+            return on !== null && who.contains(on) ? r.top : -1;
+          });
+        const lay = await top();
+        assert.ok(lay >= 0, view);
+        const down = lay + 100;
+        await pushed.evaluate(`pushDown(${String(down)})`);
+        const went = await top();
+        assert.ok(went >= down && went < down + 20, `${view}: ${String(went)}`);
+        await pushed.evaluate("pushDown(0)");
+        assert.equal(await top(), lay, view);
+      }
+      await pushed.close();
+      await page.bringToFront();
       // A link goes nowhere by itself: the page around it offers it.
       await shown.getByRole("link", { name: "Soup" }).click();
       const leave = says.getByRole("link", {
