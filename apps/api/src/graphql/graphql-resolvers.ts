@@ -784,8 +784,8 @@ class RefNode {
     readonly name: string;
   };
   private readonly rule: () => Promise<Pulls.Standing["rule"]>;
-  /** Where it points, where `refs` listed it. */
-  private readonly at: RefPoint | undefined;
+  /** Where it points, where `refs` listed it; else the opened repository its tip is read in. */
+  private readonly at: RefPoint | GraphqlRepo | undefined;
   constructor(
     ctx: GraphqlContext,
     repo: RefNode["repo"],
@@ -793,7 +793,7 @@ class RefNode {
     /** The rule that protects it: known of a pull request's base (graphql-plan.ts refuses the rest). */
     rule: () => Promise<Pulls.Standing["rule"]> = () => Promise.resolve(null),
     prefix = "refs/heads/",
-    at?: RefPoint,
+    at?: RefPoint | GraphqlRepo,
   ) {
     this.ctx = ctx;
     this.repo = repo;
@@ -802,14 +802,26 @@ class RefNode {
     this.prefix = prefix;
     this.at = at;
   }
-  /** The object it points at, as `refs` listed it: a commit, or an annotated tag's object. */
-  target(): CommitNode | TagNode | null {
+  /** The object it points at: a commit, or an annotated tag's object where `refs` listed it. */
+  async target(): Promise<CommitNode | TagNode | null> {
     const at = this.at;
     if (at === undefined)
       throw new GqlFail(
         "UNPROCESSABLE",
-        "A ref's `target` is answered on a repository's `refs` here.",
+        `A ref's \`target\` is answered on one repository: ask repository(owner: "${this.repo.owner}", name: "${this.repo.name}")`,
       );
+    if (!("oid" in at)) {
+      const page = await this.ctx.data.commitLog(at, {
+        from: this.prefix + this.name,
+        path: undefined,
+        first: 1,
+        after: undefined,
+      });
+      const tip = page.items[0];
+      return tip === undefined
+        ? null
+        : new CommitNode(this.ctx, at, tip.sha, undefined, tip);
+    }
     return at.peeled === null
       ? new CommitNode(this.ctx, at.r, at.oid, undefined)
       : new TagNode(this.ctx, { ...at, peeled: at.peeled });
@@ -1030,6 +1042,9 @@ class RepositoryNode {
           this.ctx,
           { id: this.f.id, owner: this.f.owner.login, name: this.f.name },
           b,
+          undefined,
+          undefined,
+          this.scope,
         );
   }
   createdAt(): string | null {
@@ -2341,6 +2356,8 @@ class PullRequestNode extends Conversation {
       this.scope.dir,
       await this.baseRefName(),
       async () => (await this.standing()).rule,
+      undefined,
+      this.scope,
     );
   }
   async baseRefName(): Promise<string> {
@@ -3088,6 +3105,12 @@ function coAuthorsOf(
   return out;
 }
 
+interface HistoryArgs {
+  readonly first: number | null | undefined;
+  readonly after: string | null | undefined;
+  readonly path: string | null | undefined;
+}
+
 class CommitNode {
   readonly __typename = "Commit";
   private readonly ctx: GraphqlContext;
@@ -3095,7 +3118,7 @@ class CommitNode {
   readonly sha: string;
   /** The pull request this commit was reached from (its head: the rollup and isRequired). */
   readonly pr: PullRequestNode | undefined;
-  /** Its message, dates and authors, where its pull request's list of commits made it. */
+  /** Its message, dates and authors, where a list of commits made it. */
   private readonly listed: GraphqlPullCommit | undefined;
   constructor(
     ctx: GraphqlContext,
@@ -3112,12 +3135,19 @@ class CommitNode {
   }
   private async info(): Promise<GraphqlPullCommit> {
     if (this.listed !== undefined) return this.listed;
-    // A pull request's head commit (graphql-plan.ts answers these only on a pull's commits).
-    if (this.pr === undefined)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "A commit's message, dates and authors are answered on a pull request's `commits` here.",
-      );
+    if (this.pr === undefined) {
+      const page = await this.ctx.data.commitLog(this.r, {
+        from: this.sha,
+        path: undefined,
+        first: 1,
+        after: undefined,
+      });
+      const own = page.items[0];
+      if (own === undefined)
+        throw new GqlFail("NOT_FOUND", "No commit found for " + this.sha);
+      return own;
+    }
+    // A pull request's head commit: its list has it, with the rest of the pull's.
     const list = await this.ctx.data.pullCommits(this.r, this.pr.number);
     const found = list.items.find((x) => x.sha === this.sha);
     if (found === undefined)
@@ -3172,6 +3202,34 @@ class CommitNode {
       ),
     ];
     return sliceConnection(all, a);
+  }
+  /**
+   * It and its ancestors, newest first, or those that change `path`: a page, on from `after` (the
+   * page's endCursor). Not counted: that would walk every one.
+   */
+  async history(a: HistoryArgs) {
+    const first = a.first ?? 0;
+    const after = given(a.after);
+    const page =
+      first === 0
+        ? { items: [], next: null }
+        : await this.ctx.data.commitLog(this.r, {
+            from: this.sha,
+            path: given(a.path),
+            first,
+            after: after === "" ? undefined : after,
+          });
+    return {
+      nodes: page.items.map(
+        (x) => new CommitNode(this.ctx, this.r, x.sha, undefined, x),
+      ),
+      pageInfo: {
+        hasNextPage: page.next !== null,
+        hasPreviousPage: false,
+        startCursor: null,
+        endCursor: page.next,
+      },
+    };
   }
   id(): string {
     return nodeId("Commit", naming(this.r), this.sha);
