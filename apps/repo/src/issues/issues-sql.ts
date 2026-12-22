@@ -176,12 +176,13 @@ type CommentRow = {
   readonly deletedAt: number | null;
   readonly version: number;
   readonly reach: string | null;
+  readonly act: number | null;
 };
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
-  "deleted_at AS deletedAt, version, reach";
+  "deleted_at AS deletedAt, version, reach, act";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
@@ -318,6 +319,7 @@ function fromCommentRow(
     updatedAt: row.updatedAt,
     version: String(row.version),
     ...reachField(row.reach),
+    ...(row.act === null ? {} : { act: row.act }),
   };
 }
 
@@ -4911,24 +4913,6 @@ function selectMentionsHeard(
   return out;
 }
 
-/** The act each of `commentIds` keeps, by comment id: none for one from before they were kept. */
-function selectCommentActs(
-  sql: SqlStorage,
-  commentIds: readonly number[],
-): ReadonlyMap<number, Acts.Id> {
-  if (commentIds.length === 0) return new Map();
-  return new Map(
-    sql
-      .exec<{ id: number; act: number }>(
-        "SELECT comment_id AS id, act FROM issue_comments " +
-          "WHERE comment_id IN (SELECT value FROM json_each(?)) AND act IS NOT NULL",
-        JSON.stringify(commentIds),
-      )
-      .toArray()
-      .map((r) => [r.id, r.act]),
-  );
-}
-
 /** The act an issue keeps; undefined for one from before they were kept, and for a pull request (pulls.act). */
 function selectIssueAct(sql: SqlStorage, number: number): Acts.Id | undefined {
   return (
@@ -5010,7 +4994,6 @@ export {
   insertMentionsHeard,
   selectHandedHeard,
   upsertHanded,
-  selectCommentActs,
   selectIssueAct as selectAct,
   withMentioned,
   withMentionedPage,

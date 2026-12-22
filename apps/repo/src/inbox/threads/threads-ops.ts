@@ -211,29 +211,33 @@ function answered(
   );
 }
 
-/** `POST /subjects/answered`'s body. */
-function answeredOnOf(
-  body: Readonly<Record<string, unknown>>,
-): Inbox.AnsweredOnBody {
-  const { repoId, number, from, at } = body;
-  if (!isInt(repoId) || !isInt(number) || !isInt(from) || !isInt(at))
-    return contract("answered takes {repoId, number, from, at}");
-  return { repoId, number, from, at };
+/** `POST /subjects/judged`'s body. */
+function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
+  const { repoId, number, from, at, done } = body;
+  if (
+    !isInt(repoId) ||
+    !isInt(number) ||
+    !isInt(from) ||
+    !isInt(at) ||
+    typeof done !== "boolean"
+  )
+    return contract("judged takes {repoId, number, from, at, done}");
+  return { repoId, number, from, at, done };
 }
 
-/** `POST /subjects/answered`: what `from` had asked on the issue by `at` is answered. */
-function answeredOn(
+/** `POST /subjects/judged`: what `from` had written on the issue by `at` is read, and answered if its goal is done. */
+function judged(
   context: Ctx.Context,
-  { repoId, number, from, at }: Inbox.AnsweredOnBody,
+  { repoId, number, from, at, done }: Inbox.JudgedBody,
   now: number,
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
   context.storage.transactionSync(() => {
     for (const type of ["Issue", "PullRequest"])
-      SlotsOps.answeredElsewhere(
+      SlotsOps.judgedElsewhere(
         context,
         String(repoId) + "|" + type + "|" + String(number),
-        { from, at },
+        { from, at, done },
         now,
       );
   });
@@ -705,8 +709,8 @@ export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
   answered,
   answeredOf,
-  answeredOn,
-  answeredOnOf,
+  judged,
+  judgedOf,
   answeredPolicy,
   tellAsker,
   askStart,

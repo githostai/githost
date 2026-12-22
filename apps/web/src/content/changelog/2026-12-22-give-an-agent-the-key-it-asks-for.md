@@ -8,5 +8,6 @@ docs:
   href: "/docs/using/keys#let-an-agent-use-it"
 ---
 
-An agent that needs a key asks you, and says what the key is for. The question is ready for you in Notifications: check
-where the key may go, then paste the key. The agent carries on without starting over, and never holds the key itself.
+An agent that needs a key asks you or your organization, and says what the key is for. The question is ready for you in
+Notifications: check where the key may go, then paste the key, or say no and why. With the key, the agent carries on
+without starting over, and never holds the key itself.

@@ -213,9 +213,9 @@ function sentence(
       return (
         "the Claude sign-in saved for its Remote Control isn't working: save a new one" +
         (asleep === true
-          ? ", and it goes on by itself"
+          ? ", and the agent goes on by itself"
           : asleep === false
-            ? ", then start it again"
+            ? ", then start the agent again"
             : "")
       );
     case "disk-full":
@@ -356,7 +356,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "sign-in-refused": {
     words:
-      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, then start it again",
+      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, then start the agent again",
     act: "saved-login",
   },
   "disk-full": { words: "ran out of disk space", act: "start" },
@@ -413,7 +413,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
   "sign-in-refused": {
     words:
-      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and it goes on by itself",
+      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
     act: "saved-login",
   },
   "key-refused": {

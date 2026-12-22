@@ -5250,7 +5250,7 @@ describe("a sign-in Claude turned away", () => {
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
     );
     expect(said).toContain(
-      "the Claude sign-in you saved for Remote Control isn't working. Save a new one, and it goes on by itself",
+      "the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
     );
     expect(said).toContain("/settings/codespaces");
     const again = await start();
