@@ -10,7 +10,7 @@
 import { became, beyond } from "../../lib/keys-asked";
 import { MAX_BECAUSE, type AskView } from "../../lib/keys-ask-page";
 import { firstProblem } from "../../lib/keys-form";
-import { repoPath } from "../../lib/format";
+import { accountPath, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Flash from "../Flash.astro";
@@ -38,7 +38,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
 ---
 <p class="key-meta key-up"><a href={list}>Keys</a></p>
 <PageHeader title={`${ask.agent === undefined ? agent : `The agent ${agent}`} ${over === null ? "asks" : "asked"} for ${ask.name}`}>
-  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? ` Nothing is sent until you answer. ${agent} hears either way, and carries on.` : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
+  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.agent !== undefined && <> by <a href={accountPath(ask.agent, "Bot")}>{ask.agent}</a></>}{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? ` Nothing is sent until you answer. ${agent} hears either way, and carries on.` : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
 </PageHeader>
 <div class="stack-lg">
   {over !== null && over.given && <Flash variant="success" title={`${who} let ${agent} use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
