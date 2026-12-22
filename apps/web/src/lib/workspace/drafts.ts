@@ -46,6 +46,7 @@ export class DraftSender {
   readonly #path: string;
   readonly #others = new Set<string>();
   #sentBase: string | undefined;
+  #there: string | undefined;
   #next: (() => Promise<void>) | undefined;
   #going: Promise<void> | undefined;
 
@@ -62,6 +63,11 @@ export class DraftSender {
   async #letOthersGo(): Promise<void> {
     for (const tab of this.#others)
       if (await letGo(this.#whose, this.#path, tab)) this.#others.delete(tab);
+  }
+
+  /** Whether the machine has these very words, so that closing the window loses nothing. */
+  has(text: string): boolean {
+    return this.#there === text;
   }
 
   /** Until everything asked for so far is done. */
@@ -95,6 +101,7 @@ export class DraftSender {
       let res = await put(this.#sentBase !== etag);
       if (res?.status === 409) res = await put(true);
       this.#sentBase = res?.ok === true ? etag : undefined;
+      this.#there = res?.ok === true ? draft.text : undefined;
       if (res?.ok === true) await this.#letOthersGo();
     };
     return this.#run();
@@ -105,6 +112,7 @@ export class DraftSender {
     const sent = this.#sentBase !== undefined || this.#going !== undefined;
     this.#next = async () => {
       this.#sentBase = undefined;
+      this.#there = undefined;
       if (sent) await letGo(this.#whose, this.#path, thisWindow());
       await this.#letOthersGo();
     };
