@@ -31,7 +31,7 @@ export default async function walk({
       );
       check(`${name} fits at ${String(width)}-${colorScheme}`, over <= 0, over);
       const held = page.locator(".secret-held");
-      if ((await held.count()) > 0) await held.scrollIntoViewIfNeeded();
+      if (await held.isVisible()) await held.scrollIntoViewIfNeeded();
       await shot(`${name}-${String(width)}-${colorScheme}`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
