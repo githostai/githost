@@ -202,6 +202,9 @@ const MADE_UP = /^(?:sk-ant-(?:oat01-)?)?stand-in-/;
  */
 const SUBSCRIPTION_TOKEN = /^sk-ant-o[ar]t/;
 
+/** How every key of Anthropic's begins (platform.claude.com, "Get an API key"). */
+const ANTHROPICS = /^sk-ant-/;
+
 /** Whether this key or token may go to CLAUDE_API: to Anthropic any, and to a stand-in only a made-up one. */
 const maySend = (githost: AgentGithost, key: string): boolean =>
   githost.claudeApi === ANTHROPIC || MADE_UP.test(key);
@@ -293,6 +296,20 @@ async function spendOf(
         " codespace secret: set it again",
       why: "no-key",
     };
+  const place = placeIn(part("place"));
+  // Kept with no limits, only its form says whose it is: another service's isn't sent to Claude.
+  if (
+    name === "ANTHROPIC_API_KEY" &&
+    place === null &&
+    !ANTHROPICS.test(key) &&
+    !MADE_UP.test(key)
+  )
+    return {
+      may: false,
+      message:
+        "ANTHROPIC_API_KEY isn't in the form of Anthropic's keys, which begin with sk-ant-, so agents can't run on it. To run them on githost, save a Claude API key under that name. A key for another service can be kept under Settings › Keys",
+      why: "no-key",
+    };
   return from(
     onlyToAnthropic(githost, {
       may: true,
@@ -301,7 +318,7 @@ async function spendOf(
           ? "token"
           : "key",
       key,
-      place: placeIn(part("place")),
+      place,
     }),
   );
 }
