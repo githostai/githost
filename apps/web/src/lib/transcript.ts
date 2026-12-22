@@ -138,15 +138,17 @@ export interface Parsed {
   sentLater: number[];
 }
 
-/** What the page says where a span was kept on the computer: whether, and where, it went after all. */
+/**
+ * What the page says where a span was kept on the computer: whether, and where, it went after all. Not
+ * why: under a no, or on a plugin too old to send it, though they'd said yes (githost/githost#752).
+ */
 function keptText(first: boolean, sent: boolean): string {
   const where = sent
     ? "was sent later, and is at the end."
     : "was kept on the computer.";
   return first
-    ? "This conversation began before it was shared. What was said until then " +
-        where
-    : "What was said here, while it wasn't shared, " + where;
+    ? "This conversation began earlier. What was said before this " + where
+    : "What was said here " + where;
 }
 
 /** What the page says where some of a conversation stayed on the computer for a data rule's sake. */
@@ -666,7 +668,7 @@ export function parse(
             kind: "note",
             n: here,
             at,
-            text: "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+            text: "Sent later: what follows was said earlier.",
           });
       } else if (o.late === "to")
         rows.push({
