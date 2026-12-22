@@ -63,6 +63,7 @@ import {
 } from "./rows-of.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
+import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import type * as Waiting from "../src/tenant/waiting/waiting.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
@@ -5212,6 +5213,63 @@ describe("lists", () => {
       expect(told).not.toHaveBeenCalled();
     } finally {
       told.mockRestore();
+    }
+  });
+
+  it("names who changed an agent's role when the organization keeps no name of them, and tells another owner's agent and its person (githost#674)", async () => {
+    // A member, and another owner's agent: the organization's own table has neither.
+    const GUEST = 2 ** 40 + 77;
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
+    await addAccount(env.directory, { id: A.stranger, login: "hubot" });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, 'guest', 'guest', ?2)",
+      )
+      .bind(GUEST, A.stranger)
+      .run();
+    const delivered = vi.spyOn(InboxClient, "deliver").mockResolvedValue();
+    try {
+      const told = async (accountId: number, by: number) => {
+        delivered.mockClear();
+        await runInDurableObject(
+          env.TenantDomain.getByName(tenantName("org")),
+          async (instance: TenantDomain) => {
+            const context = instance.initContext(directoryReads(env.directory));
+            if (context === undefined) throw new Error("no context");
+            await ReachAgentToldOps.tell(context, {
+              type: "told/agent-role",
+              repoId: REPOS.orgRepo,
+              accountId,
+              from: null,
+              to: "write",
+              by,
+              at: 1,
+            });
+          },
+        );
+        return delivered.mock.calls.map(([, to, line]) => ({
+          to: to.accountId,
+          title: line.subject.title,
+          reach: line.reach ?? null,
+        }));
+      };
+      const own = await told(A.orgAgent, A.member);
+      expect(own.map((l) => l.to)).toEqual([A.orgAgent, A.person]);
+      for (const line of own) expect(line.title).toMatch(/^Lisa gave /);
+      // Another owner's agent: its person hears of it too, by the agent's name.
+      const guest = await told(GUEST, A.member);
+      expect(guest.map((l) => [l.to, l.reach])).toEqual([
+        [GUEST, "send"],
+        [A.stranger, null],
+      ]);
+      expect(guest[0]?.title).toMatch(/^Lisa gave you Write in /);
+      expect(guest[1]?.title).toMatch(/^Lisa gave guest Write in /);
+      // Given by its own person, who is above it: it looks now, and nobody else is told.
+      const byItsOwn = await told(GUEST, A.stranger);
+      expect(byItsOwn.map((l) => [l.to, l.reach])).toEqual([[GUEST, "now"]]);
+      expect(byItsOwn[0]?.title).toMatch(/^hubot gave you Write in /);
+    } finally {
+      delivered.mockRestore();
     }
   });
 
