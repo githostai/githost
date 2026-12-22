@@ -304,6 +304,17 @@ const KEYS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "keys",
+    method: "PUT",
+    path: "/nearer",
+    accepts: [service(["api"], "key")],
+    subrequests: 0,
+    // At most MAX_HELD keys: one checked, and one kept or taken away, each.
+    rows: { read: 96, written: 32 },
+    summary:
+      "The nearer keys the claim's agent started with in place of its keys of the same names here: Keys.NearerBody, so each key's page says so. 204.",
+  },
+  {
+    aspect: "keys",
     method: "POST",
     path: "/use",
     // The engine names the agent from how it started the container, never from what the container says.

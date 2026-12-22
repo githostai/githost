@@ -633,19 +633,189 @@ describe("how a person's agents stand", () => {
   });
 });
 
+const goal = (over: Partial<Ingest.AccountGoalEvent> = {}): Said => ({
+  type: "account/goal",
+  state: "working",
+  sentence: "Ship it",
+  setBy: LEAD,
+  setAt: 5,
+  claim: null,
+  lastCall: null,
+  version: 1,
+  ...over,
+});
+
+describe("an agent that stopped with its goal not done", () => {
+  const wrote = async (
+    from: number,
+    at: number,
+    direction: "sent" | "received" = "received",
+  ): Promise<void> => {
+    const id = crypto.randomUUID().replaceAll("-", "");
+    const theirs = direction === "received";
+    await call(
+      ORG,
+      "POST",
+      "/timeline/messages",
+      await testSeal({
+        iss: "repo",
+        key: TEST_KEYS.repoPrivate,
+        sub: { kind: "service", purpose: "timeline", anonymous: true },
+      }),
+      {
+        messages: [
+          {
+            id,
+            at,
+            accountId: WORKER,
+            direction,
+            fromId: theirs ? from : WORKER,
+            fromKind: theirs ? "user" : "agent",
+            toId: theirs ? WORKER : from,
+            toKind: theirs ? "agent" : "user",
+            text: "Go on",
+            session: null,
+            via: null,
+            steering: false,
+          },
+        ],
+        heard: [],
+      },
+    );
+  };
+  const quiet = [[ORG, WORKER, "idle", null, null]];
+
+  beforeEach(async () => {
+    seqs.clear();
+    await applyDirectory(env.directory);
+    for (const [id, kind] of [
+      [ADA, "User"],
+      [BO, "User"],
+      [ORG, "Organization"],
+    ] as const) {
+      await call(id, "DELETE", "/", await service("delete"));
+      await call(id, "POST", "/", await service("construct"), {
+        tenantId: id,
+        kind,
+        firstOwner: kind === "User" ? null : BO,
+      });
+    }
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, run(), goal({ setBy: ADA }));
+  });
+
+  it("is told to the person who set the goal, until the goal is answered, changed or taken up", async () => {
+    expect(await brief(ADA)).toEqual([]);
+    for (const state of ["done", "says_done", "working", "cleared"] as const) {
+      await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }));
+      expect(await brief(ADA)).toEqual(quiet);
+      await say(ORG, WORKER, goal({ setBy: ADA, state }));
+      expect(
+        (await brief(ADA)).filter((b) => b[2] === "idle"),
+        state,
+      ).toEqual([]);
+    }
+  });
+
+  it("is over once that person writes to it, and comes back only when it goes idle anew", async () => {
+    const idle = goal({ setBy: ADA, state: "idle" });
+    await say(ORG, WORKER, idle);
+    expect(await brief(ADA)).toEqual(quiet);
+    // Neither somebody else's words, nor its own, nor theirs from before it stopped.
+    await wrote(BO, 1_000);
+    await wrote(ADA, 1_001, "sent");
+    await wrote(ADA, 1);
+    expect(await brief(ADA)).toEqual(quiet);
+    await wrote(ADA, 1_002);
+    expect(await brief(ADA)).toEqual([]);
+    // Told again that it's idle, with nothing taken up between: they have answered that.
+    await say(ORG, WORKER, idle);
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, WORKER, goal({ setBy: ADA }), idle);
+    expect(await brief(ADA)).toEqual(quiet);
+  });
+
+  it("is its lead's where the lead set the goal, and the person's only while that lead can't act", async () => {
+    await say(ORG, WORKER, goal({ state: "idle" }));
+    expect(await brief(ADA)).toEqual([]);
+    // Idle itself, the lead still takes a message and goes on.
+    await say(ORG, LEAD, goal({ setBy: ADA, state: "idle" }));
+    expect(await brief(ADA)).toEqual([[ORG, LEAD, "idle", null, null]]);
+    await say(ORG, LEAD, goal({ setBy: ADA }), stands("ada"));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "idle", null, LEAD]]);
+  });
+
+  it("counts a goal idle from before this was kept only where it went idle within a week", async () => {
+    await made(ORG, OTHER, ADA);
+    for (const id of [WORKER, OTHER])
+      await say(ORG, id, goal({ setBy: ADA, state: "idle" }));
+    const now = Date.now();
+    const day = 24 * 3600_000;
+    await within(ORG, ({ storage: { sql } }) => {
+      for (const [id, days] of [
+        [WORKER, 6],
+        [OTHER, 8],
+      ] as const)
+        sql.exec(
+          "UPDATE agent_listing SET changed_at = ? WHERE account_id = ?",
+          now - days * day,
+          id,
+        );
+      const kept = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 3,
+      );
+      if (kept === undefined || !("sql" in kept)) throw new Error("no column");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN goal_idle_since");
+      sql.exec(kept.sql);
+      expect(
+        sql
+          .exec(
+            "SELECT account_id AS id, goal_idle_since AS since FROM agent_listing WHERE goal_state = 'idle' ORDER BY 1",
+          )
+          .toArray(),
+      ).toEqual([
+        { id: WORKER, since: now - 6 * day },
+        { id: OTHER, since: null },
+      ]);
+    });
+  });
+
+  it("fills those idle already, but for one that needs something else", async () => {
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }));
+    await made(ORG, OTHER, ADA);
+    await say(
+      ORG,
+      OTHER,
+      goal({ setBy: ADA, state: "idle" }),
+      stoppedBy("no-key"),
+    );
+    await within(ORG, ({ storage }) => {
+      storage.sql.exec(
+        "UPDATE agent_listing SET needs = NULL, needs_who = NULL WHERE account_id = ?",
+        WORKER,
+      );
+      const fill = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 4,
+      );
+      if (fill === undefined || !("run" in fill)) throw new Error("no fill");
+      fill.run(storage);
+      expect(
+        storage.sql
+          .exec(
+            "SELECT account_id AS id, needs, needs_who AS who FROM agent_listing WHERE needs IS NOT NULL ORDER BY 1",
+          )
+          .toArray(),
+      ).toEqual([
+        { id: WORKER, needs: "idle", who: ADA },
+        { id: OTHER, needs: "stuck", who: null },
+      ]);
+    });
+  });
+});
+
 describe("the agents at work on a goal an agent set", () => {
   const DAY = 24 * 3600_000;
-  const goal = (over: Partial<Ingest.AccountGoalEvent> = {}): Said => ({
-    type: "account/goal",
-    state: "working",
-    sentence: "Ship it",
-    setBy: LEAD,
-    setAt: 5,
-    claim: null,
-    lastCall: null,
-    version: 1,
-    ...over,
-  });
   const working = (since = 0) =>
     within(ORG, ({ storage }) =>
       ListingSql.selectWorkingFor(storage.sql, LEAD, since),

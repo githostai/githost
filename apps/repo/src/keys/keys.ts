@@ -131,6 +131,8 @@ interface UserView {
    * USED_IN of them. `at` is to the hour, but for the last use of all.
    */
   readonly usedIn: readonly UsedIn[];
+  /** The nearer key of this name its last start chose instead, by id; null: none that it said. */
+  readonly nearer: string | null;
   /** What became of it in the machine the agent was running in as it was given; null: nothing heard. */
   readonly there: KeyThere | null;
 }
@@ -756,6 +758,19 @@ interface KeyHeld {
   readonly name: string;
   readonly shape: KnownKeys.Shape;
   readonly hosts: readonly string[];
+  /**
+   * For one the agent was given itself, not its repository: the key its last start chose in place of this one
+   * (NearerBody). Absent for the others.
+   */
+  readonly nearer?: string | null | undefined;
+}
+
+/** PUT /nearer, for the agent the claim is for: of each key of its here, the nearer it uses instead, by id; null: this. */
+interface NearerBody {
+  readonly keys: readonly {
+    readonly number: number;
+    readonly nearer: string | null;
+  }[];
 }
 
 /**
@@ -802,6 +817,7 @@ export type {
   HeldLeft,
   HeldQuery,
   KeyStands as Stands,
+  NearerBody,
   LastUse,
   PassBody,
   RepoView,

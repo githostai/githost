@@ -50,6 +50,7 @@ const needs = (groups: Group[], agents: Agent[] = [], more = false): Needs => {
     as_of: "2026-12-18T17:00:00Z",
     stuck_count: count("stuck"),
     asks_count: count("asks"),
+    idle_count: count("idle"),
     waits_count: count("waits"),
     unheard_count: count("unheard"),
     more,
@@ -135,6 +136,59 @@ void test("a spent budget is one thing, however many agents it stopped, with who
   const [theirs] = troublesOf(one("mara/scout", "budget"), "mara", when);
   assert.match(theirs!.detail!, /^scout goes on from where it stopped/);
   assert.deepEqual(theirs!.act, { kind: "agents" });
+});
+
+void test("a lead that stopped with its goal not done is said to whoever set the goal, with a way to write to it", () => {
+  const idle = { need: "idle" as const };
+  const quiet = needs(
+    [group(null, 1, idle)],
+    [agent("harbor/shop-lead", null, idle)],
+  );
+  assert.equal(say(quiet), "shop-lead stopped with its goal not done.|");
+  const [t] = troublesOf(quiet, "mara", when);
+  assert.equal(
+    t!.detail,
+    "githost sees nothing in the way. Write to shop-lead, or change the goal.",
+  );
+  assert.deepEqual(t!.act, { kind: "write", agent: "harbor/shop-lead" });
+  assert.equal(
+    say(needs([group(null, 3, idle)])),
+    "3 agents stopped with their goals not done.|",
+  );
+  // Several are one entry, which says who, after whatever is wrong with fewer.
+  const many = Array.from({ length: 15 }, (_, i) =>
+    agent(`harbor/a${String(i)}`, null, idle),
+  );
+  const both = troublesOf(
+    needs(
+      [group(null, 15, idle), group("no-key", 1)],
+      [agent("harbor/scout", "no-key"), ...many],
+    ),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    both.map((x) => x.title),
+    [
+      "scout stopped: there's no Claude secret for it to use",
+      "15 agents stopped with their goals not done",
+    ],
+  );
+  assert.equal(
+    both[1]!.detail,
+    "a0, a1, a2 and 12 more. githost sees nothing in their way. Write to each of them, or change their goals.",
+  );
+  // Its goal was set by a lead somebody stopped: that lead is the one to put right.
+  const lead = bot("harbor/launch-lead");
+  assert.equal(
+    say(
+      needs(
+        [group(null, 1, { ...idle, lead })],
+        [agent("harbor/shop-lead", null, { ...idle, lead })],
+      ),
+    ),
+    "launch-lead is stopped, and shop-lead is waiting for launch-lead.|",
+  );
 });
 
 void test("the cause leads, spend far past usual joins it, and the rest is one clause", () => {

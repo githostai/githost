@@ -385,6 +385,13 @@ folder, on a start or a renew; left out, it's the goal's repository. Each goes i
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
 session hears whose words its first message is.
 
+**An agent something stopped, asleep.** When a turn was refused, its Claude Code kept crashing or its disk filled, the
+agent sleeps and keeps its conversation. A start wakes that same session, and it hears the `message` and `goal` the
+start gives. Words alone leave its goal as it was. A start that names another model, effort, role,
+repositories, size or place is a 409: stop the session first, then start the agent with the change. There are two
+exceptions. On `no-model`, a start that names a `model` renews it. In a codespace its person stopped, a start that names
+another place moves the agent there.
+
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
 continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless
 the agent runs elsewhere since,
@@ -1320,7 +1327,8 @@ started, funded, or opened again on its machine.
 
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
- "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null}
+ "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null,
+ "limited_until": null}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1341,6 +1349,8 @@ started, funded, or opened again on its machine.
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
   for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
+- **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
+  by itself then, and nothing wakes it before. Null when it isn't waiting on one.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
   request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent
   took it itself. With `&review=1` as well, it's the newest request for its review. The issue's or pull
