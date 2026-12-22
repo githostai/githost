@@ -29,6 +29,7 @@ import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.s
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
+import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
@@ -179,6 +180,13 @@ const listingMigrations: readonly Migration[] = [
     run: (storage) => {
       fillIdle(storage.sql, Date.now());
     },
+  },
+  // When it was last written to with its goal idle: one more column.
+  {
+    aspect: "listing-needs",
+    version: 5,
+    name: "answered",
+    sql: listingNeeds0005,
   },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
@@ -1149,7 +1157,8 @@ function setGoal(
 
 /**
  * `writerId` wrote to these agents at `at`. For one whose goal is idle, and who set it or heads the agent's chain, that's
- * the word it needed (githost#834): it needs nobody until it takes the goal up and goes idle again. A row each.
+ * the word it needed (githost#834): it needs nobody until a turn of its ends after that with the goal still not done
+ * (stoppedAgain), or it takes the goal up and goes idle again. A row each.
  */
 function wroteTo(
   sql: SqlStorage,
@@ -1161,7 +1170,8 @@ function wroteTo(
   const idle = sql
     .exec<{ accountId: number }>(
       "SELECT account_id AS accountId FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?)) " +
-        "AND goal_idle_since <= ? AND (goal_set_by = ? OR head_id = ?)",
+        "AND goal_state = 'idle' AND coalesce(goal_idle_since, goal_answered_at, 0) <= ? " +
+        "AND (goal_set_by = ? OR head_id = ?)",
       JSON.stringify(agentIds),
       at,
       writerId,
@@ -1169,7 +1179,40 @@ function wroteTo(
     )
     .toArray();
   for (const { accountId } of idle)
-    patch(sql, accountId, { goal_idle_since: null }, () => false, at);
+    patch(
+      sql,
+      accountId,
+      { goal_idle_since: null, goal_answered_at: at },
+      () => false,
+      at,
+    );
+}
+
+/**
+ * Told a run (`run`, before setRun keeps it) that ends a turn, with nothing it waits on: where its goal is idle and
+ * it was written to before that turn ended, it has stopped again and says so again (githost#834). The turn is over
+ * once its rest is told, or its session fell asleep or ended straight from work. The same rest told twice is no news.
+ */
+function stoppedAgain(
+  sql: SqlStorage,
+  accountId: number,
+  run: Listing.Run,
+  at: number,
+): void {
+  const over =
+    run.resting ??
+    (run.state === "asleep" || run.state === "none" ? run.since : null);
+  if (over === null) return;
+  const again = sql
+    .exec(
+      "SELECT 1 FROM agent_listing WHERE account_id = ? AND run_state = 'running' AND run_resting IS NULL " +
+        "AND goal_state = 'idle' AND goal_idle_since IS NULL AND coalesce(goal_answered_at, 0) < ?",
+      accountId,
+      over,
+    )
+    .toArray();
+  if (again.length > 0)
+    patch(sql, accountId, { goal_idle_since: over }, () => false, at);
 }
 
 /**
@@ -1183,6 +1226,7 @@ function forgetTold(sql: SqlStorage, accountId: number, at: number): void {
     {
       goal_state: null,
       goal_idle_since: null,
+      goal_answered_at: null,
       goal_sentence: null,
       goal_set_by: null,
       goal_set_at: null,
@@ -1588,6 +1632,7 @@ export {
   select,
   selectBudgetsAbove,
   selectWorkingFor,
+  stoppedAgain,
   wroteTo,
   selectByLogin,
   setChain,

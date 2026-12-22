@@ -2,7 +2,8 @@
 // settings pages read and write of who they are.
 //
 // Bounds, in subrequests: viewerAccount 1 (the Account's GET /); ownerLogin 1 (the directory's
-// accounts by id), none for an account with no owner; saveProfile 1 (the Account's PATCH /).
+// accounts by id), none for an account with no owner; saveProfile 1 (the Account's PATCH /);
+// saveZone 1 (its PUT /zone).
 
 import * as AccountClient from "@githost/auth/account-client";
 import type * as Account from "@githost/auth/account";
@@ -61,6 +62,20 @@ export async function saveProfile(
       { AccountDomain: e.AccountDomain, token: on ?? undefined },
       ref,
       change,
+    );
+  });
+}
+
+/** Keep the time zone the viewer's browser is in; auth refuses what names none with a 422. */
+export async function saveZone(s: Services, zone: string): Promise<void> {
+  const ref = viewerRef(s);
+  const e = await s.env();
+  await s.withSeal((on) => {
+    s.budget.spend("auth zone");
+    return AccountClient.setZone(
+      { AccountDomain: e.AccountDomain, token: on ?? undefined },
+      ref,
+      zone,
     );
   });
 }

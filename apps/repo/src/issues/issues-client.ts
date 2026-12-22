@@ -2,6 +2,7 @@
 // each one call to the repository's object `r<repoId>`. The caller passes the seal it acts with
 // (a person's or agent's, a job's), or none for an anonymous read. People go both ways as account
 // ids: the front resolves logins (assignees, @mentions) before it calls.
+import type { CommentOrder } from "./comment-order.ts";
 import type { DomainResponse, DomainStub } from "@githost/lib/domain-fetch";
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
@@ -867,7 +868,7 @@ async function listTimeline(
 async function listRepoComments(
   access: CollabAccess,
   repoId: number,
-  page: Repo.PageParams & Since = {},
+  page: Repo.PageParams & Since & Partial<CommentOrder> = {},
 ): Promise<Repo.Page<Issues.CommentVal>> {
   return (
     await callRepo(access, repoId, "GET", "/issues/comments" + pageQuery(page))

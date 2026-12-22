@@ -115,6 +115,7 @@ const run = (over: Partial<Ingest.AccountRunEvent> = {}): Said => ({
   asksMachineName: null,
   answered: null,
   answeredAt: null,
+  waits: true,
   goal: null,
   stopped: null,
   ...over,
@@ -748,6 +749,38 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await brief(ADA)).toEqual([]);
     await say(ORG, WORKER, goal({ setBy: ADA }), idle);
     expect(await brief(ADA)).toEqual(quiet);
+  });
+
+  it("is said again when it's written to, answers and stops again, waiting on nothing", async () => {
+    const turn = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
+      run({ state: "running", since: 5, waits: false, ...over });
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }), turn());
+    await wrote(ADA, 1_000);
+    // The turn it was in when they wrote was over by then, whenever that's told.
+    await say(ORG, WORKER, turn({ resting: 900 }));
+    expect(await brief(ADA)).toEqual([]);
+    // Their word starts a turn, and it's at work until that ends.
+    await say(ORG, WORKER, turn());
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, WORKER, turn({ resting: 1_100 }));
+    expect(await brief(ADA)).toEqual(quiet);
+    expect(await idleOn(ORG, WORKER)).toBe(1_100);
+    // Written to again, the same rest told twice is no news. Nor is falling asleep in it.
+    await wrote(ADA, 1_200);
+    await say(ORG, WORKER, turn({ resting: 1_100 }));
+    await say(ORG, WORKER, turn({ state: "asleep", since: 1_300 }));
+    expect(await brief(ADA)).toEqual([]);
+    // One that waits on something hasn't stopped; one that ends straight from its turn has.
+    await say(ORG, WORKER, turn({ since: 1_400 }));
+    await say(ORG, WORKER, turn({ since: 1_400, resting: 1_500, waits: true }));
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, WORKER, turn({ since: 1_400 }));
+    await say(ORG, WORKER, turn({ state: "none", since: 1_600, last: "s1" }));
+    expect(await brief(ADA)).toEqual(quiet);
+    // At work on its goal, a turn's end says nothing.
+    await say(ORG, WORKER, goal({ setBy: ADA }), turn({ since: 1_700 }));
+    await say(ORG, WORKER, turn({ since: 1_700, resting: 1_800 }));
+    expect(await brief(ADA)).toEqual([]);
   });
 
   it("is its lead's where the lead set the goal, and the person's only while that lead can't act", async () => {

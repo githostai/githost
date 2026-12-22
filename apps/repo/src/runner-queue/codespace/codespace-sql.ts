@@ -22,6 +22,7 @@ import migration0012 from "../../../migrations/runner-queue/codespace/0012-up.sq
 import migration0013 from "../../../migrations/runner-queue/codespace/0013-folders.sql";
 import migration0014 from "../../../migrations/runner-queue/codespace/0014-unused.sql";
 import migration0015 from "../../../migrations/runner-queue/codespace/0015-shut.sql";
+import migration0016 from "../../../migrations/runner-queue/codespace/0016-shut-stop.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -45,6 +46,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 13, name: "folders", sql: migration0013 },
   { aspect: "codespace", version: 14, name: "unused", sql: migration0014 },
   { aspect: "codespace", version: 15, name: "shut", sql: migration0015 },
+  { aspect: "codespace", version: 16, name: "shut-stop", sql: migration0016 },
 ];
 
 interface CodespaceVal {
@@ -58,6 +60,8 @@ interface CodespaceVal {
   readonly unlockedAt: number | null;
   /** Why it's locked; null while it isn't, or where its Account hasn't said. */
   readonly shut: CodespaceShut | null;
+  /** When it was stopped as its person's access ended, ms, until it's unlocked; null: it wasn't. */
+  readonly shutStop: number | null;
   /** Whether the machine that was up as it was locked is still to end (standing-by.ts). */
   readonly ending: boolean;
   /** When its githostd first asked for work since it last came up, ms; null while it's down. */
@@ -84,6 +88,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly locked: number;
       readonly unlockedAt: number | null;
       readonly shut: string | null;
+      readonly shutStop: number | null;
       readonly ending: number;
       readonly upAt: number | null;
       readonly signedIn: number | null;
@@ -93,7 +98,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, shut, ending, up_at AS upAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, shut, shut_stop AS shutStop, ending, up_at AS upAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -196,6 +201,11 @@ function setShut(sql: SqlStorage, shut: CodespaceShut | null): void {
     "UPDATE codespace SET shut = ?1 WHERE k = 1 AND shut IS NOT ?1",
     shut,
   );
+}
+
+/** It's stopped as its person's access ended, at `at`; null: that's over. */
+function setShutStop(sql: SqlStorage, at: number | null): void {
+  sql.exec("UPDATE codespace SET shut_stop = ? WHERE k = 1", at);
 }
 
 /** It's locked, and its machine is asked to stop. */
@@ -313,6 +323,7 @@ export {
   setEnding,
   setLocked,
   setShut,
+  setShutStop,
   setSignedIn,
   setStanding,
   setStopped,

@@ -1,25 +1,11 @@
-// The reader's zone per request (lib/zone.ts): which zones are taken, and which requests a stranger's
+// The reader's zone per request (lib/zone.ts): whose zone is taken, and which requests a stranger's
 // cached page may still answer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { moment } from "../src/lib/format.ts";
-import {
-  knownZone,
-  onlyZoneCookie,
-  runInZone,
-  zoneOf,
-} from "../src/lib/zone.ts";
+import { onlyZoneCookie, runInZone, zoneOf } from "../src/lib/zone.ts";
 
 const dec3 = Date.UTC(2026, 11, 3, 14, 3);
-
-void test("a zone is taken only when the runtime knows it", () => {
-  assert.equal(knownZone("America/Los_Angeles"), "America/Los_Angeles");
-  assert.equal(knownZone("UTC"), "UTC");
-  assert.equal(knownZone("Mars/Olympus"), undefined);
-  assert.equal(knownZone("<script>"), undefined);
-  assert.equal(knownZone(""), undefined);
-  assert.equal(knownZone(undefined), undefined);
-});
 
 void test("the cookie's zone first, then Cloudflare's guess", () => {
   assert.equal(
