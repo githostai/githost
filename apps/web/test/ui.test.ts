@@ -27,6 +27,7 @@ import {
   RUN_SESSION,
   LIMITED_SESSION,
   CHANGEOVER_SESSION,
+  SILENT_SESSION,
   SESSION,
   TOKEN,
   TOKEN_SESSION,
@@ -1062,13 +1063,13 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
-    // It said it can't go on without her answer: that's its state, never "Done for now", with its words under
+    // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
     assert.match(
       ledger,
       /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Waiting for you</,
     );
-    assert.doesNotMatch(ledger, /Done for now/);
+    assert.doesNotMatch(ledger, /Resting/);
     assert.match(
       ledger,
       /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/atlas refuses my push\. What I need from you: a role there that can write, and one that can open pull requests\.<\/q>/,
@@ -1938,6 +1939,15 @@ void describe("server rendering", () => {
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
+    );
+    // A push that was refused as it ended isn't called saved: where the work is, and its session for why (githost#780).
+    assert.match(
+      html,
+      /What it hadn(?:&#39;|')t pushed couldn(?:&#39;|')t be saved to githost\. It(?:&#39;|')s only in its folder/,
+    );
+    assert.match(
+      html,
+      /href="\/agents\/ada\/old-scribe\/sessions\/s16"[^>]*>See what, and why<\/a>/,
     );
     // Right after retiring it, only the Done note, which carries where its budget's left went.
     const done = "ada/old-scribe is retired.";
@@ -3454,6 +3464,99 @@ void describe("server rendering", () => {
     assert.equal(res.headers.get("x-githost-web-subrequests"), "11");
   });
 
+  void test("a README that takes too long, or fails, comes after its page, which doesn't wait for it", async () => {
+    const readme = "/code/readme";
+    const get = (path: string): Promise<Response> =>
+      fetch(base + path, { headers: { cookie: `githost_session=${SESSION}` } });
+    /** The island's own answer, asked for as the page's script does. */
+    const island = async (page: string): Promise<string> => {
+      const at =
+        /fetch\("(\/_server-islands\/LateFront\?[^"]+)"/.exec(page)?.[1] ?? "";
+      assert.notEqual(at, "", "the page asks for its README");
+      const res = await get(at);
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+    try {
+      await failRead("code", "POST", readme, 2_500);
+      for (const path of ["/acceptance/atlas", "/acceptance/atlas/tree"]) {
+        const began = Date.now();
+        const res = await get(path);
+        const page = await res.text();
+        assert.equal(res.status, 200);
+        assert.ok(Date.now() - began < 2_400, `${path} waited for its README`);
+        assert.match(page, /Reading the README…/);
+        assert.doesNotMatch(
+          page,
+          /A CSV toolkit written by agents\.<\/p>\s*<\/article>/,
+        );
+        assert.match(
+          await island(page),
+          /<article class="markdown readme-body/,
+        );
+      }
+      await failRead("code", "POST", readme, 503);
+      const res = await get("/acceptance/atlas");
+      assert.equal(res.status, 200, "the rest of the page stands");
+      const said = await island(await res.text());
+      assert.match(
+        said,
+        /Couldn't read this repository&#39;s README just now\./,
+      );
+      assert.match(said, /href="\/acceptance\/atlas"/);
+    } finally {
+      await failRead("code", "POST", readme, null);
+    }
+    assert.doesNotMatch(
+      await (await get("/acceptance/atlas")).text(),
+      /Reading the README|LateFront/,
+    );
+  });
+
+  void test("a commit that takes too long is said to be coming, and comes in the same answer", async () => {
+    const read = "/code/commit";
+    const get = async (
+      oid: string,
+    ): Promise<{ res: Response; first: number; page: string }> => {
+      const began = Date.now();
+      const res = await fetch(`${base}/acceptance/atlas/commit/${oid}`, {
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          // The dev server compresses whatever a page says, and holds its first part back to do it.
+          "accept-encoding": "identity",
+        },
+      });
+      const text = new TextDecoder();
+      let page = "";
+      let first = 0;
+      assert.ok(res.body !== null);
+      for await (const part of res.body) {
+        page += text.decode(part, { stream: true });
+        if (first === 0 && page.includes("Reading what it changed…"))
+          first = Date.now() - began;
+      }
+      return { res, first, page };
+    };
+    try {
+      await failRead("code", "POST", read, 3_000);
+      const { res, first, page } = await get("a1".repeat(20));
+      assert.equal(res.status, 200);
+      assert.ok(
+        first > 0 && first < 2_800,
+        `said it was coming at ${first} ms`,
+      );
+      assert.match(res.headers.get("cache-control") ?? "", /no-transform/);
+      assert.match(page, /class="commit-come"[\s\S]*parse: split on commas/);
+      const missing = await get("0f".repeat(20));
+      assert.match(missing.page, /There's no commit 0f0f/);
+    } finally {
+      await failRead("code", "POST", read, null);
+    }
+    const quick = await get("a1".repeat(20));
+    assert.doesNotMatch(quick.page, /Reading what it changed|commit-come"/);
+    assert.equal((await get("0f".repeat(20))).res.status, 404);
+  });
+
   void test("the Overview of a repository leads with its README, beside its pushes and pulls", async () => {
     const res = await fetch(`${base}/acceptance/atlas`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -3636,6 +3739,107 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(page, /This page didn(’|'|&#39;)t load/);
     assert.doesNotMatch(page, /Something went wrong/);
+  });
+
+  void test("a repository that doesn't answer: its reader is told by name, anyone else reads not found, and Home opens", async () => {
+    const ask = async (path: string, session: string | null) => {
+      const res = await fetch(base + path, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      return { res, page: await res.text() };
+    };
+    const [told, issues, hidden, stranger, home] = await Promise.all([
+      ask("/acceptance/tides", SESSION),
+      ask("/acceptance/tides/issues", SESSION),
+      ask("/hopper/letters", SESSION),
+      ask("/acceptance/tides", null),
+      ask("/", SESSION),
+    ]);
+    for (const { res, page } of [told, issues]) {
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "15");
+      assert.match(
+        page,
+        /acceptance\/tides isn(’|'|&#39;)t answering right now/,
+      );
+      assert.match(page, /This page opens by itself as soon as it can/);
+      assert.doesNotMatch(page, /no answer within|http:\/\/repo/);
+    }
+    for (const { res, page } of [hidden, stranger]) {
+      assert.equal(res.status, 404);
+      assert.doesNotMatch(page, /isn(’|'|&#39;)t answering/);
+    }
+    assert.equal(home.res.status, 200);
+  });
+
+  void test("a 404 is the same whatever the reason: its headers name no call and no count", async () => {
+    const headersOf = async (path: string, session: string | null) => {
+      const res = await fetch(base + path, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      await res.arrayBuffer();
+      assert.equal(res.status, 404);
+      return [...res.headers.keys()].filter((h) => h !== "date").toSorted();
+    };
+    for (const session of [SESSION, null]) {
+      const missing = await headersOf("/hopper/nothing", session);
+      for (const hidden of ["/hopper/diary", "/hopper/letters"])
+        assert.deepEqual(await headersOf(hidden, session), missing);
+      assert.ok(
+        missing.every(
+          (h) => h !== "server-timing" && !h.startsWith("x-githost-"),
+        ),
+      );
+    }
+  });
+
+  void test("an owner that doesn't answer: Home and Notifications open without it, and a repository's page never reads not found", async () => {
+    const ask = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      return { status: res.status, page: await res.text() };
+    };
+    await failRead("t1", "ANY", "*", 0);
+    await failRead("t101", "ANY", "*", 0);
+    try {
+      const [home, inbox, atlas] = await Promise.all([
+        ask("/"),
+        ask("/notifications"),
+        ask("/acceptance/atlas"),
+      ]);
+      assert.equal(home.status, 200);
+      assert.match(home.page, /couldn(’|'|&#39;)t (be )?read/);
+      assert.equal(inbox.status, 200);
+      assert.match(
+        inbox.page,
+        /Couldn(’|'|&#39;)t read what your agents have waiting on you/,
+      );
+      assert.equal(atlas.status, 503);
+      assert.match(
+        atlas.page,
+        /acceptance\/atlas isn(’|'|&#39;)t answering right now/,
+      );
+    } finally {
+      await failRead("t1", "ANY", "*", null);
+      await failRead("t101", "ANY", "*", null);
+    }
+  });
+
+  void test("an account that doesn't answer: the page says so, and that its person is still signed in", async () => {
+    const res = await fetch(`${base}/repos`, {
+      redirect: "manual",
+      headers: { cookie: `githost_session=${SILENT_SESSION}` },
+    });
+    assert.equal(res.status, 503);
+    // Their session is kept: nobody is signed out by an account that's only silent.
+    assert.equal(res.headers.get("set-cookie"), null);
+    const page = await res.text();
+    assert.match(page, /Your account isn(’|'|&#39;)t answering right now/);
+    assert.match(page, /still signed in/);
+    assert.doesNotMatch(page, />Sign in</);
   });
 
   void test("mid-deploy, a page waits once, then says githost is updating and reloads itself", async () => {
@@ -6841,7 +7045,7 @@ void describe("server rendering", () => {
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
-        // Asleep reads as done for now, with what wakes it.
+        // Asleep reads as resting, with what wakes it.
         assert.match(
           waiting,
           /Nothing for it to do now\. A comment, a message or an assignment wakes it\./,
@@ -10215,7 +10419,8 @@ void describe("docs", () => {
       redirect: "manual",
     });
     assert.equal(miss.status, 404);
-    assert.equal(miss.headers.get("x-githost-web-subrequests"), "0");
+    // As every 404: it says nothing of how it was answered.
+    assert.equal(miss.headers.get("x-githost-web-subrequests"), null);
     assert.match(
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,

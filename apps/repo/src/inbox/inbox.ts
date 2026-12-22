@@ -453,6 +453,13 @@ interface SubjectsReadBody {
     readonly type: SubjectType;
     readonly number: number;
   }[];
+  /**
+   * When what they looked at was read from the repository: a subject something has happened on since stays
+   * unread, whole. Absent: as of now.
+   */
+  readonly asOf?: number | undefined;
+  /** They're looking at them until then (15 minutes on at most): a push about one waits. */
+  readonly viewingUntil?: number | undefined;
 }
 
 /**
@@ -705,11 +712,6 @@ interface MarkAnswer {
 /** `POST /visit`: where "since" counts from, the start of the visit before this one; null on a first. */
 interface VisitAnswer {
   readonly since: number | null;
-}
-
-interface ViewingBody {
-  readonly threadId: number | null;
-  readonly until: number;
 }
 
 /** One hour's counters (push-sql.ts Counter says each); `hour` is the hour's start. */
@@ -1112,7 +1114,6 @@ export type {
   DevicePut,
   DeviceTestAnswer,
   Device,
-  ViewingBody,
   StatsHour,
   WakeMessage,
 };
