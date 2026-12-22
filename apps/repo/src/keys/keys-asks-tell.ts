@@ -1,5 +1,5 @@
 // An agent's ask for a key, told (the wiki's Secrets-variables-and-the-instance): to the people who may give it here,
-// as an ask in their Notifications, and, once it's given or declined, to the agent, with the others' lines settled.
+// as an ask in their Notifications, and, once it's declined, to the agent, with the others' lines settled either way.
 //
 // Who hears an ask: a person who saved a key of that name here, then the people who answer for the agent as the
 // directory says now (never the seal's chain, which keeps whoever stood there when it was minted), each only if they
@@ -10,7 +10,7 @@
 // id; never from the agent's words, which its page shows as plain text. No line carries a value: an ask has none.
 //
 // Subrequests: an ask, the directory (1), canNow for at most MAX_TOLD + 1 people (1 each), a delivery to each told (1
-// each), and the told list kept (1). An answer: a delivery to the agent (1) and a look for each told (1 each).
+// each), and the told list kept (1). An answer: a no's delivery to the agent (1) and a look for each told (1 each).
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "../inbox/inbox-client.ts";
 import type * as Inbox from "../inbox/inbox.ts";
@@ -168,8 +168,9 @@ async function tellAsk(
 }
 
 /**
- * An ask given or declined, by `by`: the agent hears it (a key given works from its container's next start, which
- * is when a container takes its keys), and each person told has their line settled, read and not rung.
+ * An ask given or declined, by `by`: each person told has their line settled, read and not rung, and the agent hears
+ * of a no. Of a yes it hears once it has the key, from its own account, which knows whether its machine is running
+ * (keys-homes.ts, then auth's POST /session/key-given).
  */
 async function tellAnswered(
   access: Repo.ContextAccess,
@@ -181,12 +182,7 @@ async function tellAnswered(
 ): Promise<void> {
   const { context } = access;
   const what = given ? "given" : "declined";
-  const title = given
-    ? ask.name +
-      " given by " +
-      by.login +
-      ": it works from your container's next start"
-    : ask.name + " declined by " + by.login;
+  const title = ask.name + " " + what + " by " + by.login;
   const subject = subjectOf(context, at, ask, title);
   const actor: Inbox.ActorRef = {
     accountId: by.accountId,
@@ -196,11 +192,12 @@ async function tellAnswered(
   const event =
     "key-ask:" + String(at.repo.repoId) + ":" + String(ask.id) + ":" + what;
   // The asking agent alone, by the ask's row: never anyone the request names.
-  await deliver(
-    context,
-    ask.agentId,
-    deliveryOf(at, event, subject, "state_change", actor, false, now),
-  );
+  if (!given)
+    await deliver(
+      context,
+      ask.agentId,
+      deliveryOf(at, event, subject, "state_change", actor, false, now),
+    );
   for (const person of ask.told.slice(0, Keys.MAX_TOLD))
     await deliver(
       context,

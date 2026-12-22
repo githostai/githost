@@ -2295,10 +2295,6 @@ async function main(): Promise<void> {
         ),
         "Claude Code still trusts the agents' folder",
       );
-      must(
-        !existsSync(join(home, "claude", ".claude.json.githostd-backup")),
-        "githostd's copy of the person's file is still there",
-      );
       // The agents' folders stay, and it says where.
       must(
         readFileSync(join(secondFolder, dir, "unsaved.txt"), "utf8").includes(

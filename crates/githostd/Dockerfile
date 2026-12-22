@@ -93,7 +93,7 @@ RUN usermod -p '*' agent && rm -f /etc/ssh/ssh_host_*
 # runs bash with a socket for stdin, which reads /etc/bash.bashrc and nothing else (not BASH_ENV), so
 # the same line goes at that file's top, before its "not interactive" return.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
-RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
+RUN sed -i '1i . /etc/profile.d/githost-ssh-env.sh' /etc/bash.bashrc
 # Rust as the official image lays it out (rustup's minimal profile at RUSTUP_HOME and CARGO_HOME), with what a Rust workspace's checks use: clippy, rustfmt, and the
 # wasm32 target Workers' Rust compiles to. The agent owns both, so rustup and cargo install need no sudo.
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
@@ -183,7 +183,7 @@ RUN apt-get update \
 RUN ln -s /home/agent /home/vscode
 # As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
-RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
+RUN sed -i '1i . /etc/profile.d/githost-ssh-env.sh' /etc/bash.bashrc
 # The base's own prompt names its person already (GITHUB_USER).
 COPY crates/githostd/arrive.sh /tmp/arrive.sh
 RUN cat /tmp/arrive.sh >> /home/agent/.bashrc && rm /tmp/arrive.sh # paths-ok: the image's own user

@@ -600,6 +600,7 @@ function insertOpened(
     author: acting.actor,
     isPull: true,
     authorRelation: acting.relation,
+    act: null,
     milestone: null,
     createdAt: now,
   });
@@ -1625,6 +1626,7 @@ function writeComments(
       reviewId,
       author: acting.actor,
       authorRelation: acting.relation,
+      act: acting.act,
       body: IssuesOps.checkBody(c.body),
       path: at.path,
       line: at.line,
