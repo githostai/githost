@@ -9,8 +9,7 @@ const MEMORY_SPENT = /exceeded memory limit/i;
 export function saidOf(e: unknown, cpuMs: number): string {
   const said = e instanceof Error ? e.message : String(e);
   // It ran, and may have written something first: "couldn't run" would say otherwise.
-  if (CPU_SPENT.test(said))
-    return `used more than ${String(cpuMs)} ms of CPU`;
+  if (CPU_SPENT.test(said)) return `used more than ${String(cpuMs)} ms of CPU`;
   if (MEMORY_SPENT.test(said)) return "ran out of memory, at 128 MB";
   // Its own full stop goes: a sentence follows it.
   return `couldn't run: ${said.replace(/\.$/, "")}`;
