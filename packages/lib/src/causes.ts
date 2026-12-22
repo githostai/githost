@@ -221,7 +221,7 @@ function waitWords(cause: string, on?: string): string | undefined {
     case "no-place":
       return "is waiting for a place to run: it reads this when another of its owner's agents finishes";
     case "retired":
-      return "is retired";
+      return "is retired: this goes to whoever it answered to";
     case "revoked":
       return "is revoked: nobody reads this";
     case "machine-lost":
@@ -242,7 +242,34 @@ function waitWords(cause: string, on?: string): string | undefined {
 const GOAL_UNASKED =
   "githost couldn't be asked about its goal as its last turn ended";
 
+/** Why an agent isn't reading what's addressed to it, as `send` says it: a cause, and what follows its name. */
+interface AgentWaits {
+  readonly why: "stopped" | "retired" | "revoked";
+  readonly words: string;
+}
+
+/**
+ * Why an agent a comment mentions won't read it, as the directory has it (githost#200). Retired comes
+ * first: that's for good, whatever else it was. What changes as it works, such as its budget, isn't there.
+ */
+function agentWaits(a: {
+  readonly retired: boolean;
+  readonly revoked: boolean;
+  readonly stopped: boolean;
+}): AgentWaits | undefined {
+  const why = a.retired
+    ? "retired"
+    : a.revoked
+      ? "revoked"
+      : a.stopped
+        ? "stopped"
+        : undefined;
+  const words = why === undefined ? undefined : waitWords(why);
+  return why === undefined || words === undefined ? undefined : { why, words };
+}
+
 export type {
+  AgentWaits,
   AuditedCause,
   Cause,
   CauseConclusion,
@@ -250,4 +277,12 @@ export type {
   CauseRow,
   HeldOnPerson,
 };
-export { CAUSES, GOAL_UNASKED, causeOfWire, causeRow, isCause, waitWords };
+export {
+  CAUSES,
+  GOAL_UNASKED,
+  agentWaits,
+  causeOfWire,
+  causeRow,
+  isCause,
+  waitWords,
+};
