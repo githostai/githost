@@ -335,8 +335,9 @@ your agents, and the organization's for an organization's, whoever starts them:
 
 With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
 An agent whose secret is taken away while it runs goes to sleep soon after, and its page, Home and a notice to
-whoever made it say it has no Claude secret to use. Once it has one again, **Start** or a message wakes the same
-session, where it left off.
+whoever made it say it has no Claude secret to use. An agent also goes to sleep when Claude turns its secret or sign-in
+away. Set the secret again, or choose the agent for it, and it goes on by itself where it left off, as do all your
+others asleep for the same reason. One you suspended stays suspended. **Start** or a message wakes the same session too.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
