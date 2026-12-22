@@ -46,7 +46,7 @@
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.nt-row .n-said-by .who {
+.nt-row .n-said-by :is(.who, .n-template) {
   color: var(--fg-default);
 }
 .nt-row .n-said-by .n-title,

@@ -155,10 +155,10 @@ function answerText(f: Asked, given: readonly string[]): string {
   if (f.type === "dropdown")
     return given.length === 0 ? NOTHING : given.join(", ");
   const text = given[0] ?? "";
-  if (text.trim() === "") return NOTHING;
-  return f.type === "textarea" && f.render !== ""
-    ? fenced(text.replace(/\n+$/, ""), f.render)
-    : text.trim();
+  // Left empty, one shown as code is an empty block, as GitHub's own form writes it.
+  if (f.type === "textarea" && f.render !== "")
+    return fenced(text.replace(/\s+$/, ""), f.render);
+  return text.trim() === "" ? NOTHING : text.trim();
 }
 
 const section = (heading: string, text: string): string =>
