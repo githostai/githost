@@ -7,6 +7,7 @@ import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import ErrorState from "../../../../components/ErrorState.astro";
 import Flash from "../../../../components/Flash.astro";
+import Follow from "../../../../components/Follow.astro";
 import Icon from "../../../../components/Icon.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Time from "../../../../components/Time.astro";
@@ -137,9 +138,12 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
     <PageHeader title="Mirror">
       <Fragment slot="description">githost pushes {name} on to another host, such as GitHub, after every push here, with one of its saved keys.</Fragment>
     </PageHeader>
+    <Follow on={mirror !== null && mirror.pending && cant === undefined} now={mirror === null ? undefined : mirror.pending ? "A push is on its way" : failure !== undefined ? "Last push failed" : "Pushed"}>
     <div class="stack-lg">
       {did === "set" && <Flash variant="success" title="Mirrored." focus>It pushes there now, and after every push here.</Flash>}
-      {did === "pushing" && <Flash variant="success" title="Pushing." focus>It's on its way. This page shows how it went.</Flash>}
+      {did === "pushing" && <div data-live-part="pressed">{failure !== undefined
+        ? <Flash variant="danger" title="Not pushed." focus>Why is below.</Flash>
+        : <Flash variant="success" title={mirror?.pending === true ? "Pushing." : "Pushed."} focus>{mirror?.pending === true ? "It's on its way." : "What it pushed is below."}</Flash>}</div>}
       {did === "removed" && <Flash variant="success" title="Stopped." focus>Nothing more is pushed there. What's there already stays.</Flash>}
 
       {mirror === null ? (
@@ -181,7 +185,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
               {" "}No push starts until {cant.mine || mirror.setByViewer ? "you give it a key on the key's page and set it up here again" : "someone gives it a key and sets it up here again"}.
             </Flash>
           )}
-          <section class="set-sec" aria-labelledby="mi-h">
+          <section class="set-sec" aria-labelledby="mi-h" data-live-part="mirror">
             <h2 id="mi-h">Where it pushes</h2>
             <div class="set-sheet">
               <div class="set-body">
@@ -214,6 +218,7 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
         </>
       )}
     </div>
+    </Follow>
   </SettingsLayout>
 )}
 <style>

@@ -26,6 +26,7 @@ import { assignedAgents } from "../../../../../lib/repo/assigned";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import { viewerCan, viewerCanPushRef } from "../../../../../lib/can";
 import ChecksSummary from "../../../../../components/ChecksSummary.astro";
+import Follow from "../../../../../components/Follow.astro";
 import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import ReviewForm from "../../../../../components/collab/ReviewForm.astro";
 import ReviewThread from "../../../../../components/collab/ReviewThread.astro";
@@ -50,7 +51,7 @@ import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
-import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
+import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, ordinal, pullAction } from "../../../../../lib/collab-forms";
 import { agentNamed, pageWhere, historyPath, commitPath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
@@ -343,6 +344,14 @@ const queueReady = !!pull.merge_queue_required && !pull.draft && pull.mergeable 
 const met = can.can_merge.ok && (pull.merge_bypass ?? []).length === 0;
 // Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`).
 const clear = met || (repo.archived !== true && !pull.draft && pull.mergeable === true && pull.merge_blockers?.length === 0);
+// What was pressed in the merge box often lands later (its checks end, its turn in the queue comes), so the page
+// follows while any of that is on its way. Its parts are named for the head they were drawn for, and the merge box for its base: once somebody
+// pushes, they stay as they were read, and Merge is refused for the older head rather than taking commits nobody
+// here has seen.
+const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || pull.mergeable === null || checksRollup?.state === "pending");
+const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : checksRollup === null ? "Open" : { success: "Checks passed", failure: "Checks failed", pending: "Checks running", neutral: "Checks finished" }[checksRollup.state];
+// "It joins the queue" isn't so any more once it has merged.
+const boxNote = pull.merged && note?.kind === "ok" && !note.text.startsWith("Merged") ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
@@ -376,8 +385,9 @@ const reviewerChoices = [...new Map([...people.items, ...pull.requested_reviewer
 const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENTED" && r.user.login !== pull.user.login && !latest.has(r.user.login)).map((r) => [r.user.login, r.user])).values()].filter((u) => !requested.some((q) => q.login === u.login));
 ---
 <Layout title={`${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
+  <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={weighs} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : `head:${head}`} me={Astro.locals.me?.name} canWeighIn={weighs} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -412,10 +422,10 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
-        <div class="gutter-item station">
+        <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`}>
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
-            <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
+            <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
@@ -505,6 +515,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
       </Sidebar>
     </div>
   </div>
+  </Follow>
 </Layout>
 <style>
   .threads-cut p { margin: 0; }

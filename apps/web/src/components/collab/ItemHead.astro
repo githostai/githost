@@ -29,12 +29,14 @@ interface Props {
   /** The outcome of a form post; `restore`: where what it took away is restored (its history). */
   note?: { kind: "ok" | "bad"; text: string; restore?: string | undefined } | null;
   class?: string;
+  /** The part it is of a page that keeps up by itself (Follow). */
+  live?: string | undefined;
 }
-const { noun, number, title, editing, note, class: cls } = Astro.props;
+const { noun, number, title, editing, note, class: cls, live } = Astro.props;
 // An empty row of actions would push the title down on a phone.
 const acts = await filled(Astro.slots, "acts");
 ---
-<header class:list={[cls, "stack"]}>
+<header class:list={[cls, "stack"]} data-live-part={live}>
   {editing !== undefined ? (
     <Box title={`Edit ${noun} #${number}`} level={1}>
       <form method="post" class="stack" action={editing.here} data-awaits>

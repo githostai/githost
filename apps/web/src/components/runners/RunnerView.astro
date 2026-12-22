@@ -9,13 +9,14 @@
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
 import SignInFirst from "../SignInFirst.astro";
+import Follow from "../Follow.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
-import { sessionPath, whoDid } from "../../lib/format";
+import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
 import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
@@ -208,13 +209,15 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
     )}
   </section>
 
+  {/* What stopping its sessions changes: the page follows it to the end. */}
+  <Follow on={on && live.some((s) => s.state === "stopping")} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
   {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
     <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
     <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="rv-sess-h">
           {live.map((s) => (
-            <li><div class="rv-row">
+            <li data-live-key={s.id} data-standing={s.state}><div class="rv-row">
               <Who name={s.agent} kind="agent" link />
               <StateLabel kind="session" state={s.state} size="sm" />
               {s.since !== null && <span class="rv-small">since <Time at={s.since} /></span>}
@@ -277,7 +280,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
               {stoppable > 0 && (
-                <form slot="first" method="post" action={here}>
+                <form slot="first" method="post" action={here} data-live-key="stop-first">
                   <input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} />
                   <button class="btn btn-primary" type="submit" name="action" value="stop-sessions">{stoppable === 1 ? "Stop its session first" : `Stop ${stoppable} sessions first`}</button>
                 </form>
@@ -306,6 +309,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
       </ul>
     </div>
   </section>
+  </div></Follow>
 </div>
 <style>
   .rv-sum { padding: var(--pad-sheet); }

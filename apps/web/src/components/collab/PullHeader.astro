@@ -27,6 +27,8 @@ interface Props {
   pull: Pull;
   tab: "conversation" | "commits" | "files";
   note?: { kind: "ok" | "bad"; text: string } | null;
+  /** The part it is of a page that keeps up by itself (Follow). */
+  live?: string | undefined;
   /** Show an Edit button (the title and description), to the author and triagers. */
   editHref?: string | undefined;
   /** Being edited, on its Conversation tab: the form stands in for the head and its tabs. */
@@ -39,7 +41,7 @@ interface Props {
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, live } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -86,7 +88,7 @@ const queued = open ? (pull.merge_queue_entry ?? null) : null;
 const restoring = Astro.url.searchParams.get("restore") ?? "";
 const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restoring) ? { ...note, restore: historyPath(repo, restoring, pullPath(repo, n)) } : note;
 ---
-<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={shown ?? null}>
+<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={shown ?? null} live={live}>
   <Fragment slot="meta">
       <IssueState state={pull.state} pull={pull} />
       {pushed ? (

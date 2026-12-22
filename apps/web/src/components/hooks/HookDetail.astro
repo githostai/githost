@@ -10,6 +10,7 @@ import BackLink from "../BackLink.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Flash from "../Flash.astro";
+import Follow from "../Follow.astro";
 import Icon from "../Icon.astro";
 import PageHeader from "../PageHeader.astro";
 import Pagination from "../Pagination.astro";
@@ -17,6 +18,7 @@ import Time from "../Time.astro";
 import DeliveryBody from "./DeliveryBody.astro";
 import { repoPath } from "../../lib/format";
 import { withParam } from "../../lib/paging";
+import { cameOf, pressedAt } from "../../lib/press";
 import type { HookPage, HooksOf } from "../../lib/repo/webhooks";
 import { eventOf, eventsText, hookTarget, outcomeOf } from "../../lib/repo/webhooks-words";
 
@@ -33,6 +35,10 @@ const listUrl = new URL(Astro.url);
 listUrl.searchParams.delete("delivery");
 const closeOf = (d: number) => withParam(Astro.url, "delivery", null, `delivery-${String(d)}`);
 const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${String(d)}`);
+// A ping or a redelivery is listed once its address has answered: the page follows until it is.
+const since = hook.active && cursor === "" ? pressedAt(Astro.url) : undefined;
+const answered = since === undefined ? undefined : read.deliveries.find((d) => cameOf(d.deliveredAt, since));
+const outcome = answered === undefined ? undefined : outcomeOf(answered);
 const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
 ---
 <BackLink href={of.list} to="Webhooks" />
@@ -40,6 +46,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   <Button slot="actions" href={`${here}/edit`}>Change</Button>
   <Button slot="actions" href={`${here}?confirm=delete`} variant="outline-danger">Delete…</Button>
 </PageHeader>
+<Follow on={since !== undefined && answered === undefined} now={outcome === undefined ? "" : outcome.ok ? "Delivered" : "The delivery failed"}>
 <div class="stack-lg">
   {confirming && (
     <Confirm level={2} title={`Delete the webhook to ${target}?`} action={here} value="delete" confirm="Delete webhook" cancel={here}>
@@ -48,8 +55,9 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   )}
   {did === "added" && <Flash variant="success" title="Added." focus>{hook.active ? "githost has sent it a ping: it's at the top of the list once the address answers." : "It's off: githost sends it nothing until it's turned on."}</Flash>}
   {did === "changed" && <Flash variant="success" title="Saved." focus>From the next event on, githost sends as it says below.</Flash>}
-  {did === "pinged" && <Flash variant="success" title="Pinged." focus>It's at the top of the list once the address answers.</Flash>}
-  {did === "redelivered" && <Flash variant="success" title="Sent again." focus>It's at the top of the list once the address answers, marked as a redelivery.</Flash>}
+  {(did === "pinged" || did === "redelivered") && <div data-live-part="sent">
+    <Flash variant={outcome?.ok === false ? "attention" : "success"} title={did === "pinged" ? "Pinged." : "Sent again."} focus>{outcome === undefined ? "It's at the top of the list once the address answers." : outcome.ok ? "It arrived: it's at the top of the list." : "It didn't arrive: the top of the list says why."}</Flash>
+  </div>}
   {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>Deliveries are kept for 30 days.</Flash>}
   {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
   {did === "in-person" && <Flash title="Not done: only a person can." focus>An organization's webhook sends what's in its private repositories to an outside address, so a person changes one, never an agent.</Flash>}
@@ -79,7 +87,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
         </form>
       )}
     </div>
-    <Pagination label="Delivery pages" newest={cursor !== "" ? withParam(listUrl, "cursor", null) : undefined} older={read.older === undefined ? undefined : withParam(listUrl, "cursor", read.older)}>
+    <div data-live-part="deliveries"><Pagination label="Delivery pages" newest={cursor !== "" ? withParam(listUrl, "cursor", null) : undefined} older={read.older === undefined ? undefined : withParam(listUrl, "cursor", read.older)}>
       <div class="set-sheet">
         {read.deliveries.length === 0 ? <p class="set-empty">{cursor === "" ? "Nothing sent in the last 30 days." : "No older deliveries."}</p> : (
           <ul class="set-rows">
@@ -87,7 +95,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
               const o = outcomeOf(d);
               const isOpen = opened !== undefined && opened.deliveryId === d.deliveryId;
               return (
-                <li class="set-row hook-delivery" id={`delivery-${String(d.deliveryId)}`}>
+                <li class="set-row hook-delivery" id={`delivery-${String(d.deliveryId)}`} data-live-key={String(d.deliveryId)}>
                   <div class="set-row-main hook-d-main">
                     <p class="hook-d-head">
                       <span class="hook-mark">
@@ -133,9 +141,10 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
           </ul>
         )}
       </div>
-    </Pagination>
+    </Pagination></div>
   </section>
 </div>
+</Follow>
 <style>
   .hook-url { font-family: var(--font-mono); overflow-wrap: anywhere; }
   .hook-d-main { gap: var(--space-pair); min-width: 0; }
