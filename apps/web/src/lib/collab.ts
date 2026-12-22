@@ -2,7 +2,7 @@
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ReachMark } from "./reach";
 import type { AgentWaits } from "@githost/lib/causes";
-import { cantDo, type CantAct } from "./cant-act.ts";
+import { cantDo, type CantAct, type Takers } from "./cant-act.ts";
 import type { Kind, Me, RepoDetail } from "./api";
 import { agentNamed } from "./format";
 import type * as Issues from "@githost/repo/issues";
