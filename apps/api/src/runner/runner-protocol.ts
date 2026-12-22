@@ -1132,6 +1132,7 @@ async function state(
           to === "asleep" &&
           (b["cause"] === "machine-stopped" ||
             b["cause"] === "harness-failed" ||
+            b["cause"] === "command-stopped" ||
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
