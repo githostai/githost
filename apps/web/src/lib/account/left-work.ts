@@ -44,6 +44,14 @@ export function leftWorkOf(d: {
   };
 }
 
+export interface LeftWorkSaid {
+  readonly line: string;
+  /** What the link to its session says there is to read; null for none. */
+  readonly more: string | null;
+  /** Its person may lose work unless they act, or has already. */
+  readonly warn: boolean;
+}
+
 /**
  * The sentence, and whether its session's page says more: which repositories, and why. `on`: the computer or
  * codespace by name, where the reader may know it. Null where there's nothing to say.
@@ -51,7 +59,7 @@ export function leftWorkOf(d: {
 export function leftWorkWords(
   left: LeftWork,
   on: string | null,
-): { readonly line: string; readonly more: string | null } | null {
+): LeftWorkSaid | null {
   const where =
     on ?? (left.githosts ? "githost's own machine" : "where it ran");
   const why = "See what, and why";
@@ -59,33 +67,43 @@ export function leftWorkWords(
     return {
       line: `${on ?? "Its codespace"} was deleted before what it hadn't pushed was saved.`,
       more: null,
+      warn: true,
     };
   if (left.work === "none")
     return {
       line: "Its folder was gone before what it hadn't pushed could be saved.",
       more: null,
+      warn: true,
     };
   if (left.work === "later")
     return left.failed
       ? {
           line: `What it hadn't pushed couldn't be saved yet. It's in its folder ${on === null ? "in its codespace" : `on ${on}`}, and githost tries again.`,
           more: why,
+          warn: true,
         }
       : {
           line: `What it hadn't pushed is saved when ${on ?? "its codespace"} next starts.`,
           more: null,
+          warn: false,
         };
   if (left.lost)
     return {
       line: "What it hadn't pushed couldn't be saved, and may be lost.",
       more: why,
+      warn: true,
     };
   if (left.failed || left.work === "left")
     return {
       line: `What it hadn't pushed couldn't be saved to githost. It's only in its folder ${where === "where it ran" ? where : `on ${where}`}.`,
       more: why,
+      warn: true,
     };
   if (left.saved)
-    return { line: "What it hadn't pushed is saved.", more: "See where" };
+    return {
+      line: "What it hadn't pushed is saved.",
+      more: "See where",
+      warn: false,
+    };
   return null;
 }

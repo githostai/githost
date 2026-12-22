@@ -33,6 +33,7 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
   assert.deepEqual(said(null, [kept("failed"), kept(null)]), {
     line: "What it hadn't pushed couldn't be saved to githost. It's only in its folder on harbor.",
     more: "See what, and why",
+    warn: true,
   });
   assert.equal(
     said(null, [kept("failed")], null)?.line,
@@ -52,6 +53,7 @@ void test("a retired agent's work in a codespace: waiting for its next start, tr
   assert.deepEqual(said("later", null), {
     line: "What it hadn't pushed is saved when harbor next starts.",
     more: null,
+    warn: false,
   });
   assert.equal(
     said("later", [kept("failed")])?.line,
@@ -75,6 +77,7 @@ void test("saved says where; a clone githost never had, or nothing left, says no
   assert.deepEqual(said("saved", [kept(null)]), {
     line: "What it hadn't pushed is saved.",
     more: "See where",
+    warn: false,
   });
   assert.equal(said(null, [kept("skipped"), kept("nothing")]), null);
   assert.equal(said("saved", [kept("nothing")]), null);
