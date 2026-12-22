@@ -9337,17 +9337,16 @@ function askedOf(
   body: Session.WakeCheckBody,
 ): Inbound.WakeAsked | undefined {
   const { asked } = body;
+  // Only messages can name somebody new. Most checks carry none, so they read nothing here.
+  const messages = (body.wrote ?? []).filter((w) => w.on === null);
+  if (messages.length === 0) return asked;
   const above = [context.entity.ownerId, ...chainOf(context)];
   if (asked !== undefined && above.includes(asked.by)) return asked;
   const ran = SessionSql.selectLastRan(context.sql, context.entity.accountId);
   if (ran === undefined || !beganUnderAnother(context, ran)) return asked;
   let newest: Inbound.WakeAsked | undefined;
-  for (const w of body.wrote ?? [])
-    if (
-      w.on === null &&
-      above.includes(w.by) &&
-      (newest === undefined || w.at > newest.at)
-    )
+  for (const w of messages)
+    if (above.includes(w.by) && (newest === undefined || w.at > newest.at))
       newest = { by: w.by, at: w.at };
   return newest ?? asked;
 }

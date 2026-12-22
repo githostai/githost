@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CodeOwners } from "@githost/engine/contract";
 import * as CiOps from "../src/ci/ci-ops.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
-import { evaluate } from "../src/merge/merge-gate.ts";
+import { evaluate, isBehind } from "../src/merge/merge-gate.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as MergeOwners from "../src/merge/merge-owners.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
@@ -646,6 +646,14 @@ describe("merge: the gate", () => {
         strict,
       ),
     ).toEqual([]);
+    // The same question for a repository that always suggests an update, whatever its rule asks.
+    const tip = "a".repeat(40);
+    expect(isBehind({ tip, methods })).toBe(true);
+    expect(isBehind({ tip, methods: { ...methods, merge: ahead } })).toBe(
+      false,
+    );
+    expect(isBehind({ tip: null, methods })).toBe(false);
+    expect(isBehind({ tip, methods: null })).toBe(false);
   });
 
   it("merges nobody's pull past the base's merge queue, and still calls it clean", () => {

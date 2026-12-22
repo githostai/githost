@@ -144,6 +144,7 @@ export const pull = (): Pull => ({
   milestone: null,
   assignees: [],
   requested_reviewers: [],
+  requested_teams: [],
   head: {
     ref: "security/limits",
     sha: "7a8b7a8b7a8b7a8b7a8b7a8b7a8b7a8b7a8b7a8b",

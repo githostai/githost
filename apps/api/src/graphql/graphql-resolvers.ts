@@ -1011,6 +1011,9 @@ class RepositoryNode {
   deleteBranchOnMerge(): boolean {
     return this.view("deleteBranchOnMerge").repo.settings.deleteBranchOnMerge;
   }
+  allowUpdateBranch(): boolean {
+    return this.view("allowUpdateBranch").repo.settings.allowUpdateBranch;
+  }
   homepageUrl(): string | null {
     return this.view("homepageUrl").repo.homepage;
   }

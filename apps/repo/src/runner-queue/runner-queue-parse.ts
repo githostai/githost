@@ -74,6 +74,14 @@ const isJobKind = (v: unknown): v is JobKind =>
  * main didn't bound are at most MAX_TEXT. An id, a size or a pid is a non-negative integer.
  */
 const MAX_TEXT = 4096;
+/**
+ * What an agent is told as it starts, or was told by the conversation it left: what whoever starts it says,
+ * with the goal's brief after it. auth holds each to 10,000 characters (session.ts MAX_MESSAGE) and refuses a
+ * longer one while there's somebody to hear it. A start refused here ends instead, so this has room for both
+ * and what's put around them; auth's goal.test.ts holds the longest to it. The harness is given it as one
+ * argument, which Linux keeps under 128 KB.
+ */
+const MAX_TOLD = 32_768;
 /** main's default cap (str's max = 200): a native id. */
 const MAX_ID = 200;
 const MAX_SESSION = 64;
@@ -252,7 +260,7 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
     session: v.session,
     computer: optStr(v, "computer"),
     transcript: v.transcript === true ? true : undefined,
-    message: optStr(v, "message"),
+    message: optStr(v, "message", MAX_TOLD),
     saves: v.saves === "now" || v.saves === "next-start" ? v.saves : undefined,
     deleted: deletedWithOf(v.deleted),
   };
@@ -380,7 +388,7 @@ function specOf(v: unknown): JobSpec {
     resumes: optStr(v, "resumes"),
     native_id: optStr(v, "native_id"),
     goal: goalOf(v.goal),
-    message: optStr(v, "message"),
+    message: optStr(v, "message", MAX_TOLD),
     moved_from: movedFromOf(v.moved_from),
     stopped_on: movedFromOf(v.stopped_on),
     taken_over: takenOverOf(v.taken_over),

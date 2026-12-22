@@ -55,6 +55,7 @@ const MERGE_BOXES = [
   { name: "squash", key: "allowSquashMerge", words: "squash box" },
   { name: "rebase", key: "allowRebaseMerge", words: "rebase box" },
   { name: "auto_merge", key: "allowAutoMerge", words: "auto-merge box" },
+  { name: "update_branch", key: "allowUpdateBranch", words: "update branch box" },
   { name: "delete_branch", key: "deleteBranchOnMerge", words: "delete branch box" },
 ] as const;
 
@@ -279,6 +280,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
           {!canEdit && <>
             <dt>Merges by</dt><dd>{methods.join(", ").replace(/^./, (c) => c.toUpperCase())}</dd>
             <dt>Auto-merge</dt><dd>{merging.allowAutoMerge ? "On" : "Off"}</dd>
+            <dt>Update branch</dt><dd>{merging.allowUpdateBranch ? "Offered whenever a pull request is behind its base" : "Offered where the base's rule asks for it"}</dd>
             <dt>After merging</dt><dd>{merging.deleteBranchOnMerge ? "The head branch is deleted" : "The head branch stays"}</dd>
             <dt>Wiki</dt><dd>{merging.hasWiki ? "On" : "Off"}</dd>
             <dt>Template</dt><dd>{merging.isTemplate ? "Yes" : "No"}</dd>
@@ -333,6 +335,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
             <fieldset>
               <legend>Also</legend>
               <label class="choice"><input type="checkbox" name="auto_merge" checked={merging.allowAutoMerge} /> Auto-merge: writers may choose Merge when ready</label>
+              <label class="choice"><input type="checkbox" name="update_branch" checked={merging.allowUpdateBranch} /> Always suggest updating a branch that's behind its base</label>
               <label class="choice"><input type="checkbox" name="delete_branch" checked={merging.deleteBranchOnMerge} /> Delete the head branch after merging</label>
             </fieldset>
           </div>

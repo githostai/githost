@@ -27,6 +27,7 @@ export interface RepoFacts {
     readonly allowRebaseMerge?: boolean;
     readonly allowAutoMerge?: boolean;
     readonly deleteBranchOnMerge?: boolean;
+    readonly allowUpdateBranch?: boolean;
     readonly publicStatuses?: boolean;
     /** GitHub's secret_scanning_push_protection; absent where the facts come without it. */
     readonly secretScanningPushProtection?: boolean;
@@ -193,6 +194,9 @@ function mergeSettingsShape(r: RepoFacts, role: Role | null) {
     allow_rebase_merge: t.allowRebaseMerge,
     allow_auto_merge: t.allowAutoMerge,
     delete_branch_on_merge: t.deleteBranchOnMerge,
+    ...(t.allowUpdateBranch === undefined
+      ? {}
+      : { allow_update_branch: t.allowUpdateBranch }),
     // Ours (docs/api/statuses.md).
     ...(t.publicStatuses === undefined
       ? {}
