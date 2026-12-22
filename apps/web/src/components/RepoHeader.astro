@@ -14,7 +14,7 @@
  * @example <Layout title="…" repo={{ name, tab: "code", code: "activity" }}>
  */
 import type { RepoDetail } from "../lib/api";
-import { forkPath, forksPath, orgPath, repoPath } from "../lib/format";
+import { forkPath, forksPath, fromTemplatePath, orgPath, repoPath } from "../lib/format";
 import { repoTabs, type CodeViewKey, type RepoTabKey } from "../lib/nav";
 import Button from "./Button.astro";
 import Icon from "./Icon.astro";
@@ -66,7 +66,7 @@ const overLine = (() => {
       </Title>
       <span class="repo-labels">
         {/* GitHub's label for an archived repository: "Public archive", in the attention color. */}
-        {detail?.archived === true ? <Label variant="attention">{visibility === "public" ? "Public archive" : "Private archive"}</Label> : <Label>{visibility === "public" ? "Public" : "Private"}</Label>}
+        {detail?.archived === true ? <Label variant="attention">{visibility === "public" ? "Public archive" : "Private archive"}</Label> : <Label>{(visibility === "public" ? "Public" : "Private") + (detail?.is_template === true ? " template" : "")}</Label>}
       </span>
       {/* Watch and Fork, as GitHub has them beside the name; a stranger signs in first. */}
       {detail !== undefined && (
@@ -76,6 +76,8 @@ const overLine = (() => {
             <Button size="sm" href={forkPath(name)} icon="git-branch">Fork</Button>
             {(detail.forks_count ?? 0) > 0 && <a class="repo-fork-n" href={forksPath(name)} aria-label={`${detail.forks_count} ${detail.forks_count === 1 ? "fork" : "forks"}`}>{detail.forks_count}</a>}
           </span>
+          {/* What a template is for, so it's the header's one loud button; with nothing in it yet, there's nothing to use. */}
+          {detail.is_template && detail.defaultBranch !== null && <Button size="sm" variant="primary" href={fromTemplatePath(name)}>Use this template</Button>}
         </span>
       )}
     </div>

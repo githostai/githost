@@ -1903,6 +1903,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       machineId: MACHINE.id,
       name: MACHINE.name,
       transcripts: "machine",
+      pictures: false,
       choice: "machine",
       earlier: false,
     });
