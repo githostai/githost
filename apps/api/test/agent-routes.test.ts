@@ -158,6 +158,33 @@ describe("REST v3 messages", () => {
     expect(sent?.body).toEqual({ text: "pick up at the parser", repoId: null });
   });
 
+  it("passes on an agent's on a fine-grained token, which the Inbox decides, and refuses a person's", async () => {
+    const held = {
+      state: "narrowed",
+      why: "it's on a fine-grained token, which may not send messages",
+    };
+    const w = world((s) =>
+      s.path === "/messages"
+        ? { status: 201, body: { messageId: "m-3", held } }
+        : undefined,
+    );
+    for (const to of ["mona", "mona/scout", "mona%2Fscout"]) {
+      const r = await call(w, "POST", `/api/v3/users/${to}/messages`, {
+        auth: "Bearer " + w.accounts.agentToken.token,
+        body: { text: "I can't push" },
+      });
+      expect(r.status, to + ": " + JSON.stringify(r.body)).toBe(201);
+      expect(r.body).toMatchObject({ held });
+    }
+    const before = w.sent.filter((s) => s.path === "/messages").length;
+    const person = await call(w, "POST", "/api/v3/users/mona/messages", {
+      auth: "Bearer " + w.accounts.narrow.token,
+      body: { text: "hello" },
+    });
+    expect(person.status).toBe(403);
+    expect(w.sent.filter((s) => s.path === "/messages")).toHaveLength(before);
+  });
+
   it("says who has one sent to a retired agent", async () => {
     const w = world((s) =>
       s.path === "/messages"

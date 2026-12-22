@@ -1142,7 +1142,7 @@ describe("a job and the agent that set its run going", () => {
       {
         title: "Not started",
         message: expect.stringMatching(
-          /^octo stopped the agent that started this run at .*, so this job was cancelled before it was given any secrets\. Someone who may write here can re-run it\.$/,
+          /^octo stopped the agent that started this run, so this job was cancelled before it was given any secrets\. Someone who may write here can re-run it\.$/,
         ) as string,
       },
     ]);
@@ -1254,7 +1254,7 @@ describe("a job and the agent that set its run going", () => {
       expect((await why(w))[0]).toEqual({
         title: "Stopped",
         message: expect.stringMatching(
-          /^octo stopped the agent that started this run at .*, so this job was cancelled\. Someone who may write here can re-run it\.$/,
+          /^octo stopped the agent that started this run, so this job was cancelled\. Someone who may write here can re-run it\.$/,
         ) as string,
       });
       // It's over: its runner's next report is refused, as any job's that isn't running.

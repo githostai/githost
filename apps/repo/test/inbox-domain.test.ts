@@ -8986,7 +8986,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
       state: "suspended",
       set: () => undefined,
       refused: { status: 403, type: "agent-stopped" },
-      why: "it was suspended by mona at 2026-12-17T06:30:00Z",
+      why: "it was stopped by mona",
     },
     {
       state: "grant-not-home",
