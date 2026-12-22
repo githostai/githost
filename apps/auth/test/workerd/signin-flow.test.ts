@@ -2,6 +2,7 @@
 // flow and sends the browser to the provider; the callback signs a known person in, sends someone
 // new to /join or refuses them, and links an identity for someone signed in; a join makes the
 // account and signs in, and finishes one that stopped; sign-out ends the session.
+import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import {
   SELF,
@@ -22,6 +23,7 @@ import {
   sweepJoins,
 } from "../../src/signin/signin-sweep.ts";
 import { sha256b64url } from "../../src/signin/seal.ts";
+import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { fixtureCode } from "../fake-github.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
@@ -351,7 +353,7 @@ describe("signing in with GitHub", () => {
     expect(theirs.location).toBe("/settings/sign-in?error=linked_other");
   });
 
-  it("starts a link from a session the person's full-access token opened, which is them", async () => {
+  it("links from a session the person's full-access token opened, which is them, and keeps the token's line", async () => {
     const account = env.AccountDomain.getByName(
       Account.objectName({ accountId: ACCOUNTS.person }),
     );
@@ -364,12 +366,35 @@ describe("signing in with GitHub", () => {
     const { session } = await opened.json<{ session: string }>();
     const jar = new Jar();
     jar.cookies.set("githost_session", session);
-    const started = await browse(jar, "POST", "/signin/github", {
-      intent: "link",
+    // What the token came from: one that's gone, whose id is all that's left of it.
+    await runInDurableObject(account, (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET madeWithId = 't-above' WHERE tokenId = 't-personal'",
+        );
+      });
     });
-    // On to the provider, not refused.
-    expect(started.location).not.toContain("error=");
-    expect(started.location).toContain("state=");
+    const someone = newcomer();
+    const code = fixtureCode(someone.id, someone.login, someone.email);
+    expect(await signIn(jar, code, { intent: "link" })).toEqual({
+      status: 303,
+      location: "/settings/sign-in?linked=github",
+    });
+    const made = await env.signin
+      .prepare(
+        "SELECT i.made_with, c.head FROM identities i JOIN sign_in_changes c " +
+          "ON json_extract(c.detail, '$.subject') = i.subject WHERE i.subject = ?",
+      )
+      .bind(String(someone.id))
+      .first<{ made_with: string; head: string }>();
+    expect(JSON.parse(made?.made_with ?? "null")).toEqual({
+      account: ACCOUNTS.person,
+      tokens: ["t-personal", "t-above"],
+    });
+    expect(JSON.parse(made?.head ?? "null")).toMatchObject({
+      by: { kind: "user", id: ACCOUNTS.person },
+      through: { kind: "token", id: "t-personal" },
+    });
   });
 
   it("sends a link without a session to sign in first", async () => {
@@ -686,6 +711,9 @@ async function ownerOf(githubId: number): Promise<number | undefined> {
   return row?.account_id;
 }
 
+/** An administrator's token, as what it made keeps it. */
+const ADMINS = { account: ACCOUNTS.admin, tokens: ["t-personal"] };
+
 describe("a one-time sign-in link", () => {
   beforeEach(async () => {
     await makeWorld(SERVICE_FIXTURES.identities);
@@ -720,6 +748,39 @@ describe("a one-time sign-in link", () => {
     // Used up.
     const again = await browse(new Jar(), "GET", link);
     expect(again.location).toBe("/join/link?error=link");
+  });
+
+  it("made on an administrator's token, gives that token's line to the method it adds", async () => {
+    await issueLink();
+    // As postLink keeps it, on a token (made-with.test.ts makes one through the route).
+    await env.signin
+      .prepare("UPDATE links SET made_with = ? RETURNING hash")
+      .bind(JSON.stringify(ADMINS))
+      .run();
+    const link = await env.signin
+      .prepare("SELECT hash FROM links")
+      .first<{ hash: string }>();
+    const someone = newcomer();
+    const used = await SignInOps.useLink(
+      reads(env.signin),
+      link?.hash ?? "",
+      {
+        provider: "github",
+        issuer: "https://github.com",
+        subject: String(someone.id),
+        email: null,
+        emails: [],
+        name: "New Comer",
+        suggest: "newcomer",
+      },
+      Date.now(),
+    );
+    expect(used).toEqual({ accountId: ACCOUNTS.person, linked: true });
+    const made = await env.signin
+      .prepare("SELECT made_with FROM identities WHERE subject = ?")
+      .bind(String(someone.id))
+      .first<{ made_with: string }>();
+    expect(JSON.parse(made?.made_with ?? "null")).toEqual(ADMINS);
   });
 
   it("leaves the link usable when the identity is someone else's", async () => {

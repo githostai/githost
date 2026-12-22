@@ -9,6 +9,7 @@
 //
 // No calls. Every list is bounded: MAX_AROUND agents, one page of statuses, and a count that stops.
 import { HttpError } from "@githost/lib/http-error";
+import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -186,9 +187,10 @@ function since(access: Tenant.ContextAccess, now: number): Status.Since {
     NOT_ACTS,
     ACTS_ABOUT,
   );
+  const page = rows.slice(0, Status.MAX_SINCE);
   return {
     own,
-    acted: rows.slice(0, Status.MAX_SINCE).map((r) => {
+    acted: DeletedIssuesSql.without(sql, page).map((r) => {
       const payload: unknown = JSON.parse(r.payload);
       const head =
         r.kind === "refs.pushed" &&

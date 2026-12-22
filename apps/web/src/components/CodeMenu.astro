@@ -49,7 +49,7 @@ const offered = me === null || me.kind === "user";
     <div class="code-space">
       <div class="code-space-h">
         <p class="menu-title">Codespaces</p>
-        <p class="hint">A cloud machine with this code on it, running Claude Code signed in as you, where your agents work.</p>
+        <p class="hint">A computer of yours in the cloud, with this code and Claude Code on it, where your agents can work.</p>
       </div>
       <ul class="menu-list" aria-label="Codespaces" data-codespaces-new>
         <li><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" /><span class="code-space-on">New codespace{branch !== undefined && <> on <code>{branch}</code></>}</span></a></li>

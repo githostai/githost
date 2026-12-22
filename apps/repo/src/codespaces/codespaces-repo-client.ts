@@ -71,7 +71,7 @@ async function remove(
 const mayWrite = async (
   access: CollabAccess,
   repoId: number,
-  body: { readonly ownerId: number; readonly chain: readonly number[] },
+  body: { readonly ownerId: number | null; readonly chain: readonly number[] },
 ): Promise<{ readonly may: boolean }> =>
   (await callRepo(access, repoId, "POST", "/codespaces/may-write", body)).json<{
     readonly may: boolean;

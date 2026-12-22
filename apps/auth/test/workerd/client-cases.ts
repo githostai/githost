@@ -365,6 +365,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  authReadsWhatATokenCameFrom: {
+    f: CredentialF.authReadsWhatATokenCameFrom,
+    call: (sent) =>
+      CALLS["GET /tokens/:tokenId/line"](
+        CredentialF.authReadsWhatATokenCameFrom,
+        sent,
+      ),
+  },
   authRecordsAnAgentUnderAToken: {
     f: CredentialF.authRecordsAnAgentUnderAToken,
     call: (sent) =>

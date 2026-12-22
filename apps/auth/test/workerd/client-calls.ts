@@ -288,6 +288,8 @@ const CALLS = {
       limit: 30,
     });
   },
+  "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
   "POST /tokens/:tokenId/agents": (
     f: Fixture<Credential.TokenAgentBody, unknown>,
     sent: Sent[],
@@ -777,6 +779,24 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/start-secrets": (
+    f: Fixture<{ readonly codespace: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/org-secrets": (
+    f: Fixture<
+      { readonly codespace: string; readonly names: readonly string[] },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.giveOrgSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body.names,
+    ),
   "POST /codespaces/tunnel": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.tunnel(
       account(f, sent),

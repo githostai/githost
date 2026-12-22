@@ -58,7 +58,7 @@ function verified(): Credential.Verified {
     ...f.answer,
     seal: "v2.seal",
     principal: { ...f.answer.principal, login: "ada" },
-    viewer: { siteAdmin: true, signedIn: true },
+    viewer: { siteAdmin: true, signedIn: true, openedBy: null },
   };
 }
 
@@ -76,7 +76,7 @@ function verifiedAgent(): Credential.Verified {
       type: "Bot",
       ownerId: 101,
     },
-    viewer: { siteAdmin: false, signedIn: false }, // only a person signs in: an agent's browser a token opened
+    viewer: { siteAdmin: false, signedIn: false, openedBy: null }, // only a person signs in: an agent's browser a token opened
   };
 }
 
@@ -600,7 +600,7 @@ export function mockAuth(
           type: "text",
           value: JSON.stringify({
             ...verified(),
-            viewer: { siteAdmin: true, signedIn: false },
+            viewer: { siteAdmin: true, signedIn: false, openedBy: null },
           }),
         },
         VERIFIED_AGENT: {

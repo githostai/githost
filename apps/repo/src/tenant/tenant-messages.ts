@@ -1,6 +1,7 @@
 // The Tenant Domain's actor queue: every aspect's messages, dispatched by type (backend-actor).
 import * as Queue from "@githost/lib/queue";
 import * as ClaudeSavedActor from "./claude-saved/claude-saved-actor.ts";
+import * as DeletedIssuesOps from "./deleted-issues/deleted-issues-ops.ts";
 import * as FactsActor from "./facts/facts-actor.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
@@ -16,6 +17,7 @@ import * as ViewsActor from "./views/views-actor.ts";
 
 type TenantMessage =
   | ClaudeSavedActor.Message
+  | DeletedIssuesOps.Message
   | FactsActor.Message
   | IngestActor.Message
   | ListingActor.Message
@@ -36,6 +38,10 @@ async function receiveTenantMessage(
   switch (message.type) {
     case "claude/saved":
       return ClaudeSavedActor.receive(access, message);
+    case "deleted-issues/tell":
+    case "deleted-issues/clear":
+      DeletedIssuesOps.receive(access, message);
+      return;
     case "facts/write":
       return FactsActor.receive(access, message);
     case "ingest/replay":
@@ -91,6 +97,7 @@ async function receiveTenantMessage(
 
 const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...ClaudeSavedActor.policies,
+  ...DeletedIssuesOps.policies,
   ...FactsActor.policies,
   ...IngestActor.policies,
   ...ListingActor.policies,

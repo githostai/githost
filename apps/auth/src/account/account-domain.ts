@@ -427,6 +427,8 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "GET /tokens/:tokenId/line":
+        return CredentialDomain.getTokenLine(access, params["tokenId"] ?? "");
       case "POST /tokens/:tokenId/runners":
         return await CredentialDomain.postTokenRunner(
           access,
@@ -662,6 +664,10 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "POST /codespaces/start-secrets":
+        return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/org-secrets":
+        return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
         return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":
