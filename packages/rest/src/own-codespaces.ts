@@ -13,8 +13,9 @@
 // (auth's codespace.ts nameOf), and an agent's machine's ends with the agent's id in base36, 12 characters at
 // most (codespaces.ts codespaceName): the last word's length says which a name is, with no lookup.
 //
-// The repository's setup runs as on GitHub, except on a fork or a repository where the person holds no role,
-// whose setup is a stranger's code: the page that makes one asks first, and this API has nowhere to ask.
+// The repository's setup runs as on GitHub where the repository is the person's own or an organization's they're a
+// member of. Anybody else's, or a fork's, is a stranger's code: the page that makes one asks first, and this API
+// has nowhere to ask, so it's skipped and the answer says so (skippedSetup).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { reposByIds, type DirectoryRepo } from "@githost/directory/read";
@@ -189,7 +190,7 @@ export function ownCodespaceShape(
     pending_operation: false,
     runtime_constraints: { allowed_port_privacy_settings: ["private"] },
     pending_operation_disabled_reason: null,
-    idle_timeout_notice: null,
+    idle_timeout_notice: null as string | null,
     retention_period_minutes: c.retentionMinutes,
     retention_expires_at: c.expiresAt === null ? null : iso(c.expiresAt),
     last_known_stop_notice: c.stateWhy,
@@ -240,6 +241,33 @@ async function createdOn(
 }
 
 /**
+ * What whoever made `c` is told when its repository has a setup that was skipped, and how to run it; null when
+ * none was. GitHub's create has one field for telling them anything, `idle_timeout_notice`: gh prints it as
+ * "Notice: …".
+ */
+function skippedSetup(
+  origin: string,
+  c: Codespace.Val,
+  repo: DirectoryRepo,
+): string | null {
+  if (c.on === null || c.on.devcontainerPath === null) return null;
+  if (c.on.setupCommit !== null) return null;
+  const name = repo.owner + "/" + repo.name;
+  const page = new URLSearchParams({ repo: name, ref: c.on.ref });
+  return (
+    "The setup in " +
+    c.on.devcontainerPath +
+    " wasn't run, because " +
+    name +
+    " is a fork, or isn't yours or your organization's. To run it, make the codespace at " +
+    origin +
+    "/codespaces/new?" +
+    page.toString() +
+    ' with "Run the repository\'s setup" ticked.'
+  );
+}
+
+/**
  * `POST /user/codespaces` or `POST /repos/{owner}/{repo}/codespaces`: one made on `repo`, which the caller
  * reads (404 otherwise), as their Account makes it and refuses it (auth's POST /codespaces). 201 and the
  * codespace, Queued while its machine comes up. 4 calls.
@@ -266,8 +294,7 @@ export async function createOwnCodespace(
       repoId: found.id,
       ref: body.ref,
       devcontainerPath: body.devcontainerPath,
-      // A stranger's code, or a fork's, isn't run unasked.
-      setup: view.inside && view.sourceId === undefined,
+      setup: "if-yours",
       size: body.machine ?? "standard-1",
       idleMinutes: body.idleMinutes ?? Codespace.IDLE_MINUTES.default,
       retentionMinutes:
@@ -280,7 +307,10 @@ export async function createOwnCodespace(
   const names = await namesOf(deps, [], [person]);
   const account = names.accounts.get(person);
   if (account === undefined) throw notFound();
-  return ownCodespaceShape(deps.origin, made, account, found);
+  return {
+    ...ownCodespaceShape(deps.origin, made, account, found),
+    idle_timeout_notice: skippedSetup(deps.origin, made, found),
+  };
 }
 
 /**

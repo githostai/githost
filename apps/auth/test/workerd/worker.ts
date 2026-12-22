@@ -550,7 +550,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json(view);
     }
-    // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes), or
+    // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes, and `yours`), or
     // that it can't be reached (`useDown`).
     if (request.method === "GET" && url.pathname === "/codespaces/use")
       return (await this.ctx.storage.get<boolean>("useDown")) === true
@@ -561,7 +561,10 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         : Response.json(
             (await this.ctx.storage.get<boolean>("mayUse")) === false
               ? { may: false, why: "off", by: 7, owner: false }
-              : { may: true },
+              : {
+                  may: true,
+                  yours: (await this.ctx.storage.get<boolean>("yours")) ?? true,
+                },
           );
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
     if (request.method === "GET" && url.pathname === "/placement")

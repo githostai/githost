@@ -16,6 +16,11 @@ import {
   type ReactNode,
 } from "react";
 import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
+import {
+  type LimitSeen,
+  type LimitWords,
+  limitWords,
+} from "../lib/limit-words";
 import { heldWords } from "@githost/lib/held-words";
 import {
   type AgentThere,
@@ -70,6 +75,8 @@ interface Props {
     | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
+  /** One's own codespace: the limit its account had reached as the page was read. */
+  limited?: LimitSeen | undefined;
   /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
   crashes?: readonly MachineCrash[] | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
@@ -77,6 +84,14 @@ interface Props {
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
 }
+
+/** A limit reached for the month, on a codespace that's still running. */
+const LimitNote = ({ words }: { words: LimitWords }): ReactNode => (
+  <p className="mc-note mc-limit">
+    {words.line} {words.who}
+    {words.link !== null && <a href={words.link.href}>{words.link.text}</a>}
+  </p>
+);
 
 /** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
 const isDown = (whose: Whose, r: MachineRefusal): boolean =>
@@ -142,11 +157,14 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
+  /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
+  const wakes = useRef(0);
   const wake = useCallback(
     async (evenIfLocked: boolean) => {
       // Said at once: the request is on its way, and a press that shows nothing reads as broken.
       setTick(0);
       setState({ kind: "waking", since: Date.now() });
+      wakes.current += 1;
       const res = await fetch(
         machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
         { method: "POST", credentials: "same-origin" },
@@ -278,12 +296,17 @@ export default function Machine(props: Props): ReactNode {
     standIn !== undefined &&
     (state.kind === "arriving" ||
       state.kind === "waking" ||
+      state.refusal.kind === "limit" ||
       down(state.refusal))
   )
     return (
       <div className="mc">
         <div className="mc-strip">
-          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+          <a
+            className="mc-back"
+            href={back}
+            aria-label={`${short}, back to ${backTo}`}
+          >
             <span
               className="mark critter square"
               style={{ "--size": "28px" } as React.CSSProperties}
@@ -300,7 +323,11 @@ export default function Machine(props: Props): ReactNode {
           <h1 className="mc-title">Your codespace</h1>
           <span className="mc-state">
             <span className="mc-dot off" aria-hidden="true" />
-            {state.kind === "refused" ? "not running" : "starting"}
+            {state.kind !== "refused"
+              ? "starting"
+              : state.refusal.kind === "limit"
+                ? "asleep"
+                : "not running"}
           </span>
         </div>
         <div className="mc-with">
@@ -315,6 +342,17 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
+            limit={
+              state.kind === "refused" && state.refusal.kind === "limit"
+                ? props.limited === undefined
+                  ? { line: state.refusal.line, link: null, who: null }
+                  : limitWords(props.limited, {
+                      as: "asleep",
+                      name: short,
+                      ...(wakes.current > 1 ? { again: true } : {}),
+                    })
+                : undefined
+            }
             onStart={() => void wake(false)}
           />
         </div>
@@ -1019,6 +1057,7 @@ function Open({
   now,
   pushes,
   imageMissing,
+  limited,
   crashes = [],
   agents = [],
   codespaceName,
@@ -1035,16 +1074,22 @@ function Open({
     whose.codespace,
     agents,
     `${String(starts)} ${up.kind}`,
+    whose.as,
   );
+  const itself = here.agents.find((a) => a.session === whose.as);
+  const trouble = itself?.trouble ?? null;
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [atSession, setAtSession] = useState(false);
   const following = useFollowing({
     whose,
+    atSession,
     short,
-    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
+    to: whose.agent ?? itself?.login,
+    trouble: trouble !== null,
     mark: (
       <span
         className="mark critter square"
@@ -1056,6 +1101,11 @@ function Open({
     workspace,
     root,
   });
+  /**
+   * In an agent's place, how the agent is. What keeps it from working or hearing leads, since the machine doesn't know
+   * it; then as its machine says, or as githost knew it until the machine has said.
+   */
+  const how = trouble ?? following.how ?? itself?.state ?? "";
   const face = (
     <span
       className="mark critter square"
@@ -1089,13 +1139,24 @@ function Open({
             {folderOf(whose, short)}
           </h1>
         )}
+        {/* In an agent's place, how the agent is: its codespace runs, or the page says below that it doesn't. */}
         <span className="mc-state">
           <span
-            className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
+            className={
+              up.kind !== "up"
+                ? "mc-dot off"
+                : trouble !== null
+                  ? "mc-dot trouble"
+                  : whose.as === undefined || how === "awake"
+                    ? "mc-dot"
+                    : "mc-dot off"
+            }
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? "running"
+            ? whose.as === undefined
+              ? "running"
+              : how
             : up.kind === "starting"
               ? "starting"
               : limit?.stopped === true
@@ -1113,15 +1174,29 @@ function Open({
         )}
       </div>
       <div role="status">
-        {limit !== null && (
+        {limit !== null && limited?.kind === "cost" && (
+          <LimitNote
+            words={limitWords(
+              limited,
+              limit.stopped
+                ? { as: "asleep", name: codespaceName ?? short }
+                : { as: "running", sleepsAt: limit.stopsAt },
+            )}
+          />
+        )}
+        {limit !== null && limited?.kind !== "cost" && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
               ? "The machine has stopped, with its work saved."
-              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
-            It can open again when the month turns, or when whoever runs this
-            githost raises the limit.
+              : `The machine saves its work and stops at about ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, so push anything you'll need.`}{" "}
+            It can open again when the month turns, or when the limit is raised.
           </p>
+        )}
+        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+          <LimitNote
+            words={limitWords(limited, { as: "running", sleepsAt: null })}
+          />
         )}
         {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind !== "up" && limit?.stopped !== true && (
@@ -1173,6 +1248,9 @@ function Open({
           now={now}
           pushes={pushes === true}
           stopped={up.kind !== "up"}
+          live={stale === undefined}
+          asking={following.asking}
+          onSession={setAtSession}
           starts={starts}
         />
         {following.words}

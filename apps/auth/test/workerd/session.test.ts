@@ -6142,7 +6142,7 @@ describe("what a move writes (#373)", () => {
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
     // next wake is held on its person (program#474).
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 19, written: 5 },
+      { read: 18, written: 5 },
       { read: 18, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
@@ -6416,32 +6416,43 @@ describe("the wake check", () => {
     };
     await started();
     expect(await stopped()).toBe(0);
-    // Its home hears of an ask as it comes, though its run didn't move: nothing else is told by that.
-    const held = await call(
-      AGENT,
-      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
-      "PUT",
-      "/session/machine-ask",
-      {
-        ask: {
-          account: ACCOUNTS.person,
-          on: "codespace",
-          reason: "sign-in",
-          runner: { name: "fuzzy-garden-7x9", displayName: "garden" },
-          at: Date.now(),
+    // Its home hears of each ask as it comes, though its run didn't move. Its Inbox hears only that a
+    // message would wait now, once, and the directory nothing.
+    for (const displayName of ["garden", "kitchen garden"]) {
+      const held = await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "PUT",
+        "/session/machine-ask",
+        {
+          ask: {
+            account: ACCOUNTS.person,
+            on: "codespace",
+            reason: "sign-in",
+            runner: { name: "fuzzy-garden-7x9", displayName },
+            at: Date.now(),
+          },
         },
-      },
-    );
-    expect(held.status, JSON.stringify(held.body)).toBe(204);
+      );
+      expect(held.status, JSON.stringify(held.body)).toBe(204);
+    }
     expect(
-      await inAccount(AGENT, (c) =>
-        c.sql
-          .exec(
-            "SELECT type FROM actor_queue WHERE type IN ('session/waits', 'session/stop-mark')",
-          )
-          .toArray(),
-      ),
-    ).toEqual([]);
+      (
+        await inAccount(AGENT, (c) =>
+          c.sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type IN ('session/waits', 'session/stop-mark')",
+            )
+            .toArray(),
+        )
+      ).map((r): unknown => JSON.parse(r.payload)),
+    ).toEqual([
+      expect.objectContaining({
+        type: "session/waits",
+        waits: "codespace-sign-in",
+        on: { machine: "garden", personId: ACCOUNTS.person },
+      }),
+    ]);
     await press("PUT");
     expect(await stopped()).toBe(1);
     // Let go on, it's still not running: a message waits until it's started.
@@ -6585,6 +6596,89 @@ describe("the wake check", () => {
     // Its plugin never said a word: marked, a minute late and not never.
     expectWithin("session/coming-up", await look(null));
     expect(await state()).toBe("unheard");
+  });
+
+  it("marks a session unheard that woke for a message and never took it, with nothing more sent to it (#280)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const looks = (): Promise<{ payload: string; scheduled: number }[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/coming-up'",
+          )
+          .toArray(),
+      );
+    const clear = (): Promise<unknown> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec("DELETE FROM actor_queue WHERE type = 'session/coming-up'")
+          .toArray(),
+      );
+    /** The one look due, run as if it were `later` ms from now. */
+    const look = async (
+      later = 0,
+    ): Promise<Awaited<ReturnType<typeof spentBy>>> => {
+      const [due] = await looks();
+      const { wake } = JSON.parse(due?.payload ?? "{}") as { wake: number };
+      await clear();
+      return await inAccount(AGENT, (c) =>
+        spentBy(c, (counted) => {
+          SessionOps.lookUnheard(
+            counted,
+            { session: id, wake },
+            Date.now() + later,
+          );
+          return Promise.resolve();
+        }),
+      );
+    };
+    const state = async (): Promise<string> =>
+      (await inAccount(AGENT, (c) => SessionOps.compactOf(c))).state;
+
+    for (const [n, takes] of [true, false].entries()) {
+      await move(moveOf(id, 2 + n * 2, "asleep"));
+      // Asked for two days ago, and only now let through: the looks count from the wake.
+      const asked = Date.now();
+      const at = asked - 2 * 24 * 3_600_000;
+      expect(await wakeCheck({ at })).toMatchObject({ wake: true });
+      expect(await looks()).toHaveLength(1);
+      // Its machine is slow to boot: looked at again, after as long again as it has waited.
+      const later = 10 * Session.COMING_UP_MS;
+      expectWithin("session/coming-up", await look(later));
+      expect(await state()).toBe("asleep");
+      const [again] = await looks();
+      expect(again?.scheduled).toBeGreaterThanOrEqual(asked + 2 * later);
+      expect(again?.scheduled).toBeLessThan(asked + 3 * later);
+      await move(moveOf(id, 3 + n * 2, "running"));
+      await longUp();
+      if (takes)
+        await call(
+          AGENT,
+          await serviceSeal("auth", "inbox/wake", { for: AGENT }),
+          "POST",
+          "/session/heard",
+          { at: at + 1 },
+        );
+      await look();
+      expect(await state()).toBe(takes ? "running" : "unheard");
+      expect(await looks()).toEqual([]);
+    }
+
+    // Up and asleep again within the minute, or refused by its runner: that wake is over, and nothing
+    // looks for it any more.
+    await move(moveOf(id, 6, "asleep"));
+    await wakeCheck({ at: Date.now() });
+    await move(moveOf(id, 7, "running"));
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 8, "asleep"));
+    await look();
+    expect(await looks()).toEqual([]);
+    await wakeCheck({ at: Date.now() });
+    await move(moveOf(id, 9, "asleep", { why: "failed: no" }));
+    await look();
+    expect(await looks()).toEqual([]);
   });
 
   it("writes nothing more for a turn its plugin already reported", async () => {
@@ -8070,6 +8164,7 @@ describe("the owner's list", () => {
     const no = { wake: false, why: "no-session" };
     expect(await wakeCheck({ asked })).toEqual(no);
     await held({ ...ask, reason: "stopped" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-stopped");
     expect(await wakeCheck({})).toEqual(no);
     expect(
       await wakeCheck({ asked: { ...asked, by: ACCOUNTS.stranger } }),

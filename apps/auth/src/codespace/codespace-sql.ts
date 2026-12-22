@@ -16,7 +16,8 @@ import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import migration0011 from "../../migrations/codespace/0011-locked.sql";
 import migration0012 from "../../migrations/codespace/0012-let-go.sql";
 import migration0013 from "../../migrations/codespace/0013-crashes.sql";
-import migration0014 from "../../migrations/codespace/0014-signed-out.sql";
+import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
+import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -51,15 +52,21 @@ const migrations: readonly Migration[] = [
   {
     aspect: "codespace",
     version: 14,
-    name: "signed-out",
+    name: "connection-line-kept",
     sql: migration0014,
+  },
+  {
+    aspect: "codespace",
+    version: 15,
+    name: "signed-out",
+    sql: migration0015,
   },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -373,20 +380,6 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
   );
 }
 
-/** Why Claude Code's sandbox can't start there, as its machine last said; null: it started, or nothing said. */
-function setSandboxRefused(
-  sql: SqlStorage,
-  id: string,
-  why: string | null,
-): void {
-  sql.exec(
-    "UPDATE Codespace SET sandboxRefused = ? WHERE id = ? AND sandboxRefused IS NOT ?",
-    why,
-    id,
-    why,
-  );
-}
-
 /**
  * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
  * number, and one no newer than the one kept changes nothing.
@@ -545,7 +538,8 @@ function lock(
       "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'token', lockedStood = standingBy, lockedUp = " +
         WAS_UP +
         ", lockedWith = coalesce((SELECT name FROM Token " +
-        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), '') " +
+        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), " +
+        "(SELECT clientName FROM ConnectorGrant WHERE id = Codespace.madeWithId), '') " +
         "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
       now,
       accountId,
@@ -1004,7 +998,6 @@ export {
   setUnpushed,
   setSettings,
   setSetup,
-  setSandboxRefused,
   setSignedIn,
   setStandingBy,
   setState,

@@ -182,7 +182,6 @@ interface Wrote {
 /** The issue whose closing left nothing open blocking the subject (githost#640). */
 interface Unblocked {
   readonly number: number;
-  readonly title: string;
   /** How it stopped blocking: it closed, or its link was taken off. */
   readonly how: "closed" | "unlinked";
 }
@@ -304,6 +303,12 @@ interface Delivery {
    * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
    */
   readonly settled?: boolean | undefined;
+  /**
+   * What became of the subject, an issue: it's deleted, back, or deleted for good, as of `at`. Everything
+   * here of it is set aside, put back, or let go (gone-ops.ts). It names no title, and tells nobody
+   * anything.
+   */
+  readonly stands?: Stands | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -315,6 +320,9 @@ interface Delivery {
   readonly home?: number | undefined;
   readonly at: number;
 }
+
+/** Whether an issue is there: deleted, with some days to bring it back; deleted for good; or back. */
+type Stands = "deleted" | "purged" | "restored";
 
 /**
  * How a mentioned agent hears a comment, as the Repo judged it (issues-reach.ts): `now` interrupts
@@ -542,10 +550,18 @@ interface LeftBody {
   readonly next: { readonly since: number } | { readonly to: string };
 }
 
+/** The machine an agent is held on, and its person by account id. */
+interface WaitsOn {
+  readonly machine: string;
+  readonly personId: number;
+}
+
 /** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
 interface WaitsBody {
-  /** A key of the causes table (@githost/lib/causes), or null while what's sent is taken up. */
+  /** A key of the causes table or what holds it on a person (@githost/lib/causes), or null while what's sent is taken up. */
   readonly waits: string | null;
+  /** Held on a person, on their codespace or computer: what that shows as, and who they are. */
+  readonly on?: WaitsOn | undefined;
   readonly at: number;
 }
 
@@ -828,6 +844,8 @@ interface MessageAnswer {
    * words would start the agent's turn, never with `uncertain`. Absent while it will be.
    */
   readonly waits?: string;
+  /** The sender's own codespace or computer it's held on, as it shows; to anyone else, `waits` alone. */
+  readonly waitsOn?: string;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -1035,6 +1053,7 @@ export type {
   SubjectType,
   Subject,
   ReachChoice,
+  Stands,
   Reason,
   WatchMatch,
   SlotState,
@@ -1059,6 +1078,7 @@ export type {
   AsleepBody,
   LeftBody,
   WaitsBody,
+  WaitsOn,
   WatchCopy,
   WatchOnceCopy,
   DoneFacet,

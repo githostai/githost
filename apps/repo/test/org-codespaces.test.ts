@@ -141,7 +141,9 @@ const set = (
 ): Promise<number> =>
   status(OWNER, "PUT", "/codespaces/access", { visibility, chosen });
 
-const YES = { may: true };
+const YES = { may: true, yours: true };
+/** Somebody else's repository, whatever role they hold there. */
+const THEIRS = { may: true, yours: false };
 const HIDDEN = { may: false, why: "no-access" };
 const no = (why: "off" | "not-chosen", owner = false) => ({
   may: false,
@@ -253,7 +255,7 @@ beforeEach(async () => {
 describe("who may use codespaces on a repository", () => {
   it("answers by the setting, for whoever has a role there, and hides the rest", async () => {
     expect(await use(MEMBER, SHUT)).toEqual(YES);
-    expect(await use(OUTSIDE, SHUT)).toEqual(YES);
+    expect(await use(OUTSIDE, SHUT)).toEqual(THEIRS);
     expect(await set("disabled")).toBe(204);
     expect(await use(MEMBER, SHUT)).toEqual(no("off"));
     expect(await use(MEMBER, WITHIN)).toEqual(no("off"));
@@ -262,7 +264,7 @@ describe("who may use codespaces on a repository", () => {
     expect(await use(MEMBER, SHUT)).toEqual(YES);
     expect(await use(OUTSIDE, SHUT)).toEqual(no("not-chosen"));
     expect(await set("selected_members", [OUTSIDE])).toBe(204);
-    expect(await use(OUTSIDE, SHUT)).toEqual(YES);
+    expect(await use(OUTSIDE, SHUT)).toEqual(THEIRS);
     expect(await use(MEMBER, SHUT)).toEqual(no("not-chosen"));
     expect(await use(OWNER, SHUT)).toEqual(no("not-chosen", true));
     // Anyone signed in reads an internal repository, so there they're refused by the setting alone.
@@ -270,7 +272,7 @@ describe("who may use codespaces on a repository", () => {
       ["disabled", no("off")],
       ["selected_members", no("not-chosen")],
       ["all_members", no("not-chosen")],
-      ["all_members_and_outside_collaborators", YES],
+      ["all_members_and_outside_collaborators", THEIRS],
     ] as const) {
       expect(await set(v, [])).toBe(204);
       expect(await use(STRANGER, WITHIN), v).toEqual(may);
@@ -280,7 +282,9 @@ describe("who may use codespaces on a repository", () => {
     for (const v of OrgCodespaces.VISIBILITIES) {
       expect(await set(v)).toBe(204);
       for (const who of [STRANGER, OUTSIDE, MEMBER, OWNER])
-        expect(await use(who, OPEN), v).toEqual(YES);
+        expect(await use(who, OPEN), v).toEqual(
+          who === MEMBER || who === OWNER ? YES : THEIRS,
+        );
       expect(await use(STRANGER, SHUT), v).toEqual(HIDDEN);
       expect(await use(MEMBER, 9799), v).toEqual(HIDDEN);
     }
@@ -303,7 +307,7 @@ describe("who may use codespaces on a repository", () => {
     });
     await mark("deleted_at = NULL, deleted_by = NULL, restorable_until = NULL");
     expect(await use(MEMBER, SHUT)).toEqual(YES);
-    expect(await use(STRANGER, OPEN)).toEqual(YES);
+    expect(await use(STRANGER, OPEN)).toEqual(THEIRS);
   });
 
   it("asks only about the person the claim is for, and never an agent", async () => {
@@ -317,6 +321,13 @@ describe("who may use codespaces on a repository", () => {
   it("lets a private fork's original answer too", async () => {
     expect(await use(MEMBER, FORK, MEMBER)).toEqual(YES);
     expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
+    // A person's repository is theirs alone, whoever else holds a role on it.
+    await put(
+      MEMBER,
+      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES
+        (${String(OWN)}, ${String(OUTSIDE)}, 'admin', 1)`,
+    );
+    expect(await use(OUTSIDE, OWN, MEMBER)).toEqual(THEIRS);
     expect(await set("disabled")).toBe(204);
     expect(await use(MEMBER, FORK, MEMBER)).toEqual(no("off"));
     expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);

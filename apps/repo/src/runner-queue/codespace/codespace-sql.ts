@@ -47,8 +47,6 @@ interface CodespaceVal {
   readonly ending: boolean;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
-  /** Why Claude Code's sandbox can't start there, in its own words; null: it runs, or githostd hasn't said. */
-  readonly sandboxRefused: string | null;
   /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
   readonly standingBy: boolean;
   readonly choice: number;
@@ -70,14 +68,13 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly unlockedAt: number | null;
       readonly ending: number;
       readonly signedIn: number | null;
-      readonly sandboxRefused: string | null;
       readonly standingBy: number;
       readonly choice: number;
       readonly setup: string | null;
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, ending, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, ending, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -198,10 +195,6 @@ function setUnpushed(sql: SqlStorage, unpushed: MachineUnpushed | null): void {
   );
 }
 
-function setSandboxRefused(sql: SqlStorage, why: string | null): void {
-  sql.exec("UPDATE codespace SET sandbox_refused = ? WHERE k = 1", why);
-}
-
 /** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
 function selectKeep(sql: SqlStorage): RunnerQueue.KeepJob | undefined {
   const row = sql
@@ -257,7 +250,6 @@ export {
   setKeep,
   setEnding,
   setLocked,
-  setSandboxRefused,
   setSignedIn,
   setStanding,
   setStopped,

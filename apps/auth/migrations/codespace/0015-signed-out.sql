@@ -1,4 +1,4 @@
--- Codespace, version 14: what locked it, the revoke of the token that made it or its person signing out everywhere;
+-- Codespace, version 15: what locked it, the revoke of the token that made it or its person signing out everywhere;
 -- and whether its agents could work there until then and it was up, for a start that puts both back. Null: it isn't
 -- locked.
 ALTER TABLE Codespace ADD COLUMN lockedBy TEXT CHECK (lockedBy IN ('token', 'signed-out'));
