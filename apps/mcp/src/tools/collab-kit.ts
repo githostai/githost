@@ -5,12 +5,13 @@ import {
   repoAndLogins,
   type DirectoryRepo,
   type Named,
+  type DirectoryAgent,
   type WriteNames,
 } from "@githost/directory/read";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import { HttpError } from "@githost/lib/http-error";
-import { waitWords } from "@githost/lib/causes";
+import { agentWaits, type AgentWaits } from "@githost/lib/causes";
 import { candidates } from "@githost/rest/bodies";
 import {
   int,
@@ -195,41 +196,42 @@ function retiredIn(
       };
 }
 
+/** Why an agent the directory names reads nothing now. */
+const waitsOf = (a: DirectoryAgent): AgentWaits | undefined =>
+  agentWaits({
+    retired: a.retiredAt !== undefined,
+    revoked: a.revoked,
+    stopped: a.stopped,
+  });
+
 /**
- * What a comment's answer says of the stopped agents its text mentions, as `send`'s does (githost#200): each
- * one's name, `why` and `words`. Only a stop is known here: a comment names agents from the directory, which
- * holds nothing that changes as an agent works, such as its budget. Nothing when there are none.
+ * What a comment's answer says of the agents its text mentions that won't read it, as `send`'s does
+ * (githost#200): each one's name, `why` and `words`. It knows a stop and a retirement: a comment names agents
+ * from the directory, which holds nothing that changes as an agent works, such as its budget. Nothing when
+ * there are none.
  */
-function stoppedIn(
+function waitsIn(
   names: WriteNames,
   text: string | undefined,
   full: string,
 ): {
   readonly fields: {
-    readonly waits?: readonly {
-      readonly to: string;
-      readonly why: "stopped";
-      readonly words: string;
-    }[];
+    readonly waits?: readonly (AgentWaits & { readonly to: string })[];
   };
   readonly words: string;
 } {
-  const words = waitWords("stopped");
   const ids = new Set(mentionIds(names, text, full));
-  const stopped = [
-    ...new Set(
-      [...names.agents.values()]
-        .filter((g) => g.stopped && ids.has(g.id))
-        .map((g) => g.login),
-    ),
-  ];
-  return words === undefined || stopped.length === 0
+  const waits = new Map(
+    [...names.agents.values(), ...names.retired.values()].flatMap((a) => {
+      const w = ids.has(a.id) ? waitsOf(a) : undefined;
+      return w === undefined ? [] : [[a.login, w] as const];
+    }),
+  );
+  return waits.size === 0
     ? { fields: {}, words: "" }
     : {
-        fields: {
-          waits: stopped.map((to) => ({ to, why: "stopped", words })),
-        },
-        words: stopped.map((to) => ". " + to + " " + words).join(""),
+        fields: { waits: [...waits].map(([to, w]) => ({ to, ...w })) },
+        words: [...waits].map(([to, w]) => ". " + to + " " + w.words).join(""),
       };
 }
 
@@ -387,7 +389,8 @@ export {
   noRepository,
   reads,
   retiredIn,
-  stoppedIn,
+  waitsIn,
+  waitsOf,
   pageOf,
   positive,
   repoName,

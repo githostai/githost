@@ -59,7 +59,7 @@ const { owner, rows, here, confirming, going = null, titled = false } = Astro.pr
             </div>
             {confirming?.id === r.id && confirming.action === "purge" && (
               <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm={`Delete ${owner}/${r.name} for good`} cancel={here}>
-                Nobody can read or restore it after this: its branches, tags, pull requests, issues and runs are deleted now, not in 90 days. Backups keep it for up to 30 more days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.{going !== null && going.count > 0 && <> <strong>{goingWords(going)}</strong> Their owners are told.</>}
+                Nobody can read or restore it after this: its branches, tags, pull requests, issues and runs are deleted now, not in 90 days. Backups keep it for up to 30 more days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.{going !== null && going.count > 0 && <> <strong>{goingWords(going)}</strong> {going.count === 1 && !going.more ? "Its owner is" : "Their owners are"} told.</>}
                 <Fragment slot="fields">
                   <input type="hidden" name="id" value={String(r.id)} />
                   <input type="hidden" name="name" value={r.name} />
@@ -73,7 +73,7 @@ const { owner, rows, here, confirming, going = null, titled = false } = Astro.pr
             )}
             {confirming?.id === r.id && confirming.action === "restore" && (
               <Confirm id="restore" title={`Restore ${owner}/${r.name}?`} action={here} value="restore" confirm={`Restore ${owner}/${r.name}`} cancel={here} neutral>
-                It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs, and who could reach it. The private forks that were deleted with it come back too.
+                It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs, and who could reach it. The private forks that were deleted with it come back too.{r.deletedBy === null && <> If it's a private fork that was deleted with the repository it was forked from, it comes back when that one is restored, and not before.</>}
                 <input slot="fields" type="hidden" name="id" value={String(r.id)} />
               </Confirm>
             )}
