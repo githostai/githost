@@ -545,11 +545,18 @@ describe("replication: recording", () => {
       "mentioned 2/" + String(Ingest.MAX_PEOPLE),
     ]);
     expect(out.inboxes).toBe(0);
+    // The repository itself first, so its owner's lists say its settings as they are.
     expect(out.events[0]).toMatchObject({
+      type: "repo/facts",
+      archived: false,
+      hasIssues: true,
+      hasWiki: true,
+    });
+    expect(out.events[1]).toMatchObject({
       type: "repo/label",
       label: { name: "Bug" },
     });
-    expect(out.events[1]).toMatchObject({
+    expect(out.events[2]).toMatchObject({
       type: "repo/milestone",
       milestone: { number: 1, title: "v1", deleted: false },
     });
