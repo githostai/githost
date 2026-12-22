@@ -1360,6 +1360,90 @@ describe("merge queue: building and landing", () => {
     expect(out.after).toBeUndefined();
   });
 
+  it("names each required check a group didn't pass, and where it leads, as the pull leaves", async () => {
+    const [FAILED, LATE] = ["3".repeat(40), "6".repeat(40)];
+    const out = await withCollab(async (access) => {
+      world(access);
+      protect(access, config, ["ci/test", "ci/lint"]);
+      const a = open(access, "a", G1);
+      const b = open(access, "b", G2);
+      const post = (
+        sha: string,
+        context: string,
+        state: "failure" | "pending" | "success",
+      ) =>
+        CiOps.createStatus(
+          access,
+          acting(AGENT, "write", OWNER),
+          sha,
+          { state, context, targetUrl: `https://ci.example/${context}` },
+          T0,
+        );
+      for (const head of [G1, G2])
+        for (const context of ["ci/test", "ci/lint"])
+          post(head, context, "success");
+      const path = fakePath(
+        [
+          { ok: true, oid: FAILED, login: "mona" },
+          { ok: true, oid: LATE, login: "mona" },
+        ],
+        LANDS,
+        { groups: [], lands: [], refs: [], logins: [] },
+      );
+      const checks = (n: number): unknown => {
+        const { data } = access.context.sql
+          .exec<{ data: string }>(
+            "SELECT data FROM issue_events WHERE number = ? AND event = 'removed_from_merge_queue'",
+            n,
+          )
+          .one();
+        const event: unknown = JSON.parse(data);
+        return typeof event === "object" && event !== null
+          ? Reflect.get(event, "checks")
+          : undefined;
+      };
+      MergeQueueOps.enqueue(access, path, owner, a, {}, T0);
+      await drain(access, path, 2);
+      post(FAILED, "ci/lint", "success");
+      post(FAILED, "ci/test", "failure");
+      MergeQueueOps.checksChanged(access, path, FAILED, T0);
+      const shown = MergeQueueOps.readQueue(access, "main").entries[0]?.checks;
+      MergeQueueOps.tick(access, path, "main", armedDue(access) ?? T0, T0 + 5);
+      MergeQueueOps.enqueue(access, path, owner, b, {}, T0 + 10);
+      await drain(access, path, 2);
+      post(LATE, "ci/test", "pending");
+      const built = MergeQueueSql.selectEntry(access.context.sql, b);
+      const due = (built?.checksAt ?? 0) + config.timeout * 60_000;
+      MergeQueueOps.tick(access, path, "main", armedDue(access) ?? due, due);
+      return {
+        shown: shown?.contexts.map((c) => [c.context, c.report?.url]),
+        failed: checks(a),
+        late: checks(b),
+      };
+    });
+    const reported = {
+      context: "ci/test",
+      checkId: null,
+      runId: null,
+      url: "https://ci.example/ci/test",
+    };
+    expect(out.shown).toEqual([
+      ["ci/test", "https://ci.example/ci/test"],
+      ["ci/lint", undefined],
+    ]);
+    expect(out.failed).toEqual([reported]);
+    expect(out.late).toEqual([
+      reported,
+      {
+        context: "ci/lint",
+        unreported: true,
+        checkId: null,
+        runId: null,
+        url: null,
+      },
+    ]);
+  });
+
   it("starts a group's check timeout when its job gets a runner, and drops nobody while it waits for one", async () => {
     const GROUP = "3".repeat(40);
     const JOB = 900;

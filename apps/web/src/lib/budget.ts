@@ -112,9 +112,14 @@ export class Budget implements Spender {
 /**
  * A Server-Timing header for a page that took `totalMs` and the calls `took`: the slowest
  * first, at most TIMED of them, then how many more and their time together. A browser's devtools
- * shows it; a page someone finds slow says which call it waited on.
+ * shows it; a page someone finds slow says which call it waited on. `mark` goes before each entry's
+ * name, where one answer says two pages' times (a stranger's, passed on: middleware.ts).
  */
-export function serverTiming(totalMs: number, took: readonly Took[]): string {
+export function serverTiming(
+  totalMs: number,
+  took: readonly Took[],
+  mark = "",
+): string {
   const quote = (s: string): string =>
     '"' +
     s
@@ -126,14 +131,15 @@ export function serverTiming(totalMs: number, took: readonly Took[]): string {
   const shown = slowest.slice(0, TIMED);
   const rest = slowest.slice(TIMED);
   return [
-    `total;dur=${String(totalMs)}`,
+    `${mark}total;dur=${String(totalMs)}`,
     ...shown.map(
-      (t, i) => `c${String(i + 1)};desc=${quote(t.what)};dur=${String(t.ms)}`,
+      (t, i) =>
+        `${mark}c${String(i + 1)};desc=${quote(t.what)};dur=${String(t.ms)}`,
     ),
     ...(rest.length === 0
       ? []
       : [
-          `more;desc=${quote(String(rest.length) + " more")};dur=${String(rest.reduce((n, t) => n + t.ms, 0))}`,
+          `${mark}more;desc=${quote(String(rest.length) + " more")};dur=${String(rest.reduce((n, t) => n + t.ms, 0))}`,
         ]),
   ].join(", ");
 }

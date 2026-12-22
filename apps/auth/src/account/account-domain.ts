@@ -66,6 +66,8 @@ import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as RepoStandsDomain from "../repo-stands/repo-stands-domain.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
+import * as SessionAppsDomain from "../session-apps/session-apps-domain.ts";
+import * as SessionAppsSql from "../session-apps/session-apps-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -147,6 +149,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...LineageSql.migrations,
   ...JoinSql.migrations,
   ...PortSql.migrations,
+  ...SessionAppsSql.migrations,
   ...ProposalSql.migrations,
   ...RemovalSql.migrations,
 ];
@@ -877,6 +880,14 @@ class AccountDomain extends DurableObject<Env> {
         return SessionDomain.getSession(access);
       case "GET /session/reach":
         return SessionDomain.getReach(access);
+      case "GET /session/apps":
+        return await SessionAppsDomain.getApps(access);
+      case "PUT /session/:id/apps":
+        return await SessionAppsDomain.putApps(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "GET /session/:id":
         return SessionDomain.getById(access, params["id"] ?? "");
       case "GET /session/list":

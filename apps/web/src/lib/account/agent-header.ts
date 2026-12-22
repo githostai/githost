@@ -239,40 +239,46 @@ export function headerOf(
     // With a goal and no session ever, it hasn't started: never "Not running", as if it had been (githost#583).
     unstarted: a.goal !== null && a.neverRan,
   });
+  const held =
+    gone || halt !== null
+      ? null
+      : (heldOf(live, newest, runners, viewer.login) ??
+        askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator));
+  // Stopped (githost#146) is the agent's own state, whatever its machine is doing: "Stopped by <who> ·
+  // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
+  const shown: AgentState =
+    state ??
+    (!gone && halt !== null
+      ? {
+          state: "none",
+          label: "Stopped",
+          at: halt.at,
+          live: false,
+          by: halt.by,
+          why: null,
+          session: null,
+          next: "none",
+        }
+      : unavailable
+        ? {
+            state: "none",
+            label: "Not available",
+            at: null,
+            live: false,
+            by: null,
+            why: null,
+            session: null,
+            next: "none",
+          }
+        : a.unbegun && !gone
+          ? { ...own, unbegun: true as const }
+          : own);
   const head = {
     login,
     short,
     name:
       a.name !== null && a.name !== login && a.name !== short ? a.name : null,
-    // Stopped (githost#146) is the agent's own state, whatever its machine is doing: "Stopped by <who> ·
-    // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
-    state:
-      state ??
-      (!gone && halt !== null
-        ? {
-            state: "none",
-            label: "Stopped",
-            at: halt.at,
-            live: false,
-            by: halt.by,
-            why: null,
-            session: null,
-            next: "none",
-          }
-        : unavailable
-          ? {
-              state: "none",
-              label: "Not available",
-              at: null,
-              live: false,
-              by: null,
-              why: null,
-              session: null,
-              next: "none",
-            }
-          : a.unbegun && !gone
-            ? { ...own, unbegun: true as const }
-            : own),
+    state: held === null ? shown : { ...shown, held: { didnt: held.didnt } },
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -282,11 +288,7 @@ export function headerOf(
     newest,
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
-    held:
-      gone || halt !== null
-        ? null
-        : (heldOf(live, newest, runners, viewer.login) ??
-          askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator)),
+    held,
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -324,7 +326,7 @@ export function headerOf(
       ? head.state.lost.movesAt
       : head.state.at === null
         ? null
-        : head.state === state
+        : (state ?? null) !== null
           ? head.state.at + WAKING_MS
           : null;
   const wroteBack =
@@ -389,6 +391,8 @@ export function waitsFor(
     return h.held.didnt
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
+  if (h.state.windowEnded === true)
+    return `${h.short}'s session has ended. It reads this once somebody types in its Claude Code window, or starts it.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
     return h.state.next === "wait"

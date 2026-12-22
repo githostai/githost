@@ -122,8 +122,8 @@ const startPolicy: Queue.TypePolicy = {
     "Lost, an agent that has never run would leave what was written to it unread until somebody pressed Start. " +
     "Queued so that sending never waits on, or fails for, the start. Schedules its own retry; never throws.",
   cost: 1,
-  // A retry's own message is the queue's to count.
-  rows: { read: 0, written: 0 },
+  // Its own message, taken off the queue once it's done; a retry's is the queue's to count.
+  rows: { read: 1, written: 1 },
 };
 
 /** threads/start: one send to auth's queue, which answers a repeat as it did the first. */
@@ -209,6 +209,34 @@ function answered(
     under === undefined || keys.includes(under) ? keys : [...keys, under],
     now,
   );
+}
+
+/** `POST /subjects/answered`'s body. */
+function answeredOnOf(
+  body: Readonly<Record<string, unknown>>,
+): Inbox.AnsweredOnBody {
+  const { repoId, number, from, at } = body;
+  if (!isInt(repoId) || !isInt(number) || !isInt(from) || !isInt(at))
+    return contract("answered takes {repoId, number, from, at}");
+  return { repoId, number, from, at };
+}
+
+/** `POST /subjects/answered`: what `from` had asked on the issue by `at` is answered. */
+function answeredOn(
+  context: Ctx.Context,
+  { repoId, number, from, at }: Inbox.AnsweredOnBody,
+  now: number,
+): void {
+  // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
+  context.storage.transactionSync(() => {
+    for (const type of ["Issue", "PullRequest"])
+      SlotsOps.answeredElsewhere(
+        context,
+        String(repoId) + "|" + type + "|" + String(number),
+        { from, at },
+        now,
+      );
+  });
 }
 
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
@@ -676,6 +704,8 @@ export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
   answered,
   answeredOf,
+  answeredOn,
+  answeredOnOf,
   answeredPolicy,
   tellAsker,
   askStart,

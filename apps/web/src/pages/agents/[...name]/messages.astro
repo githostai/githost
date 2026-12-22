@@ -18,7 +18,7 @@ import { notHeard } from "../../../lib/account/agent-state";
 import { headerOf, tabsUnder, waitsFor } from "../../../lib/account/agent-header";
 import { exchange } from "../../../lib/account/exchange";
 import { writeToAgent } from "../../../lib/account/write-to";
-import { agentPath, loginParam, messagesPath, sessionPath } from "../../../lib/format";
+import { agentPath, loginParam, messagesPath, sessionAtPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
 
 const name = loginParam(Astro.params.name);
@@ -67,7 +67,7 @@ const note = flash(Astro.url);
                 <p class:list={["ex-heard", { "is-not": m.heard === null }]}>
                   {m.heard === null
                     ? <><span class="ex-dot" aria-hidden="true"></span>{head.state.unbegun === true ? notHeard(head.state) : "Not read yet"}</>
-                    : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionPath(login, m.heard.session)}>in its session</a> </>}<Time at={m.heard.at} /></>}
+                    : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionAtPath(login, m.heard.session, m.heard.at, "message")}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}
             </article>
