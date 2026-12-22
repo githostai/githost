@@ -59,6 +59,8 @@ const CAUSE_TABLE = {
   stopped: asked,
   /** Stopped, but its machine never confirmed the stop. */
   "stop-unconfirmed": asked,
+  /** The repository it worked in was deleted: a restore brings it back (githost#628). */
+  "repo-deleted": asked,
   /** The agent was retired. */
   retired: { ...asked, audited: true },
   /** Its access was revoked. */
@@ -126,6 +128,11 @@ const CAUSE_TABLE = {
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
   "harness-failed": { ...waits, messageWakes: true },
+  /**
+   * githost couldn't be asked about its goal as its turn ended, several times in a row (GOAL_UNASKED), so it
+   * isn't woken to ask again. Nothing it did failed: a message starts a turn, whose end asks.
+   */
+  "goal-unasked": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -190,12 +197,23 @@ type HeldOnPerson = keyof typeof HELD_ON_PERSON;
 const isHeldOnPerson = (v: string): v is HeldOnPerson =>
   Object.hasOwn(HELD_ON_PERSON, v);
 
+/** Claude Code has a question open in the agent's session: what's sent waits behind it (githost#760). */
+const QUESTION_OPEN = "question-open";
+
 /**
  * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
- * `on`: the codespace or computer it's held on, for one of HELD_ON_PERSON.
+ * `on`: the codespace or computer it's held on, for one of HELD_ON_PERSON; for QUESTION_OPEN, the kind of
+ * question, said only to who may answer it.
  */
 function waitWords(cause: string, on?: string): string | undefined {
+  if (cause === QUESTION_OPEN)
+    return on === undefined
+      ? "is waiting for its person to answer a question: it reads this after that"
+      : (on === "permission prompt"
+          ? "is asking for your permission"
+          : "has a question open for you") +
+          ": it reads this once you've answered";
   if (isHeldOnPerson(cause))
     return HELD_ON_PERSON[cause](
       on ?? (cause.startsWith("computer-") ? "a computer" : "a codespace"),
@@ -214,7 +232,7 @@ function waitWords(cause: string, on?: string): string | undefined {
     case "no-place":
       return "is waiting for a place to run: it reads this when another of its owner's agents finishes";
     case "retired":
-      return "is retired";
+      return "is retired: this goes to whoever it answered to";
     case "revoked":
       return "is revoked: nobody reads this";
     case "machine-lost":
@@ -226,7 +244,43 @@ function waitWords(cause: string, on?: string): string | undefined {
   }
 }
 
+/**
+ * What a session's turn ended without, where nothing else cut it off: its plugin asks githost whether an agent
+ * short of its goal should go on, and couldn't (githost#777). Said by a runner's queue as how its turn was cut
+ * off. auth wakes only an agent still working on a goal for it, and githostd says nothing of it to the agent,
+ * whose plugin asks again (crates/githostd/src/runner.rs GOAL_UNASKED).
+ */
+const GOAL_UNASKED =
+  "githost couldn't be asked about its goal as its last turn ended";
+
+/** Why an agent isn't reading what's addressed to it, as `send` says it: a cause, and what follows its name. */
+interface AgentWaits {
+  readonly why: "stopped" | "retired" | "revoked";
+  readonly words: string;
+}
+
+/**
+ * Why an agent a comment mentions won't read it, as the directory has it (githost#200). Retired comes
+ * first: that's for good, whatever else it was. What changes as it works, such as its budget, isn't there.
+ */
+function agentWaits(a: {
+  readonly retired: boolean;
+  readonly revoked: boolean;
+  readonly stopped: boolean;
+}): AgentWaits | undefined {
+  const why = a.retired
+    ? "retired"
+    : a.revoked
+      ? "revoked"
+      : a.stopped
+        ? "stopped"
+        : undefined;
+  const words = why === undefined ? undefined : waitWords(why);
+  return why === undefined || words === undefined ? undefined : { why, words };
+}
+
 export type {
+  AgentWaits,
   AuditedCause,
   Cause,
   CauseConclusion,
@@ -234,4 +288,13 @@ export type {
   CauseRow,
   HeldOnPerson,
 };
-export { CAUSES, causeOfWire, causeRow, isCause, waitWords };
+export {
+  CAUSES,
+  GOAL_UNASKED,
+  agentWaits,
+  QUESTION_OPEN,
+  causeOfWire,
+  causeRow,
+  isCause,
+  waitWords,
+};

@@ -573,6 +573,7 @@ function forStart(
     secrets: CodespacesSql.selectForStart(
       context.sql,
       query.repoId,
+      query.alsoIn ?? [],
       query.private,
       query.agentId ?? null,
       query.person === true,
@@ -596,6 +597,7 @@ function useFor(
     context.sql,
     name,
     query.repoId,
+    query.alsoIn ?? [],
     query.private,
     query.agentId ?? null,
     query.person === true,
@@ -605,20 +607,34 @@ function useFor(
       may: false,
       message:
         name +
-        " isn't given to this machine any more: it was deleted, or no longer selected for this repository or agent",
+        " isn't given to this machine anymore: it was deleted, or no longer selected for this repository or agent",
     };
   if (found.place === null)
     return {
       may: false,
       message:
         name +
-        " isn't held back any more: it reaches a machine as its value, from the machine's next start",
+        " isn't held back anymore: it reaches a machine as its value, from the machine's next start",
     };
   return {
     may: true,
     box: found.box,
     place: found.place,
     ...(found.sealedAs === null ? {} : { sealedAs: found.sealedAs }),
+  };
+}
+
+/** What a person chose for an agent that the repository it works in doesn't give it (githost#755). */
+function chosenFor(
+  context: Context,
+  query: Codespaces.ChosenQuery,
+): Codespaces.ChosenAnswer {
+  return {
+    secrets: CodespacesSql.selectChosen(context.sql, query).map((s) => ({
+      ...s,
+      repoIds: s.repoIds.slice(0, Codespaces.MAX_CHOSEN),
+      more: s.repoIds.length > Codespaces.MAX_CHOSEN,
+    })),
   };
 }
 
@@ -775,6 +791,7 @@ function placeIn(raw: unknown): KeyPlace.Place | null | undefined {
 
 export type { Context };
 export {
+  chosenFor,
   act,
   addSelected,
   addSelectedAgent,

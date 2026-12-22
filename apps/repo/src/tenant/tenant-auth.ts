@@ -53,6 +53,22 @@ function removedId(access: Tenant.ContextAccess): number | undefined {
     : undefined;
 }
 
+/** S(api, codespaces-start): the agent whose start api asks for. */
+function startingId(access: Tenant.ContextAccess): number {
+  const o = access.opened;
+  if (
+    o?.claims.kind === "service" &&
+    o.claims.purpose === "codespaces-start" &&
+    o.claims.acting.kind === "for"
+  )
+    return o.claims.acting.id;
+  throw new HttpError({
+    status: 401,
+    type: "unauthenticated",
+    message: "This route takes a claim for an agent",
+  });
+}
+
 /** Whether the claims are a principal's (a route that also takes service claims branches on it). */
 function isPrincipal(access: Tenant.ContextAccess): boolean {
   const c = access.opened?.claims;
@@ -623,6 +639,7 @@ export {
   notFound,
   principalOf,
   removedId,
+  startingId,
   readerOf,
   requireFullCredential,
   requireInside,

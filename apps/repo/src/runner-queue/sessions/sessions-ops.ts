@@ -2,6 +2,11 @@
 // reconcile.
 // Every move the runner made, rather than one githost asked for, is told to the agent's Account
 // through the outbox.
+import type * as Inbound from "@githost/lib/inbound";
+import {
+  type SessionAsking,
+  sessionAskingOfRow,
+} from "@githost/lib/session-asking";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
@@ -39,12 +44,16 @@ interface MoveOptions {
   readonly unstop?: boolean | undefined;
   /** What its newest answer really ran on, as a report said it: told only when it's new. */
   readonly ran?: RanOn | undefined;
+  /** The question Claude Code has open in it, or null for none, as a report said: told only when it's new. */
+  readonly asking?: SessionAsking | null | undefined;
   /** The cause it shares with other moves: one runner report ending several sessions. */
   readonly incident?: string | undefined;
   /** Asleep because its machine stopped under its turn, and how: its Account wakes it (cut-ops.ts). */
   readonly cut?: string | undefined;
   /** Stopping because a person asked its runner to stop everything it runs: their account (githost#245). */
   readonly by?: number | undefined;
+  /** A retire's answer in a codespace: what became of the agent's work there. */
+  readonly work?: Inbound.RetiredWork | undefined;
 }
 
 function tellOf(
@@ -68,12 +77,29 @@ function tellOf(
       remoteControlUrl: s.remoteControlUrl,
       remoteControlLink: SessionsSql.linkOfRow(s.remoteControlLink),
       ran: SessionsSql.ranOfRow(s.ran),
+      asking: sessionAskingOfRow(s.asking),
       incident: o.incident ?? null,
       cut: o.cut,
       by: o.by,
+      work: o.work ?? null,
     },
     now,
   );
+}
+
+/**
+ * What became of a retired agent's work in a codespace, said of a session that ended before its machine could look:
+ * its agent's Account waits to hear it's saved.
+ */
+function tellRetired(
+  context: Ctx.Context,
+  id: string,
+  o: MoveOptions & { readonly why: string; readonly cause: Cause },
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state === "ended")
+    tellOf(context, { ...s, why: o.why, cause: o.cause }, o, now);
 }
 
 /**
@@ -111,14 +137,18 @@ function moveSession(
     o.remoteControlUrl === undefined
       ? undefined
       : SessionsSql.setRemoteControlUrl(sql, id, o.remoteControlUrl);
-  // So are whether the link is live and what it ran on: the row read last has them all.
+  // So are whether the link is live, what it ran on and what it asks: the row read last has them all.
   const link =
     o.remoteControlLink === undefined
       ? undefined
       : SessionsSql.setRemoteControlLink(sql, id, o.remoteControlLink);
   const ran =
     o.ran === undefined ? undefined : SessionsSql.setRan(sql, id, o.ran);
-  const noted = ran ?? link ?? linked;
+  const asked =
+    o.asking === undefined
+      ? undefined
+      : SessionsSql.setAsking(sql, id, o.asking);
+  const noted = asked ?? ran ?? link ?? linked;
   if (before.state === "stopping" && state !== "ended" && o.unstop !== true) {
     if (o.nativeId !== undefined) {
       const named = SessionsSql.setNativeId(sql, id, o.nativeId);
@@ -500,6 +530,7 @@ function reconcile(
             remoteControlUrl: s.remote_control_url,
             remoteControlLink: s.remote_control_link,
             ran: s.ran,
+            asking: s.asking ?? null,
           });
     if (m !== undefined) moved.push(m);
   }
@@ -524,6 +555,7 @@ export {
   reconcile,
   saySleepsWhy,
   sessionState,
+  tellRetired,
   tellStopping,
   withHeard,
 };

@@ -1492,7 +1492,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespace-use")],
     subrequests: 4,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where it's their own or an organization's they're a member of, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where it's their own or an organization's they're a member of, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -1882,6 +1882,16 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
     rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/writes",
+    accepts: [service(["api"], "codespaces-start")],
+    subrequests: 0,
+    summary:
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755).",
+    rows: { read: 2000, written: 0 },
   },
   {
     aspect: "views",

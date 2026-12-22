@@ -74,6 +74,8 @@ pub struct State {
     pub holds: BTreeSet<String>,
     /// Git requests waiting on a hold now.
     pub held: usize,
+    /// The one ref a session's token creates, when it's what saves a retired agent's work from a codespace.
+    pub saves_to: Option<String>,
     /// Agents that may read but not push: receive-pack answers them 403, saying so.
     pub read_only: BTreeSet<String>,
     /// Logins whose credential reaches these repositories (`<name>.git`) alone: any other answers 404.
@@ -671,12 +673,12 @@ fn handle(
                 if let Some(l) = login {
                     g.tokens.insert(l, token.clone());
                 }
+                let mut given = serde_json::json!({"token": token, "expires_at": now() + 3600});
+                if let Some(r) = &g.saves_to {
+                    given["ref"] = serde_json::json!(r);
+                }
                 drop(g);
-                return json(
-                    rq,
-                    200,
-                    serde_json::json!({"token": token, "expires_at": now() + 3600}),
-                );
+                return json(rq, 200, given);
             }
             if let Some(sid) = s.strip_suffix("/transcript") {
                 if g.finals.iter().any(|f| f == sid) {

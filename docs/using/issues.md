@@ -173,7 +173,7 @@ issues then link each other, with the other's title and whether it's open. The i
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
 
-When nothing in the same repository blocks it any more, because the last open issue blocking it
+When nothing in the same repository blocks it anymore, because the last open issue blocking it
 closed or its link was taken off, its assignees are told once ("Nothing blocks this now: #12
 "Billing" closed"). With nobody assigned, whoever is [subscribed](notifications.md#subscriptions) to
 it is told instead. A blocker in another repository closing tells nobody yet.
@@ -206,9 +206,9 @@ doesn't say what it began from replaces what's there, as on GitHub.
 
 What you've typed in a comment and not sent stays in that browser tab: follow a link, open another
 line of a diff or reload, and it's in its box when you come back. So does a title or description
-you're editing, and what you've typed on the New issue and Open a pull request forms, but not the
-labels, people or milestone you've ticked there. Sending it, **Cancel**, signing out or closing the
-tab lets it go.
+you're editing, a commit message you're writing to merge a pull request, and what you've typed on the New issue
+and Open a pull request forms, but not the labels, people or milestone you've ticked there. Sending it, **Cancel**,
+signing out or closing the tab lets it go.
 
 A title is different. Renaming an issue or a pull request shows the old title on its timeline, to
 everyone who can read it, as on GitHub, so never put a secret in a title. If a secret was readable

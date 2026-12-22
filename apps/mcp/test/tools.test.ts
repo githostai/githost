@@ -487,6 +487,7 @@ const WHO: Account.WhoAmI = {
     runnerOwnerId: 101,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "running",
     since: Date.UTC(2026, 11, 3),
     startedAt: Date.UTC(2026, 11, 3),
@@ -508,6 +509,7 @@ const WHO: Account.WhoAmI = {
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
+    asking: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -544,6 +546,7 @@ const SCOUT_SESSION: Session.View = {
   runnerOwnerId: 101,
   harness: "claude-code",
   place: null,
+  retiredWork: null,
   state: "running",
   since: Date.UTC(2026, 11, 3),
   startedAt: Date.UTC(2026, 11, 3),
@@ -565,6 +568,7 @@ const SCOUT_SESSION: Session.View = {
   remoteControl: false,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -1197,6 +1201,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };
@@ -3138,6 +3143,7 @@ describe("the issue tools", () => {
               heard: { at: Date.UTC(2026, 11, 3), session: "s-1" },
             },
             { accountId: 2 ** 40 + 9, heard: null },
+            { accountId: 2 ** 40 + 3, heard: null },
           ],
         };
         return {
@@ -3268,7 +3274,7 @@ describe("the issue tools", () => {
       "timeline",
       "items",
     );
-    // Mona didn't write it (102 did): she sees her own agent, heard, and not someone else's.
+    // Mona didn't write it (102 did): she sees her own agents, one that heard it and one retired before it did, and not someone else's.
     expect(items).toEqual([
       expect.objectContaining({
         id: 9,
@@ -3277,6 +3283,14 @@ describe("the issue tools", () => {
             login: "mona/scout",
             heard_at: "2026-12-03T00:00:00.000Z",
             heard_in: "s-1",
+          },
+          {
+            login: "mona/ranger",
+            heard_at: null,
+            waits: {
+              why: "retired",
+              words: "is retired: this goes to whoever it answered to",
+            },
           },
         ],
       }),
@@ -3696,10 +3710,11 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
-  it("comment and open_issue say that a stopped agent they mention won't read it yet, as send does (githost#200)", async () => {
+  it("comment and open_issue say that a stopped or retired agent they mention won't read it, as send does (githost#200)", async () => {
     const w = fakeWorld({ repo: repoAnswer });
-    const text = "@mona/lookout and @mona/scout, look";
+    const text = "@mona/lookout, @mona/ranger and @mona/scout, look";
     const words = "is stopped: it reads this when it's started again";
+    const gone = "is retired: this goes to whoever it answered to";
     for (const [tool, args] of [
       ["comment", { number: 7, markdown: text }],
       ["open_issue", { title: "Look", markdown: text }],
@@ -3711,9 +3726,10 @@ describe("the issue tools", () => {
       // scout is running, so nothing is said of it.
       expect(at(r.body, "result", "structuredContent", "waits"), tool).toEqual([
         { to: "mona/lookout", why: "stopped", words },
+        { to: "mona/ranger", why: "retired", words: gone },
       ]);
       expect(JSON.stringify(at(r.body, "result", "content")), tool).toContain(
-        ". mona/lookout " + words,
+        ". mona/lookout " + words + ". mona/ranger " + gone,
       );
     }
   });

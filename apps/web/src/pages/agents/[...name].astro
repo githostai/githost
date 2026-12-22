@@ -85,7 +85,7 @@ import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-w
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
 import { machineLimitOf } from "../../lib/account/machine-limit";
-import { moveNow, startAgain } from "../../lib/account/start-again";
+import { moveNow, onGithostNow, startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -358,6 +358,16 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams(e.type === "busy" ? { done: "Its computer is back, so it stays there and goes on." } : { failed: `It wasn't moved: ${e.message}.` })}`, 303);
     }
   }
+  // Start it on githost instead: it waits for room where its conversation is, and somebody would rather have it now.
+  if (action === "on-githost") {
+    try {
+      const r = await onGithostNow(s, name);
+      return Astro.redirect(!r.started ? `${here}?${new URLSearchParams({ failed: `${r.why}.` })}` : r.session === null ? `${here}?${new URLSearchParams({ done: r.said })}` : `${sessionPath(name, r.session)}?${new URLSearchParams({ done: r.said })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It didn't start on githost: ${e.message}.` })}`, 303);
+    }
+  }
   // Start (components/sessions/StartForm.astro): a refusal renders the form again below, with what
   // was typed but the key.
   if (action === "start") {
@@ -433,7 +443,7 @@ if (Astro.request.method === "POST") {
   if (startRefused === null && goalActed === null && bioTyped === null && addRefused === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works anymore; its history stays.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
@@ -756,7 +766,9 @@ const haltRunner = live === undefined ? null : (() => {
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
-      {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
+      {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
+        ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
+        : <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
     </AgentHeader>
   )}
   {imported && (
@@ -1036,7 +1048,7 @@ const haltRunner = live === undefined ? null : (() => {
               <li>
                 <div>
                   <p class="pf-cred-h">Tokens</p>
-                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works any more.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
+                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works anymore.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
                   {!gone && (tokens === "unread" ? <CouldntRead what={isSelf ? "your tokens" : `${login}'s tokens`} /> : tokens.length === 0 ? (
                     <p class="pf-cred-d">No live tokens.</p>
                   ) : (
@@ -1203,7 +1215,10 @@ const haltRunner = live === undefined ? null : (() => {
         </form>
       )}
 
-      {first !== null ? null : sessions.length === 0 ? (
+      {first !== null ? null : sess === null ? (
+        /* The tab isn't offered here, but a link to it can be followed. Not "none": we don't say either way. */
+        <Blankslate icon="history" title={`You can't see ${name}'s sessions`} level={3}>Its person can, and so can the agents above it. An organization's owners can see its agents' sessions too.</Blankslate>
+      ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">

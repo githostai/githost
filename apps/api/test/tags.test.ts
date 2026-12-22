@@ -96,6 +96,12 @@ describe("REST v3 tags", () => {
       auth,
     });
     expect(all.body).toHaveLength(3);
+    // With no name after it, every ref, as GitHub answers and as git/refs does.
+    const every = await call(w, "GET", PIN + "/git/matching-refs/", { auth });
+    expect(every.status).toBe(200);
+    expect(every.body).toEqual(
+      (await call(w, "GET", PIN + "/git/refs", { auth })).body,
+    );
   });
 
   it("answers a tag object, and 404 for an id that isn't 40 hex or isn't a tag", async () => {

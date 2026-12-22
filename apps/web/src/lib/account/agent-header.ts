@@ -367,6 +367,8 @@ export function waitsFor(
       : `${h.short} reads it once it's funded.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
+  if (h.state.question !== undefined && !h.state.question.asleep)
+    return `${h.short} reads this once ${h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
   if (!h.stateKnown || h.state.why !== null) return null;
@@ -423,6 +425,8 @@ export interface HeldShown {
   readonly didnt: boolean;
   /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
   readonly place?: { readonly name: string; readonly href: string } | undefined;
+  /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
+  readonly elsewhere?: "githost" | undefined;
 }
 
 /**
@@ -473,9 +477,11 @@ export function heldOf(
           waits: "full",
           running: r.sessions.length,
           capacity: r.capacity,
+          back: live.resumes !== null,
         }),
         yours: false,
         didnt: false,
+        ...(live.resumes === null ? {} : { elsewhere: "githost" }),
       };
     return null;
   }

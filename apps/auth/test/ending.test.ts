@@ -2,6 +2,7 @@
 // writes today reads as a plain sentence with a fixed cause and the act beside it, and the
 // runner's text stays as detail.
 
+import { causeRow } from "@githost/lib/causes";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "@githost/lib/causes";
@@ -71,6 +72,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "stopped, not confirmed: session 1 of 2 is still running: claude stop failed",
     "stop-unconfirmed",
     "ended by lead; its machine didn't confirm it",
+    "none",
+  ],
+  [
+    "stopped: its repository was deleted",
+    "repo-deleted",
+    "stopped: its repository was deleted",
     "none",
   ],
   ["renewed", "renewed", "ended for a fresh session by lead", "none"],
@@ -190,6 +197,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "moved: its computer was offline",
     "moved",
     "moved, since its computer was offline",
+    "none",
+  ],
+  [
+    "moved: its codespace was stopped",
+    "moved",
+    "moved, since its codespace was stopped",
     "none",
   ],
   ["something new", "ended", "its session ended on its machine", "restart"],
@@ -315,6 +328,19 @@ void describe("ending: a session that isn't running", () => {
       "Claude Code kept crashing in the middle of its turn",
     );
     assert.equal(crashed.next, "restart");
+    // githost away as its turn ended, the third time in a row (githost#777): not a crash, and a message wakes it.
+    const unasked = endingOf(
+      asleep({
+        cause: "goal-unasked",
+        wakeRefused:
+          "failed: githost couldn't be reached as its turn ended, 3 times in a row, so its goal was never asked about: write to it and it goes on",
+      }),
+    );
+    assert.equal(
+      unasked?.why,
+      "couldn't reach githost as its turn ended, several times in a row",
+    );
+    assert.equal(causeRow("goal-unasked").messageWakes, true);
     assert.equal(
       endingOf(
         asleep({
@@ -390,6 +416,7 @@ void describe("ending: one cause over many agents", () => {
       [
         "stopped",
         "stop-unconfirmed",
+        "repo-deleted",
         "retired",
         "revoked",
         "closed",

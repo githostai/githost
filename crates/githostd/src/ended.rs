@@ -109,13 +109,29 @@ pub struct Kept {
     pub bundle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle_bytes: Option<u64>,
-    /// For a codespace's keep: githost won't take this clone (it refused the keep's token at its refs),
-    /// or its remote isn't on githost, so its work can't be kept anywhere and holds nothing.
+    /// githost can't take this clone's work: its remote isn't on githost, or, for a keep in a codespace, githost
+    /// refused the keep's token at its refs. Asked again, it would say the same.
     #[serde(skip)]
     pub elsewhere: bool,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+}
+
+/// What became of a retired agent's work, as githost hears it (inbound.ts RetiredWork): `saved`, `left` where all that
+/// wasn't is what githost can't take, or `later`, to try again. `all`: everything was looked at, and kept.
+pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
+    if all {
+        "saved"
+    } else if !kept.is_empty()
+        && kept
+            .iter()
+            .all(|k| k.elsewhere || matches!(k.result, "kept" | "nothing"))
+    {
+        "left"
+    } else {
+        "later"
+    }
 }
 
 /// Why a folder counts as not kept when a search of it stopped short ([`Found::whole`]).
@@ -141,6 +157,9 @@ impl Kept {
 
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
 pub const KEPT_DIR: &str = ".githost-kept";
+
+/// How a whole bundle's name ends there; one still being written ends otherwise.
+const BUNDLE: &str = ".bundle";
 
 /// Room a bundle leaves free on the disk, so writing it never fills the disk the session's
 /// memory is saved from.
@@ -190,6 +209,47 @@ fn write_bundle(
         return Err(format!("its bundle couldn't be written: {x}"));
     }
     Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes))
+}
+
+/// The bundles ends kept in an agent's folder ([`KEPT_DIR`]), oldest first: each one's path from the folder,
+/// and its size.
+pub fn bundles(workdir: &Path) -> Vec<(String, u64)> {
+    let mut found: Vec<(String, u64)> = std::fs::read_dir(workdir.join(KEPT_DIR))
+        .map(|d| {
+            d.flatten()
+                .filter_map(|x| {
+                    let name = x.file_name().into_string().ok()?;
+                    let len = x.metadata().ok()?.len();
+                    name.ends_with(BUNDLE)
+                        .then(|| (format!("{KEPT_DIR}/{name}"), len))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+/// What to tell a person of work in an ended agent's repositories that githost doesn't have. `kept` is
+/// whether its last end saved all of it: bundles from an end before that stay until somebody deletes them.
+pub fn not_taken(workdir: &Path, kept: bool) -> Option<String> {
+    let bundles = bundles(workdir);
+    let named: Vec<String> = bundles
+        .iter()
+        .map(|(n, len)| format!("{n} ({})", crate::disk::human(*len)))
+        .collect();
+    let named = named.join(", ");
+    match (kept, bundles.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(format!(
+            "work from its repositories that githost didn't take, as git bundles: {named}"
+        )),
+        (false, true) => Some("work in its repositories that wasn't all saved".into()),
+        (false, false) => Some(format!(
+            "work in its repositories that wasn't all saved. What githost didn't take is also there as git \
+             bundles: {named}"
+        )),
+    }
 }
 
 /// A file name from free text: letters, digits, `-` and `_`, the rest as `-`.
@@ -354,13 +414,14 @@ const NAMED: usize = 3;
 
 /// [`Loose`] in `workdir`, nearest first. A folder that can't be read may
 /// hold some, so it isn't `whole`. What's never the agent's work isn't counted: githost-runner's own
-/// folder, and the Finder's `.DS_Store`.
+/// folder, and the Finder's `.DS_Store`. Nor are the bundles an end kept, which [`not_taken`] names.
 pub fn loose(workdir: &Path) -> Loose {
     let until = Instant::now() + Reach::FAR.time;
     let mut out = Loose {
         whole: true,
         ..Loose::default()
     };
+    let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
     let mut next = VecDeque::from([workdir.to_path_buf()]);
     while let Some(d) = next.pop_front() {
@@ -386,7 +447,10 @@ pub fn loose(workdir: &Path) -> Loose {
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for x in entries {
             let name = x.file_name();
-            if name == ".DS_Store" || (d == workdir && name == RUNNERS_OWN) {
+            if name == ".DS_Store"
+                || (d == workdir && name == RUNNERS_OWN)
+                || (d == kept && name.to_string_lossy().ends_with(BUNDLE))
+            {
                 continue;
             }
             if x.file_type().is_ok_and(|t| t.is_dir()) {
@@ -631,6 +695,7 @@ fn keep_inner(
     let keeping = !ctx.bundle;
     let found = githost_url(&repo, ctx.host);
     let Some(url) = found.clone().or_else(|| keeping.then(String::new)) else {
+        k.elsewhere = true;
         return Err(format!("no remote on {}; left on disk", ctx.host));
     };
     k.url = found.clone();
@@ -1550,4 +1615,30 @@ fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
         id,
     });
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_waits_only_for_what_githost_could_still_take() {
+        let one = |result: &'static str, elsewhere: bool| Kept {
+            result,
+            elsewhere,
+            ..Kept::folder_failed(String::new())
+        };
+        let (kept, nothing) = (one("kept", false), one("nothing", false));
+        assert_eq!(work_of(&[], true), "saved");
+        assert_eq!(work_of(&[kept.clone(), nothing], true), "saved");
+        assert_eq!(work_of(&[kept.clone(), one("failed", true)], false), "left");
+        // Refused, or not back from the saved folder; and a clone that can't be read.
+        for left in [one("failed", false), one("skipped", false)] {
+            assert_eq!(
+                work_of(&[kept.clone(), one("failed", true), left], false),
+                "later"
+            );
+        }
+        assert_eq!(work_of(&[], false), "later");
+    }
 }

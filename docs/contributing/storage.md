@@ -35,7 +35,8 @@ An aspect's first file, usually `NNNN-tables.sql`, makes the tables it starts wi
    ```
 2. Import it in the aspect's `-sql.ts` and append its entry, `{ aspect, version, name, sql }`, to the aspect's list. `checkMigrations` throws if the numbers have a gap or a repeat.
 3. For a new table, [tell the export](#what-an-export-needs-to-know).
-4. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
+4. If it numbers something, [keep its numbers past a recovery](#numbers-after-a-recovery).
+5. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
 
 **To change another aspect's table,** give the change an aspect of its own, starting at 1 and listed right after the table's owner, as `check-base` is. Two branches can then change one table without competing for a number. Such an aspect makes no table itself and changes only one other aspect's.
 
@@ -67,6 +68,23 @@ Tests usually start from an empty object, or from old rows written by hand, whic
 What it stores is made up, small and new. It shows nothing about how long a migration takes on a large repository, about an object whose recorded migrations aren't the ones the code lists, or about a kind of data it doesn't make, so when you add one, add it to `tests/upgrade/seed-more.ts`.
 
 Ask someone else to read a migration that drops or rebuilds a table. Can a row be lost? Does a trigger or a reference go? What happens to a message waiting in the queue, or to an object that slept through ten releases?
+
+### Numbers after a recovery
+
+A [point-in-time recovery](../selfhost/data.md#on-a-bad-day) takes one object's storage back, its counters with it. Whoever was given a number since still has it, and takes the next thing under that number for the one they know. So a recovered object goes on from past every number it had given:
+
+- **In a repository,** every `AUTOINCREMENT` table is raised without being named (`apps/repo/src/repo/pitr-numbers.ts`). Two kinds need a line there: a table whose code measures by its numbers, such as one that keeps the last 10,000, and a number kept any other way, such as `max(x) + 1` or a column of its own.
+- **In an account,** each number somebody outside it keeps is raised by name, in `passNumbers` (`apps/auth/src/stream/start-over-ops.ts`). Add a new one there.
+
+### What others hear after a recovery
+
+Everyone a repository told since the moment still believes it, so it tells them again how it stands. What it knew of them went back too. So `POST /pitr` answers what it is just before (`was`), and `POST /pitr/ended` puts back what's still true outside it (`startOver` in `apps/repo/src/repo/pitr-ops.ts`):
+
+- **Its epoch rises,** and whoever keeps a copy takes a higher epoch over a lower one, whatever the times say: the older state is the newer word.
+- **Its forks, and the branches that pull requests elsewhere come from,** are known again, and each repository with such a pull request hears where the branch is now.
+- **Its Projects are asked what they hold from it,** a page at a time ([Projects](projects.md)).
+
+At most 100 of each are carried, and the administrator is told when there were more. If your table remembers who outside the repository holds something of it, carry it here too.
 
 ### Checked once per wake
 

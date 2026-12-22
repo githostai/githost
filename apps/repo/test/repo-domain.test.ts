@@ -16,12 +16,16 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Pitr from "../src/repo/pitr.ts";
+import { endPitr, goBack, momentOf } from "./fixtures/recovery.ts";
+import * as PitrOps from "../src/repo/pitr-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
-import { overDeclared, ownRowsOf, type Use } from "./rows-of.ts";
+import { declared, overDeclared, ownRowsOf, type Use } from "./rows-of.ts";
+import { REPO_ROUTES } from "../src/repo/repo-routes.ts";
+import * as ForksSql from "../src/forks/forks-sql.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
@@ -387,26 +391,6 @@ async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
 }
 
 /** `POST /pitr/ended`, as api says it on a recovered repository. */
-async function endPitr(
-  stub: DurableObjectStub<RepoDomain>,
-  body: unknown,
-): Promise<{ readonly status: number; readonly body: unknown }> {
-  const seal = await testSeal({
-    iss: "api",
-    key: TEST_KEYS.apiPrivate,
-    sub: { kind: "service", purpose: "admin", for: 1 },
-  });
-  const response = await stub.fetch("https://repo/pitr/ended", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + seal,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  return { status: response.status, body: await response.json() };
-}
-
 async function as(id: number | null): Promise<Record<string, string>> {
   if (id === null) return {};
   const seal = await testSeal({
@@ -1951,7 +1935,13 @@ describe("Repo shell", () => {
         )
         .one(),
     );
-  const was = { epoch: 0, version: 40 };
+  const was = {
+    epoch: 0,
+    version: 40,
+    counters: {},
+    forks: { network: null, forks: [], heads: [], cut: false },
+    projects: { projects: [], autoAdds: [], cut: false },
+  };
   /** The last number its audit log gave, and those of the entries that say it was restored. */
   const numbered = (
     stub: DurableObjectStub<RepoDomain>,
@@ -2092,6 +2082,229 @@ describe("Repo shell", () => {
       expect([f.sent.length, await standing(stub)]).toEqual([told, after]);
     },
   );
+
+  /** Its counters, by table; and, with `to`, as a recovery puts them back. */
+  const counters = (
+    stub: DurableObjectStub<RepoDomain>,
+    to?: Readonly<Record<string, number>>,
+  ): Promise<Record<string, number>> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        if (to !== undefined) {
+          sql.exec("DELETE FROM issue_numbers");
+          sql.exec("DELETE FROM sqlite_sequence");
+          for (const [name, seq] of Object.entries(to))
+            sql.exec(
+              "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
+              name,
+              seq,
+            );
+        }
+        return Object.fromEntries(
+          sql
+            .exec<{ name: string; seq: number }>(
+              "SELECT name, seq FROM sqlite_sequence",
+            )
+            .toArray()
+            .map((r) => [r.name, r.seq]),
+        );
+      },
+    );
+  /** Give the next issue number. */
+  const give = (
+    stub: DurableObjectStub<RepoDomain>,
+  ): Promise<readonly number[]> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => [
+        sql
+          .exec<{ n: number }>(
+            "INSERT INTO issue_numbers (kind, at) VALUES ('issue', 1) RETURNING number AS n",
+          )
+          .one().n,
+      ],
+    );
+
+  it("gives no number twice after a recovery, nor after that recovery is undone", async () => {
+    const { stub } = await repo("public", fakes());
+    await drain(stub);
+    const then = await counters(stub);
+    const given = [...(await give(stub)), ...(await give(stub))];
+    /** What it is, as POST /pitr says just before a recovery. */
+    const standingNow = (): Promise<Pitr.Was | null> =>
+      runInDurableObject(
+        stub,
+        (_i: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          PitrOps.standing(sql),
+      );
+    const before = await counters(stub);
+    let at = Date.now();
+    const end = async (was: Pitr.Was | null): Promise<void> => {
+      // Later than the epoch of the one before.
+      at += 60_000;
+      expect(
+        await endPitr(stub, { at, ownerId: OWNER, name: "web", was }),
+      ).toEqual({
+        status: 200,
+        body: { keptNarrower: false },
+      });
+    };
+    // Recovered to before both, then written to.
+    let was = await standingNow();
+    await counters(stub, then);
+    await end(was);
+    given.push(...(await give(stub)));
+    const recovered = await counters(stub);
+    // Undone: as it was before the recovery, and written to again.
+    was = await standingNow();
+    await counters(stub, before);
+    await end(was);
+    given.push(...(await give(stub)));
+    expect(given).toEqual([...new Set(given)]);
+    // People see these, so the gap is small.
+    expect(given).toEqual([1, 2, 13, 24]);
+    // The rest are past what they had too, in the undone one as well.
+    const last = await counters(stub);
+    for (const [name, seq] of Object.entries(recovered))
+      if (name !== "ref_log" && name !== "pack_roots_changed")
+        expect([name, last[name] ?? 0]).toEqual([
+          name,
+          expect.toSatisfy((n: number) => n > seq),
+        ]);
+  });
+
+  it("takes the most forks, branches and Projects a recovery carries within the rows its routes declare", async () => {
+    const { stub, repoId } = await repo("private", fakes());
+    await drain(stub);
+    const ids = Array.from({ length: 101 }, (_, i) => i + 1);
+    const oid = (n: number) => n.toString(16).padStart(40, "0");
+    // Its branches are where they were; the forks, the pulls from it and the Projects are all from since.
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        for (const n of ids)
+          RefsSql.apply(
+            sql,
+            [
+              {
+                name: "refs/heads/b" + String(n),
+                old: "0".repeat(40),
+                new: oid(n),
+              },
+            ],
+            { act: Acts.nobody, reason: "push", session: null },
+            1,
+            false,
+          );
+      },
+    );
+    const before = await momentOf(stub, [
+      "fork_network",
+      "forks",
+      "fork_count",
+      "fork_outgoing",
+      "project_items",
+      "auto_add_projects",
+    ]);
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        ForksSql.setNetwork(sql, repoId);
+        for (const n of ids) {
+          ForksSql.insertFork(
+            sql,
+            {
+              repoId: 10_000 + n,
+              ownerId: OWNER,
+              name: "fork-" + String(n),
+              visibility: "public",
+              createdAt: n,
+            },
+            OWNER,
+          );
+          ForksSql.markForkGone(sql, 10_000 + n, true);
+          ForksSql.trackOutgoing(sql, "b" + String(n), 20_000 + n);
+          sql.exec(
+            "INSERT INTO project_items (number, project_id, item_id, joined_at) VALUES (1, ?, 1, 1)",
+            30_000 + n,
+          );
+        }
+        for (const n of ids.slice(0, 20))
+          sql.exec(
+            "INSERT INTO auto_add_projects (project_id) VALUES (?)",
+            30_000 + n,
+          );
+      },
+    );
+    const said: Pitr.Was[] = [];
+    const reading = await ownRowsOf(stub, async () => {
+      const was = await runInDurableObject(
+        stub,
+        (_i: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          PitrOps.standing(sql),
+      );
+      if (was !== null) said.push(was);
+    });
+    const [was] = said;
+    if (was === undefined) return expect.fail("it can't say");
+    expect([
+      was.forks.forks.length,
+      was.forks.heads.length,
+      was.forks.cut,
+      was.projects.projects.length,
+      was.projects.autoAdds.length,
+      was.projects.cut,
+    ]).toEqual([100, 100, true, 100, 20, true]);
+    await goBack(stub, before);
+    // Each branch stood elsewhere, so the repository with a pull from it is told.
+    const moved = {
+      ...was,
+      forks: {
+        ...was.forks,
+        heads: was.forks.heads.map((h) => ({ ...h, tip: oid(999) })),
+      },
+    };
+    const ending = await ownRowsOf(stub, async () => {
+      expect(
+        await endPitr(stub, {
+          at: Date.now(),
+          ownerId: OWNER,
+          name: "web",
+          was: moved,
+        }),
+      ).toMatchObject({ status: 200 });
+    });
+    expect([
+      await queued(stub, "forks/sync-outgoing"),
+      await queued(stub, "project-items/settle"),
+    ]).toEqual([100, 100]);
+    console.log("MOST", reading, ending);
+    const [set, ended] = (["/pitr", "/pitr/ended"] as const).map((path) =>
+      declared(REPO_ROUTES, "POST", path),
+    );
+    expect(reading.read).toBeLessThanOrEqual(set?.read ?? 0);
+    expect(ending.read).toBeLessThanOrEqual(ended?.read ?? 0);
+    expect(ending.written).toBeLessThanOrEqual(ended?.written ?? 0);
+  });
+
+  it("leaves only the numbers people read where nobody can say how far they had got", async () => {
+    const { stub } = await repo("public", fakes());
+    await drain(stub);
+    await give(stub);
+    const before = await counters(stub);
+    const at = Date.now();
+    expect(
+      await endPitr(stub, { at, ownerId: OWNER, name: "web", was: null }),
+    ).toMatchObject({ status: 200 });
+    const after = await counters(stub);
+    expect(after["issue_numbers"]).toBe(1);
+    expect(after["ref_log"]).toBe(before["ref_log"]);
+    expect(after["repo_events"]).toBeGreaterThanOrEqual(at);
+    expect(after["issue_comments"]).toBeGreaterThanOrEqual(1_000_000);
+    // GraphQL's Int.
+    expect(after["issue_comments"]).toBeLessThan(2 ** 31);
+  });
 
   it("starts its streams over where its owner's Tenant has taken more than it ever sent", async () => {
     const f = fakes();
