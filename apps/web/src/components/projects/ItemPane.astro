@@ -24,6 +24,8 @@ import { issuePath, profilePath, pullPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import DraftAssignees from "./DraftAssignees.astro";
 import MenuFilter from "../MenuFilter.astro";
+import SendId from "../SendId.astro";
+import { SENT_ON } from "../../lib/sent";
 import Who from "../Who.astro";
 import Time from "../Time.astro";
 // A draft has no repository to render it, so it's rendered as the Project's README is, here.
@@ -189,6 +191,8 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
       )}
       {commenting && (
         <form method="post" action={action} class="pj-pane-form pj-pane-reply stack" data-pj-comment data-unsaved={unposted !== "" ? "" : undefined}>
+          <SendId />
+          <input type="hidden" name={SENT_ON} value={link} />
           <input type="hidden" name="back" value={back} />
           <div class="field">
             <label for="pj-pane-comment">Add a comment</label>

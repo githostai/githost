@@ -6,7 +6,7 @@
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import { KEPT_AS, TYPED, typedAgain } from "../../lib/kept-words";
-import { asSent, SENT_DO, SENT_PAGE, SENT_TO, SENT_TRIES } from "../../lib/sent";
+import { asSent, madeWord, SENT_DO, SENT_PAGE, SENT_TO, SENT_TRIES } from "../../lib/sent";
 import Layout from "../../layouts/Layout.astro";
 
 const { unsure } = Astro.locals;
@@ -17,15 +17,17 @@ const fields = asSent(unsure.fields);
 const words = fields.filter((f) => f.as !== "hidden" && f.value.trim() !== "");
 const typed = typedAgain(fields);
 const who = name ?? (unsure.account ? "your account" : "the repository");
-const h1 = sending.stopping ? "Checking whether this was posted" : "We can't tell yet whether this was posted";
+const made = madeWord(sending.draft);
+const [add, added] = sending.draft ? ["add", "added"] : ["post", "posted"];
+const h1 = sending.stopping ? `Checking whether this was ${made}` : `We can't tell yet whether this was ${made}`;
 const again = sending.stopping ? "Check again" : "Send again";
 ---
 <Layout title="Not known yet">
   <div class="stack-lg unsure" data-kept>
     <h1>{h1}</h1>
     <Flash focus>{why ?? (unsure.account ? "githost couldn't reach your account just now. You're still signed in." : `${name ?? "The repository"} didn't answer. This usually lasts a few minutes.`)}</Flash>
-    <p role="status" data-unsure-says={why === null ? (sending.stopping ? `Once ${who} answers, this page checks by itself, and stops it if it wasn't posted.` : `Once ${who} answers, this page sends it again by itself. It's only ever posted once.`) : undefined}>{signedOut ? <><a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here. </> : ""}{sending.stopping ? "You asked not to post it. Check again in a few minutes." : "Send it again in a few minutes. It's only ever posted once, however often you send it."}</p>
-    <form method="post" action={sending.stopping ? SENT_PAGE : sending.to} class="stack" data-unsure={why === null ? sending.to : undefined} data-tries={String(sending.tries)}>
+    <p role="status" data-unsure-says={why === null ? (sending.stopping ? `Once ${who} answers, this page checks by itself, and stops it if it wasn't ${made}.` : `Once ${who} answers, this page sends it again by itself. It's only ever ${added} once.`) : undefined}>{signedOut ? <><a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here. </> : ""}{sending.stopping ? `You asked not to ${add} it. Check again in a few minutes.` : `Send it again in a few minutes. It's only ever ${added} once, however often you send it.`}</p>
+    <form method="post" action={sending.stopping ? SENT_PAGE : sending.to} class="stack" data-unsure={why === null ? sending.to : undefined} data-asks={sending.on} data-tries={String(sending.tries)}>
       <input type="hidden" name={KEPT_AS} value={unsure.sendAs} />
       <input type="hidden" name={SENT_TO} value={sending.to} />
       <input type="hidden" name={SENT_TRIES} value={String(sending.tries + 1)} />
@@ -35,8 +37,8 @@ const again = sending.stopping ? "Check again" : "Send again";
       <div class="btn-group">
         <Button type="submit" variant="primary" data-unsure-send {...(sending.stopping ? { name: SENT_DO, value: "stop" } : {})}>{again}</Button>
         {sending.stopping
-          ? <Button type="submit" formaction={sending.to}>Post it after all</Button>
-          : <Button type="submit" formaction={SENT_PAGE} name={SENT_DO} value="stop">Don't post it</Button>}
+          ? <Button type="submit" formaction={sending.to}>{sending.draft ? "Add" : "Post"} it after all</Button>
+          : <Button type="submit" formaction={SENT_PAGE} name={SENT_DO} value="stop">Don't {add} it</Button>}
       </div>
     </form>
   </div>
@@ -67,7 +69,7 @@ const again = sending.stopping ? "Check again" : "Send again";
       sent = true;
     });
     const tries = Number(form.dataset["tries"]);
-    askUntilOpen(form.dataset["unsure"] ?? "", (asked) => againIn(asked + tries), () => {
+    askUntilOpen(form.dataset["asks"] ?? "", (asked) => againIn(asked + tries), () => {
       if (!sent) form.requestSubmit(form.querySelector<HTMLButtonElement>("[data-unsure-send]"));
     });
   }

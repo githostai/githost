@@ -3,8 +3,11 @@
 // what the first one made. Its author can ask what the id made. When that's nothing, the id is withdrawn as
 // they're told, so a first send still on its way is refused and "it wasn't posted" stays true.
 
-/** What a box made: an issue, a comment on its conversation, a review, or a comment on a line. */
-type SentKind = "issue" | "comment" | "review" | "line-comment";
+/**
+ * What a box made: an issue, a comment on its conversation, a review, a comment on a line, or a draft of one
+ * in its author's pending review. A draft stays one here when the review is submitted, with the same id.
+ */
+type SentKind = "issue" | "comment" | "review" | "line-comment" | "draft";
 
 /** What a send made. */
 interface Made {
