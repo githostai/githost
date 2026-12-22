@@ -112,27 +112,6 @@ fn new_enough(version: &str) -> Result<(), String> {
     ))
 }
 
-/// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
-/// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
-/// before matching (`C:\Data\a` is `/c/Data/a`, so its rule is `Read(//c/Data/a)`).
-pub fn rule_path(p: &Path) -> String {
-    let s = p.display().to_string();
-    if !cfg!(windows) {
-        return s;
-    }
-    let s = s.replace('\\', "/");
-    match s.as_bytes() {
-        [d, b':', rest @ ..] if d.is_ascii_alphabetic() => {
-            format!(
-                "/{}{}",
-                (*d as char).to_ascii_lowercase(),
-                String::from_utf8_lossy(rest)
-            )
-        }
-        _ => s,
-    }
-}
-
 /// The name of Claude Code's folder for the sessions that work in `workdir`.
 pub fn project(workdir: &Path) -> String {
     workdir

@@ -63,6 +63,14 @@ export async function standInOf(
   };
 }
 
+/** One that's stopping comes last: started again meanwhile, its agent's place is the new one's. */
+const ORDER: readonly AgentThere["state"][] = [
+  "awake",
+  "starting",
+  "asleep",
+  "stopping",
+];
+
 /** Most agents a codespace's page names. */
 const MOST_AGENTS = 50;
 
@@ -98,16 +106,16 @@ export async function agentsThere(
   return sessions
     .flatMap((x) => {
       const login = named.agents.get(x.agentId)?.login;
-      if (login === undefined) return [];
+      if (login === undefined || x.state === "ended") return [];
       return [
         {
           session: x.id,
           login,
           name: login.split("/").at(-1) ?? login,
-          awake: x.state !== "asleep",
+          state: x.state === "running" ? ("awake" as const) : x.state,
           mark: critter(login, false, 20, `cr-${x.id}`),
         },
       ];
     })
-    .sort((a, b) => Number(b.awake) - Number(a.awake));
+    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
 }

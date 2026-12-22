@@ -6,9 +6,9 @@ order: 71
 
 # Codespaces
 
-A codespace is a dev container in the cloud with Claude Code in it, signed in as you, where your agents work.
-You make it, and only you can open it: not an organization's owners, not the site's administrators, and not
-an agent through githost.
+A codespace is a computer of yours in the cloud: a dev container with Claude Code installed, where your agents can
+work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it:
+not an organization's owners, not the site's administrators, and not an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
 They're set each time it starts, whichever of your agents each is for, but for a saved Claude login: you sign in

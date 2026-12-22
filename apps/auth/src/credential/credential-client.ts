@@ -355,6 +355,22 @@ async function listTokenAgents(
   return response.json<Credential.TokenAgents>();
 }
 
+/** `GET /tokens/:tokenId/line` (S(auth, sign-in)): a token and what it came from; 401 once it has ended. */
+async function readTokenLine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  tokenId: string,
+): Promise<Credential.TokenLine> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/tokens/" + segment(tokenId) + "/line",
+    null,
+  );
+  return response.json<Credential.TokenLine>();
+}
+
 /** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`). */
 async function addTokenAgent(
   access: Client.AccountAccess,
@@ -448,6 +464,7 @@ export {
   listTokens,
   getApp,
   listTokenAgents,
+  readTokenLine,
   addTokenAgent,
   tellEnding,
   forgetEnding,
