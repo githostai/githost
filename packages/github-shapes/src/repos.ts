@@ -313,6 +313,7 @@ export interface RepoListedFacts {
   /** Its owner's list says these; a search across owners doesn't. */
   readonly archived?: boolean | undefined;
   readonly hasWiki?: boolean | undefined;
+  readonly hasIssues?: boolean | undefined;
 }
 
 /**
@@ -344,6 +345,7 @@ export function repoListShape(
           pushed_at: iso(r.pushedAt),
           ...(r.archived === undefined ? {} : { archived: r.archived }),
           ...(r.hasWiki === undefined ? {} : { has_wiki: r.hasWiki }),
+          ...(r.hasIssues === undefined ? {} : { has_issues: r.hasIssues }),
         }
       : {}),
     created_at: iso(r.createdAt),
