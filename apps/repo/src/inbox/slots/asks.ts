@@ -14,7 +14,7 @@
 //   nobody undid. Reading doesn't end them.
 //   A mention stands until its reader comments there after it, where somebody waits on that (`answer`,
 //   notify-state.ts awaited): a person's, and an agent's that said it can't go on without them (githost#793).
-//   An agent's is answered too when they call done the goal it asked about (slots-ops.ts answeredElsewhere).
+//   An agent's is answered too when they call done the goal it asked about (slots-ops.ts judgedElsewhere).
 // - **Ready until read:** an agent's other mentions, a team's, an assignment (it can stay open for months, and
 //   has its own page), and anything else whose reason wakes (a build failed, a goal handed over): it stands
 //   while something is unread.

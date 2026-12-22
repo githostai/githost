@@ -584,6 +584,7 @@ export async function runnersPost(
       return back(`${list}/${encodeURIComponent(id)}`, r);
     }
     if (action === "stop-sessions") {
+      // Said as what was asked, not how it stands: the page below follows the sessions, and this line stays as it is.
       // Removing a computer asks this first (githost#245): each session stops as its agent's own stop
       // would, its work pushed, and the person comes back to Remove, still there.
       const { stopped } = await s.withSeal(async (on) => {
@@ -600,8 +601,8 @@ export async function runnersPost(
           stopped === 0
             ? `Nothing on ${name} was left to stop.`
             : stopped === 1
-              ? `The session on ${name} is stopping, pushing its work. Remove ${name} once it's ended.`
-              : `The ${String(stopped)} sessions on ${name} are stopping, pushing their work. Remove ${name} once they've ended.`,
+              ? `The session on ${name} was asked to stop, and pushes its work first. When it has ended, you can remove ${name} below.`
+              : `The ${String(stopped)} sessions on ${name} were asked to stop, and push their work first. When they've ended, you can remove ${name} below.`,
       });
       return { redirect: `${list}/${encodeURIComponent(id)}?${q}#remove` };
     }

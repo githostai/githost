@@ -499,6 +499,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
    * mentions none. The API shows them to the comment's author, and each to its agent's owner.
    */
   readonly mentioned?: readonly MentionHeard[];
+  /** The act that wrote it (acts.ts), which keeps its session; absent for one from before they were kept. */
+  readonly act?: Acts.Id;
   /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
   readonly session?: string;
 }

@@ -185,13 +185,13 @@ async function markInboxSubjectsRead(
   await callInbox(access, ref, "POST", "/subjects/read", body);
 }
 
-/** `POST /subjects/answered` (auth `deliver`), at a person's own Inbox: they called done the goal the question was about. */
-async function answeredOnInbox(
+/** `POST /subjects/judged` (auth `deliver`), at a person's own Inbox: they called an agent's goal done or not yet. */
+async function judgedInbox(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
-  body: Inbox.AnsweredOnBody,
+  body: Inbox.JudgedBody,
 ): Promise<void> {
-  await callInbox(access, ref, "POST", "/subjects/answered", body);
+  await callInbox(access, ref, "POST", "/subjects/judged", body);
 }
 
 /** The same from a page they have open, whose bell says what's left unread, and which can put it back. */
@@ -788,7 +788,7 @@ export {
   retireInbox as retired,
   forwardInboxDeliveries as forwardDeliveries,
   forwardInboxMessage as forwardMessage,
-  answeredOnInbox as answeredOn,
+  judgedInbox as judged,
   answeredInbox as answered,
   heldInbox as held,
   takeInboxDeliveries as take,

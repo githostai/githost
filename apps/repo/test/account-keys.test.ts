@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
@@ -25,9 +25,12 @@ import {
   makeAgent,
   makeRepo,
   ok,
+  openInbox,
   ORG,
   OWNER,
   person,
+  readyFor,
+  waitsFor,
   save as saveInRepo,
   give as giveInRepo,
   sealOf,
@@ -307,19 +310,10 @@ describe("a person's key", () => {
       ["PUT", "/keys/" + String(key.number) + "/workflows"],
       ["PUT", "/keys/" + String(key.number) + "/mirror"],
       ["PUT", "/owner"],
-      ["GET", "/asks"],
       ["PUT", "/jobs/41"],
     ] as const)
       expect(
-        (
-          await call(
-            keysAt(OWNER),
-            repo,
-            method,
-            path,
-            method === "GET" ? undefined : {},
-          )
-        ).status,
+        (await call(keysAt(OWNER), repo, method, path, {})).status,
         path,
       ).toBe(404);
   });
@@ -721,6 +715,227 @@ describe("what a page says of a nearer key", () => {
   });
 });
 
+describe("an agent asks whoever it belongs to for a key", () => {
+  const ASK = { where: WHERE, why: "Ships the maps site" };
+  const askFor = (
+    agent: Agent,
+    name: string,
+    more: object = {},
+  ): Promise<Answered<Keys.AskMade>> =>
+    at(
+      agent.ownerId,
+      "POST",
+      "/asks",
+      { name, ...ASK, ...more },
+      asAgent(agent),
+    );
+  /** What `agent`'s account is told, from now on. */
+  const accountsHear = (agent: Agent): unknown[] => {
+    const heard: unknown[] = [];
+    const its = (body: unknown): boolean =>
+      Reflect.get(Object(body), "agentId") === agent.id;
+    const one = vi
+      .spyOn(env.SessionMovedQueue, "send")
+      .mockImplementation(async (body) => {
+        if (its(body)) heard.push(body);
+        return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } };
+      });
+    const many = vi
+      .spyOn(env.SessionMovedQueue, "sendBatch")
+      .mockImplementation(async (batch) => {
+        heard.push(...[...batch].map((message) => message.body).filter(its));
+        return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } };
+      });
+    onTestFinished(() => {
+      one.mockRestore();
+      many.mockRestore();
+    });
+    return heard;
+  };
+  const settle = async (account: number): Promise<void> => {
+    await sendAll(account);
+    for (let i = 0; i < 20; i++)
+      if (!(await runDurableObjectAlarm(tenantOf(account)))) break;
+  };
+
+  it("reaches its person, who saves the key and gives it in one answer; asked for again, it has it", async () => {
+    await openInbox(OWNER);
+    const agent = await makeAgent(await makeRepo());
+    const heard = accountsHear(agent);
+    const { status, body: asked } = await askFor(agent, "SHIP_ONE", {
+      repoId: 12,
+    });
+    expect(status).toBe(201);
+    expect(asked).toMatchObject({
+      agentId: agent.id,
+      name: "SHIP_ONE",
+      workRepoId: 12,
+      reached: ["p" + String(OWNER)],
+    });
+    expect(asked.page).toMatch(
+      new RegExp(
+        "^https?://[^/]+/settings/keys/asks/" + String(asked.id) + "$",
+      ),
+    );
+    expect(await readyFor(OWNER, 0)).toEqual(["key"]);
+    expect(await waitsFor(OWNER, agent.id)).toEqual([
+      {
+        ask: "a" + String(OWNER) + "." + String(asked.id),
+        account: OWNER,
+      },
+    ]);
+    // Again while it's open: the same people, and nobody is told twice.
+    expect((await askFor(agent, "SHIP_ONE")).body).toMatchObject({
+      id: asked.id,
+      page: asked.page,
+      reached: asked.reached,
+    });
+    // Had it reached nobody, or only a saver it doesn't answer to, whoever may give it by now is looked for.
+    for (const told of [[], [{ id: WRITER, login: "p2", chain: false }]]) {
+      await runInDurableObject(keysAt(OWNER), (_held: unknown, state) => {
+        state.storage.sql
+          .exec(
+            "UPDATE keys_asks SET told = ? WHERE id = ?",
+            JSON.stringify(told),
+            asked.id,
+          )
+          .toArray();
+      });
+      expect((await askFor(agent, "SHIP_ONE")).body).toMatchObject({
+        id: asked.id,
+        reached: asked.reached,
+      });
+    }
+    const path = "/asks/" + String(asked.id);
+    const { asks } = await ok(at<Keys.AsksAnswer>(OWNER, "GET", "/asks"));
+    expect(asks.map((a) => a.id)).toContain(asked.id);
+    expect(await ok(at(OWNER, "GET", path))).toMatchObject({
+      over: null,
+      key: null,
+    });
+    const key = await ok(
+      at<AccountKeys.View>(OWNER, "PUT", path, { value: VALUE, where: WHERE }),
+    );
+    expect(await use(OWNER, key, agent)).toMatchObject(yes);
+    await settle(OWNER);
+    // Its own account hears it has the key, and that it asked.
+    expect(heard).toEqual([
+      {
+        kind: "key/given",
+        agentId: agent.id,
+        key: key.id,
+        name: "SHIP_ONE",
+        asked: true,
+      },
+    ]);
+    expect(await readyFor(OWNER, 0)).toEqual([]);
+    expect(await waitsFor(OWNER, agent.id)).toEqual([]);
+    expect(await ok(at(OWNER, "GET", path))).toMatchObject({
+      ask: { id: asked.id },
+      over: { by: OWNER, given: true },
+      key: { users: [{ agentId: agent.id, stopped: false, there: null }] },
+    });
+    expect(await askFor(agent, "SHIP_ONE")).toMatchObject({
+      status: 409,
+      body: { type: "has-it" },
+    });
+  });
+
+  it("ends however the key comes: saved for it on the keys page, or given there", async () => {
+    await openInbox(OWNER);
+    const agent = await makeAgent(await makeRepo());
+    const heard = accountsHear(agent);
+    const [one, two] = [
+      (await askFor(agent, "SHIP_TWO")).body,
+      (await askFor(agent, "SHIP_THREE")).body,
+    ];
+    await ok(save(OWNER, { name: "SHIP_TWO", agents: [agent] }));
+    const later = await ok(save(OWNER, { name: "SHIP_THREE" }));
+    await ok(
+      at(OWNER, "PUT", usersPath(later, agent), { ownerId: agent.ownerId }),
+    );
+    await settle(OWNER);
+    for (const asked of [one, two])
+      expect(
+        await ok(at(OWNER, "GET", "/asks/" + String(asked.id))),
+      ).toMatchObject({ over: { by: OWNER, given: true } });
+    expect(await readyFor(OWNER, 0)).toEqual([]);
+    expect(heard).toMatchObject([
+      { name: "SHIP_TWO", asked: true },
+      { name: "SHIP_THREE", asked: true },
+    ]);
+  });
+
+  it("of an organization's, reaches the owners above it, or the organization's where none is, and hears a no with why", async () => {
+    await openInbox(OWNER);
+    await openInbox(WRITER);
+    // Made by somebody who owns nothing there.
+    const agent = await makeAgent(await makeRepo(ORG), {
+      ownerId: ORG,
+      madeBy: WRITER,
+    });
+    const heard = accountsHear(agent);
+    const { body: asked } = await askFor(agent, "SHIP_FOUR");
+    expect(asked.reached).toEqual(["p" + String(OWNER)]);
+    expect(asked.page).toContain("/orgs/org/settings/keys/asks/");
+    expect(await readyFor(WRITER, 0)).toEqual([]);
+    const path = "/asks/" + String(asked.id);
+    await ok(at(ORG, "DELETE", path, { because: "Use the staging one" }));
+    await settle(ORG);
+    expect(heard).toEqual([
+      {
+        kind: "key/declined",
+        agentId: agent.id,
+        ask: "a" + String(ORG) + "." + String(asked.id),
+        name: "SHIP_FOUR",
+        by: "p" + String(OWNER),
+        because: "Use the staging one",
+      },
+    ]);
+    expect(await readyFor(OWNER, 0)).toEqual([]);
+  });
+
+  it("is an agent's own to make, at its own home, and an owner's alone to see and answer", async () => {
+    const agent = await makeAgent(await makeRepo());
+    const theirs = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
+    const body = { name: "SHIP_FIVE", ...ASK };
+    for (const who of [person(OWNER), asAgent(theirs)])
+      expect((await at(OWNER, "POST", "/asks", body, who)).status).toBe(403);
+    const { body: asked } = await askFor(agent, "SHIP_FIVE");
+    const path = "/asks/" + String(asked.id);
+    for (const who of [asAgent(agent), person(WRITER)])
+      for (const [method, to, sent] of [
+        ["GET", "/asks"],
+        ["GET", path],
+        ["PUT", path, { value: VALUE, where: WHERE }],
+        ["DELETE", path],
+      ] as const)
+        expect(
+          [403, 404],
+          method + " " + to + " by " + String(who.id),
+        ).toContain((await at(OWNER, method, to, sent, who)).status);
+    expect(await ok(at(OWNER, "GET", path))).toMatchObject({ over: null });
+  });
+
+  it("is told again until those who wait have heard", async () => {
+    const agent = await makeAgent(await makeRepo());
+    const { body: asked } = await askFor(agent, "SHIP_SIX");
+    const queue = vi
+      .spyOn(env.SessionMovedQueue, "send")
+      .mockRejectedValueOnce(new Error("queue unavailable"))
+      .mockResolvedValue({
+        metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
+      });
+    onTestFinished(() => queue.mockRestore());
+    await ok(at(OWNER, "DELETE", "/asks/" + String(asked.id)));
+    await settle(OWNER);
+    expect(queue.mock.calls.map(([sent]) => sent)).toMatchObject([
+      { kind: "key/declined", name: "SHIP_SIX", because: null },
+      { kind: "key/declined", name: "SHIP_SIX", because: null },
+    ]);
+  });
+});
+
 describe("the record of changes, and the end", () => {
   it("has every giving and taking for the owner, a repository's by its id", async () => {
     const repoId = await makeRepo(ORG);
@@ -938,6 +1153,31 @@ describe("rows at two sizes", () => {
     await count("DELETE " + A + "/:key/repositories/:repoId", () =>
       at(org, "DELETE", reposPath(key, repoIds[1] ?? 0)),
     );
+    const asks: number[] = [];
+    for (const name of ["ASKED_ONE", "ASKED_TWO"])
+      await count("POST " + A + "/asks", async () => {
+        const asked = await at<Keys.AskMade>(
+          org,
+          "POST",
+          "/asks",
+          { name, where: WHERE, why: "For a test" },
+          asAgent(other),
+        );
+        asks.push(asked.body.id);
+        return asked;
+      });
+    const [asked, refused] = asks.map((id) => "/asks/" + String(id));
+    await count("GET " + A + "/asks", () => at(org, "GET", "/asks"));
+    await count("DELETE " + A + "/asks/:id", () =>
+      at(org, "DELETE", refused ?? ""),
+    );
+    await ok(at(org, "DELETE", "/" + String(keys.at(-1)?.number)));
+    await count("PUT " + A + "/asks/:id", () =>
+      at(org, "PUT", asked ?? "", { value: VALUE, where: WHERE }),
+    );
+    await count("GET " + A + "/asks/:id", () => at(org, "GET", asked ?? ""));
+    // Room again, for the save below.
+    await ok(at(org, "DELETE", "/ASKED_ONE"));
     const engine = await engineFor(lead);
     await count("KEYS POST /use", () =>
       call(keysAt(org), engine, "POST", "/use", {
@@ -990,10 +1230,11 @@ describe("rows at two sizes", () => {
                 "/account-keys/passed/:name/agents",
                 "/keys/:number/passed",
               )
+              .replace("/account-keys/asks", "/asks")
               .replace("/account-keys/:key", "/account-keys/:number")
               .replace("/account-keys", "/keys")
               .replace("/agents/", "/users/")
-              .replace(/:(number|agentId|repoId)/g, ":$1(\\d+)");
+              .replace(/:(number|agentId|repoId|id)\b/g, ":$1(\\d+)");
         within(
           route + " in the keys object",
           keys,
