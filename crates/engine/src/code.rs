@@ -921,6 +921,10 @@ impl DiffHl {
     /// cache, in its turn (HlLine); the answer says it's late (`say_late`), isn't kept, and a later
     /// view has the colors.
     ///
+    /// A read that waits 0 takes the colors the cache has and starts none: its page asks again, with a wait, once it's
+    /// on somebody's screen. A crawler never asks, and when its pages started them too, a reader's few kilobytes
+    /// waited behind them for more than 5 s (githost#796).
+    ///
     /// A side is highlighted up to the last of its lines the patch shows (`shown_lines`), since a grammar reads
     /// forward only: whole files were nearly twice the work, for a commit's few lines (githost#796).
     pub(crate) fn color(&mut self, g: &gix::Repository, changes: &[&api::Changed], files: &mut [Value]) {
@@ -945,7 +949,12 @@ impl DiffHl {
                     continue;
                 }
                 let size = g.find_header(*id).map_or(usize::MAX, |h| usize::try_from(h.size()).unwrap_or(usize::MAX));
-                let data = if size == 0 || size > highlight::MAX_BYTES { None } else { api::blob_data(g, id, *mode).ok() };
+                let colorable = size > 0 && size <= highlight::MAX_BYTES;
+                if colorable && self.wait.is_zero() {
+                    waits = true;
+                    continue;
+                }
+                let data = if colorable { api::blob_data(g, id, *mode).ok() } else { None };
                 let Some(mut data) = data else {
                     *side = None;
                     continue;
@@ -970,12 +979,14 @@ impl DiffHl {
                 hl_set(v, &tokens);
             }
         }
-        if jobs.is_empty() {
+        if later.is_empty() {
             return;
         }
         let waited: Vec<PathBuf> = wanted.into_iter().map(|(f, _)| f).collect();
-        self.line.join(jobs);
-        self.line.wait(&waited, self.wait);
+        if !self.wait.is_zero() {
+            self.line.join(jobs);
+            self.line.wait(&waited, self.wait);
+        }
         let mut missing = false;
         for (i, sides) in &later {
             let tokens = hl_sides(sides);
@@ -983,7 +994,9 @@ impl DiffHl {
             hl_set(&mut files[*i], &tokens);
         }
         if missing {
-            eprintln!("code hl: {} blobs to highlight, not all within {:?}: the rest go on into the cache", waited.len(), self.wait);
+            if !self.wait.is_zero() {
+                eprintln!("code hl: {} blobs to highlight, not all within {:?}: the rest go on into the cache", waited.len(), self.wait);
+            }
             self.late = true;
         }
     }
@@ -2621,15 +2634,21 @@ mod tests {
             DiffHl::say_late(Some(&hl), &mut v);
             v
         };
+        // One that doesn't wait starts nothing: nobody may be looking.
+        let unasked = view(std::time::Duration::ZERO);
+        assert_eq!((&unasked["hlLate"], unasked["files"][0].get("hl")), (&json!(true), None));
+        assert!(unasked["files"][0]["patch"].is_string());
+        assert!(line.state().jobs.is_empty() && line.state().threads == 0 && !cache.exists());
         // The thread is another page's: this one goes plain, and its blobs wait their turn.
         line.state().threads = 1;
-        let first = view(std::time::Duration::ZERO);
+        let soon = std::time::Duration::from_millis(1);
+        let first = view(soon);
         assert_eq!((&first["hlLate"], first["files"][0].get("hl")), (&json!(true), None));
         assert!(first["files"][0]["patch"].is_string());
         assert!(!cache.exists());
         assert_eq!(line.state().jobs.len(), 2);
         // Viewed again, they wait once.
-        view(std::time::Duration::ZERO);
+        view(soon);
         assert_eq!(line.state().jobs.len(), 2);
         // The thread comes to them, with nobody looking, and the next view has the colors.
         line.work();

@@ -8,6 +8,7 @@
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import { ANON_PERIOD_S } from "@githost/lib/shed";
 import { json } from "./rest-http.ts";
+import { clientOf, unservedOf } from "./unserved.ts";
 
 /** An anonymous caller's limit a window: AnonLimiter's (60 per 60 s). */
 const ANON_LIMIT = 60;
@@ -73,7 +74,10 @@ function requestLine(
   request: Request,
   status: number,
   subrequests: Readonly<Record<string, number>>,
-): Record<string, string | number | null | Readonly<Record<string, number>>> {
+): Record<
+  string,
+  string | number | null | readonly string[] | Readonly<Record<string, number>>
+> {
   const charge = charges.get(request);
   const who = charge?.who;
   const rate = charge?.rate;
@@ -92,6 +96,9 @@ function requestLine(
         ? null
         : rate[rate.resource === "web" ? "core" : rate.resource].used,
     refused: rate?.refused ?? null,
+    client: clientOf(request),
+    // What it asked for that githost lacks, or null.
+    unserved: unservedOf(request),
     // What it cost, by binding: a service binding's calls are the Worker invocations Cloudflare
     // counts toward its 32 a request, a Durable Object's and D1's aren't.
     subrequests,

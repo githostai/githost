@@ -88,6 +88,8 @@ export function aboutOf(
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
+    afresh: list?.afresh === true,
+    stopped: tree.stopped?.reason === "creator_left" ? tree.stopped : null,
     sessions:
       list === null || shown === null
         ? null

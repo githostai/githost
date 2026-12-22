@@ -470,6 +470,15 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard(st),
     "Not read yet. It's waking, and reads this as it starts.",
   );
+  // Revoked or retired, nothing starts it by itself.
+  assert.equal(
+    notHeard({ ...st, state: "none", label: "Revoked" }),
+    "Not read. It's revoked, so it reads this only if it's restored and started.",
+  );
+  assert.equal(
+    notHeard({ ...st, state: "none", label: "Retired" }),
+    "Not read before it retired",
+  );
   // Held for its computer or codespace, nothing is waking: the header says what it waits for (githost#200).
   assert.equal(
     notHeard({ ...st, held: { didnt: false } }),

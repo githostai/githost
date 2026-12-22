@@ -460,6 +460,11 @@ function sessions(
         },
       },
     },
+    // old-bot's, last in ada's codespace too, and its access was revoked since: that save never comes.
+    [`a${String(AGENT + 3)}`]: {
+      byId: { s18: { ...s17, id: "s18", nativeId: "n18" } },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
     // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
     [`a${String(AGENT + 5)}`]: {
       byId: {
@@ -491,6 +496,20 @@ function sessions(
               notes: ["githost answered: repository not found"],
             },
           ],
+        }),
+      },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
+    // tidy's, stopped as its person left the organization.
+    [`a${String(AGENT + 60)}`]: {
+      byId: {
+        s41: waiting("s41", {
+          startedBy: 103,
+          state: "ended",
+          endedAt: at - 3 * 3_600_000,
+          endedWhy: "stopped",
+          stopCause: "stopped",
+          endedBy: 1,
         }),
       },
       budget: SESSION_FIXTURES.budgetView.answer,
