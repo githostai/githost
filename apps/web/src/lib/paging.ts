@@ -266,14 +266,17 @@ export function menuNote(
   return null;
 }
 
+/** What a menu is filtered by, from the page's URL (`reviewers` reads `reviewers_q`). */
+export const menuFilter = (url: URL, menu: string): string =>
+  (url.searchParams.get(`${menu}_q`) ?? "").trim().slice(0, 100);
+
 /** The sidebar menus' filters from the page's URL (`labels_q`, `milestones_q`, `assignees_q`). */
 export function menuQuery(url: URL): {
   labels: string;
   milestones: string;
   assignees: string;
 } {
-  const q = (k: string) =>
-    (url.searchParams.get(`${k}_q`) ?? "").trim().slice(0, 100);
+  const q = (k: string) => menuFilter(url, k);
   return {
     labels: q("labels"),
     milestones: q("milestones"),

@@ -1433,6 +1433,17 @@ describe("the merged reads", () => {
       assignees: [{ id: A.person, login: "mona", type: "User" }],
       more: false,
     });
+    // Who can be asked to review comes in the same answer, by a prefix of its own.
+    const both = await service(
+      "GET",
+      "/reads/assignable?owner=kiosk-co&name=ledger&q=MO&reviewers=li",
+      await readsClaim("member"),
+    );
+    expect(await both.json()).toMatchObject({
+      assignees: [{ login: "mona" }],
+      reviewers: [{ login: "lisa" }],
+      teams: [],
+    });
     // Not a member, and the repository is private: as if it weren't there.
     await addAccount(env.directory, { id: A.stranger, login: "hubot" });
     const stranger = await service(

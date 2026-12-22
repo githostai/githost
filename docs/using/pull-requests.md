@@ -69,6 +69,10 @@ Under **Review**, you have three equal answers:
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
+A pull request's author, and anyone who can triage, can also ask from **Reviewers** in the sidebar. **Request** lists
+everyone with a role on the repository, people who can only read included, and the organization's teams that can open it.
+Somebody outside the organization sees "a team" where one was asked, without its name.
+
 Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
 the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
 and the page says so when nothing in the pull request itself changed.
