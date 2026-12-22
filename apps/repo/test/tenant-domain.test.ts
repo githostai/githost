@@ -21103,6 +21103,43 @@ describe("an agent an agent made", () => {
     const others = await call(org, "DELETE", at(A.member), as("stranger"));
     expect(others.status).toBe(403);
     await others.text();
+    // Nor by their token without administration: write, nor by an agent of theirs: it stays.
+    const held = () =>
+      rowsAt(
+        org,
+        "SELECT role FROM access WHERE repo_id = " +
+          String(repo) +
+          " AND account_id = " +
+          String(A.stranger),
+      );
+    const me = principal("stranger");
+    for (const sub of [
+      {
+        ...me,
+        token: {
+          id: "t1",
+          scopes: { administration: "read", metadata: "read" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+      { ...principal("agent"), owner: A.stranger, chain: [A.stranger] },
+    ] as const) {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub,
+      });
+      const refused = await env.TenantDomain.getByName(org).fetch(
+        "https://tenant.local" + at(A.stranger),
+        { method: "DELETE", headers: { Authorization: "Bearer " + seal } },
+      );
+      expect(refused.status, await refused.text()).toBe(403);
+      expect(await held()).toEqual([{ role: "write" }]);
+    }
     await ok(org, "DELETE", at(A.stranger), as("stranger"));
     expect(
       await rowsAt(
