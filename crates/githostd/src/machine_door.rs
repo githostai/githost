@@ -429,6 +429,11 @@ impl Door {
         }))
     }
 
+    /// Whether a codespace's repository is on its way (`Machine::cloning`).
+    pub fn cloning(&self) -> bool {
+        self.machine.cloning()
+    }
+
     /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
     #[cfg(unix)]
     pub fn serve_ssh_shells(&self, home: &Path) -> std::io::Result<()> {

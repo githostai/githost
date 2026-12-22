@@ -39,6 +39,9 @@
 //   hold(session, held)  ContainerEgress, by RPC: a stand-in for each held-back secret of an agent whose session is
 //                  launched in this codespace, their hosts on its key door (held-there.ts)
 //
+//   give(session, key)   ContainerEgress, by RPC: a stand-in for a saved key just given to an agent at work here, in its
+//                  own machine or a codespace, if githost says it's the agent's (githost#757)
+//
 //   makeTools()    ContainerDomain, by RPC, to the one named for it: githost's own programs read out of this
 //                  deploy's machine image, for codespaces woken from an older disk (machine-tools.ts)
 //
@@ -142,7 +145,7 @@ const IDLE_MINUTES = 30;
  * every start and deleted when it holds none: a machine call by anyone else is refused.
  */
 export const SECRETS_OF = "secrets-of";
-/** What a codespace's key door has since its start (held-there.ts). */
+/** What a machine's key door has since its start (held-there.ts). */
 const HELD_THERE = "held-there";
 
 const isId = (v: unknown): v is number =>
@@ -423,6 +426,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   async hold(
     session: string,
     held: readonly AgentKeys.HeldKey[],
+    plain: readonly string[],
+    repoId: number | null,
   ): Promise<Readonly<Record<string, string>>> {
     const { container, env } = this;
     const { kv } = this.ctx.storage;
@@ -447,21 +452,99 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
     // Read again, as another session may have been launched meanwhile. Each door is given what's kept as it's
     // registered, so of two launches at once the later has both's.
-    kv.put(HELD_THERE, HeldThere.launched(now() ?? before, session, keys));
-    for (const host of keys.hosts.keys())
-      await container.interceptOutboundHttps(
-        host,
-        AgentKeys.keyDoor(this.ctx.exports, {
-          caller,
-          host,
-          standIns: HeldThere.standInsFor(now() ?? before, host),
-        }),
-      );
+    kv.put(
+      HELD_THERE,
+      HeldThere.launched(
+        now() ?? before,
+        session,
+        keys,
+        HeldThere.settledOf(repoId, plain, held, keys),
+      ),
+    );
+    await this.openAgain(container, caller, keys);
     return Object.fromEntries(
       Object.entries(keys.env).filter(
         ([name]) => !(name in AgentKeys.TRUST_ENV),
       ),
     );
+  }
+
+  /** Each host of `keys` on the running container's key door, with every stand-in kept for it. */
+  private async openAgain(
+    container: ContainerOf,
+    caller: AgentKeys.KeyCaller,
+    keys: AgentKeys.AgentKeys,
+  ): Promise<void> {
+    for (const host of keys.hosts.keys()) {
+      const there = this.ctx.storage.kv.get<HeldThere.HeldThere>(HELD_THERE);
+      if (there === undefined) return;
+      await container.interceptOutboundHttps(
+        host,
+        AgentKeys.keyDoor(this.ctx.exports, {
+          caller,
+          host,
+          standIns: HeldThere.standInsFor(there, host),
+        }),
+      );
+    }
+  }
+
+  /**
+   * A saved key the agent was just given, while its machine runs (githost#757): a stand-in for it on the key door, if
+   * githost says it's the agent's where it works. `session` is the agent's, in a codespace or on its own machine.
+   */
+  async give(
+    session: string,
+    asked: { readonly id: string; readonly name: string },
+  ): Promise<CodespaceSecrets.Given> {
+    const { container, env } = this;
+    const { kv } = this.ctx.storage;
+    const of = kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (of === undefined)
+      throw new Error("ContainerDomain: no machine to give a key in");
+    const [caller, whose]: [AgentKeys.KeyCaller, string | null] =
+      "agentId" in of
+        ? [{ kind: "agent", of }, null]
+        : [{ kind: "codespace", of }, session];
+    const now = (): HeldThere.HeldThere | undefined =>
+      kv.get<HeldThere.HeldThere>(HELD_THERE);
+    const before = now();
+    const settled =
+      before === undefined ? undefined : HeldThere.settledFor(before, whose);
+    if (
+      container?.running !== true ||
+      settled === undefined ||
+      env.KEYS_PRIVATE_KEYS === undefined
+    )
+      return { notSet: "next-start" };
+    const key = await CodespaceSecrets.oneSaved(
+      githostOf(env),
+      of,
+      whose,
+      asked,
+      settled,
+      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
+    );
+    if (typeof key === "string") return { notSet: key };
+    // Read again, as another key may have been given meanwhile, or the machine stopped.
+    const there = now();
+    if (there === undefined || this.container?.running !== true)
+      return { notSet: "next-start" };
+    const keys = await AgentKeys.keysFor(
+      env.KEYS_PRIVATE_KEYS,
+      caller,
+      HeldThere.fitting(there, whose, [key]),
+      AgentKeys.githostHosts(env),
+    );
+    const standIn = keys.env[key.name];
+    if (standIn === undefined) return { notSet: "no-room" };
+    // And once more: its session may have been launched again, or ended, and the machine stopped.
+    const last = now();
+    if (last === undefined || HeldThere.settledFor(last, whose) === undefined)
+      return { notSet: "next-start" };
+    kv.put(HELD_THERE, HeldThere.given(last, whose, key, keys));
+    await this.openAgain(container, caller, keys);
+    return { name: key.name, hosts: key.hosts, standIn };
   }
 
   /**
@@ -590,19 +673,42 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const { secrets, keys } = finishing
       ? { secrets: CodespaceSecrets.NONE, keys: AgentKeys.NONE }
       : await this.secretsFor({ kind: "agent", of });
-    // Before the start, so no call goes out before its host is the key door's.
-    await this.openKeyDoor(container, { kind: "agent", of }, keys);
+    // Before the start, so no call goes out before its host is the key door's. One host always, and programs told to
+    // trust the door: Cloudflare makes its certificate only for a container that starts with one, and a key given
+    // while this one runs needs it (as a codespace's does: openThere).
+    const door = env.KEYS_PRIVATE_KEYS !== undefined && !finishing;
+    await this.openKeyDoor(
+      container,
+      { kind: "agent", of },
+      door
+        ? { ...keys, hosts: new Map([[GATEWAY_HOST, []], ...keys.hosts]) }
+        : keys,
+    );
+    if (door)
+      kv.put(
+        HELD_THERE,
+        HeldThere.atStart(
+          keys,
+          HeldThere.settledOf(
+            secrets.repoId,
+            secrets.secretNames,
+            secrets.held,
+            keys,
+          ),
+        ),
+      );
+    else kv.delete(HELD_THERE);
     if (secrets.userOf === null) kv.delete(SECRETS_OF);
     else kv.put(SECRETS_OF, secrets.userOf);
     return agentStart(
       this.nextImage(container),
       env.RUNNER_GATEWAY,
       claude,
-      keys.env,
+      door ? { ...AgentKeys.TRUST_ENV, ...keys.env } : keys.env,
       this.nextSize(),
       {
         ...CodespaceSecrets.besides(secrets, keys.env),
-        ...CodespaceSecrets.leftEnv(secrets),
+        ...CodespaceSecrets.leftEnv(secrets, keys.env),
       },
       this.newDoor(),
     );
@@ -1174,6 +1280,13 @@ const sameMachine = (
     : !("agentId" in b) && a.codespace === b.codespace);
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain, ["owe", "saveDisk", "kept", "hold", "makeTools"]);
+meterRows(ContainerDomain, [
+  "owe",
+  "saveDisk",
+  "kept",
+  "hold",
+  "give",
+  "makeTools",
+]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

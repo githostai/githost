@@ -41,11 +41,12 @@ The form asks for:
 
 - **Repository and branch.** The repository is cloned and that branch checked out. A terminal you open before it's
   there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
-  repository is cloned, unless you've gone to another folder. Your files come first, so you can work within seconds.
-  The repository's older history follows, and the page says so until it's all there. You can commit meanwhile, and
-  amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and reverting an older
-  commit can delete files. Your agents and the repository's setup wait for the history. If it can't be brought, they
-  go on without it, and the page has the command that brings it.
+  repository is cloned, unless you've gone to another folder. A command you run with `gh codespace ssh -- <command>`
+  waits for it too, so a script can run one right after `gh codespace create`. Your files come first, so you can work
+  within seconds. The repository's older history follows, and the page says so until it's all there. You can commit
+  meanwhile, and amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and
+  reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
+  be brought, they go on without it, and the page has the command that brings it.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
   organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
