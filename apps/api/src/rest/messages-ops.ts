@@ -2,7 +2,7 @@
 // POST /users/:login/messages): your words to anyone,
 // delivered whole to their Inbox as a line with reason `message`.
 //
-//   POST /api/v3/users/:login/messages {text} → 201 {id, from, to, at, retired?, uncertain?, waits?}
+//   POST /api/v3/users/:login/messages {text} → 201 {id, from, to, at, retired?, uncertain?, waits?, sent_before?}
 //   GET /api/v3/users/:login/messages/:id → 200 {id, to, sent_at, read_at}: whether it was read
 //
 // The recipient by login from the directory (a person's, or an agent's `owner/name`), then the
@@ -16,7 +16,7 @@ import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { waitWords } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
-import { json } from "./rest-http.ts";
+import { json, sentIdOf } from "./rest-http.ts";
 import {
   READ_METER,
   WRITE_METER,
@@ -68,10 +68,16 @@ async function postMessage(call: RestCall, login: string): Promise<Response> {
         a === undefined || a.type === "Organization" ? undefined : a,
       );
   if (to === undefined) throw fail(404, "Not Found");
+  // Sent again with the same key, it arrives once (githost#858).
+  const sentId = sentIdOf(call.request);
   const sent = await InboxClient.message(
     { InboxDomain: call.env.InboxDomain, token: caller.seal },
     { accountId: to.id },
-    { text, repoId: null },
+    {
+      text,
+      repoId: null,
+      ...(sentId === undefined ? {} : { sentId }),
+    },
   );
   const words =
     sent.waits === undefined ? undefined : waitWords(sent.waits, sent.waitsOn);
@@ -90,6 +96,9 @@ async function postMessage(call: RestCall, login: string): Promise<Response> {
         : { waits: { why: sent.waits, words } }),
       // Sent though the caller's other acts are refused (githost#77): what, and why.
       ...(sent.held === undefined ? {} : { held: sent.held }),
+      ...(sent.sentBefore === undefined
+        ? {}
+        : { sent_before: sent.sentBefore }),
       at: new Date(caller.now).toISOString(),
     },
     201,

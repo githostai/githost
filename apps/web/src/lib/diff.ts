@@ -102,17 +102,32 @@ export type SplitRow =
   | { t: "pair"; left: number | null; right: number | null };
 
 /**
- * A parsed patch side by side, as GitHub's split view sets it: an unchanged line on both sides, and
- * each run of removed lines beside the added lines that follow it, line for line; the longer run's
- * rest beside nothing.
+ * A parsed patch side by side: an unchanged line on both sides, and in each run of removed lines and the
+ * added lines after it, a line beside what it `became` (lib/diff-marks.ts). Between those the rest stand line
+ * for line, as GitHub's split view sets them; the longer side's rest beside nothing.
  */
-export function splitRows(lines: DiffLine[]): SplitRow[] {
+export function splitRows(
+  lines: DiffLine[],
+  became: ReadonlyMap<number, number>,
+): SplitRow[] {
   const out: SplitRow[] = [];
   let dels: number[] = [];
   let adds: number[] = [];
+  const beside = (left: readonly number[], right: readonly number[]) => {
+    for (let k = 0; k < Math.max(left.length, right.length); k++)
+      out.push({ t: "pair", left: left[k] ?? null, right: right[k] ?? null });
+  };
   const flush = () => {
-    for (let k = 0; k < Math.max(dels.length, adds.length); k++)
-      out.push({ t: "pair", left: dels[k] ?? null, right: adds[k] ?? null });
+    let [d, a] = [0, 0];
+    dels.forEach((del, i) => {
+      const add = became.get(del);
+      const at = add === undefined ? -1 : adds.indexOf(add, a);
+      if (at === -1) return;
+      beside(dels.slice(d, i), adds.slice(a, at));
+      beside([del], adds.slice(at, at + 1));
+      [d, a] = [i + 1, at + 1];
+    });
+    beside(dels.slice(d), adds.slice(a));
     dels = [];
     adds = [];
   };

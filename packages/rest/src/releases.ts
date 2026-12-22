@@ -29,7 +29,13 @@ import { type BodyMedia, type Rendered, withBodies } from "./rendered.ts";
 import { notesFor, NOTES_CALLS } from "./release-notes.ts";
 import { count, flag, invalid, oneOf, text, type Body } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound, credentialed, type Names } from "./names.ts";
+import {
+  credentialed,
+  type Names,
+  namesAfter,
+  namesOf,
+  notFound,
+} from "./names.ts";
 import {
   cursorOf,
   idKeyOf,
@@ -143,8 +149,14 @@ async function withNotes(
   );
 }
 
-async function shapeOne(deps: Deps, d: DirectoryRepo, r: Releases.Val) {
-  const names = await namesOf(deps, [], peopleOf(r));
+/** One release on its people's names; `named` is namesAfter for a write's answer. */
+async function shapeOne(
+  deps: Deps,
+  d: DirectoryRepo,
+  r: Releases.Val,
+  named: typeof namesOf = namesOf,
+) {
+  const names = await named(deps, [], peopleOf(r));
   return releaseShape(shapingOf(deps, d, names), r);
 }
 
@@ -246,7 +258,7 @@ export async function createRelease(
     prerelease: flag(b, "prerelease"),
     makeLatest: oneOf(b, "make_latest", MAKE_LATEST),
   });
-  return await shapeOne(deps, d, made);
+  return await shapeOne(deps, d, made, namesAfter);
 }
 
 /** `PATCH /repos/:owner/:repo/releases/:id`: the fields given change. Calls: 3. */
@@ -270,7 +282,7 @@ export async function updateRelease(
     prerelease: flag(b, "prerelease"),
     makeLatest: oneOf(b, "make_latest", MAKE_LATEST),
   });
-  return await shapeOne(deps, d, changed);
+  return await shapeOne(deps, d, changed, namesAfter);
 }
 
 /** `DELETE /repos/:owner/:repo/releases/:id`: 204; its tag stays, as GitHub's does. Calls: 2. */

@@ -22,6 +22,7 @@ import { cloneUrl, plural, repoPath, reposPath, repoSettingsPath, repoParam } fr
 import { box, unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
+import { unheard } from "../../../../lib/repo/unheard";
 import { owners as ownersOf } from "../../../../lib/account/new-repo";
 import { deleteRepository, editAbout, isTopic, MAX_TOPICS, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setTemplate, setVisibility, setWiki, settingsBranches, staysBehind, topicsOf, transferRepository } from "../../../../lib/repo/settings";
 
@@ -76,6 +77,9 @@ if (Astro.request.method === "POST" && canDelete) {
         return Astro.redirect(`${repoSettingsPath(to)}?${new URLSearchParams({ done: `${fullName} is now ${to}. The old name leads here.` })}`, 303);
       } catch (e) {
         if (!(e instanceof HttpError) || (e.status >= 500 && e.status !== 503)) throw e;
+        // Back to this address, which leads to the new name if it has it.
+        const maybe = unheard(e, fullName, { did: "rename", to: `${owner}/${newName}` });
+        if (maybe !== null) return Astro.redirect(`${here}?${new URLSearchParams({ unsure: maybe })}`, 303);
         renameError =
           e.status === 503
             ? "It couldn't be renamed just now. Try again in a minute."
@@ -189,6 +193,9 @@ if (Astro.request.method === "POST" && canDelete) {
       return Astro.redirect(`${repoSettingsPath(moved)}?${new URLSearchParams({ done: `${fullName} is now ${moved}. Its old address leads here.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || (e.status >= 500 && e.status !== 503)) throw e;
+      // Back here without the question: where it moved, this address leads to it.
+      const maybe = unheard(e, fullName, { did: "transfer", to });
+      if (maybe !== null) return Astro.redirect(`${here}?${new URLSearchParams({ unsure: maybe })}`, 303);
       const why =
         e.status === 503
           ? "It couldn't be moved just now, and nothing changed. Try again in a minute."
@@ -210,6 +217,9 @@ if (Astro.request.method === "POST" && canDelete) {
       return Astro.redirect(`${reposPath()}?${new URLSearchParams({ done: `${fullName} is deleted. For 90 days it can be restored from ${restoreWhere}, its name stays taken, and it counts toward storage until it's gone for good.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || (e.status >= 500 && e.status !== 503)) throw e;
+      // Not back here, which is gone if it was deleted.
+      const maybe = unheard(e, fullName, { did: "delete", restore: restoreWhere });
+      if (maybe !== null) return Astro.redirect(`${reposPath()}?${new URLSearchParams({ unsure: maybe })}`, 303);
       const why =
         e.status === 503
           ? "It couldn't be deleted just now, and nothing was removed: it's all still here. Try again in a minute."
@@ -234,12 +244,14 @@ const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? ""
 const losing = left === undefined ? [] : [left.people > 0 || left.more ? `${left.more ? "more than " : ""}${plural(left.people, "collaborator")}` : "", left.teams > 0 ? plural(left.teams, "team") : "", left.agents > 0 ? plural(left.agents, "agent") : ""].filter((x) => x !== "");
 const deleted = left === undefined ? [] : [left.hooks > 0 ? plural(left.hooks, "webhook") : "", left.secrets > 0 ? plural(left.secrets, "Actions secret") : "", left.variables > 0 ? plural(left.variables, "Actions variable") : "", left.codespacesSecrets > 0 ? plural(left.codespacesSecrets, "Codespaces secret") : "", left.keys > 0 ? plural(left.keys, "saved key") : ""].filter((x) => x !== "");
 const note = flash(Astro.url);
+const maybe = Astro.url.searchParams.get("unsure");
 const url = cloneUrl(repo.url, Astro.url.origin);
 const merging = found.view.repo.settings;
 const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquashMerge && "squash", merging.allowRebaseMerge && "rebase"].filter((m): m is string => m !== false);
 ---
 <SettingsLayout title="General" repo={{ name, detail: repo, openPulls: found.openPulls }} current="general">
   <PageHeader title="General" description="Name, visibility, default branch, how pull requests merge, whether it's a template, the wiki, and who reads what agents say." />
+  {maybe && <Flash variant="attention" title="Not sure yet." focus class="settings-flash">{maybe}</Flash>}
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={confirm !== "delete"} class="settings-flash">{note.text}</Flash>}
   <div class="stack-lg">
     <section class="set-sec" aria-labelledby="repo-h">

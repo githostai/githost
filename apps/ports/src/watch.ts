@@ -2,6 +2,9 @@
 // longer open the machine (program#474, 1232). The body goes through a native pipe, so no code runs for each
 // chunk; beside it, a timer asks again every minute for as long as it's open, as a live connection does
 // (socket.ts). An answer that ends sooner never asks.
+//
+// Unasked calls: the grant again each minute while the answer goes on, at most MAX_CHECKS times, which the route
+// declares.
 import { CHECK_MS, MAX_CHECKS } from "./routes.ts";
 import type { Standing } from "./serve.ts";
 

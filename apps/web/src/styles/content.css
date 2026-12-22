@@ -467,6 +467,23 @@ table.code tr.hunk td {
   }
   .file .body table.code.lines td.ln { min-width: 2rem; padding-inline: var(--space-pair); }
 }
+/* What changed within a line that was edited (lib/diff-marks.ts; Hl.astro draws each stretch as a <u>): a stronger
+   shade of the line's own color, and an edge around it, so it isn't told by color alone. An edge and not a line
+   under it: a line there hides an underscore and reads as a link. A stretch that wraps has its edge on each line.
+   Every syntax color stays 4.5:1 or more on both shades. */
+table.code :is(.add, .del) u {
+  text-decoration: none;
+  border-radius: 3px; /* spacing: a corner on one line of text or a mark, too small for a control's */
+  box-shadow: 0 0 0 1px var(--mark-edge);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+table.code .add u { background: var(--diff-add-mark); --mark-edge: color-mix(in oklab, var(--fg-success) 65%, var(--diff-add-bg)); }
+table.code .del u { background: var(--diff-del-mark); --mark-edge: color-mix(in oklab, var(--fg-danger) 65%, var(--diff-del-bg)); }
+@media (forced-colors: active) {
+  /* No shade and no shadow there: the edge is drawn as an outline. */
+  table.code :is(.add, .del) u { outline: 1px solid; }
+}
 /* Split (githost/githost#294): old beside new, each row a pair (lib/diff.ts splitRows). Each side's
    cells carry its change, so the colors and markers are per cell, not per row; a side with nothing
    (`none`) is quiet. Both halves wrap their code as a unified row does. */
