@@ -22,6 +22,7 @@
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
+  GOAL_UNASKED,
   causeOfWire,
   causeRow,
   isCause,
@@ -103,6 +104,7 @@ import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import type * as Place from "../place/place.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService, type Acting } from "../sign.ts";
@@ -1802,7 +1804,9 @@ function resumable(
   return last !== undefined &&
     last.state === "ended" &&
     // Or not confirmed: its runner stops what's left of it before it takes a job.
-    (last.stopCause === "stopped" || last.stopCause === "stop-unconfirmed") &&
+    (last.stopCause === "stopped" ||
+      last.stopCause === "stop-unconfirmed" ||
+      last.stopCause === "repo-deleted") &&
     last.nativeId !== null
     ? last
     : undefined;
@@ -3621,14 +3625,18 @@ const MOVED_OFF = "moved: its computer was offline";
 
 /**
  * The end to record for `session`, which `end` says was stopped: left on a computer that was offline
- * (leaveLost), it moved, and nobody stopped it. Any other end stands as said.
+ * (leaveLost), it moved, and nobody stopped it; or its repository's deletion ended it (githost#628). Any other end
+ * stands as said.
  */
-function movedOffEnd(
+function stoppedEnd(
+  context: Account.Context,
   session: Session.Val,
   end: { readonly why: string | null; readonly cause: Cause | null },
 ): { readonly why: string | null; readonly cause: Cause | null } {
-  return session.stopsBy !== null && end.cause === "stopped"
-    ? { why: MOVED_OFF, cause: "moved" }
+  if (end.cause !== "stopped") return end;
+  if (session.stopsBy !== null) return { why: MOVED_OFF, cause: "moved" };
+  return RepoStandsSql.waitsForRepo(context.sql, session.id)
+    ? { why: "stopped: its repository was deleted", cause: "repo-deleted" }
     : end;
 }
 
@@ -3673,7 +3681,7 @@ function leaveLost(
   now: number,
 ): void {
   // By nobody: whoever started it elsewhere, or woke it, didn't end it, and neither its page nor its
-  // computer's terminal says they did (movedOffEnd).
+  // computer's terminal says they did (stoppedEnd).
   SessionSql.move(context.sql, from, "stopping", now, {
     stopsBy: now + LOST_STOP_MS,
   });
@@ -3952,6 +3960,9 @@ async function stopAgent(
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
+    // A person's stop is the reason from here on, and a restore doesn't lift it.
+    const last = open ?? SessionSql.selectNewest(context.sql, agent.accountId);
+    if (last !== undefined) RepoStandsSql.letGo(context.sql, last.id);
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
     if (stopped || stopping) AgentsOps.bumpVersion(context, now);
@@ -4084,6 +4095,8 @@ async function endSession(
     const stopping = open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
+    // Ending with its repository, or kept asleep by it, and now by someone's own word: a restore doesn't bring it back.
+    RepoStandsSql.letGo(context.sql, open.id);
     if (overdue) endOverdue(context, open, now);
     recompact(context);
     return stopping || overdue;
@@ -4220,7 +4233,7 @@ async function queueStop(
     const now = Date.now();
     context.storage.transactionSync(() => {
       SessionSql.move(context.sql, open, "ended", now, {
-        ...movedOffEnd(open, {
+        ...stoppedEnd(context, open, {
           why:
             "stopped; the runner had nothing to stop (" +
             (error.type ?? "refused") +
@@ -6733,6 +6746,24 @@ function personOf(context: Account.Context, agent: Account.BotDef): number {
   return chain?.find((id) => !isAgentId(id)) ?? agent.ownerId;
 }
 
+/** One delivery to the person who answers for the agent (1); a failure is logged. */
+async function tellPerson(
+  access: RunnerAccess,
+  agent: Account.BotDef,
+  title: string,
+  kind: string,
+  now: number,
+): Promise<void> {
+  await tellAbout(
+    access,
+    agent,
+    personOf(access.context, agent),
+    title,
+    kind,
+    now,
+  );
+}
+
 /** The most repositories a line names; the rest are counted. */
 const LEFT_NAMED = 3;
 
@@ -6886,6 +6917,7 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "lost",
   "unheard",
   "machine-limit",
+  "repo-deleted",
 ]);
 
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
@@ -7141,6 +7173,8 @@ async function tellCut(
     return;
   const goal = GoalSql.select(context.sql, agent.accountId);
   if (goal !== undefined && !Goal.isHeld(goal.state)) return;
+  // Woken only to ask about its goal: one at rest has been asked about since, or there's nothing to ask.
+  if (message.how === GOAL_UNASKED && goal?.state !== "working") return;
   const woken = await wakeFromQueue(context, live, "session/cut", message.how);
   if (woken === "later") {
     const attempt = (message.attempt ?? 0) + 1;
@@ -7166,8 +7200,8 @@ function heldBack(context: Account.Context, now: number): void {
 }
 
 /**
- * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent (2 calls at
- * most, the wake among them). `later`: it may pass when tried again.
+ * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent or the repository it works
+ * in is deleted, whose restore wakes it (2 calls at most, the wake among them). `later`: it may pass when tried again.
  */
 async function wakeFromQueue(
   context: Account.Context,
@@ -7176,6 +7210,7 @@ async function wakeFromQueue(
   cut?: string,
 ): Promise<"woken" | "refused" | "later"> {
   const agent = context.entity;
+  if (RepoStandsSql.holdsBack(context.sql, live.id)) return "refused";
   try {
     const budget = await BudgetSpendOps.standing(context, crypto.randomUUID());
     if (budget.spentAt !== null) {
@@ -7408,7 +7443,7 @@ async function sessionMoved(
       SessionSql.setResumed(context.sql, ref, body.why);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       ...(body.state === "ended"
-        ? movedOffEnd(session, { why: body.why, cause })
+        ? stoppedEnd(context, session, { why: body.why, cause })
         : { why: null, cause: null }),
       nativeId: body.nativeId,
       workdir: body.workdir,
@@ -8089,6 +8124,11 @@ async function goOnAfterStop(
   };
   const last = due();
   if (last === undefined || last === "ending") return last;
+  if (RepoStandsSql.holdsBack(sql, last.id))
+    return {
+      refused:
+        "the repository it worked in was deleted. If that's restored, it goes on",
+    };
   const access: Account.ContextAccess = {
     context,
     caller: { kind: "anonymous" },
@@ -8128,6 +8168,8 @@ async function goOnAfterStop(
       undefined,
       { owner: agent ? entity.ownerId : null },
     );
+    // Whichever brought it back, the stop or the repository, it goes on once.
+    RepoStandsSql.letGo(sql, last.id);
     return undefined;
   } catch (error) {
     if (!isFinalRefusal(error) || !(error instanceof HttpError)) throw error;
@@ -9539,6 +9581,9 @@ export {
   reclaimFolder,
   stopCreatorLeft,
   stopEnded,
+  tellMaker,
+  tellPerson,
+  wakeFromQueue,
   tellRetire,
   tellLine,
   tellAsleep,

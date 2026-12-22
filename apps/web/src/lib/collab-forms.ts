@@ -6,6 +6,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
+import { RESTORE_WINDOW_DAYS } from "./restore";
 import type { LockReason, ReactionContent } from "./collab";
 import { LOCK_REASONS, REACTIONS, names } from "./collab";
 
@@ -168,6 +169,8 @@ export interface PullWrites {
   }): Promise<void>;
   /** Out of the queue (`queued`), or auto-merge off. */
   dequeue(queued: boolean): Promise<void>;
+  /** Deletes the merged pull's head branch, by name; refused when it isn't done with (Merge.MergeBox.doneWith). */
+  deleteHead(): Promise<string>;
 }
 
 /**
@@ -594,6 +597,13 @@ export async function pullAction(
         anchor: "merge",
       };
     }
+    case "delete-branch": {
+      const branch = await w.deleteHead();
+      return {
+        done: `Deleted ${branch}. It can be restored from Branches for ${RESTORE_WINDOW_DAYS} days.`,
+        anchor: "merge",
+      };
+    }
     case "dequeue": {
       const queued = formText(form, "queued") === "1";
       await w.dequeue(queued);
@@ -829,16 +839,17 @@ export function refusedRelationship(
   };
 }
 
-/** The actions whose forms are in the merge box. */
 /** A comment's outcome. Where it was the merge box's "Ask … to rebase", the box's "You asked …" says it instead. */
 export const COMMENT_POSTED = "Comment posted.";
 
+/** The actions whose forms are in the merge box. */
 export const MERGE_BOX: ReadonlySet<string> = new Set([
   "merge",
   "enqueue",
   "dequeue",
   "ready",
   "update-branch",
+  "delete-branch",
 ]);
 
 /** The redirect after a post: back to `here` with the outcome, and to an anchor if given. */

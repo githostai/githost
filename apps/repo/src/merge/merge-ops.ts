@@ -27,6 +27,7 @@ import type * as Protection from "../protection/protection.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
+import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { mostSpecific } from "../repo/patterns.ts";
@@ -935,7 +936,28 @@ function mergeBox(
     canMerge: writer && g.blockers.length === 0,
     canAutoMerge: writer && access.context.entity.settings.allowAutoMerge,
     codeOwners: ownersNow(access, number),
+    doneWith: writer ? doneWith(access, number) : null,
   };
+}
+
+/** The merged pull's head branch while it can go (Merge.MergeBox.doneWith). */
+function doneWith(access: Repo.ContextAccess, number: number): string | null {
+  const { sql, entity } = access.context;
+  const pull = PullsSql.selectRow(sql, number);
+  if (
+    pull === undefined ||
+    pull.mergedAt === null ||
+    pull.topic !== null ||
+    pull.headRepoId !== entity.repoId ||
+    entity.settings.archived ||
+    PullsSql.selectOpenPullsWithHead(sql, entity.repoId, pull.headRef, 1)
+      .length > 0
+  )
+    return null;
+  const head = { ref: pull.headRef, oid: pull.headOid };
+  return RefsOps.mergedHead(access.context, head) === undefined
+    ? null
+    : pull.headRef;
 }
 
 /** Whose approval or change request the gate leaves out for want of write access, then or (as `reviewers` says) now. */

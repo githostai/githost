@@ -102,7 +102,8 @@ Branch protection, path limits and push hooks decide it as they would a push, it
 workflows, and a tip it replaces [is kept](archived-refs.md). 422 says why not: `Reference already
 exists`, `Reference does not exist`, `Update is not a fast forward` (without `force`), `Object does not
 exist`, or what a push would have been told. `DELETE …/git/refs/{ref}` deletes one, and
-`GET …/git/ref/{ref}`, `…/git/matching-refs/{prefix}` and `…/git/refs` read them.
+`GET …/git/ref/{ref}`, `…/git/matching-refs/{prefix}` (every ref, with no prefix) and `…/git/refs`
+read them.
 
 **What you may name.** A commit, as a ref's `sha`, a parent or a `base_tree`, must be one this
 repository's own branches, tags, pull requests or kept tips reach, or one you just made. A commit

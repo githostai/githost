@@ -1117,6 +1117,7 @@ export type {
   WebSessionKey,
 };
 export {
+  LINE_MAX,
   credentialMigrations as migrations,
   selectTokenByHash as selectByHash,
   selectTokenByAppId as selectByAppId,
