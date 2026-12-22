@@ -63,9 +63,15 @@ void test("a left window asks once a turn whether anything else holds the agent,
   let endedThere = false;
   // Who ended this window's own session there, which it doesn't undo by itself.
   let endedBy: string | undefined;
+  let endedAt = 0;
   const answer = (tool: string, args: Record<string, unknown>): unknown => {
     if (tool === "begin_session" || tool === "come_back") {
-      if (tool === "come_back" && endedBy !== undefined)
+      const typed = typeof args.typed_ago === "number";
+      if (
+        tool === "come_back" &&
+        endedBy !== undefined &&
+        !(typed && Date.now() - Number(args.typed_ago) > endedAt)
+      )
         return {
           back: false,
           held: { place: null, state: "ended", since: Date.now() },
@@ -447,4 +453,37 @@ void test("a left window asks once a turn whether anything else holds the agent,
   assert.equal(shared().length, 1, "that it stays here now is said");
   await leaveAndReturn();
   assert.deepEqual(shared(), []);
+
+  // Ended while it's idle, which the window can't know yet: the first thing its person types brings it back.
+  const byHand = async (when: "before" | "after"): Promise<void> => {
+    const type = async (): Promise<void> => {
+      await fire("prompt.submit", { text: "hi", origin: { kind: "composer" } });
+      await fire("turn.start");
+      await settle();
+    };
+    if (when === "after") await type();
+    endedThere = true;
+    endedBy = "pia";
+    endedAt = Date.now();
+    await settle();
+    if (when === "before") await type();
+    read.length = 0;
+    await fire("classic.Stop", {});
+    endedThere = false;
+    await fire("turn.complete");
+    await settle();
+  };
+  const begun = live;
+  await byHand("before");
+  assert.ok(live > begun, "typed once is enough");
+  assert.deepEqual(
+    read.filter((l) => l.includes("builder-7")),
+    [],
+    "and nothing says it was gone",
+  );
+  // Ended in the middle of the turn they typed, it stays ended.
+  const until = live;
+  await byHand("after");
+  assert.equal(live, until);
+  assert.ok(read.includes(logged(endedLine("builder-7", "pia"))));
 });

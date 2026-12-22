@@ -30,7 +30,7 @@ async function beginOnMachine(
 async function backOnMachine(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  body: Machine.BeginBody,
+  body: Machine.BackBody,
 ): Promise<Machine.Back> {
   const response = await Client.callAccount(
     access,

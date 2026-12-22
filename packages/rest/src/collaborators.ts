@@ -169,6 +169,9 @@ export async function putCollaborator(
   };
 }
 
+/** GitHub's `permission` of the same list. */
+export type Permission = keyof ReturnType<typeof permissionsOf>;
+
 /** GitHub's `affiliation` of `GET /repos/:owner/:repo/collaborators`. */
 export type Affiliation = Reach.Affiliation;
 
@@ -213,7 +216,11 @@ export async function listCollaborators(
   deps: Deps,
   owner: string,
   name: string,
-  q: PageQuery & { readonly affiliation?: Affiliation | undefined },
+  q: PageQuery & {
+    readonly affiliation?: Affiliation | undefined;
+    /** Only who holds this permission: a page can then be short, with a next. */
+    readonly permission?: Permission | undefined;
+  },
 ): Promise<Page<CollaboratorShape> & { readonly trimmed: boolean }> {
   signedIn(deps);
   const { limit, skip } = spanOf(q);
@@ -244,6 +251,8 @@ export async function listCollaborators(
     if (retired.has(p.accountId)) continue;
     // A revoked agent keeps its rows, to have them again if it's restored. Every request of its is refused until then.
     const role = a.waits?.why === "revoked" ? null : p.role;
+    if (q.permission !== undefined && !permissionsOf(role)[q.permission])
+      continue;
     items.push({
       ...simpleUser(deps.origin, a),
       permissions: permissionsOf(role),

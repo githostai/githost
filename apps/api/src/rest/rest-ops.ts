@@ -22,7 +22,8 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as Pulls from "@githost/rest/pulls";
 import type { MemberRoleFilter, TeamRoleFilter } from "@githost/rest/orgs";
-import type { RepoOrder } from "@githost/rest/listing";
+import type { RepoKinds, RepoOrder } from "@githost/rest/listing";
+import type { Directory } from "@githost/repo/tenant";
 import * as Repos from "@githost/rest/repos";
 import * as Users from "@githost/rest/users";
 import { authenticate, chargeAfter } from "../caller/caller-ops.ts";
@@ -517,6 +518,94 @@ function repoOrderOf(url: URL, fallback: RepoOrder["sort"]): RepoOrder {
   return { sort, direction: d };
 }
 
+const unread = (message: string): never => {
+  throw new HttpError({ status: 422, type: "validation", message });
+};
+
+/** A list's filter as asked; undefined when it's absent or empty. */
+function asked(url: URL, name: string): string | undefined {
+  const v = url.searchParams.get(name);
+  return v === null || v === "" ? undefined : v;
+}
+
+/** `?type=` of an organization's repositories: 422 for one that isn't answered, never the whole list. */
+function orgRepoKindsOf(url: URL): RepoKinds {
+  const type = asked(url, "type");
+  switch (type) {
+    case undefined:
+    case "all":
+      return {};
+    case "public":
+    case "private":
+      return { privacy: type };
+    case "forks":
+      return { fork: true };
+    case "sources":
+      return { fork: false };
+    default:
+      return unread("type must be all, public, private, forks or sources");
+  }
+}
+
+/** `?type=` of a person's repositories: the list is of their own, so `member` is refused. */
+function ownReposOnly(url: URL): void {
+  const type = asked(url, "type");
+  if (type !== undefined && type !== "all" && type !== "owner")
+    unread(
+      "type must be all or owner: the list is of the repositories the account owns",
+    );
+}
+
+const AFFILIATIONS = ["owner", "collaborator", "organization_member"] as const;
+
+/** `GET /user/repos`' `type`, or its `visibility` and `affiliation` (GitHub refuses them together). */
+function viewerReposOf(url: URL): Directory.ReposNarrow {
+  const type = asked(url, "type");
+  const visibility = asked(url, "visibility");
+  const affiliation = asked(url, "affiliation");
+  if (type !== undefined) {
+    if (visibility !== undefined || affiliation !== undefined)
+      return unread(
+        "type can't be given with visibility or affiliation: leave one out",
+      );
+    switch (type) {
+      case "all":
+        return {};
+      case "public":
+      case "private":
+        return { privacy: type };
+      case "owner":
+        return { affiliations: ["owner"] };
+      case "member":
+        return { affiliations: ["collaborator", "organization_member"] };
+      default:
+        return unread("type must be all, owner, public, private or member");
+    }
+  }
+  if (
+    visibility !== undefined &&
+    visibility !== "all" &&
+    visibility !== "public" &&
+    visibility !== "private"
+  )
+    return unread("visibility must be all, public or private");
+  const affiliations = affiliation
+    ?.split(",")
+    .map(
+      (a) =>
+        AFFILIATIONS.find((x) => x === a.trim()) ??
+        unread("affiliation must be of " + AFFILIATIONS.join(", ")),
+    );
+  return {
+    ...(visibility === undefined || visibility === "all"
+      ? {}
+      : { privacy: visibility }),
+    ...(affiliations === undefined
+      ? {}
+      : { affiliations: [...new Set(affiliations)] }),
+  };
+}
+
 /** `?role=` of a team's members: all, member or maintainer. */
 function teamRoleOf(url: URL): TeamRoleFilter | undefined {
   const r = url.searchParams.get("role");
@@ -556,6 +645,7 @@ async function getViewerPlan(call: RestCall): Promise<Response> {
 
 /** @route GET /api/v3/users/:username/repos */
 async function getUserRepos(call: RestCall, login: string): Promise<Response> {
+  ownReposOnly(call.url);
   const deps = await depsOf(call);
   const page = await Users.userRepos(
     deps,
@@ -573,6 +663,7 @@ async function getViewerRepos(call: RestCall): Promise<Response> {
     deps,
     pageQueryOf(call.url),
     repoOrderOf(call.url, "name"),
+    viewerReposOf(call.url),
   );
   return pageResponse(deps.origin, call.url, page);
 }
@@ -597,6 +688,7 @@ async function getOrgRepos(call: RestCall, login: string): Promise<Response> {
     login,
     pageQueryOf(call.url),
     repoOrderOf(call.url, "created"),
+    orgRepoKindsOf(call.url),
   );
   return pageResponse(deps.origin, call.url, page);
 }
