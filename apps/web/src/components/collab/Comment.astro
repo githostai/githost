@@ -47,6 +47,8 @@ interface Props {
   forWhom?: string | undefined;
   /** The program its author wrote it through, their token's name (githost#112). */
   via?: string | undefined;
+  /** The session its author wrote it in (githost#127), only where the viewer may open it: a link after the time. */
+  session?: string | undefined;
   /** A label in the head saying what this comment is, such as "The assignee's account". */
   note?: string | undefined;
   /** When it was last edited, if after it was written: a muted "· edited" after the time. */
@@ -73,7 +75,7 @@ interface Props {
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
 }
-const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
+const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, session, note, edited = null, editedBy, actions, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
 // The images it shows from this repository, for its menu (lib/comment-images.ts).
 const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params)).filter((i) => images.deletable.has(i.id));
 const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
@@ -95,7 +97,7 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
   <article class="comment" id={id} aria-labelledby={`${id}-h`}>
     <header class="comment-head">
-      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
+      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}{session !== undefined && <> · <a href={sessionPath(user.login, session)} title="Open the session this was written in">its session</a></>}</span></p>
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}
