@@ -107,7 +107,9 @@ export default async function walk(w: Walk): Promise<void> {
   const home = await page
     .locator(".hl-agent")
     .all()
-    .then((all) => Promise.all(all.map(async (r) => plain(await r.innerText()))));
+    .then((all) =>
+      Promise.all(all.map(async (r) => plain(await r.innerText()))),
+    );
 
   for (const r of REASONS) {
     const short = r.login.slice(r.login.indexOf("/") + 1);
@@ -133,11 +135,9 @@ export default async function walk(w: Walk): Promise<void> {
       there,
     );
     // A paragraph with nothing in it has no height, so it's asked of the page itself, not of what shows.
-    const empty = await page
-      .locator(".on-why")
-      .evaluateAll((all) =>
-        all.filter((e) => e.textContent.trim() === "").length,
-      );
+    const empty = (await page.locator(".on-why").allTextContents()).filter(
+      (words) => words.trim() === "",
+    ).length;
     check(`${short}: and no reason is an empty line`, empty === 0, empty);
     await shot(short, false);
   }
