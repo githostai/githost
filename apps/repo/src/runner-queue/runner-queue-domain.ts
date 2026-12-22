@@ -434,7 +434,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
-          CodespaceOps.asked(context, enqueued);
+          CodespaceOps.asked(context, enqueued, queued.jobId);
           BootActor.queueAsk(context, now);
           if (["start", "resume", "fresh"].includes(enqueued.spec.kind))
             UntakenActor.queueDeadline(context, queued.jobId, now);
@@ -541,7 +541,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
-            unwant(context);
+            CodespaceOps.isUp(context);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
             if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
@@ -612,7 +612,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
           LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
-            storage.transactionSync(() => CodespaceOps.letGo(context, now));
+            storage.transactionSync(() => {
+              if (chose && StandingBy.standing(context)?.on === true)
+                CodespaceOps.letGoAll(context);
+              CodespaceOps.ready(context, now);
+            });
             LinkOps.offer(context, Date.now());
           }
           await BootActor.renewPlace(context, now);
@@ -629,7 +633,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({
           ...out.answer,
           ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
-          ...(standing === undefined ? {} : { standing_by: standing }),
+          ...(standing === undefined
+            ? {}
+            : {
+                standing_by: standing,
+                held: JobsSql.selectHeldStarts(context.sql).map((j) => j.login),
+              }),
         });
       }
       case "POST /limit/lifted":
@@ -809,7 +818,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       def.press,
       Date.now(),
     );
-    if (def.start) await CodespaceOps.start(context);
+    if (def.start) await CodespaceOps.start(context, def.letGo === true);
     return json(standing);
   }
 
@@ -830,11 +839,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
       const by = request.headers.get("x-githost-by");
       if (row.revokedAt !== null || !CodespaceOps.isItsPerson(row, opened, by))
         return notFound();
-      if (op === "down" && !(await CodespaceOps.stopping(context, Date.now())))
+      const now = Date.now();
+      if (op === "down" && !(await CodespaceOps.stopping(context, now)))
         return json({ stopping: false });
       const answer = await this.carried(context, row.ownerId, op, request);
       // It goes on, so nothing there is held; their Account asks again.
-      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context);
+      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context, now);
       return answer;
     }
     if (
@@ -1012,9 +1022,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const sql = context.sql;
     // Asked first: a silent socket found here is closed, and the row then says when it left.
     const online = LinkOps.online(context);
+    const held = new Set(JobsSql.selectHeldStarts(sql).map((j) => j.session));
     return {
       runner: LinkOps.withPing(context, context.entity),
-      sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
+      sessions: SessionsSql.selectLive(sql).map((s) => ({
+        ...SessionsSql.view(s),
+        held: held.has(s.id),
+      })),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
       openJobs: JobsSql.countToDo(sql, Date.now(), StandingBy.isHeld(context)),

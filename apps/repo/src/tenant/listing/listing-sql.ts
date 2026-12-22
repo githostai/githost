@@ -310,13 +310,13 @@ function fromRow(r: Row): Listing.Row {
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
     },
-    // Said between turns or asleep alone: a turn under way has moved past it. A start held on its person
-    // is said while it's starting alone.
+    // Said between turns or asleep alone: a turn under way has moved past it. A start or a wake held on
+    // its person is said while it's starting or asleep.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
       !(Listing.isHeldOn(r.runAsksOn)
-        ? state === "starting"
+        ? state === "starting" || state === "asleep"
         : state === "asleep" || (state === "running" && r.runResting !== null))
         ? null
         : {

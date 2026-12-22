@@ -6,6 +6,7 @@ import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { codespaceStopOf } from "@githost/lib/codespace-stop";
+import type * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import {
   hasWork,
@@ -63,7 +64,7 @@ function each(
 function askUp(
   sql: SqlStorage,
   c: Codespace.Val,
-  of: { readonly standing?: boolean },
+  of: { readonly standing?: boolean; readonly letGo?: boolean },
   now: number,
 ): void {
   if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
@@ -72,11 +73,13 @@ function askUp(
 
 /**
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
- * can't be opened. 403 `machine-limit` for all of them (1 call).
+ * can't be opened. 403 `machine-limit` for all of them (1 call). `letGo`: what their Stop held there
+ * goes on too; otherwise each only comes up.
  */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
+  letGo: boolean,
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
@@ -85,7 +88,7 @@ async function start(
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
       if (c.accessEndedAt !== null) return "access-ended";
-      askUp(context.sql, c, {}, now);
+      askUp(context.sql, c, { letGo }, now);
       return undefined;
     }),
   );
@@ -294,11 +297,23 @@ function told(context: Account.Context, said: Codespace.Told): void {
   });
 }
 
+/** Its queue says whom their Stop holds there now. */
+function toldHeld(
+  context: Account.Context,
+  said: Inbound.RunnerCodespaceHeldMessage,
+): void {
+  CodespaceSql.setHeld(context.sql, said.runner, said.held, said.at);
+}
+
 /** Its queue is told how it is now, and what they pressed; answers its choice as it then stands. */
 async function put(
   context: Account.Context,
   c: Codespace.Val,
-  asked: { readonly start: boolean; readonly press: boolean | null },
+  asked: {
+    readonly start: boolean;
+    readonly letGo?: boolean;
+    readonly press: boolean | null;
+  },
 ): Promise<void> {
   const { env, entity, sql } = context;
   const standing = await RunnerQueueClient.putCodespace(
@@ -322,6 +337,7 @@ async function put(
       ...(c.on === null || c.on.image === null ? {} : { image: c.on.image }),
       idleMinutes: c.idleMinutes,
       start: asked.start,
+      ...(asked.letGo === true ? { letGo: true } : {}),
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },
@@ -397,7 +413,11 @@ async function putOrFail(
 ): Promise<void> {
   const start = asked.up === true;
   try {
-    await put(context, c, { start, press: asked.standing });
+    await put(context, c, {
+      start,
+      letGo: asked.letGo,
+      press: asked.standing,
+    });
   } catch (error) {
     if (!(error instanceof HttpError && error.type === "over-limit"))
       throw error;
@@ -534,4 +554,5 @@ export {
   stop,
   stopOne,
   told,
+  toldHeld,
 };

@@ -974,7 +974,7 @@ const agent: Tool = {
   },
 };
 
-/** What a starting session waits on its person for, as `agent` answers it. */
+/** What a starting or asleep session waits on its person for, as `agent` answers it. */
 function heldView(
   held: Session.ListHeld | null,
   named: Named,
@@ -1005,6 +1005,17 @@ function heldWords(
         : "computer"
       : held.on + " " + held.machine.displayName;
   const their = yours ? "your " + where : who + "'s " + where;
+  if (held.reason === "stopped")
+    return (
+      (yours ? "You" : who) +
+      " stopped " +
+      (held.machine === null ? "the codespace it works in" : where) +
+      ", so what it had under way waits. It goes on when " +
+      (yours ? "you start" : who + " starts") +
+      " the codespace again, or " +
+      (yours ? "write" : "writes") +
+      " to it."
+    );
   const need =
     held.reason === "sign-in"
       ? (yours ? "You haven't" : who + " hasn't") +
@@ -1429,7 +1440,7 @@ function startingWords(
   login: string,
   runner: string,
   pending: readonly Session.Pending[],
-  waits: Session.Short | undefined,
+  waits: Session.StartWaits | undefined,
 ): string {
   const left = pending.map((p) =>
     p === "guide" ? "its role's guide to read" : "its job to queue",
@@ -1440,12 +1451,24 @@ function startingWords(
     " is starting on runner " +
     runner +
     (left.length > 0 ? ", with " + left.join(" and ") + "," : "") +
-    (waits === undefined
-      ? " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told."
-      : waits === "offline"
-        ? " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands."
-        : " which is full: the start waits for room. `agent` says how it stands.")
+    waitsHow(waits)
   );
+}
+
+/** After the runner it starts on: what the start waits for there. */
+function waitsHow(waits: Session.StartWaits | undefined): string {
+  switch (waits) {
+    case undefined:
+      return " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told.";
+    case "offline":
+      return " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
+    case "full":
+      return " which is full: the start waits for room. `agent` says how it stands.";
+    case "sign-in":
+      return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
+    case "not-standing-by":
+      return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
+  }
 }
 
 const cancelSession: Tool = {

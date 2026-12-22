@@ -144,6 +144,7 @@ function parseCodespace(body: Json): CodespaceBody {
     ...(body.image === undefined ? {} : { image: body.image }),
     idleMinutes: body.idleMinutes,
     start: body.start,
+    letGo: optBool(body.letGo, "letGo"),
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };
@@ -228,6 +229,18 @@ function goalOf(v: unknown): Goal | undefined {
   if (!isText(v.repo)) return contract("goal must name a repo, or say words");
   if (isInt(v.number)) return { repo: v.repo, number: v.number, ...words };
   return contract("goal must carry a number");
+}
+
+function movedFromOf(v: unknown): JobSpec["moved_from"] {
+  if (v === undefined) return undefined;
+  if (!isObject(v) || !isText(v.session))
+    return contract("moved_from must name a session");
+  return {
+    session: v.session,
+    computer: optStr(v, "computer"),
+    transcript: v.transcript === true ? true : undefined,
+    message: optStr(v, "message"),
+  };
 }
 
 function reposOf(
@@ -332,6 +345,7 @@ function specOf(v: unknown): JobSpec {
     native_id: optStr(v, "native_id"),
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
+    moved_from: movedFromOf(v.moved_from),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,

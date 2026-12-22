@@ -242,7 +242,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start, /stop, /delete {names} and /standing {names, on}. */
+/** POST /codespaces/start {names, letGo?}, /stop, /delete {names} and /standing {names, on}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -256,7 +256,13 @@ async function postAct(
   const names = parseNames(fields);
   switch (key) {
     case "POST /codespaces/start":
-      return AccountOps.json(await CodespaceActOps.start(access, names));
+      return AccountOps.json(
+        await CodespaceActOps.start(
+          access,
+          names,
+          "letGo" in fields && flag(fields, "letGo"),
+        ),
+      );
     case "POST /codespaces/stop":
       return AccountOps.json(CodespaceActOps.stop(access, names));
     case "POST /codespaces/delete":
@@ -274,12 +280,14 @@ async function postTold(
   request: Request,
 ): Promise<Response> {
   const body: unknown = await AccountOps.readJson(request);
+  const held = Inbound.isRunnerCodespaceHeldMessage(body);
   if (
-    !Inbound.isRunnerCodespaceMessage(body) ||
+    !(held || Inbound.isRunnerCodespaceMessage(body)) ||
     body.ownerId !== access.context.entity.accountId
   )
     throw invalid("A codespace's change, for its own person");
-  CodespaceActOps.told(access.context, body);
+  if (held) CodespaceActOps.toldHeld(access.context, body);
+  else CodespaceActOps.told(access.context, body);
   return new Response(null, { status: 204 });
 }
 

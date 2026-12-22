@@ -81,6 +81,8 @@ export type Held =
       readonly waking: boolean;
       readonly standingBy: boolean;
       readonly signedIn: boolean;
+      /** They stopped it, and what this agent had under way waits until they let it go on. */
+      readonly stopped?: boolean | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -123,6 +125,11 @@ export function heldWords(h: Held): HeldWords {
           head: `Waiting for room on ${n}`,
           line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
         };
+  if (h.stopped === true)
+    return {
+      head: `Held since you stopped ${n}`,
+      line: `Held since you stopped ${n}. It goes on when you start ${n} again, or write to it.`,
+    };
   if (h.waking)
     return {
       head: `Waking ${n}`,
@@ -174,7 +181,10 @@ export interface WhereChoice {
  * person, so a form that shows one is always its person's.
  */
 export interface WhereCodespace {
+  /** As its runner's, which a session there has. */
   readonly id: string;
+  /** What its address has. */
+  readonly name: string;
   readonly displayName: string;
   readonly capacity: number;
   readonly standingBy: boolean;

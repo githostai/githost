@@ -140,7 +140,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
   const account =
     message.kind === "runner/link" ||
     message.kind === "runner/said" ||
-    message.kind === "runner/codespace"
+    message.kind === "runner/codespace" ||
+    message.kind === "runner/codespace-held"
       ? message.ownerId
       : message.agentId;
   const access = {
@@ -161,7 +162,10 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     );
     return;
   }
-  if (message.kind === "runner/codespace") {
+  if (
+    message.kind === "runner/codespace" ||
+    message.kind === "runner/codespace-held"
+  ) {
     await CodespaceClient.told(access, { accountId: account }, message);
     return;
   }
@@ -190,6 +194,7 @@ type RunnerMessage =
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
   | Inbound.RunnerCodespaceMessage
+  | Inbound.RunnerCodespaceHeldMessage
   | Inbound.RunnerSaidMessage
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage
@@ -201,6 +206,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
   Inbound.isRunnerCodespaceMessage(v) ||
+  Inbound.isRunnerCodespaceHeldMessage(v) ||
   Inbound.isRunnerSaidMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v) ||
