@@ -76,7 +76,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {silent
       ? `${short} can't change anything on githost. It may still be running on ${computer}, and spending, until that computer is back. Then it stops.`
       : `It does nothing on githost ${stopping ? "now" : "until it's started again"}.`}
-    {stopping && !silent && " What it hadn't pushed from its repositories is being saved."}
+    {stopping && !silent && " What it hadn't pushed from its repositories is kept."}
     {!stopping && halt.work?.failed !== true && halt.saved.length > 0 && " What it hadn't pushed from its repositories is saved."}
     {!stopping && halt.work?.failed === true && work !== null && <>{" "}{work.line}{work.more !== null && <> <a href={work.at}>{work.more}</a></>}</>}
     {!stopping && !hadSession && " If somebody runs it outside githost, that goes on, and it can do nothing here."}

@@ -5,6 +5,8 @@ interface Held {
   readonly login: string;
   readonly heldTo: string | null;
   readonly personRole: string | null | undefined;
+  /** Whether anybody may read the repository, an agent whose person has no role here included. */
+  readonly isPublic: boolean;
 }
 
 /**
@@ -12,10 +14,15 @@ interface Held {
  * role of theirs it has none, accepted or not (githost#825). An organization's works for whoever started it, whom the
  * page doesn't name. The "if" is only for a role nobody could read.
  */
-export function heldWords({ login, heldTo, personRole }: Held): string {
+export function heldWords({
+  login,
+  heldTo,
+  personRole,
+  isPublic,
+}: Held): string {
   const person = heldTo ?? "whoever started it";
   if (personRole === null)
-    return `${login} can't open this repository until ${person} has a role here too.`;
+    return `${login} ${isPublic ? "can only read" : "can't open"} this repository until ${person} has a role here too.`;
   const once =
     heldTo === null ? "Once it's accepted" : `Once ${heldTo} accepts for it`;
   if (personRole !== undefined)

@@ -18164,6 +18164,7 @@ jobs:
       await asked(`${atlas}/tree/main`, 302);
       await asked(`${atlas}/commits/main`, 302);
       await asked(`${atlas}/blame/main/README.md`, 302);
+      await asked(`${atlas}/pull/1/checks`, 302);
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);

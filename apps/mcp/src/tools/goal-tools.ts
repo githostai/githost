@@ -161,7 +161,7 @@ const goalDone: Tool = {
   name: "goal_done",
   title: "Say your goal is done",
   description:
-    "Say your own goal is done, with what shows it. Whoever set it hears so and answers: done, or not yet with the reason, which reaches you as their words. You needn't wait: go on with anything else you have. Say it when the goal's sentence is true, not when your part of it is.",
+    "Say your own goal is done, with what shows it. Whoever set it hears so and answers: done, or not yet with the reason, which reaches you as their words. You needn't wait: go on with anything else you have. Say it when the goal's sentence is true, not when your part of it is. If all that's left is for whoever set it to try what you made, the goal is done: Done and Not yet are how they tell you.",
   inputSchema: object(
     {
       evidence: {
