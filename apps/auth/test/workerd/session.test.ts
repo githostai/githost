@@ -7155,14 +7155,15 @@ describe("a session's run, for its supervisors", () => {
     await answersTo(ACCOUNTS.stranger);
     expect(await opens()).toBe("/agents/mona/scout?tab=sessions&start=1");
     await answersTo(ACCOUNTS.person);
-    // Under Remote Control it's their own login, kept as their own secret.
+    // Remote Control changes nothing on a person's own computer: it runs on the sign-in there. The one saved for it is
+    // for githost's own container ("a sign-in Claude turned away", above).
     await inAccount(AGENT, (c) => {
       SessionSql.setRemoteControl(c.sql, AGENT, {
         by: ACCOUNTS.person,
         at: Date.now(),
       });
     });
-    expect(await opens()).toBe("/settings/codespaces");
+    expect(await opens()).toBe("/settings/runners");
   });
 
   it("is a stop, which whoever answers for it hears of only when nothing confirmed it ended", async () => {
