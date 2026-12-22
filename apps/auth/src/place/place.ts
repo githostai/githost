@@ -51,7 +51,7 @@ const onComputer = (place: Place): boolean =>
 const onGithost = (place: Place): boolean =>
   place === "githost" || place === "computer-or-githost";
 
-/** Whether a runner's id is a codespace of the owner's: one of the computers "in my codespaces" allows. */
+/** Whether a runner's id is a codespace of the owner's: one of the computers "in your codespaces" allows. */
 type IsCodespace = (runner: string) => boolean;
 
 /** `below` as far as `above` allows it; all of `above` when they share nothing. */

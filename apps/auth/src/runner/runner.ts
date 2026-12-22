@@ -37,7 +37,7 @@ const DEFAULT_CAPACITY = 4;
 const CONTAINER_NAME = "githost container";
 /** What a start names to run in githost's own container rather than on a computer. */
 const CONTAINER_RUNNER = "githost";
-/** What a start names to run in one of its person's own codespaces (program#474), as "in my codespaces" kept does. */
+/** What a start names to run in one of its person's own codespaces (program#474), as "in your codespaces" kept does. */
 const CODESPACES_RUNNER = "codespaces";
 /** A runner with no socket is online when it called within this long. */
 const ONLINE_MS = 3 * 60_000;
@@ -288,7 +288,7 @@ interface RunnerList {
   readonly removed: readonly RunnerView[];
   /** Its person's own codespaces, a start can go to (program#474), by name: only to that person, else none. */
   readonly codespaces: readonly RunnerCodespace[];
-  /** How a start "in my codespaces" stands now, of an agent that never ran in one; null to anyone but that person. */
+  /** How a start "in your codespaces" stands now, of an agent that never ran in one; null to anyone but that person. */
   readonly inCodespaces: InCodespaces.Standing | null;
 }
 

@@ -461,6 +461,15 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("says when the agent hears it: at its start with no session, now running, waking from asleep (githost#583)", async () => {
+    expect((await set()).body).toMatchObject({ hears: "at-start" });
+    await start(null);
+    await moveTo("running");
+    expect((await set()).body).toMatchObject({ hears: "now" });
+    await moveTo("asleep");
+    expect((await set()).body).toMatchObject({ hears: "waking" });
+  });
+
   it("wakes an asleep session at the time its newest rest asked for, and no other", async () => {
     await start(null);
     await set();

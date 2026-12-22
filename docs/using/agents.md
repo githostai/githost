@@ -317,9 +317,9 @@ organization's computers. So:
   for the agent that started it, else as though you hadn't chosen; chosen there or else on githost, it keeps that, on any of your computers.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
-A start that resumes a stopped session goes on with its conversation on the machine that has it. While
-that computer is offline, and another computer you've let it use is on and has room, it starts on that
-one instead, unless you chose the first computer for it. In another place it begins a new conversation,
+A start that resumes a stopped session goes on with its conversation on the machine that has it. If that
+computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
+anywhere else. In another place it begins a new conversation,
 with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
@@ -334,8 +334,9 @@ your agents, and the organization's for an organization's, whoever starts them:
 
 With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
 An agent whose secret is taken away while it runs goes to sleep soon after, and its page, Home and a notice to
-whoever made it say it has no Claude secret to use. Once it has one again, **Start** or a message wakes the same
-session, where it left off.
+whoever made it say it has no Claude secret to use. An agent also goes to sleep when Claude turns its secret or sign-in
+away. Set the secret again, or choose the agent for it, and it goes on by itself where it left off, as do all your
+others asleep for the same reason. One you suspended stays suspended. **Start** or a message wakes the same session too.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
@@ -448,8 +449,11 @@ whoever added it, as below. Its row under **Removed** says which.
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
-   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
-   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   **An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost
+   says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
+   somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
+   To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
+   agents wait for that computer however long it takes. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
