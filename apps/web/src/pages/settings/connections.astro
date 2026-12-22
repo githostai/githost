@@ -17,6 +17,7 @@ import Time from "../../components/Time.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
+import { hostOf, onThisComputer } from "../../lib/app-return";
 
 const { services } = Astro.locals;
 /** auth's connections routes, acting for the signed-in person. */
@@ -54,13 +55,6 @@ const confirming = confirmId === null ? undefined : list.find((c) => c.id === co
 const note = flash(Astro.url);
 /** githost's MCP server: the one address an app connects to, on this host (docs/using/connect.md). */
 const mcpUrl = `${Astro.url.origin}/mcp`;
-const hostOf = (u: string) => {
-  try {
-    return new URL(u).host;
-  } catch {
-    return u;
-  }
-};
 ---
 <SettingsLayout title="Connections" current="connections">
   <PageHeader title="Connections">
@@ -103,7 +97,7 @@ const hostOf = (u: string) => {
                       <p class="set-row-h">{c.clientName}</p>
                       <dl class="set-facts">
                         <div><dt>From</dt><dd>{hostOf(c.clientId)}</dd></div>
-                        <div><dt>Returns to</dt><dd>{hostOf(c.redirectUri)}</dd></div>
+                        <div><dt>Returns to</dt><dd>{onThisComputer(c.redirectUri) ? "An app on your own computer" : hostOf(c.redirectUri)}</dd></div>
                         <div><dt>Ends</dt><dd><Time at={c.endsAt} format="long" />, unless it's used before then</dd></div>
                         <div><dt>Last used</dt><dd>{c.lastUsedAt !== null ? <Time at={c.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         <div><dt>Connected</dt><dd><Time at={c.createdAt} format="words" /></dd></div>

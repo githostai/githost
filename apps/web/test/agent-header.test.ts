@@ -8,6 +8,8 @@ import {
   headerOf,
   askedOf,
   heldOf,
+  restoreGives,
+  tokenMaker,
   waitsFor,
   type HeaderRunner,
   type HeaderFacts,
@@ -407,5 +409,26 @@ void test("its computer offline, it waits: never waking or failed, and an open p
   assert.equal(
     waitsFor(head),
     "scout reads this when studio is back, or when it starts somewhere else.",
+  );
+});
+
+void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {
+  const its = { org: null, person: "ada", personRevoked: false, viewer: "ada" };
+  assert.equal(restoreGives(its), "It gets a new token, shown once.");
+  const admin = { ...its, viewer: "ines" };
+  assert.equal(
+    restoreGives(admin),
+    "It comes back without a token. ada can make it one.",
+  );
+  assert.equal(
+    restoreGives({ ...admin, personRevoked: true }),
+    "It comes back without a token. Nobody can make it one while ada's account is revoked.",
+  );
+  // An organization's has its owners, whatever became of the person who made it.
+  const orgs = { ...admin, org: "acceptance", personRevoked: true };
+  assert.equal(tokenMaker(orgs), "An owner of acceptance can make it one.");
+  assert.match(
+    restoreGives(orgs),
+    /^It gets a new token, shown once, if you own acceptance\. /,
   );
 });

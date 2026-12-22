@@ -556,7 +556,7 @@ type RepoEvent =
 /**
  * One page of the repository's wiki as it stands (program#442): what searches across wikis find. The
  * wiki hands its changed pages to its repository, which streams them, so they're in order with the
- * repository's visibility, transfer and removal. `text` is at most SEARCH_TEXT characters.
+ * repository's visibility, transfer and removal. `text` is at most WikiPages.WIKI_PAGE_TEXT characters.
  */
 interface WikiPageEvent extends StreamEventBase, WikiText.Page {
   readonly type: "wiki/page";

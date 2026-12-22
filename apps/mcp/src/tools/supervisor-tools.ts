@@ -993,9 +993,9 @@ function heldWords(
       (yours ? "You" : who) +
       " stopped " +
       (held.machine === null ? "the codespace it works in" : where) +
-      ", so what it had under way waits. It goes on when " +
-      (yours ? "you start" : who + " starts") +
-      " the codespace again, or " +
+      ", so what it was to do there waits. Starting the codespace leaves it waiting: it goes on when " +
+      (yours ? "you let it" : who + " lets it") +
+      " from the codespaces page, or " +
       (yours ? "write" : "writes") +
       " to it."
     );

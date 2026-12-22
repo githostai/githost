@@ -13,6 +13,7 @@
 //   find nothing to do.
 // - What a change took out of a page leaves the index before anything new is read for it.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
 import type {
   CodeActions,
   CodeGranted,
@@ -32,7 +33,6 @@ import { noteShare } from "./wiki-index-note.ts";
 import { wikiPort } from "./wiki-port.ts";
 import { STEP_PAGES } from "./wiki-routes.ts";
 import * as Wiki from "./wiki.ts";
-import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { linesOf, matchOf, showing, unmarked } from "./wiki-query.ts";
 import type { IndexMessage } from "./wiki-index-note.ts";
 
@@ -199,7 +199,7 @@ async function share(context: Repo.Context): Promise<void> {
             ? null
             : {
                 title: page.title,
-                text: page.body.slice(0, SEARCH_TEXT),
+                text: page.body.slice(0, WIKI_PAGE_TEXT),
                 updatedAt: null,
                 updatedBy: null,
               },

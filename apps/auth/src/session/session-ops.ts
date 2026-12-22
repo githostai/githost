@@ -2147,6 +2147,12 @@ async function startAs(
     // Again in the transaction, for a choice made meanwhile.
     requireStartWithin(context, by, was.limit, body);
     const chosen = choose(context, body, by.id, now);
+    // Read before this start is recorded: it goes on from the same one.
+    const goesOnFrom = movedOff ?? resumes;
+    const neverWentOn =
+      goesOnFrom === undefined
+        ? undefined
+        : SessionSql.selectNeverWentOn(sql, accountId, goesOnFrom);
     SessionSql.insert(
       sql,
       {
@@ -2189,6 +2195,22 @@ async function startAs(
     // Its size, or whose login it runs on, may have changed with no transition.
     tellMachine(context, now);
     TranscriptOps.begin(context, ref.id, keepDays);
+    // What the session before it took in is asked about, or given again where this one can't know of it.
+    if (goesOnFrom !== undefined) {
+      const next =
+        movedOff === undefined
+          ? { to: ref.id }
+          : { since: unknownSince(context, movedOff) };
+      // One that was to go on from it and never ran holds what it took in, if its Inbox has heard so.
+      for (const session of neverWentOn === undefined
+        ? [goesOnFrom.id]
+        : [goesOnFrom.id, neverWentOn.id])
+        QueueSql.enqueue(
+          sql,
+          { type: "session/left", session, at: now, next },
+          { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+        );
+    }
     // Its guide read and its job queued from its own queue, so this answers now.
     SessionSql.upsertPrepare(sql, ref, {
       session: ref.id,
@@ -8500,6 +8522,56 @@ async function tellAsleep(
   });
 }
 
+/** session/left: tell the agent's Inbox another session went on from this one (githost#742). */
+async function tellLeft(
+  context: Account.Context,
+  message: {
+    readonly type: "session/left";
+    readonly session: string;
+    readonly at: number;
+    readonly next: { readonly since: number } | { readonly to: string };
+    readonly attempt?: number | undefined;
+  },
+): Promise<void> {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const attempt = message.attempt ?? 0;
+  let done: boolean;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "asleep",
+      aud: ["repo"],
+      acting: { for: agent.accountId },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.left(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: agent.accountId },
+      { sessionId: message.session, at: message.at, next: message.next },
+    );
+    done = true;
+  } catch (error) {
+    done = isFinalRefusal(error);
+    console.error(
+      done ? "session/left: refused" : "session/left: failed",
+      error,
+    );
+  }
+  if (done) return;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue(
+      context.sql,
+      { ...message, attempt: attempt + 1 },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.listedRetryMs(attempt),
+      },
+    );
+  });
+}
+
 /** session/stop-mark: whether someone has stopped the agent, copied into the directory (githost#200). */
 async function markStopped(
   context: Account.Context,
@@ -8533,6 +8605,37 @@ async function markStopped(
       },
     );
   });
+}
+
+/** How far a computer's clock may be from githost's, and how long an acknowledgment may take to come. */
+const LEFT_ROOM_MS = 2 * 60_000;
+
+/**
+ * From when on what a session took in is unknown to the one that starts without its conversation
+ * (githost#742): what githost's copy of its transcript ends before, which the new one can read. With no
+ * copy, only what its last turn was at work on: since that turn began, or ended. One that went on from
+ * another and was gone before any of its own came answers for what that one took in too, so it's asked
+ * of that one's copy.
+ */
+function unknownSince(context: Account.Context, left: Session.Val): number {
+  const { accountId } = context.entity;
+  let said = TranscriptOps.lastSaidAt(context, left.id);
+  let at = left;
+  // Each step goes to an older session, and none that keeps no transcript is asked for one.
+  while (
+    said === undefined &&
+    at.resumes !== null &&
+    TranscriptOps.transcriptOf(context, at.id).keepDays !== 0
+  ) {
+    const before = SessionSql.select(context.sql, {
+      accountId,
+      id: at.resumes,
+    });
+    if (before === undefined) break;
+    at = before;
+    said = TranscriptOps.lastSaidAt(context, at.id);
+  }
+  return (said ?? left.doing?.activitySince ?? left.startedAt) - LEFT_ROOM_MS;
 }
 
 /** session/waits: tell the agent's Inbox why a message to it would wait now (githost#200). */
@@ -8981,6 +9084,7 @@ export {
   tellRetire,
   tellLine,
   tellAsleep,
+  tellLeft,
   tellWaits,
   markStopped,
   retellStanding,
