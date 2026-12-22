@@ -105,27 +105,30 @@ function queueLand(
   );
 }
 
-/** Send money to `to`, or whoever its budget went on to (1 call each). Idempotent, by its id. */
+/**
+ * Send money to `to`, or whoever its budget went on to (1 call each, at most Budget.MAX_PASSES in all). One count
+ * for the whole way, through this account as often as it's sent back here: two that each say to ask the other end
+ * at it. Idempotent, by its id.
+ */
 async function send(
   context: Account.Context,
   rid: string,
   to: number,
   body: Budget.LandBody,
 ): Promise<Budget.Funded> {
-  if (to === context.entity.accountId) {
-    const here = landHere(context, body, Date.now());
-    if (!("ask" in here)) return here;
-    return await send(context, rid, here.ask, body);
+  const self = context.entity.accountId;
+  const access = await BudgetOps.budgetAccess(context, self, rid);
+  let at = to;
+  for (let calls = 0; ;) {
+    if (at !== self && ++calls > Budget.MAX_PASSES)
+      throw BudgetSpendOps.unreachable();
+    const landed =
+      at === self
+        ? landHere(context, body, Date.now())
+        : await BudgetClient.land(access, { accountId: at }, body);
+    if (!("ask" in landed)) return landed;
+    at = landed.ask;
   }
-  const landed = await BudgetSpendOps.follow<Budget.Funded>(
-    context,
-    rid,
-    to,
-    (access, ref) => BudgetClient.land(access, ref, body),
-  );
-  return landed.at === "here"
-    ? await send(context, rid, context.entity.accountId, body)
-    : landed.answer;
 }
 
 const LAND_RETRY_MS = 5_000;

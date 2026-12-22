@@ -1,7 +1,7 @@
 // A front's subrequest budget (api's and mcp's), enforced at run time in every mode (main's
 // budget.ts and index.ts:613):
 // each request runs on bindings that count every call that leaves the Worker, and the call that
-// would pass the budget throws instead of being made. Production enforces Cloudflare's own limit;
+// would pass the budget throws instead of being made. Production enforces Cloudflare's own limit, if not always at once;
 // local development and the tests don't, so without this an undercounted path would pass every
 // test and fail only in production. The route table (routes.ts) declares each route's bound and
 // its tests hold each route to it; this holds every request, whatever path it takes, to the most
