@@ -293,7 +293,10 @@ function selectForksAfter(
 const GOING_SCAN = 1_000;
 
 /** The forks that go for good if this deleted repository does: how many, and the first `named`, by id. */
-function selectGoing(sql: SqlStorage, named: number): Forks.Going {
+function selectGoing(
+  sql: SqlStorage,
+  named: number,
+): Omit<Forks.Going, "visibility"> {
   const rows = sql
     .exec<{ repoId: number; goes: number }>(
       "SELECT repo_id AS repoId, goes FROM forks ORDER BY repo_id LIMIT ?",
@@ -369,6 +372,21 @@ function selectOwnForkCount(sql: SqlStorage, viewer: number): number {
   return row?.n ?? 0;
 }
 
+/** How many of the newest forks are looked through for private ones: past it, the count says that many. */
+const PRIVATE_COUNTED = 100;
+
+/** The private direct forks not deleted, among the newest PRIVATE_COUNTED: what its owner's list shows beside the public ones. */
+function selectPrivateForkCount(sql: SqlStorage): number {
+  const [row] = sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM (SELECT gone, visibility FROM forks ORDER BY created_at DESC, repo_id DESC LIMIT ?) " +
+        "WHERE gone = 0 AND visibility != 'public'",
+      PRIVATE_COUNTED,
+    )
+    .toArray();
+  return row?.n ?? 0;
+}
+
 /** GitHub's forks_count: this repository's public direct forks not deleted. One row. */
 function selectForkCount(sql: SqlStorage): number {
   const [row] = sql
@@ -391,7 +409,8 @@ interface ForksCursor {
 const FORKS_SCAN = 1_000;
 
 /**
- * A page of forks the caller may see (public, or owned or made by `viewer`), newest first, before `before`.
+ * A page of forks the caller may see (public, or owned or made by `viewer`; "every" one, for the
+ * repository's owner), newest first, before `before`.
  * Made by: an agent's fork is its person's, so its maker is how the agent finds it. No other of its
  * person's private forks is listed to it, since its roles may not reach them.
  * Reads at most FORKS_SCAN rows, so a run of private forks costs a bounded scan: `next` then resumes
@@ -400,7 +419,7 @@ const FORKS_SCAN = 1_000;
  */
 function selectForks(
   sql: SqlStorage,
-  viewer: number | null,
+  viewer: number | "every" | null,
   before: ForksCursor | null,
   limit: number,
   skip = 0,
@@ -426,6 +445,7 @@ function selectForks(
     madeBy: number | null;
   }): boolean =>
     r.visibility === "public" ||
+    viewer === "every" ||
     (viewer !== null && (r.ownerId === viewer || r.madeBy === viewer));
   let last: ForksCursor | null = null;
   let scanned = 0;
@@ -448,6 +468,7 @@ function selectForks(
   if (skip > 0 && more && forks.length < limit) throw pastCounting();
   return {
     forks,
+    every: viewer === "every",
     next:
       more && last !== null
         ? String(last.createdAt) + "." + String(last.repoId)
@@ -620,6 +641,7 @@ export {
   markForkGone,
   selectForkCount,
   selectOwnForkCount,
+  selectPrivateForkCount,
   letGo,
   parseCursor,
   selectForks,

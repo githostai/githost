@@ -7,6 +7,7 @@
 // Each write: the repository and the logins it names (1), the Repo object (1), the answer's names
 // (1).
 
+import { sentBefore } from "./sent.ts";
 import { issueOf } from "@githost/github-shapes/ids";
 import {
   repoByName,
@@ -209,6 +210,8 @@ export async function createIssue(
   owner: string,
   name: string,
   b: Body,
+  /** The id of the box it came from (`Idempotency-Key`): sent again with it, nothing is made twice (githost#787). */
+  sentId?: string,
 ) {
   const title = text(b, "title");
   if (title === undefined || title.trim() === "")
@@ -230,8 +233,12 @@ export async function createIssue(
     milestone: milestoneOf(b),
     type: typeOf(b),
     ...mentionsIn(body),
+    sentId,
   });
-  return issueShape(await shaping(deps, repo, issueIds(issue)), issue);
+  return {
+    ...issueShape(await shaping(deps, repo, issueIds(issue)), issue),
+    ...sentBefore(issue),
+  };
 }
 
 /** `GET /repos/:owner/:repo/issues/:number`. 3 calls. */
@@ -297,6 +304,8 @@ export async function createComment(
   name: string,
   number: number,
   b: Body,
+  /** The id of the box it came from (`Idempotency-Key`): sent again with it, nothing is made twice (githost#787). */
+  sentId?: string,
 ) {
   const body = text(b, "body");
   if (body === undefined || body === "") throw invalid("body is required");
@@ -304,15 +313,19 @@ export async function createComment(
   const comment = await IssuesClient.commentOn(collab(deps), repo.id, number, {
     body,
     ...mentionsIn(body),
+    sentId,
   });
-  return commentFor(
-    deps,
-    await shaping(deps, repo, [
-      ...commentIds(comment),
-      ...viewerIds(deps, [comment]),
-    ]),
-    comment,
-  );
+  return {
+    ...commentFor(
+      deps,
+      await shaping(deps, repo, [
+        ...commentIds(comment),
+        ...viewerIds(deps, [comment]),
+      ]),
+      comment,
+    ),
+    ...sentBefore(comment),
+  };
 }
 
 /** `GET /repos/:owner/:repo/issues/:number/comments`: a page of the comments, oldest first. 3 calls. */

@@ -59,35 +59,53 @@ function selectWake(sql: SqlStorage): WakeRow | undefined {
 }
 
 /**
+ * Its session was told gone, and something has listened since that names no window (listened): a window opened
+ * before its session began, or another of the agent's programs. The session told gone is still gone.
+ */
+const GONE_YET = -1;
+
+/** Whether nothing has listened since the session slept, or was told gone. */
+const notHeardSince = (row: WakeRow): boolean =>
+  row.goneAt !== null && row.goneAt !== GONE_YET;
+
+/**
  * Whether a listen changes anything: an Inbox never listened to, a session that slept or was told
  * gone, or a wake said since the agent last listened. Otherwise a listen writes nothing (docs/contributing/agents.md,
  * "Listening and taking write nothing": connecting writes nothing; presence is the open socket).
  */
-const listenChanges = (row: WakeRow | undefined): boolean =>
+const listenChanges = (row: WakeRow | undefined, window: boolean): boolean =>
   row === undefined ||
   row.tookAt === null ||
-  row.goneAt !== null ||
+  notHeardSince(row) ||
+  (window && row.goneAt === GONE_YET) ||
   row.sentAt !== null;
+
+/** What a "took" owed says of who listens: the agent's live window (its session's own), or something that names none. */
+const TOOK = 1;
+const TOOK_WINDOW = 2;
 
 /**
  * The agent is listening, and that changes something (listenChanges): the Inbox has been listened
  * to, the session is awake, and a wake or a gone said since is cleared. When one was, a "took" is owed
- * (sent by wake/judge). Whether one is.
+ * (sent by wake/judge). Whether one is. Listening as no `window`, it leaves a session told gone marked so
+ * (GONE_YET): that session's own window may still come back, and only that says it runs again.
  */
 function listened(
   sql: SqlStorage,
   at: number,
   row: WakeRow | undefined,
+  window: boolean,
 ): boolean {
-  const owed =
-    row !== undefined && (row.sentAt !== null || (row.goneAt ?? 0) > 0);
+  const gone = row !== undefined && row.goneAt !== null && row.goneAt !== 0;
+  const owed = row !== undefined && (row.sentAt !== null || gone);
   sql
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, ?, NULL, 0, NULL, ?, NULL) " +
         "ON CONFLICT (id) DO UPDATE SET took_at = COALESCE(wake.took_at, excluded.took_at), sent_at = NULL, tries = 0, " +
-        "said = NULL, gone_at = NULL, lost_at = NULL, lost_tries = 0, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
+        "said = NULL, gone_at = ?, lost_at = NULL, lost_tries = 0, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
       at,
-      owed ? 1 : 0,
+      owed ? (window ? TOOK_WINDOW : TOOK) : 0,
+      gone && !window ? GONE_YET : null,
     )
     .toArray();
   return owed;
@@ -131,15 +149,25 @@ function unsayGone(sql: SqlStorage, at: number): void {
     .toArray();
 }
 
-/** The owed "took" is being sent (cleared first; set again if the send fails). */
-function setTookPending(sql: SqlStorage, pending: boolean): void {
+/** The owed "took" is being sent. */
+function clearTook(sql: SqlStorage): void {
+  sql
+    .exec("UPDATE wake SET took_pending = 0 WHERE id = 1 RETURNING id")
+    .toArray();
+}
+
+/** A "took" is owed (or owed again, its send having failed): of the live window's, if either is. */
+function oweTook(sql: SqlStorage, window: boolean): void {
   sql
     .exec(
-      "UPDATE wake SET took_pending = ? WHERE id = 1 RETURNING id",
-      pending ? 1 : 0,
+      "UPDATE wake SET took_pending = MAX(took_pending, ?) WHERE id = 1 RETURNING id",
+      window ? TOOK_WINDOW : TOOK,
     )
     .toArray();
 }
+
+/** Whether the "took" a row owes is of the agent's live window. */
+const tookByWindow = (row: WakeRow): boolean => row.tookPending === TOOK_WINDOW;
 
 /**
  * A wake marked said: when, how often, and every cause it has named. `lost`: it asks again for one
@@ -599,8 +627,11 @@ export {
   setWaits,
   setGone,
   setLost,
-  setTookPending,
+  clearTook,
+  notHeardSince,
+  oweTook,
   slept,
+  tookByWindow,
   unsayGone,
   unsayWake,
   wakeMigrations as migrations,
