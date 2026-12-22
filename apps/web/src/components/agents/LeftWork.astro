@@ -23,12 +23,14 @@ interface Props {
 }
 const { page, short, here, confirm } = Astro.props;
 const some = page.left.some((l) => l.may && l.bytes !== null && l.folder !== NO_REPOSITORY);
+// Nothing went wrong: these are never saved, as the question before Retire says.
+const loose = page.left.every((l) => l.folder === NO_REPOSITORY);
 const ask = (id: number) => `${here}?confirm=left&of=${String(id)}#left-delete`;
 const zip = (id: number) => `${here}/left?of=${String(id)}`;
 ---
 <section class="left-work" id="left" aria-labelledby="left-h">
-  <h2 id="left-h">What githost couldn't save</h2>
-  <p class="left-lead"><span class="left-mark"><Icon name="alert" /></span><span>{leftLead(page.left)}</span></p>
+  <h2 id="left-h">{loose ? "Files it left in no repository" : "What githost couldn't save"}</h2>
+  <p class="left-lead">{!loose && <span class="left-mark"><Icon name="alert" /></span>}<span>{leftLead(page.left)}</span></p>
   {some && <p class="left-about">Each download is a ZIP of the files {short} changed, with the commits it hadn't pushed. A note inside says how to use them, and names files git ignores, such as <code>.env</code>, which aren't in it.</p>}
   <ul role="list">
     {page.left.map((l) => {
@@ -45,9 +47,9 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
           ) : (
             <>
               <div class="left-what">
-                <p class="left-title">{title}{size !== null && <span class="left-size">{" "}{size}</span>}</p>
+                {loose && size !== null ? <p class="left-title">{size}</p> : <p class="left-title">{title}{size !== null && <span class="left-size">{" "}{size}</span>}</p>}
                 {lines.length > 0 && <p class="left-says">{lines.join(" ")}</p>}
-                {l.goesAt !== null && <p class="left-says">githost deletes it on <Time at={l.goesAt} format="date" />.</p>}
+                {l.goesAt !== null && <p class="left-says">githost deletes {l.folder === NO_REPOSITORY && l.files !== 1 ? "them" : "it"} on <Time at={l.goesAt} format="date" />.</p>}
               </div>
               {l.may && (
                 <div class="left-acts">
