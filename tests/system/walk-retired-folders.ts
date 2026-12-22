@@ -19,6 +19,11 @@ import { servePort } from "../port.ts";
 import { standIn } from "../runner/container/stand-in.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
+/** This checkout, as its containers are labeled: another's walk may be running beside this one. */
+const ROOT = join(import.meta.dirname, "../..");
+/** This machine, from a container: on Linux it shares this one's network (agent-container-host.ts). */
+const MACHINE =
+  process.platform === "linux" ? "127.0.0.1" : "host.docker.internal";
 const PERSON = "rhea";
 const REPO = `${PERSON}/garden`;
 const HOME = "/home/agent"; // paths-ok: the image's own user
@@ -60,13 +65,13 @@ async function until<T>(
 const model = createServer((req, res) => {
   void standIn.handle(req, res, (req.url ?? "/").split("?")[0] ?? "/");
 });
-await new Promise<void>((ok) => model.listen(0, "127.0.0.1", ok));
+await new Promise<void>((ok) => model.listen(0, "0.0.0.0", ok));
 
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, [PERSON]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
-  cwd: join(import.meta.dirname, "../.."),
+  cwd: ROOT,
   env: {
     ...process.env,
     ...idp.env,
@@ -113,9 +118,11 @@ async function rest(
 }
 
 const containers = (): readonly string[] =>
-  execFileSync("docker", ["ps", "-q", "--filter", "name=githost-ac-"], {
-    encoding: "utf8",
-  })
+  execFileSync(
+    "docker",
+    ["ps", "-q", "--filter", `label=githost.agent-containers=${ROOT}`],
+    { encoding: "utf8" },
+  )
     .split("\n")
     .filter((id) => id !== "");
 const inside = (script: string, user = "agent"): string => {
@@ -160,12 +167,14 @@ try {
   const settle = (): void => {
     const settings = JSON.stringify({
       env: {
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${String((model.address() as AddressInfo).port)}`,
+        ANTHROPIC_BASE_URL: `http://${MACHINE}:${String((model.address() as AddressInfo).port)}`,
       },
       permissions: { allow: ["Bash(echo:*)"] },
     });
+    // Anthropic itself is out of reach: it would refuse the made-up sign-in, and that reads as nobody signed in.
     inside(
-      `mkdir -p /etc/claude-code && printf %s '${settings}' > /etc/claude-code/managed-settings.json`,
+      `mkdir -p /etc/claude-code && printf %s '${settings}' > /etc/claude-code/managed-settings.json && ` +
+        "echo '127.0.0.1 api.anthropic.com platform.claude.com claude.ai console.anthropic.com statsig.anthropic.com' >> /etc/hosts",
       "root",
     );
   };
@@ -206,7 +215,7 @@ try {
       ? undefined
       : html
           .slice(from, html.indexOf("</li>", from))
-          .replace(/^[^>]*>/, "")
+          .replace(/^[\s\S]*?<\/a>/, "")
           .replace(/<[^>]*>/g, " ")
           .replace(/\s+/g, " ")
           .trim();
@@ -241,7 +250,10 @@ try {
   };
   const picture = async (called: string, query = ""): Promise<void> => {
     if (process.env.WALK_PICTURES !== "1") return;
-    const browser = await chromium.launch();
+    const devtools = process.env.PROGRAM_BROWSER;
+    const browser = await (devtools === undefined
+      ? chromium.launch()
+      : chromium.connectOverCDP(devtools));
     for (const [width, colorScheme] of [
       [1440, "light"],
       [390, "dark"],
@@ -269,44 +281,36 @@ try {
   };
 
   // ---- three agents, each done with its first turn ----
-  // Started together: the sign-in is made up, so it's refused once Claude Code tries to renew it, and nothing starts
-  // here after that.
   const folders: Record<string, string> = {};
-  const sessionsOf = (agent: string): string =>
-    `/users/${encodeURIComponent(`${PERSON}/${agent}`)}/sessions`;
-  const names = ["drafter", "tidy", "late"];
-  for (const agent of names)
+  for (const agent of ["drafter", "tidy", "late"]) {
     await rest("POST", "/user/agents", {
       name: agent,
       repositories: [REPO],
       role: "write",
     });
-  for (const agent of names)
-    await rest("POST", sessionsOf(agent), {
+    const sessions = `/users/${encodeURIComponent(`${PERSON}/${agent}`)}/sessions`;
+    await rest("POST", sessions, {
       runner: name,
       repos: [REPO],
       message: "RUN echo ready",
     });
-  for (const agent of names) {
     folders[agent] = await until(`${agent}'s clone`, () => {
       const git = inside(
         `find ${HOME} -type d -path '*${agent}*/garden/.git' 2>/dev/null | head -1`,
       );
       return git === "" ? undefined : git.replace(/\/garden\/\.git$/, "");
     });
+    // On a Mac the container reaches this machine by another name than its clones', and githostd pushes only to githost.
+    if (MACHINE !== "127.0.0.1")
+      inside(
+        `sed -i s/127.0.0.1/${MACHINE}/ ${folders[agent] ?? ""}/garden/.git/config`,
+      );
     await until(`${agent}'s first turn is over`, async () =>
-      field(await rest("GET", sessionsOf(agent)), "sessions", 0, "state") ===
-      "asleep"
+      field(await rest("GET", sessions), "sessions", 0, "state") === "asleep"
         ? true
         : undefined,
     );
   }
-  console.log(
-    "       the sign-in now:",
-    inside(
-      `wc -c ${HOME}/.claude/.credentials.json; claude auth status 2>&1 | head -5`,
-    ),
-  );
   const { drafter = "", tidy = "", late = "" } = folders;
   console.log("       folders", JSON.stringify(folders));
   inside(
@@ -429,7 +433,7 @@ try {
       );
       console.log(
         inside(
-          `tail -c 3000 ${HOME}/.githostd/records.jsonl 2>/dev/null; ls ${HOME}`,
+          `grep -h '"retire\\|kept\\|ended' ${HOME}/.githost-runner/records.jsonl | tail -c 6000`,
         ),
       );
     } catch (error) {
