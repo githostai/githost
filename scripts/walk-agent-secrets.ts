@@ -108,7 +108,11 @@ export default async function walk({
   await shot("new-agent-organization");
 
   for (const [name, path, says] of [
-    ["yours", "/settings/codespaces", /your own codespaces have them/],
+    [
+      "yours",
+      "/settings/codespaces",
+      /to your own codespaces there, in their terminals/,
+    ],
     [
       "yours-new",
       "/settings/codespaces/secrets/new",

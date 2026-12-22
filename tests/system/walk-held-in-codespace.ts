@@ -207,10 +207,17 @@ const inside = (script: string, user = "agent"): string => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
     }
 };
-/** What an agent runs: what its secret is there, then a call every half second. */
-const scriptOf = (name: Name): string => `cd /tmp; exec > ${name}.out 2>&1
-echo "$${secretOf(name)}" > ${name}.standin
-(while :; do curl -s -m 20 -w ' [%{http_code}]\\n' -H "Authorization: Bearer $${secretOf(name)}" https://${NAMED}/ | tr '\\n' ' '; echo; sleep 0.5; done &)
+/** What an agent runs, with its name and its secret's: what that is there, then a call every half second. */
+const PROGRAM = `#!/bin/bash
+cd /tmp
+token=$(printenv "$2")
+echo "$token" > "$1.standin"
+while :; do
+  curl -s -m 20 -w ' [%{http_code}]' -H "Authorization: Bearer $token" https://${NAMED}/ | tr '\\n' ' '
+  echo
+  sleep 0.5
+done > "$1.out" 2>&1 &
+echo started
 `;
 const lastOf = (name: Name): string => inside(`tail -n 3 /tmp/${name}.out`);
 /** Whether `name`'s value goes on arriving, over the next few seconds. */
@@ -270,11 +277,15 @@ try {
     env: {
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${String((model.address() as AddressInfo).port)}`,
     },
-    // Auto mode's check can't answer here.
-    permissions: { allow: ["Bash"] },
+    // Auto mode's check can't answer here, and auto mode ignores a rule that allows every command.
+    permissions: { allow: ["Bash(walk-held:*)"] },
   });
   inside(
     `mkdir -p /etc/claude-code && printf %s '${settings}' > /etc/claude-code/managed-settings.json`,
+    "root",
+  );
+  inside(
+    `echo ${Buffer.from(PROGRAM).toString("base64")} | base64 -d > /usr/local/bin/walk-held && chmod 755 /usr/local/bin/walk-held`,
     "root",
   );
   const signIn = JSON.stringify({
@@ -299,14 +310,12 @@ try {
       selected_repository_ids: [field(repo, "id")],
       held_back: { hosts: [NAMED] },
     });
-  for (const name of NAMES) {
-    const script = Buffer.from(scriptOf(name)).toString("base64");
+  for (const name of NAMES)
     await tool("start_agent", {
       agent: agents[name]?.login,
-      message: `RUN echo ${script} | base64 -d > /tmp/${name}.sh; source /tmp/${name}.sh`,
+      message: `RUN walk-held ${name} ${secretOf(name)}`,
       runner: codespace,
     });
-  }
   for (const name of NAMES) {
     await until(`${name}'s value at the service`, () =>
       used(name) > 0 ? true : undefined,
@@ -391,7 +400,14 @@ try {
     "\n--- serve, last lines ---\n" + named(said.slice(-60).join("\n")),
   );
   console.log(
-    "model answered: " + named(JSON.stringify(standIn.answers)).slice(0, 3000),
+    "model answered: " +
+      named(
+        JSON.stringify(
+          standIn.answers.map((a) =>
+            "text" in a ? a.text.slice(0, 500) : a.command,
+          ),
+        ),
+      ),
   );
   if (container !== "")
     try {
