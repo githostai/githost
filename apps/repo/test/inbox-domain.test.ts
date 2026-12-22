@@ -4691,6 +4691,27 @@ describe("threads: settling, counts and reads", () => {
     // Again: what was told changes nothing.
     await retired("one", true);
     expect(await unread(name, "stranger")).toBe(1);
+    // One line for several agents too, until one of them is news.
+    const waits = (agent: number, quiet: boolean) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event: "waiting:" + String(agent) }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "limit:1",
+          title: "agent-" + String(agent) + " is waiting",
+          url: "/agents",
+          many: { title: "{n} are waiting", url: "/agents" },
+        },
+        reason: "state_change",
+        actor: { accountId: 2 ** 40 + agent, kind: "Bot", ownerId: null },
+        ...(quiet ? { quiet: true } : {}),
+      });
+    await waits(1, true);
+    await waits(2, true);
+    expect(await unread(name, "stranger")).toBe(1);
+    await waits(3, false);
+    expect(await unread(name, "stranger")).toBe(2);
     expect(
       new Map(
         (await threadsOf(name, "stranger", "?all=true")).threads.map((t) => [
@@ -4702,6 +4723,7 @@ describe("threads: settling, counts and reads", () => {
       new Map([
         ["one was retired", false],
         ["two was retired", true],
+        ["3 are waiting", true],
       ]),
     );
   });

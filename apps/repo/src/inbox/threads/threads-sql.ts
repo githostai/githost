@@ -361,11 +361,15 @@ const FOLDED_KEPT = 200;
 
 /**
  * An account notice that shares its cause with others (its subject's `id`, an incident): one thread
- * for them all, unread again with each new one. Its title counts the distinct actors it has folded:
+ * for them all, unread again with each new one that's news (`unread`). Its title counts the distinct actors it has folded:
  * the notice's own title for one, `many`'s with `{n}` for more ("23 of your agents stopped at once"),
  * linking `many`'s page. One cause, one line (program#393 journey 6). Its thread, or undefined.
  */
-function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
+function foldNotice(
+  sql: SqlStorage,
+  w: ThreadWrite,
+  unread: boolean,
+): number | undefined {
   const held = sql
     .exec<{ subject: string }>(
       "SELECT subject FROM threads WHERE key = ?",
@@ -392,8 +396,8 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
   return sql
     .exec<{ threadId: number }>(
       "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, done, updated_at, actor, retired_mention_id, watch) " +
-        "VALUES (?, NULL, NULL, ?, ?, 1, 0, ?, ?, ?, NULL) ON CONFLICT (key) DO UPDATE SET " +
-        "subject = excluded.subject, unread = 1, done = 0, updated_at = MAX(threads.updated_at, excluded.updated_at), actor = excluded.actor " +
+        "VALUES (?1, NULL, NULL, ?2, ?3, ?7, 0, ?4, ?5, ?6, NULL) ON CONFLICT (key) DO UPDATE SET " +
+        "subject = excluded.subject, unread = max(unread, excluded.unread), done = min(done, 1 - excluded.unread), updated_at = MAX(threads.updated_at, excluded.updated_at), actor = excluded.actor " +
         "RETURNING thread_id AS threadId",
       w.key,
       JSON.stringify(subject),
@@ -401,6 +405,7 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
       w.at,
       json(w.actor),
       w.retiredMentionId,
+      unread ? 1 : 0,
     )
     .toArray()[0]?.threadId;
 }

@@ -7097,7 +7097,7 @@ function lostLeftLine(agent: Account.BotDef, session: Session.Val): string {
   );
 }
 
-/** What tellAbout says that asks nothing of a person: it reaches them as information. */
+/** What tellAbout says that asks nothing of a person: it arrives read already. */
 const INFORMATION: ReadonlySet<string> = new Set(["resumed", "waiting"]);
 
 /** A line about an agent, and the page its one act is on, when that isn't the agent's page. */
@@ -7281,6 +7281,8 @@ async function deliverAbout(
           : null,
         look: false,
         settled,
+        // Nothing for a person to do, so it's there for whoever looks back and asks for no look (githost#821).
+        ...(INFORMATION.has(kind) && !toAgent ? { quiet: true } : {}),
         admin: false,
         at: now,
       },

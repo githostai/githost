@@ -291,7 +291,7 @@ function deliverIn(
     return;
   }
   if (d.subject.id !== undefined) {
-    ThreadsSql.foldNotice(sql, {
+    const folds = {
       key: "account|" + d.subject.type + "|" + d.subject.id,
       repo: null,
       subject: d.subject,
@@ -303,7 +303,8 @@ function deliverIn(
       retiredMentionId: d.retiredMentionId,
       retiredMentionAt: null,
       watch: null,
-    });
+    };
+    ThreadsSql.foldNotice(sql, folds, d.quiet !== true);
     return;
   }
   const write = {
