@@ -680,7 +680,7 @@ describe("the owner's listing row", () => {
         sql.exec(
           "DELETE FROM _migrations WHERE aspect = 'listing-incident' AND version = 2",
         );
-        await applyAspectMigrations(state.storage, ListingSql.migrations);
+        applyAspectMigrations(state.storage, ListingSql.migrations);
         expect(counts()).toEqual(was);
       },
     );

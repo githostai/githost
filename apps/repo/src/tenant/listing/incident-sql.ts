@@ -39,7 +39,9 @@ function standingOf(
   row: Held & { readonly runState: string },
 ): Standing | null {
   const counted = countedOf(row);
-  return counted && { ...counted, asleep: row.runState === "asleep" };
+  return counted === null
+    ? null
+    : { ...counted, asleep: row.runState === "asleep" };
 }
 
 function addTotal(sql: SqlStorage, incidents: number, agents: number): void {
