@@ -860,6 +860,8 @@ const CALLS = {
       arg(f, 0),
       f.body,
     ),
+  "DELETE /proposals/:id": (f: AnyFixture, sent: Sent[]) =>
+    ProposalClient.giveUpProposal(account(f, sent), refOf(f), arg(f, 0)),
   "PUT /proposals/:id/plan": (
     f: Fixture<Proposal.PressBody, unknown>,
     sent: Sent[],
