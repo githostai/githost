@@ -6,10 +6,11 @@
 import { repoByName } from "@githost/directory/read";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
 import { logAfter, logBefore } from "@githost/repo/refs-client";
+import { MOVES, type Move } from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
 import { invalid } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound } from "./names.ts";
+import { actorNamed, namesOf, notFound } from "./names.ts";
 import {
   cursorOf,
   idKeyOf,
@@ -20,11 +21,11 @@ import {
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
-  listActivity: 3,
+  listActivity: 4,
 } as const;
 
 /** GitHub's activity_type for one ref update. */
-function activityType(u: Repo.RefUpdate): string {
+function activityType(u: Repo.RefUpdate): Move {
   if (u.old !== null && /^0+$/.test(u.old)) return "branch_creation";
   if (u.new !== null && /^0+$/.test(u.new)) return "branch_deletion";
   if (u.reason === "merge") return "pr_merge";
@@ -52,18 +53,36 @@ function activityShape(
   };
 }
 
-/** What the list takes besides its page: GitHub's `direction` and `ref`. */
+/** What the list takes besides its page, by GitHub's names. */
 export interface ActivityFilter {
   /** "desc" (newest first, GitHub's default) or "asc". */
   readonly direction?: string | undefined;
   /** A full ref (`refs/heads/main`) or a branch's short name. */
   readonly ref?: string | undefined;
+  /** A person's login or an agent's `owner/name`. */
+  readonly actor?: string | undefined;
+  /** One of GitHub's activity types. */
+  readonly activity_type?: string | undefined;
+  /** What happened in the last day, week, month, quarter or year. */
+  readonly time_period?: string | undefined;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** GitHub's `time_period`s, each as long as it can be. */
+const PERIODS: ReadonlyMap<string, number> = new Map([
+  ["day", DAY_MS],
+  ["week", 7 * DAY_MS],
+  ["month", 31 * DAY_MS],
+  ["quarter", 92 * DAY_MS],
+  ["year", 366 * DAY_MS],
+]);
 
 /**
  * `GET /repos/:owner/:repo/activity?direction=&ref=&per_page=`: the ref log as GitHub's activities,
- * a page at a time with Link's next. `ref` filters newest-first pages only (the Repo's log reads
- * one ref's history backwards). Calls: directory repoByName (1), the Repo's GET /log (1), the
+ * a page at a time with Link's next. The filters are for newest-first pages only (the Repo's log is read
+ * backwards for them). A page kept to an actor, a type or a time looks through 1,000 updates, so it can be
+ * short with a next. Calls: directory repoByName (1), an actor's login (1), the Repo's GET /log (1), the
  * actors' names (1).
  */
 export async function listActivity(
@@ -72,6 +91,7 @@ export async function listActivity(
   name: string,
   f: ActivityFilter,
   q: PageQuery,
+  now: number = Date.now(),
 ): Promise<Page<ReturnType<typeof activityShape>>> {
   const direction = f.direction ?? "desc";
   if (direction !== "asc" && direction !== "desc")
@@ -82,12 +102,28 @@ export async function listActivity(
       : f.ref.startsWith("refs/")
         ? f.ref
         : "refs/heads/" + f.ref;
-  if (ref !== undefined && direction === "asc")
-    throw invalid("ref filters direction=desc only");
+  const period =
+    f.time_period === undefined ? undefined : PERIODS.get(f.time_period);
+  if (f.time_period !== undefined && period === undefined)
+    throw invalid(
+      "time_period must be one of " + [...PERIODS.keys()].join(", "),
+    );
+  const move = MOVES.find((m) => m === f.activity_type);
+  if (f.activity_type !== undefined && move === undefined)
+    throw invalid("activity_type must be one of " + MOVES.join(", "));
+  if (direction === "asc" && (ref ?? f.actor ?? period ?? move) !== undefined)
+    throw invalid(
+      "ref, actor, time_period and activity_type filter direction=desc only",
+    );
   const { limit, skip } = spanOf(q);
   const key = idKeyOf(q);
   const d = await repoByName(deps.directory, owner, name);
   if (d === undefined) throw notFound();
+  const actorId =
+    f.actor === undefined ? undefined : await actorNamed(deps, f.actor);
+  // Nobody by that name did anything.
+  if (f.actor !== undefined && actorId === undefined)
+    return { items: [], next: null };
   const page =
     direction === "asc"
       ? await logAfter(deps.collab, d.id, { after: key, limit, skip })
@@ -96,6 +132,9 @@ export async function listActivity(
           limit,
           skip,
           ref,
+          actorId,
+          move,
+          since: period === undefined ? undefined : now - period,
         });
   const names = await namesOf(
     deps,

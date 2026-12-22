@@ -242,6 +242,19 @@ void describe("the collaborators list", () => {
       ],
     );
     assert.equal(last.next, null);
+    // Only who holds the permission asked, whatever role gives it.
+    const all = await listCollaborators(deps, "mona", "kiosk", { limit: 100 });
+    for (const permission of ["admin", "push", "pull"] as const) {
+      const kept = await listCollaborators(deps, "mona", "kiosk", {
+        limit: 100,
+        permission,
+      });
+      assert.deepEqual(
+        kept.items,
+        all.items.filter((c) => c.permissions[permission]),
+      );
+    }
+    assert.ok(all.items.some((c) => !c.permissions.admin));
     // The Tenant says when the list is trimmed; rest passes it on.
     const trimmed = await listCollaborators(deps, "mona", "kiosk", {
       affiliation: "direct",

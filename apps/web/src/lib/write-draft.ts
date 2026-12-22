@@ -12,12 +12,17 @@ export interface WriteDraft {
   title: string;
   /** The tab it was written in. */
   tab: string;
+  /** Its box's id (lib/sent.ts): sent again with it, these words go once. */
+  id?: string | undefined;
 }
 
 type Store = Pick<
   Storage,
   "getItem" | "setItem" | "removeItem" | "key" | "length"
 >;
+
+/** A form's words come back with CRLF line breaks; a box has LF. */
+const lf = (s: string): string => s.replace(/\r\n?/g, "\n");
 
 const keys = (store: Store): string[] => {
   const found: string[] = [];
@@ -39,7 +44,8 @@ const parse = (s: string | null): WriteDraft | undefined => {
       typeof d.login === "string" &&
       typeof d.text === "string" &&
       typeof d.title === "string" &&
-      typeof d.tab === "string"
+      typeof d.tab === "string" &&
+      (d.id === undefined || typeof d.id === "string")
       ? (d as WriteDraft)
       : undefined;
   } catch {
@@ -59,6 +65,35 @@ export function kept(
 ): WriteDraft | undefined {
   const d = parse(store.getItem(PREFIX + at));
   return d?.login === login ? d : undefined;
+}
+
+/** Whether `texts` are what's kept in the box on the page at `pathname`. */
+export function holdsAll(
+  store: Store,
+  pathname: string,
+  texts: readonly string[],
+): boolean {
+  const d = parse(store.getItem(PREFIX + pathname));
+  const has = (t: string): boolean => {
+    const typed = lf(t).trim();
+    return typed === lf(d?.text ?? "").trim() || typed === d?.title.trim();
+  };
+  return d !== undefined && texts.length > 0 && texts.every(has);
+}
+
+/** `login`'s words in `texts` go by `id` from now on: the one they had can't send them anymore. */
+export function renew(
+  store: Store,
+  login: string,
+  texts: readonly string[],
+  id: string,
+): void {
+  const those = new Set(texts.map((t) => lf(t).trim()));
+  for (const k of keys(store)) {
+    const d = parse(store.getItem(k));
+    if (d?.login === login && those.has(lf(d.text).trim()))
+      store.setItem(k, JSON.stringify({ ...d, id }));
+  }
 }
 
 export function drop(store: Store, at: string): void {

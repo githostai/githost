@@ -1,6 +1,6 @@
 // What people send while a repository doesn't answer (githost#787): a comment, a comment on a line, a reply, a review and a
 // new issue, each posted once when it answers again, though the page sent it more than once and the first try was
-// still on its way; a comment added to a pending review, that review, and a comment from a Project's panel, the same;
+// still on its way; a message to an agent, the same; a comment added to a pending review, that review, and a comment from a Project's panel, the same;
 // one that's stopped, which never comes; words changed after they were
 // posted; and a merge pressed twice, which merges once.
 //   GITHOST_SILENCE=<a file to write> node scripts/look.ts --walk scripts/walk-send-once.ts
@@ -89,6 +89,52 @@ export default async function walk(w: Walk): Promise<void> {
     "and its box is empty",
     (await page.inputValue("#comment-body")) === "",
   );
+
+  // A message to an agent whose inbox doesn't answer: left, its words are back in the box, and it goes once.
+  const lead = `${base}/agents/harbor/lead`;
+  const { id: leadId } = (await (
+    await fetch(`${base}/api/v3/users/harbor%2Flead`, {
+      headers: { authorization: `Bearer ${seed.token}` },
+    })
+  ).json()) as { id: number };
+  const words = "Which pier is open on Sunday?";
+  await page.goto(lead);
+  await page.fill("#write-text", words);
+  const box = page.locator('[data-write-form] input[name="sent_id"]');
+  const leadSend = await box.inputValue();
+  silence(`InboxDomain i${String(leadId)}`);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await unsure.waitFor({ timeout: 40_000 });
+  const messageSaid = await page.locator("main").innerText();
+  console.log(`SAID a message: ${messageSaid}`);
+  check(
+    "a message: it says sent, not posted, and that the words stay in the box",
+    /whether this was sent/.test(messageSaid) &&
+      /stay in the box/.test(messageSaid) &&
+      !/post/i.test(messageSaid),
+  );
+  await four("message-unsure");
+  silence();
+  await page.goto(lead);
+  check(
+    "left, the words are back in the box, with their id",
+    (await page.inputValue("#write-text")) === words &&
+      (await box.inputValue()) === leadSend,
+    await page.inputValue("#write-text"),
+  );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForURL(/done=/, { timeout: 60_000 });
+  check(
+    "and gone from it once sent",
+    (await page.inputValue("#write-text")) === "",
+  );
+  await page.goto(`${lead}/messages`);
+  const arrived = await page
+    .locator("main")
+    .getByText(words, { exact: true })
+    .count();
+  check("the message is there once", arrived === 1, arrived);
+  await page.goto(issue);
 
   // Stopped while the first try is still on its way.
   await page.fill("#comment-body", "Never mind.");
