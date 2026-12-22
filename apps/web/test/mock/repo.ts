@@ -5258,7 +5258,7 @@ const TENANTS: Record<
           {
             accountId: 101,
             role: "admin",
-            sources: [{ kind: "org", role: "admin" }],
+            sources: [{ kind: "org", owns: true, role: "admin" }],
             refs: null,
             paths: null,
           },
@@ -5356,7 +5356,7 @@ const TENANTS: Record<
                       { kind: "team", team: "core", role: "write" },
                       { kind: "org", role: "read" },
                     ]
-                  : [{ kind: "org", role: "admin" }],
+                  : [{ kind: "org", owns: true, role: "admin" }],
               }
             : answer,
         );
@@ -6247,7 +6247,7 @@ const TENANTS: Record<
 /** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
 /** Whether grace owns the org beside ada, so ada may leave it. */
 let graceOwns = false;
-let yours: readonly object[] = [{ kind: "org", role: "admin" }];
+let yours: readonly object[] = [{ kind: "org", owns: true, role: "admin" }];
 
 /**
  * The reads a test has made fail (failRead in ui.test.ts): `<tenant> <METHOD> <path>` to the status

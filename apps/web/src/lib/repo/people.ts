@@ -33,6 +33,7 @@ const sourceOf = (x: Tenant.Reach.Source): PersonSource => ({
   kind: x.kind,
   role: x.role,
   ...(x.team === undefined ? {} : { team: x.team }),
+  ...(x.owns === undefined ? {} : { owns: x.owns }),
 });
 
 /**
