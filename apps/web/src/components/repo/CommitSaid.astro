@@ -1,0 +1,37 @@
+---
+/**
+ * What a commit still being read says of itself (githost#796): its subject, who wrote it and when, which
+ * the log knows without working out what it changed. Nothing when the commit itself comes first, or it
+ * can't be told: LateCommit then says what happened.
+ *
+ * @example <CommitSaid oid={oid} said={said} />
+ */
+import Time from "../Time.astro";
+import type { Commit } from "../../lib/api";
+import { bodyOf, short, subject } from "../../lib/format";
+
+interface Props {
+  oid: string;
+  /** The commit as the log has it; null when it isn't worth waiting for any more. */
+  said: Promise<Commit | null>;
+}
+const { oid, said } = Astro.props;
+const c = await said;
+const body = c === null ? "" : bodyOf(c.message);
+---
+{c !== null && (
+  <div class="cs">
+    <h1 class="cs-title">{subject(c.message) || "(no message)"}</h1>
+    <p class="cs-who">{c.author.name} · <Time at={c.author.at} format="moment" /> · <span class="mono">{short(oid)}</span></p>
+    {body !== "" && <pre class="cs-body" tabindex="0" aria-label="Commit message body">{body}</pre>}
+    <p class="muted">Reading what it changed…</p>
+  </div>
+)}
+<style>
+  .cs { display: flex; flex-direction: column; gap: var(--gap-rows); min-block-size: 50vh; }
+  .cs > * { margin: 0; }
+  .cs-title { font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; }
+  .cs-who { font-size: var(--text-sm); color: var(--fg-muted); }
+  .cs-body { padding: var(--pad-row); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; background: var(--bg-subtle); border: 1px solid var(--border-surface); border-radius: var(--radius-container); white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 47.99rem) { .cs-title { font-size: var(--text-xl); } }
+</style>

@@ -139,10 +139,12 @@ async function getThread(call: RestCall, id: string): Promise<Response> {
 
 /** @route PATCH /api/v3/notifications/threads/:thread_id */
 async function patchThread(call: RestCall, id: string): Promise<Response> {
-  await Notifications.markThreadRead(
-    await depsOf(call, WRITE_METER),
-    threadOf(id),
-  );
+  const { unread } = await bodyOf(call.request);
+  if (unread !== undefined && typeof unread !== "boolean")
+    throw invalid("unread must be true or false");
+  const deps = await depsOf(call, WRITE_METER);
+  if (unread === true) await Notifications.markThreadUnread(deps, threadOf(id));
+  else await Notifications.markThreadRead(deps, threadOf(id));
   return new Response(null, { status: 205 });
 }
 

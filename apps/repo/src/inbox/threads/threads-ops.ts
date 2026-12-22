@@ -26,6 +26,7 @@ import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
+import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as ThreadsSql from "./threads-sql.ts";
@@ -525,14 +526,24 @@ function readBodyOf(body: Readonly<Record<string, unknown>>): Inbox.ReadBody {
   return { lastReadAt: body.lastReadAt, repoId: body.repoId };
 }
 
-/** `POST /subjects/read`'s body, as slot keys. */
-function subjectKeysOf(body: Readonly<Record<string, unknown>>): string[] {
+/** `POST /subjects/read`'s body, its subjects as slot keys. */
+function subjectsReadOf(body: Readonly<Record<string, unknown>>): {
+  readonly keys: readonly string[];
+  readonly asOf: number | undefined;
+  readonly viewingUntil: number | undefined;
+} {
+  const { asOf, viewingUntil } = body;
+  if (
+    (asOf !== undefined && !isInt(asOf)) ||
+    (viewingUntil !== undefined && !isInt(viewingUntil))
+  )
+    return contract("asOf and viewingUntil are times");
   const list = body.subjects;
   if (!Array.isArray(list) || list.length > MAX_SUBJECTS)
     return contract(
       "subjects must be a list of at most " + String(MAX_SUBJECTS),
     );
-  return list.map((s: unknown) => {
+  const keys = list.map((s: unknown) => {
     if (
       !isObject(s) ||
       !isInt(s.repoId) ||
@@ -542,15 +553,26 @@ function subjectKeysOf(body: Readonly<Record<string, unknown>>): string[] {
       return contract("each subject is {repoId, type, number}");
     return String(s.repoId) + "|" + s.type + "|" + String(s.number);
   });
+  return { keys, asOf, viewingUntil };
 }
 
-/** Read by key: the threads and their slots (`seen` moves to `now`). */
+/**
+ * Read by key: the threads and their slots (`seen` moves to `now`). With `asOf`, only those on which
+ * nothing has happened since then, settled or still settling: their reader hasn't seen it.
+ */
 function readKeys(
   context: Ctx.Context,
-  keys: readonly string[],
+  subjects: readonly string[],
   now: number,
+  asOf?: number,
 ): void {
   context.storage.transactionSync(() => {
+    const keys =
+      asOf === undefined
+        ? subjects
+        : subjects.filter(
+            (key) => (SlotsSql.select(context.sql, key)?.at ?? 0) <= asOf,
+          );
     SlotsOps.readSubjects(context, keys, now);
     ThreadsSql.readKeys(context.sql, keys, now);
   });
@@ -574,5 +596,5 @@ export {
   readPolicy,
   readRest,
   readUpTo,
-  subjectKeysOf,
+  subjectsReadOf,
 };

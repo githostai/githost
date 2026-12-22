@@ -603,9 +603,10 @@ fn replaced(pattern: &Regex, text: &str, with: impl Fn(&str, usize, usize) -> Fo
     out + &text[kept..]
 }
 
-/// githost's own tokens (packages/lib/src/leaked.ts LEAK): the 43 characters after `gh<kind>_` are the secret.
+/// githost's own tokens (packages/lib/src/leaked.ts LEAK): the 43 characters after `gh<kind>_` or `github_pat_` are
+/// the secret.
 static GITHOST_TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"gh[pourcanwb]_[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.[1-9][0-9]{0,15}"));
+    LazyLock::new(|| regex(r"(?:gh[pourcanwbm]_|github_pat_)[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.[1-9][0-9]{0,15}"));
 /// Keys that say what they are by how they begin, as the plugin's KEY_PREFIXES.
 static KNOWN_KEY: LazyLock<Regex> = LazyLock::new(|| {
     regex(
@@ -659,7 +660,8 @@ fn mask(text: &str) -> String {
         if t[end..].starts_with(|c: char| c.is_ascii_digit()) {
             return Found::Not(start + 1);
         }
-        Found::Put(start + 4, stars(43) + &t[start + 47..end])
+        let secret = start + if t[start..].starts_with("github_pat_") { 11 } else { 4 };
+        Found::Put(secret, stars(43) + &t[secret + 43..end])
     });
     let out = replaced(&KNOWN_KEY, &out, |t, start, end| {
         if !begins(&t[..start]) {
@@ -706,6 +708,10 @@ mod tests {
             ("$MASKEDKEY", format!("sk-ant-api03-{}", "*".repeat(90))),
             ("$MASKEDSTANDIN", "*".repeat(54)),
             ("$TOKEN", format!("ghp_{secret}.1.4242")),
+            ("$MASKEDFINE", format!("github_pat_{}.1.4242", "*".repeat(43))),
+            ("$FINE", format!("github_pat_{secret}.1.4242")),
+            ("$MASKEDOWN", format!("ghm_{}.1.4242", "*".repeat(43))),
+            ("$OWN", format!("ghm_{secret}.1.4242")),
             ("$KEY", format!("sk-ant-api03-{}", "Zq9".repeat(30))),
             ("$STANDIN", format!("githostStandIn{stand_in}")),
             ("$HOME", HOME.to_string()),
