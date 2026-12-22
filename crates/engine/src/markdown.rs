@@ -1021,7 +1021,7 @@ mod tests {
     fn code_is_highlighted_as_files_are() {
         let html = render("```ts\nconst x: number = 1; // n\n```\n\n```mermaid\ngraph TD; A-->B\n```\n\n```nosuchlang\n<b>\n```\n\n    indented <i>\n", &res);
         assert!(html.contains(r#"<code class="language-ts"><span class="t-t">const</span>"#), "{html}");
-        assert!(html.contains(r#"<span class="t-c"> n</span>"#), "{html}");
+        assert!(html.contains(r#"<span class="t-c">// n</span>"#), "{html}");
         assert!(html.contains("<code class=\"language-mermaid\">graph TD; A--&gt;B\n</code>"), "mermaid is left for the page: {html}");
         assert!(html.contains("<code class=\"language-nosuchlang\">&lt;b&gt;\n</code>"), "{html}");
         assert!(html.contains("<pre><code>indented &lt;i&gt;\n</code></pre>"), "{html}");

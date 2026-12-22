@@ -2,8 +2,9 @@
 // person in their Inbox, or taken back (githost#481).
 //
 // The question is asked the first time one of their agents connects from a computer they haven't
-// answered for (MachineOps.askMachine), and taken back when they answer it, or when the computer is
-// dropped to make room for another (MachineSql.ensureMachine). Each is queued in the transaction that
+// answered for (MachineOps.askMachine), and taken back when they answer it, when they remove the computer
+// (MachineOps.removeMachine), or when it's dropped to make room for another (MachineSql.ensureMachine). One that
+// connects again after either is asked about again: the event names when the computer was first kept. Each is queued in the transaction that
 // changes the machine's row, so the call that asks or answers never waits on the Inbox and never fails
 // because of it.
 //
@@ -22,7 +23,7 @@ interface MachineAskMessage {
   readonly type: "machine/ask";
   readonly machineId: string;
   readonly name: string;
-  /** Asked (the computer is first kept, unasked), or taken back (answered, or dropped). */
+  /** Asked (the computer is first kept, unasked), or taken back (answered, removed, or dropped). */
   readonly asked: boolean;
   /** When it was asked or taken back: the event's own time. */
   readonly at: number;
@@ -66,7 +67,7 @@ async function receiveMachineMessage(
       { accountId: to },
       {
         event: message.asked
-          ? "machine/" + message.machineId + "/asked"
+          ? "machine/" + message.machineId + "/asked:" + String(message.at)
           : "machine/" + message.machineId + "/answered:" + String(message.at),
         repo: null,
         subject: {

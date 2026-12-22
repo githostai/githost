@@ -1058,6 +1058,12 @@ const CALLS = {
     ),
   "GET /machines": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.listMachines(account(f, sent), refOf(f)),
+  "DELETE /machines/:id": (f: AnyFixture, sent: Sent[]) =>
+    MachineClient.removeMachine(
+      account(f, sent),
+      refOf(f),
+      decodeURIComponent(f.path.slice("/machines/".length)),
+    ),
   "PUT /machines/:id": (
     f: Fixture<Machine.AnswerBody, unknown>,
     sent: Sent[],
