@@ -8,6 +8,7 @@
 // One message an invocation: Cloudflare allows 32 Worker invocations in one request, and a run's calls
 // use many of them. When githost couldn't run it, the message comes again after BACKOFF, and past that
 // the run says so.
+import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import {
   call,
@@ -144,8 +145,8 @@ async function one(
 ): Promise<void> {
   const { body } = message;
   if (!PushHooksRuns.isRunMessage(body)) {
-    console.warn("githost-mod-runs: a message this deploy can't read, dropped");
-    message.ack();
+    console.warn("githost-mod-runs: a message this code can't read");
+    message.retry({ delaySeconds: UNREAD_AGAIN_S });
     return;
   }
   const tried: Tried = {};

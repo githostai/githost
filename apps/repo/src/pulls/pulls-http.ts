@@ -588,7 +588,7 @@ async function routePulls(
       );
     }
     case "POST /pulls/:number(\\d+)/reviews/pending/comments": {
-      const asked = PullsParse.parsePendingComments(await readBody(request));
+      const posting = await readBody(request);
       // A pending review decides nothing until it's submitted (reviewer).
       const acting = await writer(access, "pulls:write");
       const review = PullsSql.selectPendingReview(
@@ -596,6 +596,46 @@ async function routePulls(
         number(),
         acting.actor.accountId,
       );
+      if (Parse.record(posting)["comments"] === undefined) {
+        const one = PullsParse.parseLineComment(posting);
+        const sending = await SendsOps.sending(access, posting, one.body);
+        const [comment = one] = await withHunks(
+          access,
+          number(),
+          [one],
+          review?.commitOid ?? one.commitOid ?? null,
+        );
+        return json(
+          SendsOps.once(
+            access.context,
+            sending,
+            {
+              authorId: acting.actor.accountId,
+              kind: "draft",
+              on: number(),
+              make: () => ({
+                commentId: PullsOps.addPendingComment(
+                  access,
+                  acting,
+                  number(),
+                  comment,
+                  now,
+                ),
+              }),
+              madeOf: (made) => ({ number: number(), made: made.commentId }),
+              // Still a draft, or submitted since: it keeps its id.
+              read: ({ made }) =>
+                PullsSql.isPendingComment(sql, made) ||
+                PullsSql.selectReviewComment(sql, repoId, made) !== undefined
+                  ? { commentId: made }
+                  : undefined,
+            },
+            now,
+          ),
+          201,
+        );
+      }
+      const asked = PullsParse.parsePendingComments(posting);
       const comments =
         review === undefined
           ? asked.comments
@@ -675,9 +715,15 @@ async function routePulls(
       );
     }
     case "POST /pulls/:number(\\d+)/reviews/pending/events": {
-      const { event, body, mentions, teams } = PullsParse.parseSubmit(
-        await readBody(request),
-      );
+      const posting = await readBody(request);
+      const { event, body, mentions, teams } = PullsParse.parseSubmit(posting);
+      // As a review with no comments of its own is digested: once this one's sent, the page's box, sent again,
+      // goes by that route.
+      const sending = await SendsOps.sending(access, posting, [
+        event,
+        body ?? "",
+        [],
+      ]);
       const { acting, teams: reviewerTeams } = await reviewer(
         access,
         number(),
@@ -690,15 +736,29 @@ async function routePulls(
       );
       return json(
         tx(() => {
-          const r = PullsOps.submitPending(
-            access,
-            acting,
-            number(),
-            event,
-            body,
+          const r = SendsOps.once(
+            access.context,
+            sending,
+            {
+              authorId: acting.actor.accountId,
+              kind: "review",
+              on: number(),
+              make: () =>
+                PullsOps.submitPending(
+                  access,
+                  acting,
+                  number(),
+                  event,
+                  body,
+                  now,
+                  { mentions, teamMentions },
+                  reviewerTeams,
+                ),
+              madeOf: (made) => ({ number: number(), made: made.reviewId }),
+              read: (sent) =>
+                PullsSql.selectReview(sql, repoId, sent.number, sent.made),
+            },
             now,
-            { mentions, teamMentions },
-            reviewerTeams,
           );
           MergeOps.reconsider(access, number(), now);
           return r;

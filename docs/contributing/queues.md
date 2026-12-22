@@ -58,6 +58,10 @@ To retire a type, stop queuing it first, and remove its handler a deploy later w
 
 **A mark for work that mustn't pile up** ("due at", or dirty beside a cursor) goes in the aspect's own row, and whatever sets it calls `ensure`. A handler that may be dropped clears the mark in its first transaction, before anything that can fail. Cleared only at the end, the mark would outlive a dropped message: every later cause would find it set, and the work would never run again.
 
+## A message from one Worker to another
+
+These go through Cloudflare's Queues, such as a session's move, which repo sends auth. A deploy replaces the Workers one after another, so for some seconds one can be sent a message it can't read yet. **A consumer retries what it can't read, and never acknowledges it.** The new version takes it up a moment later. One that nobody ever reads ends in `githost-dead`, which logs it.
+
 ## An operation with several parts
 
 It's one message pointing at a row that records which parts are done, as retiring an agent is (`apps/auth/src/tree`). As separate messages, one part could be dropped while the others went on, and nothing could undo the whole. If a part fails for good, the handler undoes what was done or, where that's impossible, drives the rest to the end.

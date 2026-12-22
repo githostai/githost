@@ -741,21 +741,23 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/rechain",
     accepts: [service(["auth"], "tree")],
     subrequests: 7,
-    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor.
-    rows: { read: 60, written: 35 },
+    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor. Under another
+    // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
+    rows: { read: 60560, written: 45535 },
     summary:
-      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`. Another person at the top, while it works on somebody's computer: its owner is asked whether that computer takes them (1), and it stops there if not.",
+      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`. Another person at the top, while it works on somebody's computer: its owner is asked whether that computer takes them (1), and it stops there if not. Its personal tokens end then but those that person made.",
   },
   {
     aspect: "tree",
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 11,
-    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor.
-    rows: { read: 80, written: 54 },
+    subrequests: 12,
+    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor. Under another
+    // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
+    rows: { read: 60580, written: 45554 },
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Where another person headed its chain, its personal tokens end but those the adopter made, each named in the answer, and its home hears before this answers (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",

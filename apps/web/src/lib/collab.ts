@@ -586,6 +586,27 @@ export interface PendingReview {
   review: { id: number; body: string | null; commit_id: string | null };
   comments: ReviewComment[];
 }
+/** What the review form says of the viewer's pending review (ReviewForm.astro). */
+export interface PendingSummary {
+  id: number;
+  /** How many comments it holds. */
+  comments: number;
+  /** The commit it was begun on, where the pull request has changed since. */
+  begun: string | undefined;
+}
+/** `pending` as the review form says it, on a page showing `head`. */
+export function summaryOf(
+  pending: PendingReview | null,
+  head: string,
+): PendingSummary | null {
+  if (pending === null) return null;
+  const on = pending.review.commit_id;
+  return {
+    id: pending.review.id,
+    comments: pending.comments.length,
+    begun: on === null || on === "" || on === head ? undefined : on,
+  };
+}
 export interface ReviewComment {
   id: number;
   pull_request_review_id: number | null;

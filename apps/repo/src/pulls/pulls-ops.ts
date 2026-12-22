@@ -2014,20 +2014,52 @@ function draftsOn(
   return reviewOn(access, number, on);
 }
 
-/** POST /pulls/:n/reviews/:id/comments while pending: add a draft comment. Its author only. */
+/**
+ * One draft comment, into the caller's pending review, which starts with it where there's none: on the
+ * commit the comment names, or the head. Its id, which it keeps when the review is submitted.
+ */
 function addPendingComment(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   number: number,
   comment: Pulls.ReviewCommentCreate,
-  now: number,
-): void {
-  addPendingComments(access, acting, number, [comment], undefined, now);
+  clock: number,
+): number {
+  const { context } = access;
+  const { sql } = context;
+  return context.storage.transactionSync(() => {
+    const now = turnAt(access, number, clock);
+    if (
+      PullsSql.selectPendingReview(sql, number, acting.actor.accountId) ===
+      undefined
+    ) {
+      const row = mustPullRow(access, number);
+      mustBeUnlocked(mustIssueRow(access, number), acting);
+      PullsSql.insertPendingReview(
+        sql,
+        number,
+        acting.actor,
+        "",
+        comment.commitOid ?? row.headOid,
+        now,
+      );
+    }
+    const [id] = addPendingComments(
+      access,
+      acting,
+      number,
+      [comment],
+      undefined,
+      now,
+    );
+    if (id === undefined) throw new Error("a draft comment has no id");
+    return id;
+  });
 }
 
 /**
  * Draft comments added to the caller's pending review together: all of them, or none. With
- * `reviewId`, only to that review: one submitted since, and another begun, is a 404.
+ * `reviewId`, only to that review: one submitted since, and another begun, is a 404. Their ids.
  */
 function addPendingComments(
   access: Repo.ContextAccess,
@@ -2036,14 +2068,14 @@ function addPendingComments(
   comments: readonly Pulls.ReviewCommentCreate[],
   reviewId: number | undefined,
   now: number,
-): void {
+): readonly number[] {
   for (const comment of comments) {
     if ((comment.mentions ?? []).length > 0)
       invalid("a pending review's mentions are given when it's submitted");
     IssuesOps.checkBody(comment.body);
   }
   const { context } = access;
-  context.storage.transactionSync(() => {
+  return context.storage.transactionSync(() => {
     const p =
       PullsSql.selectPendingReview(
         context.sql,
@@ -2067,15 +2099,17 @@ function addPendingComments(
           String(Pulls.MAX_REVIEW_COMMENTS) +
           " comments",
       );
-    for (const comment of comments)
+    const ids = comments.map((comment) =>
       PullsSql.insertPendingComment(
         context.sql,
         p.reviewId,
         comment,
         p.commitOid,
         now,
-      );
+      ),
+    );
     PullsSql.updatePendingBody(context.sql, p.reviewId, p.body, now);
+    return ids;
   });
 }
 

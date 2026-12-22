@@ -2775,6 +2775,12 @@ function selectPendingCommentIds(sql: SqlStorage, reviewId: number): number[] {
     .map((r) => r.commentId);
 }
 
+/** Whether `commentId` is a draft in somebody's pending review. */
+const isPendingComment = (sql: SqlStorage, commentId: number): boolean =>
+  sql
+    .exec("SELECT 1 FROM pending_comments WHERE comment_id = ?", commentId)
+    .toArray().length > 0;
+
 /** Change a draft comment's body; whether it's in the review. */
 function updatePendingComment(
   sql: SqlStorage,
@@ -3394,6 +3400,7 @@ export {
   selectPendingComments,
   selectPendingCommentIds,
   insertPendingComment,
+  isPendingComment,
   updatePendingComment,
   deletePendingComment,
   deletePendingReview,

@@ -1097,9 +1097,10 @@ until the change is in force: it never keeps its old reach in the meantime.
   may start agents on that computer. Otherwise it stops there, its unpushed work is saved to githost as after any stop,
   and its folder stays on that computer. The new conversation begins by telling the agent whom it answers to now, and where
   its unpushed work is if it moved to another machine. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
-  Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
-  work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
-  one, replace the agent's token.
+  Taking an agent over ends every token of the agent's that the new person didn't make, and those of the agents below it,
+  so nobody else can go on acting as any of them. A script or a Claude Code window that uses one stops until it's given a
+  new token. The question names the agent's own tokens that will end before you confirm, and the answer names the ones that did.
+  A session that githost or a computer you've set up runs uses none of these tokens.
 
 ### What couldn't be saved
 

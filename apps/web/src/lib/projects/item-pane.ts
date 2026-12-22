@@ -37,6 +37,8 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import { bodies, onRepo, people } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import { titleAndBody } from "../edit-conflict";
+import { ApiError } from "../api-error";
+import { sendIdOf } from "../sent";
 import type { Services } from "../services/request";
 import {
   listed,
@@ -520,8 +522,10 @@ export async function paneWrite(
           s,
           { repoId: facts.repoId, full: `${facts.owner}/${facts.repo}` },
           facts.number,
-        ).comment(typed.body);
+        ).comment(typed.body, sendIdOf(form));
       } catch (e) {
+        // Its id had posted something before, or can't anymore (lib/repo/send-once.ts): said in full there.
+        if (e instanceof ApiError) return refused(e.status, e.message);
         if (!(e instanceof HttpError) || e.status >= 500) throw e;
         return refused(
           e.status,
