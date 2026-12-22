@@ -1711,14 +1711,18 @@ async function main(): Promise<void> {
       // Retired whatever came of it: asleep, they hold the computer's places, which the next checks need.
       for (const login of made)
         await ok("POST", `/api/v3/users/${login}/retire`, person.token);
-      await until("their folders gone", 90, async () =>
-        made.every(
-          (login) =>
-            !existsSync(join(home, "agents", login, ".fake-claude.json")),
-        )
+      // Their folders stay, as above, so each one's record says when it's done.
+      await until("each retirement's record", 90, async () => {
+        const kept = readFileSync(join(home, "records.jsonl"), "utf8")
+          .split("\n")
+          .filter((l) => l.includes("for its person to delete"));
+        return made.every((login) => {
+          const name = login.slice(login.lastIndexOf("/") + 1);
+          return kept.some((l) => l.includes(name));
+        })
           ? true
-          : undefined,
-      );
+          : undefined;
+      });
       must(wrong.length === 0, wrong.join("; "));
     },
   );
