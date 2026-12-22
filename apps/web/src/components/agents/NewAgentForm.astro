@@ -7,9 +7,12 @@
  *
  * Works without its script: the one box takes several repositories with spaces between them.
  *
- * @example <NewAgentForm here="/settings/agents" org={null} refused={null} secrets={secrets} repo="ada/site" />
+ * A person's own form says whose the agent will be, since that can't be changed once it's made.
+ *
+ * @example <NewAgentForm here="/settings/agents" org={null} refused={null} secrets={secrets} repo="ada/site" owned={["harbor"]} />
  */
 import type { RefusedAgent } from "../../lib/account/agents";
+import { orgAgentsSettingsPath } from "../../lib/format";
 import { MOST_NAMED } from "../../lib/new-agent";
 import { NEW_RUNS_ON } from "../../lib/runs-on";
 import type { SecretChoices } from "../../lib/secrets/secrets";
@@ -29,14 +32,19 @@ interface Props {
   secrets: SecretChoices | null | undefined;
   /** The repository the form was opened from, already in its box; null for none. */
   repo: string | null;
+  /** The organizations the person owns, by login, where an agent could be the organization's instead. */
+  owned?: readonly string[] | undefined;
 }
-const { here, org, refused, secrets, repo } = Astro.props;
+const { here, org, refused, secrets, repo, owned = [] } = Astro.props;
 const sent = refused?.sent ?? null;
 const named = sent !== null ? sent.repos : repo !== null ? [{ typed: repo, why: null }] : [];
 const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
 ---
 <section class="set-sec" aria-labelledby="new-h" id="new">
   <h2 id="new-h">New agent</h2>
+  {org === null && (
+    <p class="set-sub">It will be yours alone. An agent that should outlast one person belongs to an organization from the start{owned.length > 0 && <>: make it for {owned.map((o, i) => <>{i > 0 && (i === owned.length - 1 ? " or " : ", ")}<a href={orgAgentsSettingsPath(o, { new: "1" })}>{o}</a></>)}</>}.</p>
+  )}
   <form method="post" action={here} class="set-sheet" data-awaits>
     <div class="set-body">
       {refused !== null && <Flash variant="danger" title={refused.title} focus>{refused.formError}</Flash>}

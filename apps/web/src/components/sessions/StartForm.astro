@@ -73,6 +73,7 @@ const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
 // decides afresh, so this form needn't be loaded again.
 const unset = containers && state === "none";
+const elsewhere = claude?.credential?.state === "none" ? claude.credential.elsewhere : undefined;
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}'s`;
@@ -151,10 +152,10 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
 
     {unset && maySet && (
-      <p class="sf-plain" data-sf-githost>To run on githost it needs {whose} Claude API key, which githost never shows to an agent. <a href={claudeKeyPath(owner)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here.</p>
+      <p class="sf-plain" data-sf-githost>To run on githost it needs {whose} Claude API key, which githost never shows to an agent.{elsewhere !== undefined && <> <code>{elsewhere}</code> is limited to hosts or calls that leave out messages to Claude.</>} <a href={claudeKeyPath(owner, elsewhere)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here.</p>
     )}
     {unset && !maySet && (
-      <p class="sf-plain" data-sf-githost>{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential yet, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
+      <p class="sf-plain" data-sf-githost>{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential {elsewhere === undefined ? "yet" : "that agents can run on"}, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
     )}
     {notFor !== null && (
       <p class="sf-plain" data-sf-githost>{short} can't run on githost yet: <code>{notFor}</code> isn't for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>

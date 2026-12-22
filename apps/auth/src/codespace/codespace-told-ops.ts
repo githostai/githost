@@ -125,7 +125,11 @@ async function askUse(
   const now = Date.now();
   // Ended, what wasn't pushed is to be kept (codespace-keep-ops.ts); back, nothing is, and the next end keeps afresh.
   context.storage.transactionSync(() => {
+    const before = CodespaceSql.selectById(sql, c.id);
     CodespaceSql.setAccess(sql, c.id, { may: use.may, ownerId }, now);
+    // Its queue hears each no, and the yes after: only the keep brings its machine up between (codespace-act-ops.ts put).
+    if (before !== undefined && !(use.may && before.accessEndedAt === null))
+      CodespaceActor.ask(sql, c.id, {}, now);
     CodespaceActor.queueLook(sql);
     CodespaceActor.queueExpiry(sql);
     if (use.may) {
@@ -141,6 +145,8 @@ async function askUse(
     } else {
       const keep = CodespaceKeepOps.open(context, c, now);
       if (keep !== undefined) CodespaceActor.queueKeep(sql, keep, now);
+      const ended = CodespaceSql.selectById(sql, c.id);
+      if (ended !== undefined) CodespaceActOps.stopKept(context, ended, now);
     }
   });
   return use;

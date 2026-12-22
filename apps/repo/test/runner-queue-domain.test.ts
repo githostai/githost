@@ -3777,6 +3777,35 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.links.map((l) => l.online)).toEqual([true, false, true]);
   });
 
+  it("holds a start at once for a computer its person stopped, and only past the grace for one that dropped (githost#200)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 4);
+    const queue = (id: string, agentId: number, login: string) =>
+      ok(RN1, "POST", "/jobs", session("session"), start(id, agentId, login));
+    await ok(RN1, "POST", "/report", runnerSeal, { sessions: [], folders: [] });
+    const first = await connect();
+    first.ws.close(4000, "network changed");
+    await settle();
+    await queue("a-1", 901, "ann");
+    await pass(0);
+    // It may be back in a moment, as a laptop that changed its network is.
+    expect(f.helds).toEqual([]);
+    const second = await connect();
+    second.ws.close(1000, "shutdown");
+    await settle();
+    await queue("b-1", 902, "bob");
+    await pass(0);
+    expect(f.helds.filter((h) => h.agentId === 902)).toMatchObject([
+      { ask: { on: "computer", reason: "offline" } },
+    ]);
+    // githost-runner runs there again.
+    await connect();
+    await pass(0);
+    expect(f.helds.filter((h) => h.agentId === 902).slice(1)).toMatchObject([
+      { ask: null },
+    ]);
+  });
+
   it("tells it offline at once on a shutdown, and only past the grace on a drop", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
@@ -6384,6 +6413,33 @@ describe("a person's own codespace", () => {
       await later(0);
       expect(f.boots).toHaveLength(boots + 1);
       expect(await takeOne()).toMatchObject({ kind: "keep" });
+    });
+
+    it("hands its keep to the machine that's up with an agent at work, and then no wake, start or end brings one up until it's unlocked", async () => {
+      const f = await running();
+      await putOk({ locked: true });
+      await ok(CS, "PUT", "/codespace/keep", acting("codespace", A.person), {
+        id: "k-1",
+        ref: "refs/heads/ended/harbor-3",
+        token: "t",
+        author: { name: "a", email: "a@example.com" },
+      });
+      await ask(job("b-1", 902));
+      await later(0);
+      expect(await takeOne()).toMatchObject({ kind: "keep" });
+      expect(await takeOne()).toBeNull();
+      // Until it's taken, the keep asks for its machine, up or not.
+      const boots = f.boots.length;
+      await gone();
+      await ask(wake("a-1", 901));
+      await ask(end("retire", "b-1", 902));
+      await later(0);
+      await putOk({ locked: true, start: true });
+      await later(60 * 60_000);
+      expect(f.boots).toHaveLength(boots);
+      await putOk({ locked: false });
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
     });
 
     it("has a stop done once its machine is off, and not before", async () => {

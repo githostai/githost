@@ -74,6 +74,7 @@ import {
 } from "./collab-kit.ts";
 import {
   READ,
+  RUN,
   badArguments,
   int,
   object,
@@ -1109,6 +1110,7 @@ const openIssue: Tool = {
           "With project: field name → value there (an option's or iteration's name, option names for a multi-select, a date YYYY-MM-DD, text or a number).",
       },
       sent_id: SENT_ID,
+      session: RUN,
     },
     ["repo", "title"],
   ),
@@ -1687,6 +1689,7 @@ const comment: Tool = {
           "With in_reply_to: settle the thread too. Without text, only settle it.",
       },
       sent_id: SENT_ID,
+      session: RUN,
       images: IMAGES_SCHEMA,
       asks: {
         type: "boolean",

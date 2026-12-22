@@ -5,6 +5,7 @@ import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,
+  needsYou,
   heldAsk,
   waitsOnYou,
   byDay,
@@ -325,6 +326,55 @@ void test("asksYou: waiting for the viewer, only with something to answer (githo
   assert.equal(asksYou(asks("message", true), 8), false);
   assert.equal(asksYou(asks("message", true), null), false);
   assert.equal(asksYou(a, 7), false);
+});
+
+void test("needsYou: what a person has something to do about, and never a stop somebody chose", () => {
+  const a = spoke(1, "harbor/maps", 1, "On it.");
+  const fault = (until: number | null): Spoke => ({
+    ...a,
+    trouble: {
+      kind: "fault",
+      cause: "budget-spent",
+      since: 5,
+      until,
+      asleep: true,
+    },
+  });
+  assert.equal(needsYou(a, 7), false);
+  assert.equal(needsYou(fault(null), 7), true);
+  // githost starts it again by itself.
+  assert.equal(needsYou(fault(9), 7), false);
+  assert.equal(
+    needsYou({ ...a, trouble: { kind: "unheard", since: 5 } }, 7),
+    true,
+  );
+  assert.equal(
+    needsYou(
+      {
+        ...a,
+        trouble: { kind: "chosen", by: "ada", why: null, since: 5, top: null },
+      },
+      7,
+    ),
+    false,
+  );
+  assert.equal(needsYou({ ...a, trouble: { kind: "unavailable" } }, 7), false);
+  // It waits for the viewer's answer, though this list doesn't read their messages; not for somebody else's.
+  const asks: Spoke = {
+    ...a,
+    asks: {
+      id: 7,
+      since: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+    },
+    withMe: null,
+  };
+  assert.equal(needsYou(asks, 7), true);
+  assert.equal(needsYou(asks, 8), false);
+  assert.equal(needsYou({ ...fault(null), retired: true }, 7), false);
 });
 
 void test("heldAsk: a start held on the viewer's codespace or computer, in heldWords' heads (githost/program#474)", () => {

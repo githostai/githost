@@ -210,7 +210,7 @@ const GOAL = {
 const MESSAGE = {
   type: "string",
   description:
-    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal.",
+    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal. Name a person by their login (`@login`), since it knows nobody by another name.",
 };
 const ROLE = {
   type: "string",
@@ -471,6 +471,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,
     exhausted: false,
     by: loginOf(named, s.endedBy),
@@ -1218,6 +1219,15 @@ function asleepWords(live: Session.List["sessions"][number]): string {
       return (
         "is asleep, and writing to it won't wake it until it's funded: " + why
       );
+    if (
+      isCause(live.stopCause) &&
+      Ending.triesAgainAt(
+        live.stopCause,
+        live.wakeAgainAt ?? null,
+        Date.now(),
+      ) !== null
+    )
+      return "is asleep, and githost tries again by itself to wake it: " + why;
     if (row?.messageWakes === true)
       return "is asleep, and wakes when someone writes to it: " + why;
     return (

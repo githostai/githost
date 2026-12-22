@@ -30,12 +30,14 @@ and githost puts the value in as a request leaves for `api.anthropic.com`, for t
 tokens and list models. Agents use it and never see it. `CLAUDE_CODE_OAUTH_TOKEN` is kept only at a person or an
 organization, and only a site administrator sets it.
 
-As you save an `ANTHROPIC_API_KEY` that goes to Anthropic, githost asks Anthropic whether it takes the key.
+As you save an `ANTHROPIC_API_KEY` that may list Anthropic's models, githost asks Anthropic whether it takes the key.
 If Anthropic refuses it, nothing is saved, and the answer is 422 with `"type": "key-refused"` and what
 Anthropic said. If Anthropic can't be reached, the key is saved without the check.
 
 To use one for something else, such as message batches or a gateway of your own, send `held_back` in the same PUT as
-the value. `null` puts the value into machines. `ANTHROPIC_AUTH_TOKEN` takes it too, and starts in machines.
+the value. `null` puts the value into machines. `ANTHROPIC_AUTH_TOKEN` takes it too, and starts in machines. An
+agent on githost doesn't run on a credential whose `held_back` leaves out `POST /v1/messages` at `api.anthropic.com`,
+and githost never sends that credential to Claude.
 
 ```json
 {
