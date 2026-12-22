@@ -5202,6 +5202,117 @@ describe("comments changed since a time (githost#840)", () => {
   });
 });
 
+describe("the order of comment lists (githost#840)", () => {
+  it("is by when they were made or last changed, either way, page by page", async () => {
+    const f = fakes(new Map([[MEMBER, "write"]]));
+    const { stub, repoId } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const bodies = ["a", "b", "c", "d"];
+    for (const body of bodies)
+      await call(stub, MEMBER, "POST", "/issues/1/comments", { body });
+    await call(stub, MEMBER, "POST", "/pulls/1/reviews", {
+      event: "COMMENT",
+      comments: bodies.map((body) => ({
+        body,
+        path: "a.ts",
+        line: 1,
+        side: "RIGHT",
+      })),
+    });
+    // b was edited last; c and d were made in the same millisecond.
+    await runInDurableObject(stub, (_i, state) => {
+      for (const table of ["issue_comments", "review_comments"])
+        state.storage.sql.exec(
+          `UPDATE ${table} SET created_at = CASE body WHEN 'a' THEN 100 WHEN 'b' THEN 200 ELSE 300 END, ` +
+            "updated_at = CASE body WHEN 'b' THEN 400 END",
+        );
+    });
+    const walk = async (path: string): Promise<string> => {
+      let said = "";
+      let cursor: string | null = null;
+      do {
+        const { status, body } = await call(
+          stub,
+          MEMBER,
+          "GET",
+          path + "&limit=1" + (cursor === null ? "" : "&cursor=" + cursor),
+        );
+        expect(status, path).toBe(200);
+        const page = body as { items: { body: string }[]; next: string | null };
+        said += page.items.map((c) => c.body).join("");
+        cursor = page.next;
+      } while (cursor !== null && said.length < 9);
+      return said;
+    };
+    for (const path of [
+      "/issues/comments",
+      "/pulls/1/comments",
+      "/pulls/comments",
+    ]) {
+      expect(await walk(path + "?sort=created"), path).toBe("abcd");
+      expect(await walk(path + "?sort=created&direction=desc"), path).toBe(
+        "dcba",
+      );
+      expect(await walk(path + "?sort=updated"), path).toBe("acdb");
+      expect(await walk(path + "?sort=updated&direction=desc"), path).toBe(
+        "bdca",
+      );
+      expect(
+        await walk(path + "?sort=updated&direction=desc&since=300"),
+        path,
+      ).toBe("bdc");
+      // A cursor of the other order would start somewhere else, so it's refused.
+      expect(
+        (await call(stub, MEMBER, "GET", path + "?sort=updated&cursor=3"))
+          .status,
+        path,
+      ).toBe(400);
+    }
+  });
+
+  it("reads a page's own comments by when they changed, however deep the page is", async () => {
+    const { stub } = await repo("public", fakes(new Map([[MEMBER, "write"]])));
+    await call(stub, OWNER, "POST", "/issues", { title: "Long" });
+    await call(stub, MEMBER, "POST", "/issues/1/comments", { body: "first" });
+    await runInDurableObject(stub, (_i, state) => {
+      const { sql } = state.storage;
+      const columns = sql
+        .exec<{ name: string }>(
+          "SELECT name FROM pragma_table_info('issue_comments') WHERE name NOT IN ('comment_id', 'created_at')",
+        )
+        .toArray()
+        .map((c) => c.name)
+        .join(", ");
+      sql.exec(
+        "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) " +
+          `INSERT INTO issue_comments (created_at, ${columns}) ` +
+          `SELECT i, ${columns} FROM n, (SELECT * FROM issue_comments LIMIT 1)`,
+      );
+    });
+    for (const [direction, cursor] of [
+      ["desc", ""],
+      ["desc", "&cursor=1000.1001"],
+      ["asc", "&cursor=2000.2001"],
+      ["asc", "&cursor=2000.2001&since=10"],
+    ] as const) {
+      const used = await rowsOf(stub, async () => {
+        const { body } = await call(
+          stub,
+          MEMBER,
+          "GET",
+          `/issues/comments?sort=updated&direction=${direction}&limit=5${cursor}`,
+        );
+        expect((body as { items: unknown[] }).items).toHaveLength(5);
+      });
+      expect(used.read, direction + cursor).toBeLessThan(100);
+    }
+  });
+});
+
 describe("a send with its box's id (githost#787)", () => {
   const ID = "6f1c0f0e-7f0e-4b52-9d59-0c9a1c0d1787";
   /** `path`, posted twice with one id. */

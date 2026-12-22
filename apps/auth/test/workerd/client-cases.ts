@@ -107,6 +107,16 @@ const ACCOUNT_CASES: Readonly<Record<keyof typeof AccountF, Case>> = {
     f: AccountF.aStrangerCanTChangeIt,
     call: (sent) => CALLS["PATCH /"](AccountF.aStrangerCanTChangeIt, sent),
   },
+  aPageSaysWhereItsPersonIs: {
+    f: AccountF.aPageSaysWhereItsPersonIs,
+    call: (sent) =>
+      CALLS["PUT /zone"](AccountF.aPageSaysWhereItsPersonIs, sent),
+  },
+  nobodyElseSaysWhereTheyAre: {
+    f: AccountF.nobodyElseSaysWhereTheyAre,
+    call: (sent) =>
+      CALLS["PUT /zone"](AccountF.nobodyElseSaysWhereTheyAre, sent),
+  },
   anAdministratorMakesAnother: {
     f: AccountF.anAdministratorMakesAnother,
     call: (sent) =>

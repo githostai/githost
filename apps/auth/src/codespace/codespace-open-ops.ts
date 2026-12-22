@@ -155,7 +155,7 @@ async function carry(
     { runnerId: id },
     op,
     request,
-    person,
+    { person, zone: p.zone },
   );
   if (answer.status !== 101 || answer.webSocket === null) return answer;
   if (tokenId === null) throw ShellRelay.unasked(answer.webSocket);

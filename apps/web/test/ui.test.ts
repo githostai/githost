@@ -7510,6 +7510,10 @@ void describe("server rendering", () => {
     });
     const bioPage = await bio.text();
     assert.equal(bio.status, 409);
+    assert.match(
+      bioPage,
+      /This description of ledger-bot changed while you were editing it\./,
+    );
     assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
     assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
     assert.equal(
