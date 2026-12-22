@@ -2635,7 +2635,7 @@ describe("the owner's listing row", () => {
     expect((await row())?.asks).toBeNull();
   });
 
-  it("says a start held on its person while it's starting, and only to them (githost/program#474)", async () => {
+  it("says a start held on its person while it's starting, and where and why only to them (githost/program#474)", async () => {
     const held = (
       seq: number,
       state: "starting" | "running",
@@ -2703,10 +2703,18 @@ describe("the owner's listing row", () => {
     expect(await listed()).toMatchObject({
       asks: { account: A.person, thing: "sign-in", machineName: "garden" },
     });
-    // Held on someone else, the owner who reads its words is told nothing of their machine or why.
+    // Held on someone else, the owner who reads its words is told it waits, and nothing of their machine or why.
     await deliver(AGENT, [held(3, "starting", "runner", A.person + 1)]);
     expect((await row())?.asks).toMatchObject({ account: A.person + 1 });
-    expect(await listed()).toMatchObject({ asks: null });
+    expect(await listed()).toMatchObject({
+      asks: {
+        account: A.person + 1,
+        on: "codespace",
+        thing: null,
+        machine: null,
+        machineName: null,
+      },
+    });
     // Running, nothing holds it: a held ask is said while it's starting alone.
     await deliver(AGENT, [held(4, "running", "sign-in")]);
     expect((await row())?.asks).toBeNull();

@@ -1,4 +1,4 @@
-// Runners as the settings pages read and write them, a person's or an organization's, on the
+// Computers (an organization's Runners) as the settings pages read and write them, a person's or an organization's, on the
 // auth's and repo's clients with the viewer's seal: the owner's list, each runner's row and its credential on
 // the owner's Account (auth's runner client), and a runner's own view (when it last reported, its
 // free disk, its sessions, folders and newest jobs) on its RunnerQueue (repo). The shapes are
@@ -541,7 +541,7 @@ async function workflowsPost(
 }
 
 /**
- * Settings → Runners' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
+ * Settings → Computers' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
  * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */
