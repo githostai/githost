@@ -13,6 +13,7 @@ import {
   skipOf,
 } from "../client-url.ts";
 import type * as Repo from "../repo/repo.ts";
+import { RUN_HEADER } from "../repo/run.ts";
 import type * as Sends from "../sends/sends.ts";
 import type * as Issues from "./issues.ts";
 
@@ -22,6 +23,8 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 interface CollabAccess {
   readonly RepoDomain: { getByName(name: string): DomainStub };
   readonly token: string | undefined;
+  /** The run a write names as the one it came from (repo/run.ts); absent for none. */
+  readonly run?: string | undefined;
 }
 
 /** Who a write mentions, resolved to account ids by the front. */
@@ -44,6 +47,7 @@ async function callRepo(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...(access.run === undefined ? {} : { [RUN_HEADER]: access.run }),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
