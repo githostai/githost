@@ -730,22 +730,43 @@ describe("a token of an agent that ended", () => {
     );
   });
 
-  it("is information to its creator when it left them nothing", async () => {
+  /** Mona's agent, retired with nothing left, by `by`: what her Inbox was told of it. */
+  const retiredBy = async (by: {
+    readonly id: number;
+    readonly owner: number | null;
+  }): Promise<string[]> => {
     await makeWorld(AGENTS_FIXTURES.create);
     const one = await makeAgent("one");
+    // The first to retire it is who did, whoever makes this call.
+    await runInDurableObject(agentStub(one.id), (_i, state) => {
+      TreeSql.setRetiredBy(state.storage.sql, { login: "someone", ...by });
+    });
     await call(agentStub(one.id), "person", "POST", "/retire", {
       reason: null,
     });
-    const told = async () =>
-      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
-        .map((sent) => JSON.stringify(sent.body))
-        .filter((body) => body.includes("was retired"));
-    for (let i = 0; i < 10 && (await told()).length === 0; i++)
-      await settle(one.id, 1);
-    expect(await told()).toHaveLength(1);
-    expect((await told())[0]).toContain('"title":"mona/one was retired"');
-    expect((await told())[0]).toContain('"reason":"state_change"');
-    expect((await told())[0]).toContain('"url":"/agents/mona/one"');
+    await settle(one.id, 16);
+    return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+  };
+
+  it("is information to its creator when somebody else retired it and it left them nothing", async () => {
+    const told = await retiredBy({ id: ACCOUNTS.stranger, owner: null });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"title":"mona/one was retired"');
+    expect(told[0]).toContain('"reason":"state_change"');
+    expect(told[0]).toContain('"url":"/agents/mona/one"');
+    expect(told[0]).not.toContain('"quiet"');
+  });
+
+  it("isn't told to who retired it themselves, and arrives read when an agent of theirs did (githost#821)", async () => {
+    expect(await retiredBy({ id: ACCOUNTS.person, owner: null })).toEqual([]);
+    const byTheirs = await retiredBy({
+      id: 2 ** 40 + 900,
+      owner: ACCOUNTS.person,
+    });
+    expect(byTheirs).toHaveLength(1);
+    expect(byTheirs[0]).toContain('"quiet":true');
   });
 });
 
@@ -1040,6 +1061,13 @@ describe("retiring an agent", () => {
 
     // One that left nothing behind, retired twice: its maker still hears once.
     const idle = await makeAgent("idle");
+    await runInDurableObject(agentStub(idle.id), (_i, state) => {
+      TreeSql.setRetiredBy(state.storage.sql, {
+        login: "someone",
+        id: ACCOUNTS.stranger,
+        owner: null,
+      });
+    });
     for (let i = 0; i < 2; i++) {
       const again = await call(
         agentStub(idle.id),
