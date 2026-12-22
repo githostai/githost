@@ -283,7 +283,8 @@ notifies its members).
 #### `GET|POST /api/v3/repos/:owner/:repo/labels`, `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/labels/:name`
 
 `{"name", "color"?: "rrggbb", "description"?}`; PATCH takes `new_name`. Label: `{"id",
-"node_id", "url", "name", "color", "default", "description"}`. Writes need triage.
+"node_id", "url", "name", "color", "default", "description"}`. POST makes a new label: a name that's
+taken is 422 `already_exists`. Writes need triage.
 
 #### `GET /api/v3/repos/:owner/:repo/milestones?state=open|closed|all&sort=due_on|completeness&direction=asc|desc`
 
@@ -308,9 +309,12 @@ earlier approvals (**re-review on push**).
 GitHub's "List pull requests associated with a commit": an array of pull requests, in the shape
 `GET …/pulls` lists them, newest first, at most 100. It lists the pull requests that merged as this
 commit (their `merge_commit_sha`: the merge commit, the squash commit, or the tip a rebase left on
-the base) and the open ones whose head it is. `commit_sha` is a full commit id, in lower case, or a
-branch name, which stands for the branch's tip; an unknown branch is a `422` (`No commit found for
-SHA: …`), and a commit no pull request merged as or opened from is `[]`. One Repo DO read (`pulls:read`).
+the base), the merged ones that brought it in (each of their own commits, up to 5,000, and each one a
+rebase wrote on the base; these are read soon after the merge) and the ones whose head it is or was.
+A commit that came from merging the base into the pull request isn't the pull request's own.
+`commit_sha` is a full commit id, in lower case, or a branch name, which stands for the branch's tip;
+an unknown branch is a `422` (`No commit found for SHA: …`), and a commit in no pull request is `[]`.
+One Repo DO read (`pulls:read`).
 
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 

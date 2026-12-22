@@ -374,9 +374,10 @@ const SUITES: Suite[] = [
     cmd: [node, "tests/signin/run.ts", "--serve"],
     prebuilt: true,
   },
-  // The real GitHub CLI (pinned; tests/gh/fetch-gh.ts fetches it once per machine) against its own serve.
+  // The real GitHub CLI (pinned; tests/gh/fetch-gh.ts fetches it once per machine) and GitHub's
+  // own MCP server (pinned; tests/fetch-pinned.ts) against its own serve.
   { name: "gh", cmd: [node, "tests/gh/run.ts", "--serve"], prebuilt: true },
-  // Billing (plans and Stripe on) against Stripe's official stripe-mock (pinned; tests/billing/fetch-pinned.ts
+  // Billing (plans and Stripe on) against Stripe's official stripe-mock (pinned; tests/fetch-pinned.ts
   // fetches it once per machine), with webhook fixtures signed as Stripe signs them, on its own serve.
   {
     name: "billing",

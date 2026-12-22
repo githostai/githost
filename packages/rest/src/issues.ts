@@ -83,7 +83,7 @@ export const BOUNDS = {
   listTimeline: 3 + 5,
   listLabels: 2,
   getLabel: 2,
-  editLabel: 3,
+  editLabel: 2,
   deleteLabel: 2,
   listMilestones: 3,
   getMilestone: 3,
@@ -391,7 +391,7 @@ export async function createReaction(
   return { reaction: reactionShape(s, r), created: r.created };
 }
 
-/** `POST /repos/:owner/:repo/labels {name, color?, description?}`. 2 calls. */
+/** `POST /repos/:owner/:repo/labels {name, color?, description?}`: a new one; 422 already_exists for a name that's taken. 2 calls. */
 export async function createLabel(
   deps: Deps,
   owner: string,
@@ -404,6 +404,7 @@ export async function createLabel(
   if (repo === undefined) throw notFound();
   const saved = await IssuesClient.saveLabel(collab(deps), repo.id, {
     name: label,
+    only: "new",
     color: text(b, "color")?.replace(/^#/, ""),
     description: text(b, "description"),
   });
@@ -1693,7 +1694,7 @@ export async function getLabel(
   );
 }
 
-/** `PATCH /repos/:owner/:repo/labels/:name {new_name?, color?, description?}`: triage. 2 calls. */
+/** `PATCH /repos/:owner/:repo/labels/:name {new_name?, color?, description?}`: triage, a label there is. 2 calls. */
 export async function editLabel(
   deps: Deps,
   owner: string,
@@ -1705,10 +1706,9 @@ export async function editLabel(
   if (newName === "") throw invalid("new_name can't be empty");
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
-  // PUT /labels/:name makes one that isn't there; PATCH edits only one that is.
-  await IssuesClient.getLabel(collab(deps), repo.id, label);
   const saved = await IssuesClient.saveLabel(collab(deps), repo.id, {
     name: label,
+    only: "existing",
     newName,
     color: text(b, "color")?.replace(/^#/, ""),
     description: b["description"] === null ? null : text(b, "description"),
