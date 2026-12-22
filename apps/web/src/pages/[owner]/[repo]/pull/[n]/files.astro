@@ -127,7 +127,7 @@ const data = await load(Astro, async () => {
     const p = page.pull;
     const head = p.head.oid;
     // The threads shown: the page read's, or the later page asked for (read first, so its people are named).
-    const [ts, changes, notes] = await Promise.all([
+    const [ts, changes, notes, pending] = await Promise.all([
       later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100 })),
       pullChanges(
         { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base },
@@ -140,22 +140,25 @@ const data = await load(Astro, async () => {
         if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
         throw e;
       }),
+      // Your drafts, on the lines they're at now, where somebody has pushed since you wrote one. Sent or
+      // discarded meanwhile (404), or unread, they're drawn as the page read had them: outdated.
+      page.pending?.comments.some((c) => c.line !== null && c.at === null) === true ? onRepo(s, "repo pending review", (a) => PullsClient.pendingReview(a, found.repoId, num, head)).catch(() => page.pending) : page.pending,
     ]);
     const lines = ts.items.flatMap((t) => t.comments);
-    const drafts = page.pending?.comments ?? [];
+    const drafts = pending?.comments ?? [];
     const [who, html, owners] = await Promise.all([
       named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
       bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
       // Whose fork the head is in, for the header's owner:branch (none from this repository).
       headOwners(s, page.pull),
     ]);
-    return { page, ts, who, owners, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+    return { page, pending, ts, who, owners, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
   });
 });
 if (data instanceof Response) return data;
 const { page, who } = data;
 const pull = { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), viewer: pullViewerOf(page.viewer, page.pull) };
-const drafted = page.pending === null ? null : pendingOf(page.pending, who, Date.now(), page.pull.head.oid);
+const drafted = data.pending === null ? null : pendingOf(data.pending, who, Date.now());
 // Each comment's Markdown as HTML, as the conversation draws it.
 const withHtml = <T extends { body_html?: string | undefined }>(x: T, h: string | undefined): T => (h === undefined ? x : { ...x, body_html: h });
 const pending = drafted === null ? null : { ...drafted, comments: drafted.comments.map((c, i) => withHtml(c, data.html.drafts[i])) };

@@ -1703,6 +1703,7 @@ mod tests {
             ("compare", json!({"base": tip, "head": c}), true),
             ("rawdiff", json!({"head": c, "base": tip}), true),
             ("hunks", json!({"head": c, "base": tip, "mergeBase": true, "comments": [{"path": "w.txt", "line": 1}]}), true),
+            ("lines", json!({"head": c, "base": tip, "comments": [{"commit": c, "path": "w.txt", "line": 1}]}), true),
         ];
         narrowed_equals_whole(&root, &src, &vis, &[&p], &[&c, &p_tree, &c_tree, &one, &two], &reads);
         std::fs::remove_dir_all(&root).ok();

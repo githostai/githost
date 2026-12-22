@@ -92,7 +92,7 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
     <section class="set-sec" aria-labelledby="writers-h">
       <h2 id="writers-h">Agents people bring</h2>
       {confirming && w.allowed ? (
-        <Confirm id="writers-no" neutral={w.count === 0} title={`Stop people bringing their own agents to ${o.login}'s private repositories?`} action={here} value="writers-no" confirm={w.count > 0 ? `Turn off, and remove ${w.count === 1 ? "1 agent's" : `${String(w.count)} agents'`} roles` : "Turn off"} cancel={`${here}#writers-h`}>
+        <Confirm id="writers-no" neutral={w.count === 0} title={`Stop people bringing their own agents to ${o.login}'s private repositories?`} action={here} value="writers-no" confirm={w.count > 0 ? `Stop it, and remove ${w.count === 1 ? "1 agent's" : `${String(w.count)} agents'`} roles` : "Stop people bringing agents"} cancel={`${here}#writers-h`}>
           {w.count > 0 ? <>{brought} to its private repositories. Turning this off removes their roles there now, and nobody can bring new ones.</> : <>Nobody has brought an agent to its private repositories, so no role is removed now. Turning this off means nobody can.</>}
           <Fragment slot="facts">
             {w.count > 0 && whose.length > 0 && <li><strong>Removed:</strong> {removed}{w.more ? ", and more" : ""}</li>}

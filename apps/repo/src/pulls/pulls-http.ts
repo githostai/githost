@@ -48,6 +48,7 @@ import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import { withHunks } from "./pulls-hunks.ts";
 import * as SendsOps from "../sends/sends-ops.ts";
+import * as PullsLines from "./pulls-lines.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsParse from "./pulls-parse.ts";
 import { PULLS_ROUTES } from "./pulls-routes.ts";
@@ -526,6 +527,8 @@ async function routePulls(
               teamsOfReview(asked),
               acting.actor.accountId,
             );
+      if (asked.commitOid !== undefined)
+        PullsOps.reviewOn(access, number(), asked.commitOid);
       const review = {
         ...asked,
         // The route resolves the reviewer's teams; a body's own say nothing.
@@ -569,9 +572,19 @@ async function routePulls(
     }
     case "GET /pulls/:number(\\d+)/reviews/pending": {
       const acting = await writer(access, "pulls:read");
-      return json(
+      const pending =
         PullsOps.pendingReview(access, acting, number()) ??
-          notFound("no pending review"),
+        notFound("no pending review");
+      const head = url.searchParams.get("placed_at");
+      return json(
+        head === null
+          ? pending
+          : await PullsLines.placeDrafts(
+              access.context,
+              number(),
+              head,
+              pending,
+            ),
       );
     }
     case "POST /pulls/:number(\\d+)/reviews/pending/comments": {
@@ -586,7 +599,12 @@ async function routePulls(
       const comments =
         review === undefined
           ? asked.comments
-          : await withHunks(access, number(), asked.comments, review.commitOid);
+          : await withHunks(
+              access,
+              number(),
+              asked.comments,
+              PullsOps.draftsOn(access, number(), review, asked.comments),
+            );
       PullsOps.addPendingComments(
         access,
         acting,

@@ -1,6 +1,6 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
-import { asksNobody } from "@githost/lib/held-words";
+import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Status from "../status/status.ts";
@@ -301,7 +301,7 @@ function asksHeardBy(
     ? asks
     : {
         ...asks,
-        thing: asksNobody(asks.thing) ? asks.thing : null,
+        thing: saysToAll(asks.thing) ? asks.thing : null,
         machine: null,
         machineName: null,
       };

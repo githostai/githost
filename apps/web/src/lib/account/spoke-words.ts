@@ -156,6 +156,8 @@ const HELD_FOR = [
   "offline",
   "stopped",
   "full",
+  "access-ended",
+  "locked",
   ...CANNOT_START,
 ] as const;
 

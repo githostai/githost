@@ -21,6 +21,9 @@ interface PullComment {
   id: number;
   diff_hunk: string;
   pull_request_review_id: number;
+  commit_id: string;
+  line: number | null;
+  original_line: number | null;
 }
 interface ApplyResult {
   sha: string;
@@ -272,12 +275,71 @@ export async function pullsEngine(t: Helpers, c: CollabRepo) {
         "synchronize",
       );
       // The lines changed since: applying again is a conflict, not a silent edit.
-      // A gap, unfiled: docs/api/pulls.md says 409 for an outdated suggestion; pulls-suggest.ts:171 answers 422.
       const again = await call("POST", api(`/pulls/${n}/suggestions`), {
         auth: bearer(alice),
         body: { comments: [one.id] },
       });
       eq(again.status, 409, `outdated ${again.text}`);
+    },
+  );
+
+  await check(
+    "pulls: suggestions on one file are taken one after another, each following its line past the last (githost#849)",
+    async () => {
+      const n = pr.number;
+      const say = (line: number, body: string) =>
+        ok<PullComment>("POST", api(`/pulls/${n}/comments`), {
+          auth: bearer(walt),
+          body: { body, path: "s.txt", line },
+        });
+      const take = (id: number) =>
+        call<ApplyResult>("POST", api(`/pulls/${n}/suggestions`), {
+          auth: bearer(alice),
+          body: { comments: [id] },
+        });
+      const adds = await say(1, "```suggestion\none\nand a half\n```");
+      const third = await say(3, "```suggestion\nTHREE\n```");
+      const stays = await say(4, "And this?");
+      // No wait between them: the second is placed as it's asked for.
+      const first = await take(adds.id);
+      eq(first.status, 201, `the first ${first.text}`);
+      const second = await take(third.id);
+      eq(second.status, 201, `the second ${second.text}`);
+      budget(second, "apply suggestions");
+      await git(work, "fetch", "-q", remote(R, alice), "sugg");
+      eq(
+        await git(work, "show", "FETCH_HEAD:s.txt"),
+        "one\nand a half\nTWO\nTHREE\nFOUR-FIVE",
+        "each on its own line",
+      );
+      // The line it was on is still there, but what it adds is in.
+      const twice = await take(adds.id);
+      eq(twice.status, 409, `applied again ${twice.text}`);
+      expect(
+        twice.text.includes(first.json.sha),
+        `says which commit: ${twice.text}`,
+      );
+      const got = await t.until(
+        () =>
+          ok<PullComment[]>("GET", api(`/pulls/${n}/comments?per_page=100`), {
+            auth: bearer(rita),
+          }),
+        (all) =>
+          all.find((c) => c.id === stays.id)?.commit_id === second.json.sha,
+        "the comments are placed at the new head",
+      );
+      eq(
+        [adds, third, stays].map((c) => {
+          const now = got.find((g) => g.id === c.id);
+          return [now?.line, now?.original_line];
+        }),
+        [
+          [null, 1],
+          [null, 3],
+          [5, 4],
+        ],
+        "outdated where its line changed, moved where it didn't",
+      );
     },
   );
 
