@@ -307,7 +307,7 @@ try {
     "what was said before she was asked is not",
   );
   check(
-    trialShown.includes("This conversation began before it was shared"),
+    trialShown.includes("This conversation began earlier"),
     "the session page says where the conversation begins",
   );
 

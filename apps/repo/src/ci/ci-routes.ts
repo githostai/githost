@@ -22,6 +22,9 @@ const write = [principal, COLLAB];
 /** The writes a job's token may make too, within its `permissions`: never secrets, variables or settings. */
 const jobWrite = [principal, job, COLLAB];
 
+/** The most commits of one repository here that an event's calls of its workflows may name. */
+const MAX_COMMITS = 4;
+
 /**
  * A page of a run's jobs: the attempt's jobs read once for its counts (at most 256, MAX_JOBS), then at
  * most 100 shown, each with its plan, its summary and whether its run is held.
@@ -1161,6 +1164,37 @@ const CI_ROUTES: readonly Route[] = [
   },
   {
     aspect: "ci",
+    method: "GET",
+    path: "/ci/lends",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Whether the owner's other repositories may call this one's workflows while it isn't public (members:admin; githost#578): Ci.Lends {allowed}, no until an administrator says so.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "PUT",
+    path: "/ci/lends",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Let the owner's other repositories call this one's workflows, or stop (members:admin): {allowed}, else 422. As of the next run that calls one. In the audit log. Ci.Lends.",
+    rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "ci",
+    method: "POST",
+    path: "/ci/lend",
+    accepts: [service(["repo"], "workflows")],
+    subrequests: MAX_COMMITS + 1,
+    summary:
+      "In a repository whose workflows a run of another of its owner's calls (its object, planning the run): {from: {repoId, ownerId, visibility}, uses}, at most 20. {files}: each at the commit its ref names now, or why not. Only for the same owner's, no more widely read than this one, and, unless it's public, while its setting (PUT /ci/lends) says so; the same words whether that or no such repository. One a branch or tag names is lent while whoever moved that ref last may change workflows, or it's the default branch's own. The engine's read of each commit (at most 4) and of the default branch's.",
+    // Each call's ref, its last move and its act, and the grant's live packs at each read (kept few by repacking).
+    rows: { read: 10 + 20 * 6, written: 0 },
+  },
+  {
+    aspect: "ci",
     method: "POST",
     path: "/ci/job/rate",
     accepts: [job],
@@ -1221,4 +1255,4 @@ const CI_ROUTES: readonly Route[] = [
   },
 ];
 
-export { CI_ROUTES, CI_SERVICE_ROUTES };
+export { MAX_COMMITS, CI_ROUTES, CI_SERVICE_ROUTES };

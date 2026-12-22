@@ -61,6 +61,7 @@ type Mutation {
   updateIssueIssueType(input: UpdateIssueIssueTypeInput!): UpdateIssueIssueTypePayload
   updateIssueComment(input: UpdateIssueCommentInput!): UpdateIssueCommentPayload
   deleteIssueComment(input: DeleteIssueCommentInput!): DeleteIssueCommentPayload
+  deleteIssue(input: DeleteIssueInput!): DeleteIssuePayload
   addLabelsToLabelable(input: AddLabelsToLabelableInput!): AddLabelsToLabelablePayload
   lockLockable(input: LockLockableInput!): LockLockablePayload
   unlockLockable(input: UnlockLockableInput!): UnlockLockablePayload
@@ -434,10 +435,15 @@ input IssueFilters {
 enum CommentAuthorAssociation { MEMBER OWNER MANNEQUIN COLLABORATOR CONTRIBUTOR FIRST_TIME_CONTRIBUTOR FIRST_TIMER NONE }
 enum ReactionContent { THUMBS_UP THUMBS_DOWN LAUGH HOORAY CONFUSED HEART ROCKET EYES }
 
-type ReactingUserConnection { totalCount: Int! }
+type ReactingUserEdge { cursor: String!, node: User!, reactedAt: DateTime! }
+type ReactingUserConnection { nodes: [User], edges: [ReactingUserEdge], totalCount: Int!, pageInfo: PageInfo! }
+union Reactor = Bot | Organization | User
+type ReactorEdge { cursor: String!, node: Reactor!, reactedAt: DateTime! }
+type ReactorConnection { nodes: [Reactor], edges: [ReactorEdge], totalCount: Int!, pageInfo: PageInfo! }
 type ReactionGroup {
   content: ReactionContent!
   users(first: Int, after: String, last: Int, before: String): ReactingUserConnection!
+  reactors(first: Int, after: String, last: Int, before: String): ReactorConnection!
   viewerHasReacted: Boolean!
 }
 
@@ -1070,6 +1076,8 @@ input UpdateIssueCommentInput { id: ID!, body: String!, clientMutationId: String
 type UpdateIssueCommentPayload { clientMutationId: String, issueComment: IssueComment }
 input DeleteIssueCommentInput { id: ID!, clientMutationId: String }
 type DeleteIssueCommentPayload { clientMutationId: String }
+input DeleteIssueInput { issueId: ID!, clientMutationId: String }
+type DeleteIssuePayload { clientMutationId: String, repository: Repository }
 enum LockReason { OFF_TOPIC TOO_HEATED RESOLVED SPAM }
 interface Lockable { activeLockReason: LockReason, locked: Boolean! }
 input LockLockableInput { lockableId: ID!, lockReason: LockReason, clientMutationId: String }

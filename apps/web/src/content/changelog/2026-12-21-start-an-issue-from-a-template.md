@@ -1,7 +1,7 @@
 ---
 title: "Start an issue from a template"
 date: "2026-12-21"
-order: 19
+order: 21
 added: "2026-12-21T17:28:15Z"
 docs:
   label: "Issue templates"
@@ -12,5 +12,5 @@ shot:
 ---
 
 **New issue** offers a repository's templates from `.github/ISSUE_TEMPLATE/`, with the links in its
-`config.yml`. Choosing one starts the issue with its title and description, and its labels and assignees for
-anyone who can triage.
+`config.yml`. Choosing one starts the issue with its title, description, labels and
+assignees.

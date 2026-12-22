@@ -85,6 +85,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S("commentsLast", 2, "Repo GET /issues/:n/comments?last=, names"),
   S("contentEdits", 2, "Repo GET /issues/versions, names"),
+  S(
+    "reactors",
+    2,
+    "Repo GET /issues/reactors (who reacted to an issue, or to a page of comments, and which are the caller's), names",
+  ),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
@@ -217,6 +222,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the directory's accounts its text @mentions, Repo PATCH /issues/comments/:id, names",
   ),
   S("deleteIssueComment", 1, "Repo DELETE /issues/comments/:id"),
+  S("deleteIssue", 1, "Repo DELETE /issues/:n"),
   S("addLabelsToLabelable", 2, "Repo POST /issues/:n/labels, names"),
   S(
     "lockLockable",
@@ -623,6 +629,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.reprioritizeSubIssue", "changeSubIssues"],
   ["Mutation.updateIssueComment", "updateIssueComment"],
   ["Mutation.deleteIssueComment", "deleteIssueComment"],
+  ["Mutation.deleteIssue", "deleteIssue"],
   ["Mutation.addLabelsToLabelable", "addLabelsToLabelable"],
   ["Mutation.lockLockable", "lockLockable"],
   ["Mutation.unlockLockable", "lockLockable"],

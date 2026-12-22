@@ -1,0 +1,107 @@
+import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { setZoneSource } from "../src/lib/format.ts";
+import { type LimitSeen, limitWords } from "../src/lib/limit-words.ts";
+
+const YEAR = new Date().getUTCFullYear();
+/** The end of this year's November: a month that ends in the year the test runs. */
+const until = Date.UTC(YEAR, 11, 1);
+const mine: LimitSeen = {
+  kind: "minutes",
+  account: "ada",
+  mine: true,
+  setBy: "plan",
+  until,
+  mayRaise: true,
+  page: "/settings/billing/plan",
+};
+const orgs: LimitSeen = {
+  ...mine,
+  account: "acme",
+  mine: false,
+  mayRaise: false,
+  page: null,
+};
+
+before(() => {
+  setZoneSource(() => "America/Los_Angeles");
+});
+after(() => {
+  setZoneSource(() => undefined);
+});
+
+void test("a sleeping codespace says it's safe, why it can't start and when it can, in the reader's time", () => {
+  deepStrictEqual(limitWords(mine, { as: "asleep", name: "harbor-3" }), {
+    line: "harbor-3 is asleep. You've used November's machine minutes, so it can't start until Nov 30 at 4:00 PM. Its files are safe.",
+    lift: "Nov 30 at 4:00 PM",
+    link: { text: "Get more minutes", href: "/settings/billing/plan" },
+    who: null,
+  });
+  strictEqual(
+    limitWords({ ...orgs, kind: "cost" }, { as: "asleep", name: "harbor-3" })
+      .line,
+    "harbor-3 is asleep. acme's cloud machines have reached this month's limit, so it can't start until Nov 30 at 4:00 PM. Its files are safe.",
+  );
+});
+
+void test("a press on Start while the limit still holds is answered in words of its own", () => {
+  strictEqual(
+    limitWords(mine, { as: "asleep", name: "harbor-3", again: true }).line,
+    "harbor-3 still can't start. You've used November's machine minutes. It can start on Nov 30 at 4:00 PM, or as soon as there are more minutes. Its files are safe.",
+  );
+  strictEqual(
+    limitWords(
+      { ...mine, kind: "cost" },
+      { as: "asleep", name: "harbor-3", again: true },
+    ).line,
+    "harbor-3 still can't start. Your cloud machines have reached this month's limit. It can start on Nov 30 at 4:00 PM, or as soon as the limit is raised. Its files are safe.",
+  );
+});
+
+void test("one that's running goes on at the minutes, and sleeps soon at the cost limit", () => {
+  strictEqual(
+    limitWords(mine, { as: "running", sleepsAt: null }).line,
+    "You've used November's machine minutes. This keeps running while you use it. Once it sleeps it can't start again until Nov 30 at 4:00 PM, so push anything you'll need.",
+  );
+  strictEqual(
+    limitWords(
+      { ...mine, kind: "cost" },
+      { as: "running", sleepsAt: Date.UTC(YEAR, 10, 20, 23, 42) },
+    ).line,
+    "Your cloud machines have reached this month's limit. This codespace saves its files and goes to sleep at about 3:42 PM, so push anything you'll need. It can't start again until Nov 30 at 4:00 PM.",
+  );
+});
+
+void test("an agent waits and carries on by itself", () => {
+  strictEqual(
+    limitWords(mine, { as: "agent" }).line,
+    "Waiting: you've used November's machine minutes. It carries on by itself on Nov 30 at 4:00 PM, or as soon as there are more minutes.",
+  );
+});
+
+void test("only whoever may raise it gets the link, and anyone else hears who can", () => {
+  const said = (l: LimitSeen) => {
+    const { link, who } = limitWords(l, { as: "agent" });
+    return [link?.href ?? null, who];
+  };
+  deepStrictEqual(said(orgs), [null, "An owner of acme can raise it."]);
+  deepStrictEqual(said({ ...orgs, mayRaise: true, page: mine.page }), [
+    mine.page,
+    null,
+  ]);
+  deepStrictEqual(
+    said({ ...mine, setBy: "site", mayRaise: false, page: null }),
+    [null, "Whoever runs this githost can raise it."],
+  );
+});
+
+void test("the list says it once for all of them", () => {
+  strictEqual(
+    limitWords({ ...mine, kind: "cost" }, { as: "all" }).line,
+    "Your cloud machines have reached this month's limit, so a codespace that's asleep can't start until Nov 30 at 4:00 PM. Your files are safe. One that's running saves its files and goes to sleep within minutes, so push anything you'll need.",
+  );
+  strictEqual(
+    limitWords(mine, { as: "new" }).line,
+    "You've used November's machine minutes, so a new codespace can't start until Nov 30 at 4:00 PM.",
+  );
+});

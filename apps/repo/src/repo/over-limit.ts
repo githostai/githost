@@ -17,9 +17,8 @@ function overLimit(held: TenantPort.OverLimit): HttpError {
  * check's summary): where to raise the plan comes last.
  */
 function overLimitWords(held: TenantPort.OverLimit): string {
-  return held.limit === undefined
-    ? held.message
-    : held.message + " Billing: " + held.limit.page;
+  const page = held.limit?.page ?? null;
+  return page === null ? held.message : held.message + " Billing: " + page;
 }
 
 export { overLimit, overLimitWords };

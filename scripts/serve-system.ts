@@ -191,6 +191,12 @@ async function holdPort(at = 0): Promise<HeldPort> {
             resolve(at);
           });
         });
+  // $PORT is let go before the others are picked, from the same range, so a pick can land on it: about 1 run of the
+  // system suite in 100, whose Workers then found their own address in use.
+  if (at === 0 && p === port) {
+    await new Promise<void>((r) => s.close(() => r()));
+    return await holdPort();
+  }
   let freed: Promise<void> | undefined;
   return {
     port: p,

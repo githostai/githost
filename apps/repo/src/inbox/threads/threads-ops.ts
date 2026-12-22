@@ -21,6 +21,7 @@ import type * as Ctx from "../inbox-context.ts";
 import { isSubjectType } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
+import * as GoneOps from "../gone/gone-ops.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
@@ -217,8 +218,14 @@ function deliverIn(
   t: number,
 ): void {
   const sql = context.sql;
+  // A retired agent's Inbox too: it still has what it was told before.
+  if (delivery.stands !== undefined) {
+    GoneOps.apply(context, delivery, delivery.stands, t);
+    return;
+  }
   // A retired agent keeps nothing: what was addressed to it has gone on (heir-ops.ts).
   if (context.entity.retiredAt !== null) return;
+  if (GoneOps.isLate(context, delivery)) return;
   // Muted or not: what's held still follows the text. It isn't remembered as seen: one that comes again
   // changes nothing (its version says), most who get one hold nothing, and an heir's own copy mustn't
   // stop the one that follows a line passed on to it.
@@ -479,9 +486,12 @@ function message(
   // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
   if (SlotsOps.mayWait(context, sender, how.home))
     return { messageId: id, uncertain: true };
-  const waits =
-    sender.id === context.entity.accountId ? undefined : WakeOps.waits(context);
-  return { messageId: id, ...(waits === undefined ? {} : { waits }) };
+  return {
+    messageId: id,
+    ...(sender.id === context.entity.accountId
+      ? {}
+      : WakeOps.waits(context, sender.id)),
+  };
 }
 
 /**

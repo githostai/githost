@@ -883,13 +883,17 @@ function itemBase(
   event: Events.Val,
   row: IssuesSql.IssueRow,
 ): Inbox.Delivery {
+  const { template } = event.payload;
   return subjectBase(
     entity,
     row,
     "r" + String(entity.repoId) + "." + String(event.seq),
     event.actor === null
       ? null
-      : ActorRef.actorRef(event.actor.accountId, event.actor.ownerId),
+      : {
+          ...ActorRef.actorRef(event.actor.accountId, event.actor.ownerId),
+          ...(typeof template === "string" ? { template } : {}),
+        },
     event.at,
   );
 }
