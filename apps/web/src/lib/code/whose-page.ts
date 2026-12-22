@@ -38,7 +38,7 @@ export const pushedByMe = (
  *
  * - "From your agent" stands alone only where every change was read (`all`), and each is an agent of the reader's
  *   own work (`came` "own"). Not "Made by": a file's history doesn't follow a rename, so the agent may have copied it.
- * - What the reader pushed says "Pushed by you", with "Not a githost page" under it. Never "Made by you": that would
+ * - What the reader pushed says "Put here by you" ("pushed" is a word for people who know git), with "Not a githost page" under it. Never "Made by you": that would
  *   go by the commit's email, which anybody can type. Where the commit names somebody else, it says whom.
  * - Everything else says "Not a githost page" first, then who pushed it and where. A commit githost made from others',
  *   such as a merged pull request, says whose pull request that was, and never whoever pressed the button.
@@ -55,8 +55,15 @@ export function lineOf(i: {
   readonly called: readonly string[];
   /** Another account's name, as the page shows it. */
   readonly shown: (login: string) => string;
+  /** Each account by its whole login, the reader's own agents too: for the menu, where nothing is cut. */
+  readonly whole?: boolean | undefined;
 }): Line {
-  const { repo, changes, all, me, shown } = i;
+  const { repo, changes, all, me } = i;
+  const whole = i.whole === true;
+  // An agent's login looks like a repository's name, so it's said to be one.
+  const shown = (login: string): string =>
+    (login.includes("/") ? "the agent " : "") +
+    (whole ? login : i.shown(login));
   const { from, place } = standing(repo, i.version);
   const newest = changes[0];
   const login = pusher(newest);
@@ -66,8 +73,10 @@ export function lineOf(i: {
       : null;
   const agent = agentOf(login);
   const same = all && changes.every((c) => pusher(c) === login);
-  const pushed = same ? "Pushed by" : "Last pushed by";
+  const pushed = same ? "Put here by" : "Last put here by";
 
+  const mine = (agent: string): string =>
+    whole ? `${me ?? ""}/${agent}` : agent;
   const makers = [...new Set(changes.map((c) => agentOf(pusher(c))))];
   const agents = makers.filter((m) => m !== null);
   if (
@@ -81,9 +90,9 @@ export function lineOf(i: {
       own: true,
       first:
         agents.length === 1
-          ? `From your agent ${agents.join("")}`
-          : agents.length === 2
-            ? `From your agents ${agents.join(" and ")}`
+          ? `From your agent ${agents.map(mine).join("")}`
+          : agents.length === 2 || whole
+            ? `From your agents ${agents.map(mine).join(" and ")}`
             : `From ${String(agents.length)} of your agents`,
       then: repo,
     };
@@ -108,7 +117,7 @@ export function lineOf(i: {
     if (pull !== null)
       by = `From pull request #${String(pull.number)}${pull.by === null ? "" : ` by ${pull.by === me ? "you" : shown(pull.by)}`}`;
   } else if (login !== null && newest?.came !== undefined) {
-    by = `${pushed} ${login === me ? "you" : agent !== null ? `your agent ${agent}` : shown(login)}`;
+    by = `${pushed} ${login === me ? "you" : agent !== null ? `your agent ${mine(agent)}` : shown(login)}`;
     if (agent !== null) says = claim([login, agent]);
   }
   return {

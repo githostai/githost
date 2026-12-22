@@ -1,0 +1,30 @@
+---
+/**
+ * How a fork stands beside its parent, when that took longer than its page waits (lib/repo/forks.ts), put in
+ * its place when it comes (githost#796). Always `server:defer`, with ForkCard saying so until then. Only for
+ * somebody signed in, as the comparison is.
+ *
+ * Subrequests, at most 3: the shell's two and the comparison (1).
+ *
+ * @example <LateFork server:defer name={name} parent={parent} at={late} sync={sync} back={back}><ForkCard slot="fallback" … at={late} /></LateFork>
+ */
+import CouldntRead from "../CouldntRead.astro";
+import ForkCard from "./ForkCard.astro";
+import { standingOf, type StandingLate } from "../../lib/repo/forks";
+
+interface Props {
+  name: string;
+  parent: string;
+  at: StandingLate;
+  sync: boolean;
+  back: string;
+}
+const { at: late, ...card } = Astro.props;
+Astro.response.headers.set("cache-control", "private, no-store");
+// An island that throws draws the whole error page in its place, so what fails is said here.
+const at = await standingOf(Astro.locals.services, late.repoId, late.branch).catch((error: unknown) => {
+  console.error(`LateFork: ${card.name}:`, error);
+  return "failed" as const;
+});
+---
+{at === "failed" ? <CouldntRead what={`how ${late.branch} compares with ${card.parent}`} href={card.back} /> : at !== null && <ForkCard {...card} at={at} came />}

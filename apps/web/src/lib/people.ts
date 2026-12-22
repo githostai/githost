@@ -62,6 +62,8 @@ export interface PeoplePage {
   next: string | undefined;
   /** The viewer isn't a member of the owning org (nor a writer): its members and teams aren't listed. */
   trimmed: boolean;
+  /** Where the viewer's own role comes from, highest first; empty with none. */
+  you: PersonSource[];
   /** The viewer reads only because the repository is public: the API refuses the list (403), and
    *  the page shows the owner alone. */
   hidden: boolean;

@@ -368,7 +368,7 @@ const follows = pull.state === "open" && !pull.merged && (me !== null || (qe ?? 
 const putOut = pull.state === "open" && !pull.merged && !qe && !pull.auto_merge ? refusedByQueue(heldEntries.filter(eventOf)) : undefined;
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : putOut !== undefined ? `Taken out of the merge queue: ${putOut.why}` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
 // "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
-const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
+const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted|This was already merged) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
 const boxNote = past ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && (clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
@@ -420,7 +420,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
-          <ol class="conv-list" data-more-list="timeline">
+          <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) =>

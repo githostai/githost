@@ -254,7 +254,8 @@ export async function budgetActions({
       // With the audit log's record of what goes back (githost#732): 426 R, 2026-12-21.
       // 426 to 431 R over three runs to 2026-12-22, by how many timers and copies land in one. Then 442: each time
       // the Tenant hears of the retirement it lets go of the agent's keys, of accounts and their names too (#757).
-      rows: { read: 450, written: 170 },
+      // Then 462 R / 161 W: it also adds what the agent's time cost to the budgets above it (#456).
+      rows: { read: 480, written: 170 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),
