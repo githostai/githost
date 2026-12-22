@@ -579,7 +579,7 @@ function PictureView({
     return (
       <span className="tx-pic-none">
         {lost === "failed"
-          ? "a picture that couldn’t be loaded"
+          ? "a picture that couldn't be loaded"
           : "a picture, not kept"}
       </span>
     );
