@@ -371,7 +371,7 @@ async function lookup(
 }
 
 /** Why an identity wasn't linked. */
-type LinkRefusal = "linked" | "linked_other" | "linked_full";
+type LinkRefusal = "linked" | "linked_other" | "linked_full" | "stand_in";
 
 /**
  * Link an identity to a signed-in person: `madeWith` the token that opened their browser, null where they
@@ -415,7 +415,8 @@ async function linkAs(
     return owner?.account_id === identity.accountId ? "linked" : "linked_other";
   } catch (error) {
     if (isUpgrading(error)) throw error;
-    if (error instanceof Refused) return "linked_full";
+    if (error instanceof Refused)
+      return error.reason === "stand_in" ? "stand_in" : "linked_full";
     throw error;
   }
 }
@@ -503,7 +504,15 @@ async function issueLink(
     SignInD1.beginActQuery(act),
     ...SignInD1.issueLinkQueries({ ...link, act: act.act }),
     SignInD1.endActQuery(),
-  ]);
+  ]).catch((error: unknown) => {
+    if (!(error instanceof Refused) || error.reason !== "stand_in") throw error;
+    throw new HttpError({
+      status: 422,
+      type: "stand-in",
+      message:
+        "Nobody signs in as a stand-in: make it a token instead, POST /api/v3/admin/users/<login>/authorizations",
+    });
+  });
   if (row === undefined) throw new Error("issueLink: no row returned");
   return row;
 }

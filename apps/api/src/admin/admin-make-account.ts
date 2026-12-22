@@ -1,6 +1,6 @@
 // A site administrator makes a person or an agent. An organization's is admin-orgs.ts's.
 //
-//   PUT /api/admin/accounts/:name {admin?, fullName?, bio?, token?}
+//   PUT /api/admin/accounts/:name {admin?, fullName?, bio?, token?, stand_in?}
 //     → 201 {name, kind, admin, id, type, owner, token, message?}
 //
 // The name says which: a person's login, or an agent's `owner/name` (one segment, `owner%2Fname`), as
@@ -9,7 +9,8 @@
 // - A person: auth's POST /service/accounts on the caller's seal, then, when `admin`, their Account's
 //   PUT /site-admin. `token` is null whatever was asked, and `message` says how they get in: a
 //   one-time sign-in link (POST /api/admin/signin/links). Only the person makes a full token of theirs
-//   (auth refuses anyone else, 403), so an administrator never holds one.
+//   (auth refuses anyone else, 403), so an administrator never holds one. With `stand_in`, a stand-in
+//   (githost#747): nobody signs in as it, an administrator makes its token, and it's never an administrator (422).
 // - An agent: made at its owner's Account (a person or an organization here, 422 otherwise) by POST
 //   /agents/by-admin with S(api, admin). Its first token is answered once, unless `token: false`.
 // 409 for a name taken.
@@ -105,6 +106,12 @@ async function makeAccount(
     "";
   const bio = optText(v["bio"], "bio", MAX_BIO);
   const { seal } = caller;
+  const standIn = v["stand_in"] ?? false;
+  if (typeof standIn !== "boolean")
+    return fail(400, "stand_in must be true or false");
+  if (standIn && kind !== "user") return fail(422, "stand_in: a person's only");
+  if (standIn && v["admin"] === true)
+    return fail(422, "a stand-in can't be a site administrator");
 
   if (kind === "user") {
     if (!validLogin(name)) return fail(400, invalidLogin("invalid name", name));
@@ -122,7 +129,7 @@ async function makeAccount(
           req.now,
         ),
       },
-      { login: name, type: "User", name: fullName, bio },
+      { login: name, type: "User", name: fullName, bio, standIn },
     ).catch(takenAs409);
     const account = { AccountDomain: call.env.AccountDomain, token: seal };
     const ref = { accountId: made.accountId };
@@ -137,9 +144,12 @@ async function makeAccount(
         type: "User",
         owner: null,
         token: null,
-        message:
-          "A person makes their own tokens once signed in. Give them a one-time sign-in link, from a session you signed in to: POST /api/admin/signin/links " +
-          JSON.stringify({ login: made.login }),
+        message: standIn
+          ? "Nobody signs in as a stand-in. Make it a token: POST /api/v3/admin/users/" +
+            made.login +
+            "/authorizations"
+          : "A person makes their own tokens once signed in. Give them a one-time sign-in link, from a session you signed in to: POST /api/admin/signin/links " +
+            JSON.stringify({ login: made.login }),
       },
       201,
     );

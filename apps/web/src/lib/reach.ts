@@ -16,7 +16,7 @@ import {
   repoPath,
   sessionPath,
 } from "./format.ts";
-import { heldOnWords } from "./where.ts";
+import { heldOnWords } from "@githost/lib/held-words";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =

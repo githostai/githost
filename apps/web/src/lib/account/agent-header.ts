@@ -11,7 +11,7 @@ import {
   heldWords,
   neverTaken,
   type HeldWords,
-} from "../where.ts";
+} from "@githost/lib/held-words";
 import {
   agentState,
   offOf,

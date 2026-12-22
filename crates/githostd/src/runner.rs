@@ -376,8 +376,8 @@ impl State {
     }
 
     /// For whoever stops the runner: which agents it couldn't stop (`Runner::put_to_sleep`), which go on
-    /// without it, and how to end them. None when none do.
-    pub fn still_running(&self) -> Option<String> {
+    /// without it, and how to end them. None when none do. `home` is the runner's.
+    pub fn still_running(&self, home: &Path) -> Option<String> {
         let mut who: Vec<&str> = self
             .sessions
             .values()
@@ -401,11 +401,15 @@ impl State {
         } else {
             format!("{} and {last}", others.join(", "))
         };
+        let (run, leave) = (
+            crate::config::command(home, ""),
+            crate::config::command(home, "leave"),
+        );
         Some(format!(
             "{are} still running on this computer: {names}. githost-runner couldn't stop {them}. {they} going, \
              and spending, without githost-runner, and githost can't stop {them} while githost-runner is \
-             stopped. To end {them}, run `githost-runner` and stop {each} from its page on githost. Or run \
-             `githost-runner leave`, which also takes this computer off githost."
+             stopped. To end {them}, run {run} and stop {each} from its page on githost. Or run \
+             {leave}, which also takes this computer off githost."
         ))
     }
 }
@@ -3455,6 +3459,12 @@ impl Runner {
             model: s.agent.model.clone(),
             effort: s.agent.effort.clone(),
             rechosen: false,
+            // On a computer a wake gives no flags, and Claude Code reads the settings afresh.
+            mode_now: (self.cfg.codespace()
+                && self.cfg.permission_mode.is_none()
+                && self.cfg.setting_sources.is_none())
+            .then(|| crate::claude_code::mode_now(&claude_dir(), &s.workdir))
+            .flatten(),
         })
     }
 
@@ -8448,13 +8458,14 @@ impl Runner {
         eprintln!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
              folders are still under {}. To add it again, make a new code under Settings › \
-             Runners; to take githost-runner off, run `githost-runner leave`.",
+             Runners; to take githost-runner off, run {}.",
             if stopped.is_empty() {
                 String::new()
             } else {
                 format!(" {}", stopped.join(", "))
             },
-            self.root().display()
+            self.root().display(),
+            crate::config::command(&self.home, "leave")
         );
         record(&self.home, json!({ "removed": true, "stopped": stopped }));
     }
@@ -11041,14 +11052,16 @@ mod tests {
             }
             st
         };
-        assert_eq!(state(&[]).still_running(), None);
-        let one = state(&["ada/robin"]).still_running().unwrap();
+        assert_eq!(state(&[]).still_running(Path::new("/h")), None);
+        let one = state(&["ada/robin"])
+            .still_running(Path::new("/h"))
+            .unwrap();
         assert!(
             one.starts_with("1 agent is still running on this computer: ada/robin. githost-runner couldn't stop it. It keeps going"),
             "{one}"
         );
         let three = state(&["ada/wren", "ada/robin", "ada/finch"])
-            .still_running()
+            .still_running(Path::new("/h"))
             .unwrap();
         assert!(
             three.starts_with(
