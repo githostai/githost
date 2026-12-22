@@ -18,7 +18,7 @@ import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -296,7 +296,7 @@ interface SessionView {
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
+  /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -1474,8 +1474,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
-    place:
-      row.place === "codespace" || row.place === "computer" ? row.place : null,
+    place: isPlace(row.place) ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }

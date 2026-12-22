@@ -1,7 +1,11 @@
 // A branch rule as the rules page says it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ruleWords } from "../src/lib/rule-words.ts";
+import {
+  notAllowed,
+  ruleWords,
+  saysNotAllowed,
+} from "../src/lib/rule-words.ts";
 
 const open = {
   reviews: null,
@@ -72,4 +76,17 @@ void test("a rule that refuses new branches says so", () => {
   assert.deepEqual(ruleWords({ ...open, blockCreations: true }), [
     "Creating a branch it covers is refused.",
   ]);
+});
+
+void test("a refusal's reason is a sentence of its own", () => {
+  assert.equal(
+    notAllowed("Whoever owns this repository has blocked you"),
+    "You aren't allowed to do that here. Whoever owns this repository has blocked you.",
+  );
+  assert.equal(
+    notAllowed("you can't approve it."),
+    "You aren't allowed to do that here. You can't approve it.",
+  );
+  assert.ok(saysNotAllowed(notAllowed("Forbidden")));
+  assert.ok(!saysNotAllowed("Unknown action."));
 });

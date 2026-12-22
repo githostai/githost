@@ -9649,6 +9649,35 @@ describe("the audit log, read (GET /audit)", () => {
     expect(roles.entries).toEqual([]);
   });
 
+  it("keeps the first entry under a number, and says so when another comes as the same one", async () => {
+    await keepMade();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Sent again, as after an answer that was lost.
+      await keepMade();
+      expect(said).not.toHaveBeenCalled();
+      await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r901",
+        copies: [{ seq: 1, entry: made(901, 3_000), names: [] }],
+      });
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("r901 sent another entry as its 1,"),
+      );
+    } finally {
+      said.mockRestore();
+    }
+    const kept = (await ok(
+      t(),
+      "GET",
+      "/audit?why=repository-made",
+      as("person"),
+    )) as Audit.Page;
+    expect(kept.entries.map((e) => [e.origin, e.entry.at])).toEqual([
+      ["r902", 2_000],
+      ["r901", 1_000],
+    ]);
+  });
+
   it("pages by when each thing happened, whenever its entry got here, each once, and reads no more than the page", async () => {
     // Three at one moment and one after it, then one from between them and before, sent last.
     const copies = (from: number, ats: readonly number[]): object[] =>

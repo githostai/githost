@@ -126,7 +126,10 @@ on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-
 
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
-  by itself within seconds.
+  by itself within seconds. **What you were running goes on.** The next `gh codespace ssh` says what it is and offers
+  to take you back: press Enter, or `n` for a new shell. It's the same when your own network drops.
+- A single command, such as `gh codespace ssh -- npm test`, ends with its connection. For something long, open a shell
+  and run it there.
 
 If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
 network rather than the codespace's, so it isn't at that address.

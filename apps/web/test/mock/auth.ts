@@ -1960,7 +1960,7 @@ async function sessionRoutes(
     record(await request.clone().json()).runner !== "r1"
   )
     return new Response(
-      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      JSON.stringify({ id: "s9", state: "starting", place: "githost" }),
       { status: 202, headers: { "content-type": "application/json" } },
     );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
