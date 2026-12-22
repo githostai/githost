@@ -1308,6 +1308,17 @@ const CALLS = {
       arg(f, 1),
       new Uint8Array(),
     ),
+  "GET /transcripts/:session/subagents/:call": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getSubagent(account(f, sent), refOf(f), arg(f, 0), arg(f, 1)),
+  "PUT /transcripts/:session/subagents/:call": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putSubagent(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      "finished",
+      new Uint8Array(),
+    ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

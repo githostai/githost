@@ -32,10 +32,11 @@ const SESSION_ACCEPT = { iss: ["mcp"], purpose: "session" } as const;
  * credential's), auth's POST /rate/charge on a cached seal, its verify on a miss or when that charge says the
  * agent changed since, the session read, on a Domain's `grant-stale` one re-verify and the one
  * retried call, on a `grant-pending` the one call retried after its wait, and on a tool's error the
- * one read that says whether the caller reads the repository it's about. And found()'s one primary
+ * one read that says whether the caller reads the repository it's about, and one of its owner's Tenant where
+ * that isn't answering. And found()'s one primary
  * retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
  */
-const MCP_FIXED_CALLS = 1 + 2 + 1 + 2 + 1 + 1 + FOUND_RETRIES;
+const MCP_FIXED_CALLS = 1 + 2 + 1 + 2 + 1 + 2 + FOUND_RETRIES;
 
 const MCP_ROUTES: readonly Route[] = [
   {
@@ -45,7 +46,7 @@ const MCP_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: MCP_FIXED_CALLS + MAX_TOOL_BOUND,
     summary:
-      "JSON-RPC (initialize, server/discover, subscriptions/listen (a stream, at no call past the caller's own check), ping, tools/list, tools/call, resources/list, resources/read): the limiter, auth's charge on a cached seal (≤), its verify (≤), the session (≤), the tool's bound, one re-verify and retry on grant-stale, one retry after waiting on grant-pending, and on a tool's error one read of the repository it's about.",
+      "JSON-RPC (initialize, server/discover, subscriptions/listen (a stream, at no call past the caller's own check), ping, tools/list, tools/call, resources/list, resources/read): the limiter, auth's charge on a cached seal (≤), its verify (≤), the session (≤), the tool's bound, one re-verify and retry on grant-stale, one retry after waiting on grant-pending, and on a tool's error one read of the repository it's about, and one of its owner's Tenant where that doesn't answer.",
   },
   {
     aspect: "transport",

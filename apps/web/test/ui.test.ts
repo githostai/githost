@@ -2185,6 +2185,26 @@ void describe("server rendering", () => {
       );
       // ada and grace reach it through the org: they're on People, not here.
       assert.doesNotMatch(text, /\b(grace|ada)\b/, path);
+      // An owner knows what lets them in.
+      assert.doesNotMatch(text, /You have access/, path);
+    }
+  });
+
+  void test("somebody let in by their team is told so beside who is added directly", async () => {
+    for (const path of ["/acceptance/atlas", "/acceptance/atlas/tree"]) {
+      const res = await fetch(`${base}${path}`, {
+        headers: { cookie: `githost_session=${AGENT_SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      const panel =
+        (await res.text()).split('id="access-h"')[1]?.split("</section>")[0] ??
+        "";
+      assert.match(
+        panel.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+        /You have access through the core team\./,
+        path,
+      );
+      assert.match(panel, /href="[^"]*\/teams\/core"/, path);
     }
   });
 
@@ -6957,6 +6977,11 @@ void describe("server rendering", () => {
     assert.match(page, /acceptance\/scout|scout/);
     assert.match(page, /limited to/);
     assert.match(page, /via team/);
+    // One that has retired is listed while its last session saves its work, and says so.
+    assert.match(
+      page,
+      /data-login="ada\/old-scribe"[\s\S]*?retired, and keeps this role until its work is saved/,
+    );
     // Each role its own group, in GitHub's order; the row doesn't repeat it at its side.
     const heads = [...page.matchAll(/id="people-(\w+)"/g)].map((m) => m[1]);
     assert.deepEqual(

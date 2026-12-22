@@ -30,8 +30,20 @@ const SECRET_ID =
 /** Whether a stand-in's id is a held-back codespace secret's. */
 const isSecretId = (key: string): boolean => SECRET_ID.test(key);
 
-/** The id of the secret `key` as an agent's session in a person's codespace has it. */
+/** The id of the secret or the saved key `key` as an agent's session in a person's codespace has it. */
 const ofSession = (key: string, session: string): string => key + "@" + session;
+
+const SAVED_THERE = /^([ra][1-9]\d{0,15}\.[1-9]\d{0,15})@([\w-]{1,200})$/;
+
+/** A saved key's id (`r12.7@<session>`) as an agent's session in a person's codespace has it, in its two parts. */
+function savedThere(
+  key: string,
+): { readonly key: string; readonly session: string } | undefined {
+  const [, plain, session] = SAVED_THERE.exec(key) ?? [];
+  return plain === undefined || session === undefined
+    ? undefined
+    : { key: plain, session };
+}
 
 /** What a held-back secret's box is sealed for: repo's codespaces.ts boxContext, from the id alone. */
 function boxContextOf(key: string): string | undefined {
@@ -166,4 +178,12 @@ const forget = (): void => {
   cache.clear();
 };
 
-export { CACHE_MS, askSecretUse, boxContextOf, forget, isSecretId, ofSession };
+export {
+  CACHE_MS,
+  askSecretUse,
+  boxContextOf,
+  forget,
+  isSecretId,
+  ofSession,
+  savedThere,
+};

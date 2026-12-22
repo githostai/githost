@@ -1790,7 +1790,9 @@ async function canAs(
     (outside !== null || lacks !== null) &&
     repo.visibility === "public" &&
     action.endsWith(":read")
-  )
+  ) {
+    // A stopped agent reads nothing, what's public included, whichever repositories its token names.
+    if (f.stopped != null) checkStopped(f, f.stopped, action, params);
     // As the visitor, not as the caller with the role "read": the caller's account, role and
     // standing here aren't this credential's to use. No call: a visitor's facts are the row's.
     return {
@@ -1803,6 +1805,7 @@ async function canAs(
       )),
       visitor: true,
     };
+  }
   // An agent with no role of its own on a public fork may still be let in by a pull request, which is asked
   // last; never past a credential that leaves the fork out.
   const stray =
