@@ -107,7 +107,7 @@ export default async function walk(w: Walk): Promise<void> {
   await any.locator("input").check();
   await says(
     "it says agents can't work in any of them now, and that it's only there",
-    /In your codespaces Agents can't work in any of them now: press Let agents work here on \S+'s page first\. Never on your own computer, or in a container of githost's\./,
+    /In your codespaces Agents can't work in any of them now\. Never on your own computer, or in a container of githost's\./,
   );
   const letIn = any.getByRole("link", { name: /^Let agents work in / });
   check(

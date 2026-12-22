@@ -420,7 +420,7 @@ describe("any of a person's own codespaces", () => {
     const none = line({ state: "not-standing-by", at, ...fresh });
     assert.match(
       none?.detail ?? "",
-      /press Let agents work here on wren's page first\./,
+      /^Agents can't work in any of them now\. Never/,
     );
     assert.deepEqual(none?.link, {
       href: here,

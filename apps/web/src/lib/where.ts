@@ -92,6 +92,9 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
             : null,
     spend: STOPS,
     onlyNamed: false,
+    ...(now.state === "not-standing-by" && !now.back
+      ? { refused: true as const }
+      : {}),
   };
 }
 
@@ -125,6 +128,8 @@ export interface WhereChoice {
   readonly spend: string;
   /** A codespace that isn't standing by: a start goes there only when it's the one chosen. */
   readonly onlyNamed: boolean;
+  /** A start there is refused until the person has followed the link, so no form marks it for them. */
+  readonly refused?: true | undefined;
 }
 
 /**

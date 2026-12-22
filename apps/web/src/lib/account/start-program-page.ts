@@ -170,7 +170,10 @@ async function taken(s: Services, login: string): Promise<boolean> {
   }
 }
 
-/** Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. */
+/**
+ * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. Never a place that
+ * would refuse it: the form then asks.
+ */
 function usual(
   choices: readonly WhereChoice[],
   claude: ClaudeHere | null,
@@ -179,7 +182,12 @@ function usual(
   const githost = choices.some((c) => c.value === ON_GITHOST);
   if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
   const on = choices.find((c) => online.includes(c.value));
-  return on?.value ?? (githost ? ON_GITHOST : (choices[0]?.value ?? ""));
+  return (
+    on?.value ??
+    (githost
+      ? ON_GITHOST
+      : (choices.find((c) => c.refused !== true)?.value ?? ""))
+  );
 }
 
 /**

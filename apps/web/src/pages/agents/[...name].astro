@@ -367,7 +367,7 @@ if (Astro.request.method === "POST") {
     const choice = choiceOf(field("where"));
     if (choice === null) return back({ where: "1", failed: "Choose where it runs." });
     try {
-      return back(await choosePlace(s, name, choice) ? { done: "Saved. It holds from its next start." } : { failed: `Only ${name}'s owner chooses where it runs.` });
+      return back(await choosePlace(s, name, choice) ? { done: `Saved where ${name.slice(name.indexOf("/") + 1)} runs.` } : { failed: `Only ${name}'s owner chooses where it runs.` });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return back({ where: "1", failed: `That didn't work: ${e.message}.` });

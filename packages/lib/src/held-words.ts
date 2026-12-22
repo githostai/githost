@@ -126,7 +126,9 @@ export type InCodespaces = (
 export function inCodespacesWords(now: InCodespaces): string {
   if (now.state === "none") return noCodespaceWords(null);
   const n = now.at.displayName;
-  if (now.state === "not-standing-by") return noCodespaceWords(n);
+  // The form links the one to let them work in, beside this.
+  if (now.state === "not-standing-by")
+    return "Agents can't work in any of them now.";
   const waking =
     now.state === "ready" && now.wakes ? ", and wakes it first" : "";
   if (now.back) {

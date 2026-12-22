@@ -1,7 +1,7 @@
 ---
 /**
  * Where an agent runs, as a form's radios (lib/where.ts): each computer of its owner's, githost, and
- * the one and then the other. Posts `where`. The start form and the Sessions tab's own form share it.
+ * the one and then the other. A choice's link opens in a tab of its own, since these forms hold what somebody typed. Posts `where`. The start form and the Sessions tab's own form share it.
  *
  * @example <WhereFields choices={whereChoices(…)} chosen="githost" />
  */
@@ -23,7 +23,7 @@ const { choices, chosen, headed = false } = Astro.props;
         <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} data-githost={usesGithost(c.value) ? "" : undefined} required />
         <span><strong>{c.label}</strong><span class="wf-detail">{c.detail}</span></span>
       </label>
-      {c.link !== null && <a class="wf-link" href={c.link.href}>{c.link.label}</a>}
+      {c.link !== null && <p class="wf-link"><a href={c.link.href} target="_blank" rel="noopener">{c.link.label}</a> (it opens beside this page)</p>}
     </div>
   ))}
 </fieldset>
@@ -36,6 +36,6 @@ const { choices, chosen, headed = false } = Astro.props;
   .wf-choice:has(input:checked) { border-color: var(--border-current); }
   .wf-choice input { margin-top: 0.2em; } /* spacing: scales with its text */
   .wf-choice label > span { display: grid; gap: var(--space-pair); min-width: 0; }
-  .wf-link { grid-column: 2; justify-self: start; margin: 0 var(--space-parts) var(--space-parts) 0; font-size: var(--text-sm); }
+  .wf-link { grid-column: 2; justify-self: start; margin: 0 var(--space-parts) var(--space-parts) 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .wf-detail { color: var(--fg-muted); font-size: var(--text-sm); font-weight: 400; }
 </style>
