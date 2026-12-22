@@ -21091,6 +21091,30 @@ describe("an agent an agent made", () => {
     });
   });
 
+  it("lets a person give up their own role, and nobody else's", async () => {
+    const repo = REPOS.orgRepo;
+    const at = (id: number) =>
+      "/reach/access/" + String(repo) + "/" + String(id);
+    // With none here, they hear what anybody would, not that there's nothing to leave.
+    const none = await call(org, "DELETE", at(A.stranger), as("stranger"));
+    expect([403, 404]).toContain(none.status);
+    await none.text();
+    await grantByInvitation(org, repo, "stranger", { role: "write" });
+    const others = await call(org, "DELETE", at(A.member), as("stranger"));
+    expect(others.status).toBe(403);
+    await others.text();
+    await ok(org, "DELETE", at(A.stranger), as("stranger"));
+    expect(
+      await rowsAt(
+        org,
+        "SELECT 1 FROM access WHERE repo_id = " +
+          String(repo) +
+          " AND account_id = " +
+          String(A.stranger),
+      ),
+    ).toEqual([]);
+  });
+
   it("lets anyone an agent answers to take its role away, administrator or not (githost#686)", async () => {
     // hubot administers nothing at the org; its own agent there was given a role by someone who does.
     const KIT = 2 ** 40 + 950;
