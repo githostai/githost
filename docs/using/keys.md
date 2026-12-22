@@ -54,7 +54,7 @@ can keep it to certain requests.
   the key do, making new keys there among it, and may be able to get the key itself, so first make a key at the
   service that can do only what's needed.
   For a service githost knows, such as npm or Cloudflare, naming its address fills in the requests its usual
-  program makes, for you to check and change.
+  program makes and how it sends the key, for you to check and change.
 
 The key is sealed to its address and how it's sent. Changing either needs the key again, and so
 does allowing more requests, unless you allowed any request when you saved it. Taking requests
