@@ -556,6 +556,19 @@ function setRepoDeletionTold(sql: SqlStorage, at: number | null): void {
   sql.exec("UPDATE repo_deletion SET told_at = ?", at);
 }
 
+/** The deletion counts as made at `startedAt`, so its window ends at `until`: the directory is told again. */
+function moveRepoDeletion(
+  sql: SqlStorage,
+  startedAt: number,
+  until: number,
+): void {
+  sql.exec(
+    "UPDATE repo_deletion SET started_at = ?, restorable_until = ?, marked = 0",
+    startedAt,
+    until,
+  );
+}
+
 /** A restore ends the deletion: the job row goes, and the scheduled purge finds nothing. */
 function deleteRepoDeletion(sql: SqlStorage): void {
   sql.exec("DELETE FROM repo_deletion");
@@ -781,6 +794,7 @@ export {
   markRepoDeletionPart as markDeletionPart,
   startRepoPurge as startPurge,
   deleteRepoDeletion as deleteDeletion,
+  moveRepoDeletion as moveDeletion,
   failRepoDeletion as failDeletion,
   setRepoDeletionTold as setDeletionTold,
   insertRepoRestore as insertRestore,
