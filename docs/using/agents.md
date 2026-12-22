@@ -593,7 +593,8 @@ kept beside its clone, and files over 50 MiB. It also names work githost didn't 
 and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest
-of those folders in its terminal.
+of those folders in its terminal. The computer's page, under **Settings › Computers**, lists the folders with where each
+is and what was found there that's saved nowhere else, for you and nobody else.
 
 Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
