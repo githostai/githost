@@ -369,11 +369,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
     // The walk to them reads every token that came from this one before the page's limit: not a fixed bound. The cap holds the live ones, and those that ran out are kept 90 days; a real line is a few (token-rows.test.ts has what each reads).
-    rows: { read: 600, written: 300 },
+    // And the first page of the apps any of them connected (MADE_WITH_PAGE), each its row and audit entry: their own tokens are connector/prune's to delete.
+    rows: { read: 900, written: 500 },
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Revoke a token, and the tokens it made, all the way down, in this account (a page here, the rest from the queue): the account itself, its person owner, an owner of its organization (1) or an administrator (1). The agents it made go on, and its audit entry names them. An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Revoke a token, and the tokens it made and the apps any of them connected, all the way down, in this account (a page here, the rest from the queue): the account itself, its person owner, an owner of its organization (1) or an administrator (1). The agents it made go on, and its audit entry names them. An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
