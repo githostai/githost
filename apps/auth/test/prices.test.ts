@@ -4,7 +4,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Session from "../src/session/session.ts";
-import { DEAREST, PRICES, costMicros, priceOf } from "../src/usage/prices.ts";
+import {
+  DEAREST,
+  PRICES,
+  callMicros,
+  costMicros,
+  priceOf,
+} from "../src/usage/prices.ts";
 import { spendsOf } from "../src/usage/usage.ts";
 
 const tokens = (
@@ -88,6 +94,46 @@ void describe("prices", () => {
       4,
     );
     assert.equal(costMicros("mystery", tokens({ output: 1 })), 50);
+  });
+
+  void it("prices a call as it ran: in fast mode, in the US alone, and for each web search (#621)", () => {
+    const call = (more: Partial<Session.CallTokens>): number =>
+      callMicros({
+        model: "claude-opus-5-5",
+        ...tokens({ input: 1000, output: 100, cacheRead: 5000 }),
+        fast: false,
+        us: false,
+        searches: 0,
+        ...more,
+      });
+    // $4 in, $20 out and $0.20 cached: 4000 + 2000 + 1000.
+    assert.equal(call({}), 7000);
+    assert.equal(call({ fast: true }), 14_000);
+    assert.equal(call({ us: true }), 7700);
+    assert.equal(call({ fast: true, us: true }), 15_400);
+    assert.equal(call({ searches: 3 }), 37_000);
+    // A search isn't dearer for how its call ran.
+    assert.equal(call({ fast: true, searches: 1 }), 24_000);
+  });
+
+  void it("prices all of a Haiku 5.5 call higher once its prompt is over 100,000 tokens, cached ones included (#621)", () => {
+    const call = (cacheRead: number): number =>
+      callMicros({
+        model: "claude-haiku-5-5",
+        ...tokens({ input: 1000, output: 100, cacheRead }),
+        fast: false,
+        us: false,
+        searches: 0,
+      });
+    // $0.10 in, $0.50 out, $0.01 cached: 100 + 50 + 990.
+    assert.equal(call(99_000), 1140);
+    // $0.50, $2.50 and $0.05: 500 + 250 + 4950.05.
+    assert.equal(call(99_001), 5701);
+    // A turn is calls added up, so its length says nothing of a prompt's.
+    assert.equal(
+      costMicros("claude-haiku-5-5", tokens({ input: 200_000 })),
+      20_000,
+    );
   });
 
   void it("costs nothing for no tokens", () => {

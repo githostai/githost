@@ -76,6 +76,8 @@ import * as CodespaceCredentialOps from "../codespace/codespace-credential-ops.t
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
+import * as LeftDomain from "../left/left-domain.ts";
+import * as LeftSql from "../left/left-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
@@ -139,6 +141,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...CapsSql.migrations,
   ...DeletionSql.migrations,
   ...PlaceSql.migrations,
+  ...LeftSql.migrations,
   ...CodespaceSql.migrations,
   ...JoinSql.migrations,
   ...PortSql.migrations,
@@ -697,6 +700,16 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postOpened(access);
       case "POST /codespaces/:id/look":
         return await CodespaceDomain.look(access, params["id"] ?? "");
+      case "GET /left":
+        return await LeftDomain.get(access);
+      case "POST /left/reads":
+        return await LeftDomain.postReads(access, request);
+      case "POST /left/notices":
+        return await LeftDomain.postNotice(access, request);
+      case "GET /left/:id":
+        return await LeftDomain.open(access, params["id"] ?? "");
+      case "DELETE /left/:id":
+        return await LeftDomain.remove(access, params["id"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":
