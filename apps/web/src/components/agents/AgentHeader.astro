@@ -160,7 +160,7 @@ const endedOnly = steer && !halted && answerAt !== null && heldHere === null && 
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
 const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
-// Done for now, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
+// Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && live !== undefined && live.state === "asleep" && !closedThere(live);

@@ -1062,13 +1062,13 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
-    // It said it can't go on without her answer: that's its state, never "Done for now", with its words under
+    // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
     assert.match(
       ledger,
       /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Waiting for you</,
     );
-    assert.doesNotMatch(ledger, /Done for now/);
+    assert.doesNotMatch(ledger, /Resting/);
     assert.match(
       ledger,
       /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/atlas refuses my push\. What I need from you: a role there that can write, and one that can open pull requests\.<\/q>/,
@@ -6825,7 +6825,7 @@ void describe("server rendering", () => {
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
-        // Asleep reads as done for now, with what wakes it.
+        // Asleep reads as resting, with what wakes it.
         assert.match(
           waiting,
           /Nothing for it to do now\. A comment, a message or an assignment wakes it\./,

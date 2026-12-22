@@ -1839,7 +1839,7 @@ const COMING_UP_MS = 60_000;
 
 /**
  * How long a running session is between turns before its home is told (session/resting), so lists say
- * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
+ * it's resting: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
  */
 const RESTING_TOLD_MS = 45_000;
