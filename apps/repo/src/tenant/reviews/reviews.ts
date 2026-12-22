@@ -29,17 +29,17 @@ interface ReviewPull {
   readonly verdicts: readonly ReviewVerdict[];
   /**
    * The checks the base's protection rule requires that fail at the head, in the rule's order (at
-   * most 10): why it waits on its author, named on a list's row. [] in entries from before.
+   * most 10): why it waits on its author, named on a list's row.
    */
   readonly failingRequired: readonly string[];
   /**
    * Where each of failingRequired says to look (its check run's or status's URL), by position;
-   * null without one. [] in entries from before.
+   * null without one.
    */
   readonly failingUrls: readonly (string | null)[];
   /**
    * Every check run and status at the head, rolled up (required or not): failing over pending over
-   * passing; null when none reported, and in entries from before.
+   * passing; null when none reported.
    */
   readonly checks: "failing" | "pending" | "passing" | null;
 }

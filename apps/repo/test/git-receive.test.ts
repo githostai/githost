@@ -1213,29 +1213,22 @@ describe("RepoService POST /git/receive", () => {
       startedAt: exp - 60_000,
     });
     const now = Date.now();
-    // Opened before ids began with their expiry (migration packs/24): a UUID of any first digit.
-    const old = [
-      "00000000-0000-4000-8000-000000000000",
-      "ffffffff-ffff-4fff-bfff-ffffffffffff",
-    ];
+    // Two more than one sweep takes.
     const lapsed = Array.from(
-      { length: ReceivesOps.RECEIVES_SWEPT },
+      { length: ReceivesOps.RECEIVES_SWEPT + 2 },
       (_, i) => {
         const exp = now - 1_000 + i;
         return { id: PacksSql.receiveId(exp), exp };
       },
     );
     const live = PacksSql.receiveId(now + 60_000);
-    const oldLive = "eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee";
     const queued = await sql(r.repoId, (s) => {
       s.exec("DELETE FROM actor_queue");
       PacksSql.insertReceive(s, receive(live, now + 60_000));
-      PacksSql.insertReceive(s, receive(oldLive, now + 50_000));
       ReceivesOps.sweepReceives(s, now);
       const none = waitingIn(s);
       for (const { id, exp } of lapsed.toReversed())
         PacksSql.insertReceive(s, receive(id, exp));
-      for (const id of old) PacksSql.insertReceive(s, receive(id, now - 1));
       ReceivesOps.sweepReceives(s, now);
       // Swept again before any ran: each joins the one queued already.
       ReceivesOps.sweepReceives(s, now);
@@ -1243,9 +1236,9 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(queued.none).toEqual([]);
     expect(queued.page).toEqual(
-      [...old, ...lapsed.map((x) => x.id)]
+      lapsed
         .slice(0, ReceivesOps.RECEIVES_SWEPT)
-        .map((id) => ({ type: "packs/receive-expire", id })),
+        .map(({ id }) => ({ type: "packs/receive-expire", id })),
     );
     await drain(r.repoId);
     expect(
@@ -1255,7 +1248,7 @@ describe("RepoService POST /git/receive", () => {
           .toArray()
           .map((x) => x.id),
       ),
-    ).toEqual([...lapsed.slice(-2).map((x) => x.id), oldLive, live]);
+    ).toEqual([...lapsed.slice(-2).map((x) => x.id), live]);
   });
 
   it("keeps the pushes open as packs/24 runs, by the ids their clients hold, and writes one row for a new one", async () => {

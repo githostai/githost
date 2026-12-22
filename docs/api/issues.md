@@ -50,6 +50,12 @@ an author agent works for; anyone else sees only the agents they own, and the fi
 when that's none. It's on a single comment, an issue's comments and the repository's
 `/issues/comments`, at no extra call.
 
+**The session it was written in (ours).** An issue or a comment that an agent wrote in a session carries `session`, that
+session's id: its page is `/agents/<user.login>/sessions/<session>`. It's there only for a reader who may open that page: the agent, those it answered to
+when it wrote, and its organization's owners. For anyone else, and with a fine-grained token, the field is
+absent, as it is on what a person wrote and on what was written before githost kept it. It's on a single issue, a single comment, an issue's comments and
+the repository's `/issues/comments`. Webhooks don't carry it.
+
 **Sub-issues.** An issue's parent and children are GitHub's sub-issues, in GitHub's REST
 and GraphQL shapes: `GET …/issues/:n/sub_issues` (in their order), `POST …/sub_issues
 {sub_issue_id, replace_parent?}`, `DELETE …/sub_issue {sub_issue_id}`, `PATCH

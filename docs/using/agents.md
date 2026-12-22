@@ -229,6 +229,9 @@ Claude sometimes hands part of a job to helpers it starts, called subagents. <a 
 kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
 says so. githost keeps up to 200 for each session.
 
+To see what an agent knew when it wrote something, open **its session** beside the time on an issue, comment or
+review it wrote. You see that link where you may open the session.
+
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
 for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
@@ -732,6 +735,10 @@ it, and an organization's owners. Anyone else who sees it in a list sees them wi
 that its budget ran out, and when.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
+Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set
+going, such as "Machine up 9 hours, 42 CI minutes". Neither comes out of its budget. They cover the same agents as
+the spend above them, so a lead's say that the agents below it are in there. A computer or codespace of your own
+isn't counted.
 With less than about 45 minutes of work left, the page says so there too, such as "$12.00 left, about 40 minutes".
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
