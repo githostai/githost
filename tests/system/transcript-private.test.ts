@@ -614,7 +614,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
       strictEqual(put.status, 200, await put.text());
     };
     await runs(id);
-    // A runner from before it kept a failed turn's text to itself says it: nobody is shown it.
+    // A runner is a program on somebody's machine and may say anything: nobody is shown the error's own words.
     await did(asRunner, "POST", `/api/runner/sessions/${id}/state`, {
       state: "asleep",
       why: `its last turn failed: API Error: 400 ${MARK}-error`,
@@ -622,7 +622,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     const one = `/api/v3/users/${helper}/sessions/${id}`;
     for (let i = 0; ; i++) {
       const r = await ask(asSam(), one);
-      if (r.text.includes("Claude's API refused the turn (400)")) {
+      if (r.text.includes("Claude's API refused the turn")) {
         ok(
           r.text.includes(`${MARK}-brief`),
           "its maker reads what it was told",
