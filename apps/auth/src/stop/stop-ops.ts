@@ -48,7 +48,7 @@ async function standingOf(
     if (org.owner) return { id, login, rank: "owner" };
     if (org.member && chain.includes(id)) return { id, login, rank: "person" };
   }
-  if (await AccountOps.isSiteAdmin(access))
+  if (await AccountOps.letInAsAdmin(access))
     return { id, login, rank: "person", admin: true };
   throw notFound();
 }
