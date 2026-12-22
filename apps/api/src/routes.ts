@@ -635,7 +635,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The account's repositories the caller reaches, in GitHub's sort and direction, Link-paged: rest userRepos (≤2).",
+      "The account's repositories the caller reaches, in GitHub's sort and direction, Link-paged; 422 for `type=member`: rest userRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -644,7 +644,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The repositories the caller reads, from repo's merged reads, Link-paged; [] for anonymous: rest accountRepos (≤2).",
+      "The repositories the caller reads, from repo's merged reads, by `type`, or `visibility` and `affiliation`, Link-paged; [] for anonymous: rest accountRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -992,7 +992,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The organization's repositories the caller reaches, newest first unless sorted, Link-paged: rest orgRepos (≤2).",
+      "The organization's repositories the caller reaches, newest first unless sorted, by `type`, Link-paged: rest orgRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -2915,9 +2915,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/activity",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "?direction=asc|desc&ref=&per_page=: the ref log as GitHub's repository activities ({id, before, after, ref, timestamp, activity_type, actor}), a page at a time with Link's next: directory repoByName (1), the Repo's GET /log, which decides who may read it (1), the actors' names (1) (rest listActivity).",
+      "?direction=asc|desc&ref=&actor=&activity_type=&time_period=&per_page=: the ref log as GitHub's repository activities ({id, before, after, ref, timestamp, activity_type, actor}), a page at a time with Link's next: directory repoByName (1), the Repo's GET /log, which decides who may read it (1), `actor`'s login (1), the actors' names (1) (rest listActivity).",
   },
   {
     aspect: "rest",
