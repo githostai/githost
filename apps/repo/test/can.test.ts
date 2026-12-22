@@ -196,6 +196,8 @@ async function decideCounted(
         refs: [],
         paths: [],
         countsAs: null,
+        named: false,
+        blocked: false,
         cappedBy: null,
         version: null,
         ended: false,
@@ -240,6 +242,7 @@ async function decideCounted(
           reserve: async () => ({ ok: true, reservationId: "r" }),
           countImages: () => Promise.resolve(),
           chargeCi: () => Promise.resolve(),
+          addAgentCi: () => Promise.resolve(),
           places: () => Promise.reject(new Error("no places here")),
           admitCi: () => Promise.resolve({ ok: true as const }),
           settle: async () => {},
@@ -407,13 +410,13 @@ const refused = (status: number, type: string): Outcome => ({
 });
 
 describe("can: a person's push", () => {
-  it("isn't taken as stopped when the role answer carries no stop at all (a person, or an answer from before stops were carried)", async () => {
+  it("isn't taken as stopped when the role answer carries no stop (a person)", async () => {
     expect(
       await decide({
         action: "contents:write",
         claims: person(PERSON),
         params: push("refs/heads/main"),
-        reach: { role: "write", stopped: undefined },
+        reach: { role: "write", stopped: null },
       }),
     ).toEqual({ ok: true, role: "write", bypass: null });
   });
@@ -1016,6 +1019,37 @@ describe("can: a stopped agent", () => {
         push("refs/heads/ended/builder-7/20261213T2315Z", { create: true }),
       ),
     ).toMatchObject({ ok: true });
+  });
+  it("reads nothing public either, with a token that leaves the repository out or lacks the permission", async () => {
+    const limited = (
+      token: Partial<NonNullable<ClaimsPrincipal["token"]>>,
+      claims: ClaimsPrincipal = stopped,
+    ) =>
+      decide({
+        claims: {
+          ...claims,
+          token: {
+            id: "t",
+            scopes: { contents: "read" },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+            ...token,
+          },
+        },
+        action: "contents:read",
+        reach,
+      });
+    const no = refused(403, "agent-stopped");
+    for (const token of [
+      { repos: [999] },
+      { scopes: { issues: "read" } },
+    ] as const) {
+      expect(await limited(token)).toEqual(no);
+      expect(await limited(token, agent())).toMatchObject({ ok: true });
+    }
   });
   it("does nothing else, whatever its role: no push, proposal, comment, review or merge", async () => {
     for (const ref of [
@@ -1793,7 +1827,7 @@ describe("can: an agent its chain caps", () => {
   const capped = async (
     role: Reach.Role | null,
     cappedBy: Reach.CappedBy,
-    named?: boolean,
+    named = false,
   ): Promise<{ outcome: Outcome; said: string }> => {
     let said = "";
     const { outcome } = await decideCounted(
@@ -1907,6 +1941,8 @@ describe("can: path grants", () => {
           refs: [],
           paths,
           countsAs: null,
+          named: false,
+          blocked: false,
           cappedBy: null,
           version: null,
           ended: false,
@@ -1928,6 +1964,7 @@ describe("can: path grants", () => {
             reserve: async () => ({ ok: true, reservationId: "r" }),
             countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),
+            addAgentCi: () => Promise.resolve(),
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),
             settle: async () => {},

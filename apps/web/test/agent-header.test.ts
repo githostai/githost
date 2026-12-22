@@ -357,7 +357,7 @@ void test("a start held on its person's codespace says what to do to them, and o
     endedAt: null,
     endedWhy: null,
   };
-  const held = (reason: "sign-in" | "runner" | "stopped") => ({
+  const held = (reason: "sign-in" | "runner" | "stopped" | "limit") => ({
     person: 1,
     on: "codespace" as const,
     reason,
@@ -386,6 +386,10 @@ void test("a start held on its person's codespace says what to do to them, and o
       .head,
     "Waiting for you to let it go on in studio",
   );
+  // A limit keeps it asleep: the page asks which only for her, whose it is.
+  assert.equal(hers.limited, undefined);
+  assert.equal(askedOf(starting, held("limit"), 1, "ada")?.limited, true);
+  assert.equal(askedOf(starting, held("limit"), 2, "ada")?.limited, undefined);
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(
     starting,
@@ -551,4 +555,22 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
   );
   // Its sessions let go since, it did run.
   assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
+});
+
+void test("an agent nobody has started reads what's sent once it's started, and says who can do that (githost#813)", () => {
+  const head = headerOf(
+    facts({ neverRan: true }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  const unbegun = { ...head, state: { ...head.state, unbegun: true as const } };
+  assert.equal(
+    waitsFor({ ...unbegun, mayStart: true }),
+    "scout hasn't been started yet. It reads this once you start it.",
+  );
+  assert.equal(
+    waitsFor({ ...unbegun, mayStart: false }),
+    "scout hasn't been started yet. It reads this once it's started.",
+  );
 });

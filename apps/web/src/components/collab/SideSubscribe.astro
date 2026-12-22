@@ -5,6 +5,9 @@
  * subscription (repo's IssueViewer.subscription), so it costs no call; the button posts the page's
  * own `subscribe`/`unsubscribe` action (lib/collab-forms.ts). Signed in only.
  *
+ * Mark as unread shows once the page has marked its notification read, which it does by being looked at
+ * (Opened.astro, whose script shows and answers it), so it's hidden until then and without a script.
+ *
  * @example <SideSubscribe subscription={page.viewer.subscription} noun="issue" action={here} />
  */
 import Button from "../Button.astro";
@@ -36,6 +39,10 @@ const WHY: Readonly<Record<string, string>> = {
     <form method="post" action={action}>
       <Button type="submit" size="sm" block name="action" value={on ? "unsubscribe" : "subscribe"} icon={on ? "bell-slash" : "bell"}>{on ? "Unsubscribe" : "Subscribe"}</Button>
     </form>
+    <div class="notify-unread" data-unread-again hidden>
+      <Button size="sm" block icon="eye-closed" data-mark-unread="">Mark as unread</Button>
+    </div>
+    <p class="hint notify-said" data-unread-said role="status" tabindex="-1"></p>
     <p class="hint notify-why">
       {on && subscription !== null
         ? <>You're receiving notifications because {WHY[subscription.reason] ?? "you're taking part"}.</>
@@ -46,5 +53,8 @@ const WHY: Readonly<Record<string, string>> = {
   </section>
 )}
 <style>
+  .notify-unread { margin-top: var(--space-inline); }
+  .notify-said { margin: var(--space-inline) 0 0; }
+  .notify-said:empty { margin: 0; }
   .notify-why { margin: var(--space-inline) 0 0; }
 </style>

@@ -23,6 +23,8 @@ import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as Keys from "../keys/keys.ts";
+import type * as AccountKeys from "./account-keys/account-keys.ts";
 import type * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as Projects from "../projects/projects.ts";
@@ -35,6 +37,7 @@ import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
+import type * as AgentTime from "./agent-time/agent-time.ts";
 import type * as MachineTime from "./machine-time/machine-time.ts";
 import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
@@ -345,8 +348,227 @@ async function tenantStanding(
   ).json<Reach.StandingAnswer>();
 }
 
-const keyQuery = (q: Reach.KeyQuery): string =>
+const keyQuery = (q: Reach.KeyQuery | Reach.AccountKeyQuery): string =>
   query({ repoId: q.repoId, accountId: q.accountId, homeId: q.homeId });
+
+/** `GET /reach/account-key-standing` (repo `authorize`), at the Tenant of whoever's keys they are. */
+async function tenantAccountKeyStanding(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: Reach.AccountKeyQuery,
+): Promise<Keys.Stands> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/account-key-standing" + keyQuery(q),
+    )
+  ).json<Keys.Stands>();
+}
+
+/** `POST /reach/account-keys-admit` (repo `authorize`), at the agents' home. */
+async function tenantAdmitAccountKeys(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.AccountKeysAdmit,
+): Promise<readonly Reach.AccountKeysAdmitted[]> {
+  return (
+    await callTenant(access, ref, "POST", "/reach/account-keys-admit", body)
+  ).json<readonly Reach.AccountKeysAdmitted[]>();
+}
+
+/** `PUT /reach/agent-key-names` (repo `authorize`), at the agents' home. */
+async function tenantNameAgentKeys(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.AgentKeyNames,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/reach/agent-key-names", body);
+}
+
+/** `POST /reach/key-names` (repo `authorize`), at the agents' home: what each has of a key's name. */
+async function tenantKeyNames(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  asked: readonly AccountKeys.NamesAsk[],
+): Promise<readonly AccountKeys.NamesAnswer[]> {
+  return (
+    await callTenant(access, ref, "POST", "/reach/key-names", { asked })
+  ).json<readonly AccountKeys.NamesAnswer[]>();
+}
+
+const accountKeyPath = (key: number | string): string =>
+  "/account-keys/" + encodeURIComponent(String(key));
+
+/** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
+const accountKeys = {
+  list: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+  ): Promise<AccountKeys.Answer> =>
+    (
+      await callTenant(access, ref, "GET", "/account-keys")
+    ).json<AccountKeys.Answer>(),
+  view: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(access, ref, "GET", accountKeyPath(key))
+    ).json<AccountKeys.View>(),
+  used: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+    after: string | null,
+  ): Promise<Keys.UsedAnswer> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "GET",
+        accountKeyPath(key) + "/uses" + query({ after }),
+      )
+    ).json<Keys.UsedAnswer>(),
+  /** The body as KeysParse.readAccountSave reads it. */
+  save: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    body: unknown,
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(access, ref, "POST", "/account-keys", body)
+    ).json<AccountKeys.View>(),
+  change: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+    body: unknown,
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(access, ref, "PUT", accountKeyPath(key), body)
+    ).json<AccountKeys.View>(),
+  remove: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+  ): Promise<void> => {
+    await callTenant(access, ref, "DELETE", accountKeyPath(key));
+  },
+  give: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+    agentId: number,
+    body: {
+      readonly ownerId: number;
+      readonly until: number | null;
+      readonly mayPassOn?: boolean | undefined;
+    },
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "PUT",
+        accountKeyPath(key) + "/agents/" + seg(agentId),
+        body,
+      )
+    ).json<AccountKeys.View>(),
+  takeAway: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+    agentId: number,
+  ): Promise<void> => {
+    await callTenant(
+      access,
+      ref,
+      "DELETE",
+      accountKeyPath(key) + "/agents/" + seg(agentId),
+    );
+  },
+  giveRepo: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+    repoId: number,
+    body: { readonly until: number | null },
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "PUT",
+        accountKeyPath(key) + "/repositories/" + seg(repoId),
+        body,
+      )
+    ).json<AccountKeys.View>(),
+  takeRepo: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    /** Its number, or its name. */
+    key: number | string,
+    repoId: number,
+  ): Promise<void> => {
+    await callTenant(
+      access,
+      ref,
+      "DELETE",
+      accountKeyPath(key) + "/repositories/" + seg(repoId),
+    );
+  },
+  /** At an agent's home, as that agent: let one below it use a key it has by this name. */
+  pass: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    name: string,
+    agentId: number,
+    body: {
+      readonly scope: string | null;
+      readonly ownerId: number;
+      readonly until: number | null;
+    },
+  ): Promise<void> => {
+    await callTenant(
+      access,
+      ref,
+      "PUT",
+      "/account-keys/passed/" +
+        encodeURIComponent(name) +
+        "/agents/" +
+        seg(agentId),
+      body,
+    );
+  },
+  takeBack: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    name: string,
+    agentId: number,
+    scope: string | null,
+  ): Promise<void> => {
+    await callTenant(
+      access,
+      ref,
+      "DELETE",
+      "/account-keys/passed/" +
+        encodeURIComponent(name) +
+        "/agents/" +
+        seg(agentId) +
+        query({ scope }),
+    );
+  },
+};
 
 /** `GET /reach/key-standing` (repo `authorize`), at the repository's payer's. */
 async function tenantKeyStanding(
@@ -363,10 +585,15 @@ async function tenantKeyStanding(
 async function tenantKeyGrant(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  q: Reach.KeyQuery,
+  { accountId }: Pick<Reach.KeyQuery, "accountId">,
 ): Promise<Reach.KeyGrant> {
   return (
-    await callTenant(access, ref, "GET", "/reach/key-grant" + keyQuery(q))
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/key-grant" + query({ accountId }),
+    )
   ).json<Reach.KeyGrant>();
 }
 
@@ -404,9 +631,11 @@ async function tenantAgentKeys(
   ref: Tenant.Ref,
   accountId: number,
 ): Promise<Reach.AgentKeys> {
-  return (
+  const answer = await (
     await callTenant(access, ref, "GET", "/reach/agent-keys/" + seg(accountId))
   ).json<Reach.AgentKeys>();
+  // A home on the version before a deploy says nothing of accounts, and was given no key of one's.
+  return Object.assign({ accountIds: [], below: false }, answer);
 }
 
 /** `POST /reach/agents/:accountId/within` (auth `reach`): whether a token may hold what the agent does, at its home. */
@@ -1324,7 +1553,7 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
-/** `GET /views/writes` (api `codespaces-start`, for the agent), at its home: where it may write, to be asked. */
+/** `GET /views/writes` (api `codespaces-start` or auth `repo-stands`, for the agent), at its home: where it may write. */
 async function tenantAgentWrites(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1634,6 +1863,39 @@ async function chargeTenantCi(
   body: Usage.CiChargeBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/usage/ci/charge", body);
+}
+
+/** `POST /usage/agents/:agentId/ci` (repo `usage`), at the agent's owner. Once per charge key. */
+async function addTenantAgentCi(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  body: AgentTime.CiBody,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "POST",
+    "/usage/agents/" + String(agentId) + "/ci",
+    body,
+  );
+}
+
+/** `GET /usage/agents/:agentId/time` (auth `usage`), at the agent's owner: what it used besides model calls. */
+async function getTenantAgentTime(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  over: AgentTime.Over,
+): Promise<AgentTime.Val> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/usage/agents/" + String(agentId) + "/time?over=" + over,
+    )
+  ).json<AgentTime.Val>();
 }
 
 /** `GET /usage/machines` (api or auth `usage`, or a principal): what cloud machines cost this month. */
@@ -2562,6 +2824,8 @@ export {
   admitTenantCi as admitCi,
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
+  addTenantAgentCi as addAgentCi,
+  getTenantAgentTime as agentTime,
   getTenantMachines as machines,
   getTenantMachinesMost as machinesMost,
   getTenantPlaces as places,
@@ -2632,6 +2896,11 @@ export {
   tenantKeySaver as keySaver,
   tenantNoteAgentKeys as noteAgentKeys,
   tenantKeyStanding as keyStanding,
+  tenantAccountKeyStanding as accountKeyStanding,
+  tenantAdmitAccountKeys as admitAccountKeys,
+  tenantNameAgentKeys as nameAgentKeys,
+  tenantKeyNames as keyNames,
+  accountKeys,
   tenantMembersWhich as membersWhich,
   tenantTeamsWhich as teamsWhich,
   tenantStartable as startable,

@@ -309,7 +309,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
    methods**, since a full-access token can link one. Unlinking it signs out the browsers signed in with it, within a few
    minutes. It leaves what those browsers made, a token for example, so if you unlinked one, choose **Sign out
-   everywhere** there too.
+   everywhere** there too. When githost itself found the token leaked, it does more: see
+   [What a leaked token added](#what-a-leaked-token-added).
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
    app, and those keep working. An app can make agents too, and
@@ -368,6 +369,10 @@ Where it looks:
   `path:line`. It never says whose token it is or whether it works.
   Take it out of those commits (rewrite them), then push again.
 
+  githost reads files as they're stored, and doesn't open archives or decode anything. A token inside a zip or a
+  Word document, written in base64 or UTF-16, or split up in code isn't found. If you've pushed one that way,
+  revoke it yourself.
+
   If it's a test fixture or isn't a real token, follow the URL under its block
   (`/<owner>/<repo>/security/secret-scanning/unblock-secret/<id>`). Only you, the one who pushed, can
   open it. Choose why (it's used in tests, it's a false positive, or you'll fix it later) and **Allow me
@@ -396,11 +401,29 @@ Whoever holds a revoked token hears it in their Inbox: which token (its name, ne
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
 Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
 
+#### What a leaked token added
+
+When githost ends a full-access token because it leaked, it also ends what came through it at any remove: tokens,
+connected apps, codespaces and browsers, those of any account that was linked with it included. That's more than
+revoking a token yourself does.
+
+An account linked from it is **paused**, and signs nobody in while you have another way to sign in. Under
+**Settings › Sign-in methods**, **Unlink** it if you didn't link it, or **Keep** it if you did. You can't keep one from a browser
+that came through the leaked token too: sign in another way first.
+
+If it's the only way you have, it goes on working, so you aren't locked out, and the page says to check it. Link an account of
+your own, then unlink it. If you can't get in, ask an administrator for a sign-in link. Once you've signed in
+through it, the account that isn't yours is paused, and you can unlink it.
+
+It doesn't end agents or computers the token added, or anything made before githost kept what each thing came from,
+so go through the rest of [the list above](#if-a-token-leaks).
+
 ### When a push holds another service's key
 
 A push that holds a key to another service is refused in the same way, before any of it is kept: `GH013`, with a
 block for each key, its commit and its `path:line`. githost knows the keys and tokens of Anthropic, AWS, Cloudflare,
-DigitalOcean, GitHub, GitLab, Hugging Face, npm, OpenAI, PyPI, SendGrid, Slack and Stripe, by their form.
+DigitalOcean, GitHub, GitLab, Hugging Face, npm, OpenAI, PyPI, SendGrid, Slack and Stripe, by their form. It looks where it looks for a githost token, and misses the
+same things.
 
 githost can't end another service's key. The refusal says where you can: if the key is real, end it there first,
 because it's already left the place it was kept. Then take it out of those commits and push again.

@@ -22,7 +22,8 @@
 //! - `GET /health`: 200.
 //! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
 //!   another's, for `/watch`; absent when it's cut short. `cloning` is true while a person's codespace waits for its
-//!   repository, and what's listed is their home.
+//!   repository, and what's listed is their home; `history` is `coming` once it's there with its
+//!   newest commits alone, and `missing` if the rest couldn't be brought.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -198,9 +199,22 @@ pub trait Machine: Send + Sync {
     fn cloning(&self) -> bool {
         false
     }
+    /// That repository is there to work in with its newest commits alone: the rest of its history is `coming`, or
+    /// `missing` when it couldn't be brought (own_codespace.rs). None: it's all there.
+    fn history(&self) -> Option<&'static str> {
+        None
+    }
     /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
     /// everybody's in a machine of githost's.
     fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
+    }
+    /// The commands stopped at their limit as an agent went to sleep, until it's woken: whose, as `stopped`.
+    fn commands_stopped(
+        &self,
+        session: Option<&str>,
+    ) -> Vec<(String, crate::runner::CommandStopped)> {
         let _ = session;
         Vec::new()
     }
@@ -270,6 +284,8 @@ pub struct Following {
     pub now: PathBuf,
     /// The question Claude Code has open in it, as githost hears it (`runner::Asking`).
     pub asking: Option<serde_json::Value>,
+    /// The session as githost names it.
+    pub session: String,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -794,7 +810,11 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
+        let mut said = crate::ports::json(
+            ports,
+            door.machine.stopped(whose(&h)),
+            door.machine.commands_stopped(whose(&h)),
+        );
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }
@@ -815,6 +835,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel).map(|mut listing| {
             if whose(&h).is_none() && door.machine.cloning() {
                 listing["cloning"] = true.into();
+            }
+            if let (None, Some(history)) = (whose(&h), door.machine.history()) {
+                listing["history"] = history.into();
             }
             listing
         }))),

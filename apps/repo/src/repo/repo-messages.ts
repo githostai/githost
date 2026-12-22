@@ -27,6 +27,7 @@ import * as StoredActor from "../stored/stored-actor.ts";
 import * as WatchesActor from "../watches/watches-actor.ts";
 import * as OverlapsActor from "../overlaps/overlaps-actor.ts";
 import * as ForksActor from "../forks/forks-actor.ts";
+import * as CodeActor from "../code/code-actor.ts";
 import * as TemplatesActor from "../templates/templates-actor.ts";
 import * as TemplatesParse from "../templates/templates-parse.ts";
 import type * as Templates from "../templates/templates.ts";
@@ -67,6 +68,7 @@ type RepoDomainMessage =
   | CiActor.Message
   | ForksActor.Message
   | TemplatesActor.Message
+  | CodeActor.Message
   | WikiActor.Message
   | ImportsActor.Message
   | WebhooksActor.Message
@@ -140,6 +142,8 @@ async function receiveRepoDomainMessage(
       return ImagesActor.receive(access, message as ImagesActor.Message);
     case "forks":
       return ForksActor.receive(access, message as ForksActor.Message);
+    case "code":
+      return CodeActor.receive(access, message as CodeActor.Message);
     case "templates":
       return TemplatesActor.receive(access, message as TemplatesActor.Message);
     case "wiki":
@@ -187,6 +191,7 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...CiActor.policies,
   ...ForksActor.policies,
   ...TemplatesActor.policies,
+  ...CodeActor.policies,
   ...WikiActor.policies,
   ...ImportsActor.policies,
   ...WebhooksActor.policies,

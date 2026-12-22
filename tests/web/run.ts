@@ -2455,9 +2455,14 @@ jobs:
         `a page from before the mention read it: ${before.status}`,
       );
       const looked = await opened(page);
-      const left = (JSON.parse(looked.html) as { unread: unknown }).unread;
+      const left = JSON.parse(looked.html) as {
+        unread: unknown;
+        thread: unknown;
+      };
       expect(
-        looked.status === 200 && typeof left === "number",
+        looked.status === 200 &&
+          typeof left.unread === "number" &&
+          typeof left.thread === "number",
         `opened: ${looked.status} ${looked.html}`,
       );
       const t = await until(
@@ -2489,6 +2494,34 @@ jobs:
       });
       expect(back.status === 303, `mark as unread: ${back.status}`);
       await unread("unread again");
+      // On the page itself: by the id it was answered with, and then the page, closing, leaves it unread.
+      const again = await opened(await read());
+      const { thread: id } = JSON.parse(again.html) as { thread: number };
+      expect(
+        String(id) === t.id,
+        `the page was told of ${String(id)}, not ${t.id}`,
+      );
+      const marked = async (body: unknown): Promise<number> =>
+        (
+          await b.send(
+            "/-/read/unread",
+            new TextEncoder().encode(JSON.stringify(body)),
+          )
+        ).status;
+      expect(
+        (await marked({ thread: id })) === 200,
+        "the page couldn't mark it",
+      );
+      await unread("unread again from its page");
+      await opened({ ...page, at: 1, leaving: true });
+      expect(
+        (await thread())?.unread === true,
+        "closing the page read it again",
+      );
+      expect(
+        (await marked({ thread: "1" })) === 400,
+        "a thread that's no number",
+      );
       // Signed out, a public page has nobody to tell of.
       const out = await browser().get(path);
       expect(
@@ -5969,7 +6002,7 @@ jobs:
         // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
           !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
-            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+            /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(pr.html),
           `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
@@ -6747,7 +6780,7 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(r.html),
         "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {
@@ -6839,9 +6872,11 @@ jobs:
       );
       page = await hb.get(path);
       expect(
-        !sheet(page.html).includes("You approved") &&
-          sheet(page.html).includes('value="APPROVE"'),
-        "after a push, the full sheet with Approve",
+        sheet(page.html).includes("You approved an earlier commit") &&
+          sheet(page.html).includes(": 1 push since.") &&
+          sheet(page.html).includes('value="APPROVE"') &&
+          !sheet(page.html).includes("<details"),
+        "after a push, the full sheet with Approve, and which commit they approved",
       );
       await hb.post(path, { action: "close" });
     },
@@ -7765,6 +7800,13 @@ jobs:
       );
       const v = await audit(path, page.html);
       expect(v.length === 0, v.join("\n    "));
+      // Nothing was left behind, and asking for some makes every call a download does: the agent's name, then its
+      // object, which is what answers.
+      const none = await hb.get("/agents/hale/porter/left?of=1");
+      expect(
+        none.status === 404 && none.html.includes("404: Not Found"),
+        `a download that isn't there: ${none.status} ${none.html.slice(0, 80)}`,
+      );
     },
   );
 
@@ -10716,7 +10758,10 @@ jobs:
           made.html,
         );
       const tok = secret?.[1] ?? secret?.[2];
-      expect(tok?.startsWith("ghp_") === true, "the new token isn't shown");
+      expect(
+        tok?.startsWith("github_pat_") === true,
+        "the new token isn't shown",
+      );
       const as = (path: string) =>
         fetch(`${BASE}${path}`, {
           headers: { authorization: `Bearer ${tok}` },
@@ -10798,7 +10843,7 @@ jobs:
           })
         ).html,
       );
-      expect(narrow.startsWith("ghp_"), "no fine-grained token");
+      expect(narrow.startsWith("github_pat_"), "no fine-grained token");
       const agents = "/api/v3/orgs/e2e-full/agents";
       const refused = await as(narrow, agents, { name: "narrow-made" });
       expect(refused.status === 403, `fine-grained: ${refused.status}`);
@@ -11169,7 +11214,8 @@ jobs:
       };
       const check = await me.post(page, form);
       expect(
-        check.html.includes('id="check-h"') && !check.html.includes("ghp_"),
+        check.html.includes('id="check-h"') &&
+          !check.html.includes('id="new-token"'),
         `not read back first: ${check.status}`,
       );
       let v = await audit(`${page} (check)`, check.html);
@@ -11177,7 +11223,7 @@ jobs:
       const shown = await me.post(page, { ...form, checked: "1" });
       const byPage =
         /id="new-token"[^>]*value="([^"]+)"/.exec(shown.html)?.[1] ?? "";
-      expect(byPage.startsWith("ghp_"), `no token: ${shown.status}`);
+      expect(byPage.startsWith("github_pat_"), `no token: ${shown.status}`);
       const paged = await as(byPage, "POST", agents, {
         name: "paged",
         ...works,
@@ -12058,6 +12104,37 @@ jobs:
         `answering without choosing: ${unchosen.status}`,
       );
       await audited(askPage, answering.html);
+      // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
+      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      const unknown = await api<{ id: number }>(
+        "POST",
+        "/api/repos/ada/e2e-new/keys/asks",
+        {
+          auth: `Bearer ${asker.token}`,
+          body: {
+            name: "TIDE_TABLES_KEY",
+            where: {
+              hosts: ["api.tides.example"],
+              headers: [{ header: "x-api-key", how: "bare" }],
+              calls: [{ name: "read", method: "GET", path: "/v1/tides/**" }],
+            },
+            why: "To read the tide tables.",
+          },
+        },
+      );
+      const unknownPage = `${list}/asks/${String(unknown.id)}`;
+      const typing = await get(unknownPage);
+      expect(
+        typing.status === 200 &&
+          text(typing.html).includes("asked for api.tides.example") &&
+          text(typing.html).includes("in its words: read.") &&
+          !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
+          />GET \/v1\/tides\/\*\*</.test(typing.html) &&
+          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+        `an ask for a name githost doesn't know: ${typing.status}`,
+      );
+      await audited(unknownPage, typing.html);
+      await post(unknownPage, { action: "decline" });
       const declined = await post(askPage, { action: "decline" });
       expect(
         declined.status === 303 &&
@@ -17958,6 +18035,34 @@ jobs:
       await asked("/orgs/guild/settings/secrets/actions/new", 200, [guild]);
       await asked(`${atlas}/settings/secrets/actions`, 200);
       await asked(`${atlas}/settings/secrets/codespaces/new`, 200);
+      // A person's keys and an organization's: the list, a save, and the key with the form that gives it
+      // open and who can have that agent use it (the most the page reads).
+      for (const [list, needs] of [
+        ["/settings/keys", [adaBot]],
+        ["/orgs/guild/settings/keys", [adaBot, guild]],
+      ] as const)
+        await at(list, needs, async () => {
+          const got = (await b.get(list)).status;
+          expect(got === 200, `${list}: ${String(got)}, not 200`);
+          const saved = await b.post(`${list}/new`, {
+            name: "TIDE_KEY",
+            about: "",
+            key: `made-up-${randomBytes(12).toString("hex")}`,
+            hosts: "api.example.com",
+            how: "bearer",
+            header: "",
+            use: "any",
+            requests: "",
+          });
+          const key = (saved.location ?? "").split("?")[0] ?? "";
+          expect(
+            saved.status === 303 && key.startsWith(`${list}/`),
+            `${list}/new: ${String(saved.status)} ${saved.location ?? ""}`,
+          );
+          const reach = `${key}?give=1&to=ada%2Fada-bot&reach=1`;
+          const giving = (await b.get(reach)).status;
+          expect(giving === 200, `${reach}: ${String(giving)}, not 200`);
+        });
       // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
       const staging = `${atlas}/settings/environments/staging`;
       await asked(`${staging}/secrets/new`, 200);
@@ -18011,6 +18116,8 @@ jobs:
       await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
         adaRuns,
       ]);
+      // What a subagent of one did: the same.
+      await asked(`/-/read/subagent?${sid}&call=1`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.

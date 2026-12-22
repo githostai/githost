@@ -90,14 +90,25 @@ export async function repoPeople(
       ? named.agents.get(p.accountId)
       : undefined;
     const login = agent?.login ?? named.accounts.get(p.accountId)?.login;
-    // A retired agent reaches nothing again, and its rows here go in pages: never shown.
-    if (login === undefined || agent?.retiredAt !== undefined) return [];
+    // A retired agent reaches nothing again, and its rows here go in pages: shown only while it saves its work.
+    const saving = p.saving === true;
+    if (login === undefined || (agent?.retiredAt !== undefined && !saving))
+      return [];
     return [
       {
         login,
         type: agent !== undefined ? "Bot" : "User",
         owner: agent?.owner,
         role: p.role,
+        saving,
+        held:
+          agent === undefined || saving
+            ? undefined
+            : agent.revoked
+              ? "revoked"
+              : agent.stopped
+                ? "stopped"
+                : undefined,
         cappedBy:
           p.limitedBy === null
             ? undefined

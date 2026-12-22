@@ -23,7 +23,7 @@ if (found instanceof Response) return found;
 const code = await Astro.locals.services.code();
 const data = await load(Astro, () => Promise.all([
   alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(Astro.locals.services, found)),
-  code.history(name, { ref: ref || undefined, path, limit: CHANGES_READ }),
+  code.history(name, { ref: ref || undefined, path, limit: CHANGES_READ, whose: true }),
 ]));
 if (data instanceof Response) return data;
 const [{ refs }, history] = data;

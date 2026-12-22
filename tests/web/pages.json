@@ -53,6 +53,9 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/unread.ts": [
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
+  ],
   "-/read/where.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -175,8 +178,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/59ae77f8d69a593ef1929ab7ec64e0dc9ee8f1ca renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/59ae77f8d69a593ef1929ab7ec64e0dc9ee8f1ca renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/8b40f1e91d69d0beb33479fc12e0361de4b56659 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/8b40f1e91d69d0beb33479fc12e0361de4b56659 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -214,7 +217,8 @@
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits",
     "a new repository's first commit is a README written in the browser; only a writer is offered it",
-    "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description"
+    "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description",
+    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once"
   ],
   "[owner]/[repo]/fork.astro": [
     "compare across forks: a fork's card opens its commits in the parent, which proposes them",

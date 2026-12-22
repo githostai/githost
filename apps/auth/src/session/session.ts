@@ -177,7 +177,7 @@ interface SessionModCause {
   readonly picker?: { readonly accountId: number; readonly login: string };
 }
 
-/** What a mod's start was answered, kept by its key: the session started, or why not. */
+/** What a mod's start was answered, kept by its key: the session started, why not, or both, when it had that one already. */
 interface SessionModStart {
   readonly key: string;
   readonly session: string | null;
@@ -320,11 +320,12 @@ interface SessionView {
   /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
   /**
-   * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
+   * Of a retired agent's in its person's codespace, or one its agent left there to go on somewhere else: what became
+   * of what it hadn't pushed. `later`: it's saved as that
    * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
    * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
    * each in words. Null for any other session, and until its codespace has answered. On githost's own machine it's
-   * only ever `later`, for the hour at most that one which had ended already has to be saved (reclaimFolder), and
+   * only ever `later`, for the hour at most that one which had ended already has to be saved (askFolder), and
    * readers aren't told it: `endedWhy` says it.
    */
   readonly retiredWork: Inbound.RetiredWork | null;
@@ -497,9 +498,13 @@ type SessionShort = "offline" | "full" | CannotStart;
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
  * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
- * codespace, to let this one go on.
+ * codespace, to let this one go on. Or for a limit for the month on their cloud machines, which keeps it asleep.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
+type SessionStartWaits =
+  | SessionShort
+  | InCodespaces.Waits
+  | "limit"
+  | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -532,6 +537,15 @@ interface SessionOn {
   readonly kind: "computer" | "codespace" | "githost";
   /** Null for githost's container, and for a codespace to anyone but its person. */
   readonly name: string | null;
+  /**
+   * The codespace, to its person alone: its address, whether it's asleep, and whether Claude is signed in there as it
+   * last said (null: it hasn't said). A sign-in can end while it's asleep, so only one that's up is sure.
+   */
+  readonly codespace?: {
+    readonly name: string;
+    readonly asleep: boolean;
+    readonly signedIn: boolean | null;
+  };
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
@@ -986,6 +1000,16 @@ interface UsageTurnTokens {
   readonly cacheCreation1h: number;
 }
 
+/** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
+interface UsageCallTokens extends UsageTurnTokens {
+  /** Answered in fast mode. */
+  readonly fast: boolean;
+  /** Run in the US alone. */
+  readonly us: boolean;
+  /** Web searches Claude made for it. */
+  readonly searches: number;
+}
+
 /** One turn as the plugin reports it. */
 interface UsageTurn {
   /** The plugin's id for the turn: a retry reuses it. */
@@ -1091,6 +1115,8 @@ type TranscriptCheck =
       readonly earlier?: boolean | undefined;
       /** The pictures its agent looks at there may go too (githost/githost#764). */
       readonly pictures?: boolean | undefined;
+      /** What its subagents do there may go too (githost/githost#612). */
+      readonly subagents?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }
@@ -1149,12 +1175,35 @@ type PictureTaken =
   | { readonly kept: true }
   | { readonly refused: TranscriptRefusal | "not-a-picture" };
 
+/** How a subagent ended: with its answer, or because its session ended first. */
+type SubagentState = "finished" | "cut-off";
+
+/** PUT /transcripts/:session/subagents/:call's answer. `full`: its session has as many as githost keeps. */
+type SubagentTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "full" };
+
+/** The header that says, of what a subagent did, how it ended. */
+const SUBAGENT_STATE = "x-githost-subagent-state";
+/** Its 404's type where it may still come: the subagent hasn't finished. */
+const SUBAGENT_NOT_YET = "subagent-not-yet";
+/**
+ * Its 404's type where it stays on a person's computer, as their yes doesn't cover subagents: told apart for
+ * the person whose yes it is, who can change it.
+ */
+const SUBAGENT_NOT_CHOSEN = "subagent-not-chosen";
+const SUBAGENT_YOURS = "subagent-yours-to-choose";
+/** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
+const SUBAGENT_NOT_KEPT = "no-subagent";
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
   readonly text: string;
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
+  /** The `before` for the page that ends where this one starts; null: nothing earlier is kept. */
+  readonly before: number | null;
   readonly final: boolean;
   /**
    * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
@@ -1270,6 +1319,7 @@ type SessionRow = {
   readonly ranEffort: string | null;
   readonly place: string | null;
   readonly retiredWork: string | null;
+  readonly leftAt: number | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1290,6 +1340,8 @@ interface SessionVal extends SessionView {
   readonly lastMoveSeq: number;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
+  /** Since when its agent has gone on somewhere else than this, its last on a machine githost runs; null otherwise. */
+  readonly leftAt: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
   readonly doing: SessionDoing | null;
   /** githost's own door counts its calls to Claude. */
@@ -1518,6 +1570,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
     stopsBy: row.stopsBy,
+    leftAt: row.leftAt,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
       row.activitySince !== null &&
@@ -1637,12 +1690,14 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
- * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on. Or it's
+ * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
+ * their cloud machines that keeps it asleep (githost#163). Or it's
  * full, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
+  | "limit"
   | "offline"
   | "stopped"
   | "full"
@@ -1651,6 +1706,7 @@ type MachineAskReason =
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
+  "limit",
   "offline",
   "stopped",
   "full",
@@ -1763,20 +1819,27 @@ function isOverdue(session: SessionVal, now: number): boolean {
 }
 
 /**
- * Is `session`, ended before its agent was retired, being saved on githost's own machine (SessionOps.reclaimFolder)?
- * Its token may stand again for that, for LAST_HOUR_MS after the retire. In a codespace the person's own saves it.
+ * Is what `session` left when it ended still to be saved (SessionOps.askFolder)? Its token may stand again for that. On
+ * githost's own machine, for LAST_HOUR_MS from when it was asked for: its agent's retire, or its start somewhere else.
+ * In a codespace, for as long as its agent is live, since that may next start in days; its machine is given a token
+ * only as it asks. A retired agent's work there is saved by its person's own (SessionOps.saveToken).
  */
 function savesAfterEnd(
   agent: Account.Val,
   session: SessionVal,
   now: number,
 ): boolean {
+  if (agent.revokedAt !== null || session.retiredWork !== "later") return false;
+  if (session.place === "codespace")
+    return agent.retiredAt === null && session.leftAt !== null;
+  // One still stopping as its agent went on is asked for once it has ended.
+  const asked =
+    agent.retiredAt ??
+    (session.leftAt === null
+      ? null
+      : Math.max(session.leftAt, session.endedAt ?? 0));
   return (
-    agent.retiredAt !== null &&
-    agent.revokedAt === null &&
-    session.place === "githost" &&
-    session.retiredWork === "later" &&
-    now - agent.retiredAt < LAST_HOUR_MS
+    session.place === "githost" && asked !== null && now - asked < LAST_HOUR_MS
   );
 }
 
@@ -1954,6 +2017,7 @@ export type {
   UsageTokens as Tokens,
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
+  UsageCallTokens as CallTokens,
   UsageTurnTokens as TurnTokens,
   UsageDay as Day,
   UsageDays as Days,
@@ -1968,6 +2032,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SubagentState,
+  SubagentTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,
@@ -1990,6 +2056,11 @@ export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
   NO_SESSION,
+  SUBAGENT_STATE,
+  SUBAGENT_NOT_KEPT,
+  SUBAGENT_NOT_YET,
+  SUBAGENT_NOT_CHOSEN,
+  SUBAGENT_YOURS,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

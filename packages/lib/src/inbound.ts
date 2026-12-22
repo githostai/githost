@@ -212,6 +212,31 @@ type InboundSessionState = (typeof SESSION_STATES)[number];
  */
 const WHOLE_FOLDER = "/";
 
+/** A kept entry's `repo` for the files that were in none of the agent's repositories. */
+const NO_REPOSITORY = "/files";
+
+/** The download made of what couldn't be saved, on a retired agent's own machine at githost (kept_zip.rs). */
+interface InboundLeftDownload {
+  readonly name: string;
+  readonly bytes: number;
+  readonly files: number;
+}
+
+/** What a download may be called: also what its object is, beside the agent's saved home. */
+const LEFT_NAME = /^left-[a-z0-9]{1,20}\.zip$/;
+
+/** `v` as a download, or undefined. */
+function leftDownloadOf(v: unknown): InboundLeftDownload | undefined {
+  if (!isRecord(v)) return undefined;
+  const { name, bytes, files } = v;
+  return typeof name === "string" &&
+    LEFT_NAME.test(name) &&
+    isTime(bytes) &&
+    isTime(files)
+    ? { name, bytes, files }
+    : undefined;
+}
+
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
 interface InboundKeptWork {
   /** The repository's folder, relative to the agent's, or WHOLE_FOLDER. */
@@ -227,6 +252,8 @@ interface InboundKeptWork {
   readonly result: "nothing" | "skipped" | "failed" | null;
   /** Why, in a few short lines. */
   readonly notes: readonly string[];
+  /** Where its person can have what couldn't be saved. Absent where there's no download of it. */
+  readonly download?: InboundLeftDownload | undefined;
 }
 
 /**
@@ -479,6 +506,8 @@ interface InboundClaudeSavedMessage {
 interface InboundRepoStandsMessage {
   readonly kind: "repo/stands";
   readonly agentId: number;
+  /** Its role there lets it write. Absent: it only reads, so it's working there only where its goal or its start says. */
+  readonly writes?: true | undefined;
   /** `name` as owner/name. */
   readonly repo: { readonly id: number; readonly name: string };
   readonly deleted: boolean;
@@ -504,10 +533,14 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  /** Of a codespace the first two and `stopped`; of a computer the rest; of either, `full`, which asks nothing of them. */
+  /**
+   * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
+   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   */
   readonly reason:
     | "runner"
     | "sign-in"
+    | "limit"
     | "offline"
     | "stopped"
     | "full"
@@ -626,7 +659,8 @@ function isKeptWork(v: unknown): v is InboundKeptWork {
       v["result"] === "nothing" ||
       v["result"] === "skipped" ||
       v["result"] === "failed") &&
-    isStrings(v["notes"])
+    isStrings(v["notes"]) &&
+    (v["download"] === undefined || leftDownloadOf(v["download"]) !== undefined)
   );
 }
 
@@ -1067,6 +1101,7 @@ function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
     isRecord(v) &&
     v["kind"] === "repo/stands" &&
     isId(v["agentId"]) &&
+    (v["writes"] === undefined || v["writes"] === true) &&
     isRecord(v["repo"]) &&
     isId(v["repo"]["id"]) &&
     typeof v["repo"]["name"] === "string" &&
@@ -1101,6 +1136,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
       (ask["on"] === "codespace" &&
         (reason === "runner" ||
           reason === "sign-in" ||
+          reason === "limit" ||
           reason === "stopped" ||
           reason === "full")))
   );
@@ -1223,6 +1259,7 @@ export type {
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,
   InboundKeptWork as KeptWork,
+  InboundLeftDownload as LeftDownload,
   InboundRetiredWork as RetiredWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
@@ -1252,6 +1289,9 @@ export type {
 export {
   HELD_NAMES,
   NOT_RENEWED,
+  LEFT_NAME,
+  NO_REPOSITORY,
+  leftDownloadOf,
   WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,

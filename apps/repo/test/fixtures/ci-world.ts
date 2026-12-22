@@ -38,6 +38,7 @@ import type * as Repo from "../../src/repo/repo.ts";
 import type * as Tenant from "../../src/repo/tenant-port.ts";
 import type * as Places from "../../src/tenant/places/places.ts";
 import type * as Reach from "../../src/tenant/reach/reach.ts";
+import type * as AgentTime from "../../src/tenant/agent-time/agent-time.ts";
 import type * as Usage from "../../src/tenant/usage/usage.ts";
 import { TEST_KEYS } from "../keys.ts";
 import { testSeal } from "../seal.ts";
@@ -91,6 +92,11 @@ interface World {
   readonly names: number[];
   /** The CI charges the payer's Tenant took. */
   readonly charges: Usage.CiChargeBody[];
+  /** The CI agents' homes were told they set going. */
+  readonly caused: (AgentTime.CiBody & {
+    readonly ownerId: number;
+    readonly agentId: number;
+  })[];
   readonly engineCalls: [string, unknown][];
   /** The engine's stored CI logs, by key, which its logRange reads as EngineService would. */
   readonly logs: Map<string, Uint8Array>;
@@ -177,6 +183,7 @@ async function world(): Promise<World> {
     admits: [],
     names: [],
     charges: [],
+    caused: [],
     engineCalls: [],
     logs: new Map(),
     roles: new Map(),
@@ -242,6 +249,8 @@ async function world(): Promise<World> {
                   : [],
                 hooks: false,
                 countsAs: null,
+                named: false,
+                blocked: false,
                 cappedBy: null,
                 version: w.versions.get(q.accountId) ?? null,
                 ended: false,
@@ -272,6 +281,10 @@ async function world(): Promise<World> {
         countImages: () => Promise.resolve(),
         chargeCi: (_t, body) => {
           w.charges.push(body);
+          return Promise.resolve();
+        },
+        addAgentCi: (ownerId, agentId, body) => {
+          w.caused.push({ ownerId, agentId, ...body });
           return Promise.resolve();
         },
         // The Tenant's own rule is tests/places.test.ts's: here the first asked are the first in.
@@ -700,6 +713,23 @@ const sendCharges = (w: World) =>
     return messages;
   });
 
+/** What the runs that finished say an agent set going, sent to its home as ci/caused does. */
+const sendCaused = (w: World) =>
+  runInDurableObject(w.stub, async (instance: RepoDomain) => {
+    const context = instance.view(reads(env.directory));
+    if (context === undefined) throw new Error("not constructed");
+    const rows = context.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'ci/caused' RETURNING payload",
+      )
+      .toArray();
+    for (const r of rows)
+      await CiChargeOps.sendCaused(
+        context,
+        JSON.parse(r.payload) as CiChargeOps.CausedMessage,
+      );
+  });
+
 /** The queued ci/dispatch messages' due times. */
 const queued = (w: World) =>
   runInDurableObject(w.stub, (_i: RepoDomain, state: DurableObjectState) =>
@@ -925,6 +955,8 @@ const ownerAnswer: CanAnswer = {
   },
   pushes: true,
   withheld: [],
+  through: null,
+  byOrg: false,
   bypass: null,
   bypasser: false,
   skipped: [],
@@ -958,6 +990,7 @@ export {
   runDue,
   runNow,
   says,
+  sendCaused,
   sendCharges,
   step,
   withAccess,

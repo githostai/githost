@@ -174,7 +174,7 @@ one: it's posted once, however often it's sent.
 - **Deleted since:** `410`. It isn't posted again.
 - **Refused:** nothing is kept, so the same key works once what was wrong is put right.
 - A key is yours alone, and for one thing: used again for another issue, or another kind of thing, it's `422`.
-  A repository's workflows all post as one author, so in a workflow put the run's id in the key.
+  In a workflow, a key is that job's alone: another job, the next run and a re-run may each use it again.
 - It's taken by `POST …/issues`, `…/issues/:number/comments`, `…/pulls/:number/reviews`,
   `…/pulls/:number/comments` and its replies. There's no limit on how much later you may send again.
 
@@ -320,12 +320,22 @@ One Repo DO read (`pulls:read`).
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 
 `{"title", "head": branch|"owner:branch", "base": branch, "body"?, "draft"?, "head_repo"?:
-"name"|"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
+"name"|"owner/name", "maintainer_can_modify"?}` → `201 pull`. Both branches must exist and differ; one open pull request per
 (head, base) (422 otherwise). A head the base already holds has nothing to propose:
 `422 No commits between <base> and <head>`. githost knows it from the branches' own history, without
 reading commits: the base points there, or once did and has only moved forward since. Any other head
 behind its base opens with no commits. At most 100 open pull requests from one branch of the repository,
 so a push to it moves every one's head: opening or reopening one more is `422`.
+
+**Maintainers' edits.** With `"maintainer_can_modify": true`, on opening or in a later `PATCH`, anyone who can
+write to all of this repository can push to the pull request's branch in its fork: with `git push`, `update-branch`,
+a suggestion or a file edit, one branch a push. It's off unless asked for. The author alone turns it on (403 for anyone else); they, the fork's owner
+or anyone with write access here turn it off. It holds while the pull request is open and its author can push to the branch themselves,
+in every folder, and gives no other branch, no new branch or tag, and no deletion. The maintainer needs to be able to read the fork, and one the fork's owner
+blocked, or an agent kept out of it, stays out. It stays `false`, with no error, for a branch in this repository, a fork's
+default branch, a fork an organization owns, and a fork that wasn't made from this repository. In the fork, the
+commits they push run its workflows as a fork's pull request does here: no secrets, a read-only token
+and none of the fork's own computers, until someone who can write there pushes.
 
 **From a fork.** `"head": "<owner>:<branch>"`, where `<owner>` isn't this repository's owner,
 names that owner's fork of the same name. `"head_repo"` names a fork with another name, or one of
@@ -502,7 +512,7 @@ them. The new commit's workflow runs get no secrets that whoever pushed the head
 nor whoever pushed the base when it isn't the default branch.
 
 A head branch in a fork is the fork's: it takes the update from anyone who could push it there and can
-read the base. Write access to the base alone isn't enough (403), and a token has to reach both
+read the base. Write access to the base alone isn't enough (403) unless the author allows maintainers' edits, and a token has to reach both
 repositories. A caller limited to some paths may bring in only base changes inside them. The fork can't be readable by more people than the base (422), since the update puts the base's
 commits in it.
 
@@ -689,7 +699,7 @@ The line comments submitted with that review, or the drafts in your own pending 
 #### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments`, `POST …/comments/:id/replies`
 
 Review comments on lines: `{"body", "path", "line", "side"?: "LEFT"|"RIGHT", "start_line"?,
-"start_side"?, "commit_id"?, "subject_type"?: "line"|"file", "in_reply_to"?}` → `201
+"start_side"?, "commit_id"?, "in_reply_to"?}` → `201
 comment`: `{"id", "pull_request_review_id", "path", "line", "side", "start_line",
 "start_side", "original_line", "original_start_line", "commit_id", "original_commit_id",
 "in_reply_to_id"?, "user", "body", "subject_type", "diff_hunk", "created_at", "updated_at",
@@ -698,8 +708,8 @@ current one). A reply takes its thread's anchor; replying to a reply joins the t
 comment. `diff_hunk` is GitHub's: the pull request's diff (from the merge base of the base
 branch's tip at the current revision) from the `@@` header of the hunk holding the line through
 that line, computed when the comment is made; replies share their thread's. A line the diff doesn't
-have is a 422, as on GitHub. `""` for file comments, and for one made while the diff couldn't be
-read.
+have is a 422, as on GitHub. `""` for one made while the diff couldn't be read. `subject_type` is
+always `"line"`; `line` is `null` once a later push has changed it.
 Each review comment also carries `"thread_id"` (its thread's first comment) and
 `"thread_resolved"` (githost). A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
 

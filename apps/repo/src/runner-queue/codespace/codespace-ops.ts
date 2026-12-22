@@ -81,7 +81,10 @@ async function start(context: Ctx.Context): Promise<void> {
   if (StandingBy.isLocked(context)) return;
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
-  if (refused !== null) throw refused;
+  if (refused !== null) {
+    context.storage.transactionSync(() => HeldOps.limited(context));
+    throw refused;
+  }
   const now = Date.now();
   context.storage.transactionSync(() => {
     CodespaceSql.setCrashes(context.sql, 0);

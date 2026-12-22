@@ -74,7 +74,8 @@ const readyFor = (ctx: ToolContext): Promise<ReadyShape> =>
           READS_PURPOSE,
         ),
       accountId: ctx.principal.id,
-      names: (ids) => namesOf({ directory: ctx.directory }, [], ids),
+      names: (ids, repoIds) =>
+        namesOf({ directory: ctx.directory }, repoIds, ids),
     },
     {},
   );
@@ -200,8 +201,8 @@ interface AsksYou {
   /** Where it asked: `message`, or `mention` on an issue or pull request (which `asks` also lists). */
   readonly on: string | null;
   /**
-   * A start held on the caller's codespace or computer (`on` codespace or computer): why (sandbox, runner,
-   * sign-in or offline) and on which machine, by the name it shows. Absent otherwise.
+   * A start held on the caller's codespace or computer (`on` codespace or computer): why (runner, sign-in,
+   * limit, offline and the rest of auth's MachineAskReason) and on which machine, by the name it shows. Absent otherwise.
    */
   readonly held?:
     | { readonly reason: string; readonly machine: string }
@@ -258,17 +259,23 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>
   w.held !== undefined
-    ? name(w.agent) +
-      (w.held.reason === "stopped" ? " can't go on" : " can't start") +
-      " until you " +
-      (HELD_WORDS[w.held.reason] ?? "look at") +
-      " " +
-      w.held.machine +
-      (w.since === null
-        ? ""
-        : ". It was held " + agoWords(Date.parse(w.since))) +
-      ". It starts by itself then. " +
-      w.page
+    ? w.held.reason === "limit"
+      ? name(w.agent) +
+        " can't start: " +
+        w.held.machine +
+        " is asleep, and your cloud machines have reached a limit for the month. It can start once that's raised, in Settings, or the month turns. " +
+        w.page
+      : name(w.agent) +
+        (w.held.reason === "stopped" ? " can't go on" : " can't start") +
+        " until you " +
+        (HELD_WORDS[w.held.reason] ?? "look at") +
+        " " +
+        w.held.machine +
+        (w.since === null
+          ? ""
+          : ". It was held " + agoWords(Date.parse(w.since))) +
+        ". It starts by itself then. " +
+        w.page
     : name(w.agent) +
       " can't go on without your answer" +
       (w.since === null ? "" : ". It asked " + agoWords(Date.parse(w.since))) +

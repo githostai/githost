@@ -1,0 +1,136 @@
+---
+/**
+ * Who has a person's or an organization's key: each agent, with when and where it last used it, and where it
+ * uses another key of the same name instead; each repository, with how many agents have it there; or that
+ * nobody does. Those whose time ran out are under a heading of their own. "Take away…" asks in place (`taking`), and the default slot is the form that gives it.
+ *
+ * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
+ */
+import { type AccountKey, type KeyHolder, type KeyRepository, ended, outOfReach, passedText, whoHas } from "../../lib/keys-held";
+import { accountPath, dateValue, longDate, repoPath } from "../../lib/format";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Icon from "../Icon.astro";
+import IdentityMark from "../IdentityMark.astro";
+import Time from "../Time.astro";
+import KeyUsedIn from "./KeyUsedIn.astro";
+
+interface Props {
+  here: string;
+  held: Pick<AccountKey, "name" | "agents" | "repositories" | "taken">;
+  /** The agent or repository "Take away…" was pressed for. */
+  taking: { readonly agent: number } | { readonly repository: number } | undefined;
+  /** The form that gives it is open (the slot). */
+  giving: boolean;
+  /** Where its record of use opens, while that's shut and there is one. */
+  record?: string | undefined;
+}
+const { here, held, taking, giving, record } = Astro.props;
+/** How many of the repositories an agent used it in are named, latest first. */
+const FEW = 3;
+const now = Date.now();
+const has = whoHas(held, now);
+const shown = (h: KeyHolder) => h.login ?? "an agent that's gone";
+const from = (x: KeyHolder | KeyRepository) => `Given by ${x.fromViewer ? "you" : (x.from ?? "someone who's gone")}`;
+const place = (r: KeyRepository) => r.name ?? "a repository you can't open";
+const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !held.agents.some((h) => h.agentId === held.taken?.agent?.id) ? held.taken : null;
+---
+<section class="set-sec" aria-labelledby="who-h" id="who">
+  <h2 id="who-h">Who has it</h2>
+  <div class="set-sheet">
+    {has.nobody && <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {taken !== null ? <>{taken.byViewer ? "You" : (taken.by ?? "Someone who's gone")} took it from {taken.agent?.login ?? "an agent that's gone"} <Time at={taken.at} />.</> : held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>}
+    {(has.agents.length > 0 || held.repositories.length > 0) && (
+      <ul class="set-rows" aria-labelledby="who-h">
+        {has.agents.map((h) => {
+          const asks = taking !== undefined && "agent" in taking && taking.agent === h.agentId;
+          return (
+            <li>
+              <div class="set-row">
+                <div class="set-who kh-who">
+                  <IdentityMark name={h.login ?? "?"} kind={h.login === undefined ? "unknown" : "Bot"} size={32} />
+                  <div class="set-row-main">
+                    <p class="set-row-h">{h.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(h.login, "Bot")}>{h.login}</a>}{h.passedTo.length > 0 && `, and ${h.passedTo.length === 1 ? "1 agent" : `${String(h.passedTo.length)} agents`} it started`}</p>
+                    {h.stopped ? <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>
+                      : outOfReach(h.runsOn) !== undefined && <p class="set-row-d key-fact"><b>Can't use it now.</b> {outOfReach(h.runsOn)}.</p>}
+                    <p class="set-row-d key-fact">{h.used[0] === undefined ? "Hasn't used it." : <>Used it {h.used.slice(0, FEW).map((u, i) => <>{i > 0 && (i === Math.min(h.used.length, FEW) - 1 ? " and " : ", ")}<Time at={u.at} /><KeyUsedIn at={u.in} /></>)}.</>}</p>
+                    {h.instead.map((k) => {
+                      const other = k.level === "repository" ? `that repository's ${held.name}` : `${k.of === undefined ? "another account" : k.of}'s ${held.name}`;
+                      return <p class="set-row-d key-fact">{k.level === "repository" ? `In ${k.of ?? "a repository you can't open"} it uses ` : "It uses "}{k.href === undefined ? other : <a href={k.href}>{other}</a>}, not this one.</p>;
+                    })}
+                    <p class="set-row-d">{from(h)}{h.until !== null && <> · Until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></>}</p>
+                  </div>
+                </div>
+                {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(h.agentId)}#take`} aria-label={`Take away from ${shown(h)}`}>Take away…</Button></div>}
+              </div>
+              {asks && (
+                <Confirm id="take" title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  {h.passedTo.length > 0 ? "The next use of this key fails for all of them." : "Its next use of this key fails."} You can give it back later.
+                  {(h.passedTo.length > 0 || h.instead.length > 0 || has.repositories.length > 0) && (
+                    <Fragment slot="facts">
+                      {h.passedTo.length > 0 && <li><strong>Lose it:</strong> {shown(h)}, and {passedText(h.passedTo)}, which got it from {shown(h)}.</li>}
+                      {h.instead.map((k) => <li><strong>Keeps another:</strong> {k.level === "repository" ? `in ${k.of ?? "a repository you can't open"}, ${shown(h)} goes on using that repository's ${held.name}.` : `${shown(h)} goes on using ${k.of ?? "another account"}'s ${held.name}.`}</li>)}
+                      {has.repositories.map((r) => <li><strong>Keeps this one:</strong> while it works in {place(r)}, if it can write there.</li>)}
+                    </Fragment>
+                  )}
+                  <Fragment slot="fields"><input type="hidden" name="agent" value={String(h.agentId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
+                </Confirm>
+              )}
+            </li>
+          );
+        })}
+        {held.repositories.map((r) => {
+          const asks = taking !== undefined && "repository" in taking && taking.repository === r.repoId;
+          return (
+            <li>
+              <div class="set-row">
+                <div class="set-who kh-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="repo" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h">Any agent working in {r.name === undefined ? place(r) : <a class="set-name" href={repoPath(r.name)}>{r.name}</a>}</p>
+                    <p class="set-row-d key-fact">{ended(r, now) ? <>Ended <time datetime={dateValue(r.until ?? now)}>{longDate(r.until ?? now)}</time>, so nobody has it there.</> : !r.ours ? "It isn't this organization's repository anymore, so nobody has it there." : r.agents === null ? "Every agent that can write there has it while it works there." : r.agents === 0 ? "No agent can write there now, so nobody has it there." : r.agents === 1 ? "1 agent can write there now, and has it while it works there." : `${String(r.agents)} agents can write there now, and have it while they work there.`}</p>
+                    <p class="set-row-d">{from(r)}{r.until !== null && !ended(r, now) && <> · Until <time datetime={dateValue(r.until)}>{longDate(r.until)}</time></>}</p>
+                  </div>
+                </div>
+                {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&repo=${String(r.repoId)}#take`} aria-label={`Take away from agents in ${place(r)}`}>Take away…</Button></div>}
+              </div>
+              {asks && (
+                <Confirm id="take" title={`Take ${held.name} from agents in ${place(r)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  Their next use of it there fails, but for any agent that has it by name above.
+                  <Fragment slot="fields"><input type="hidden" name="repo" value={String(r.repoId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
+                </Confirm>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {giving ? <slot /> : <div class="set-foot key-foot"><Button size="sm" variant={has.nobody ? "primary" : "default"} href={`${here}?give=1#give`}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
+  </div>
+  {has.had.length > 0 && (
+    <div class="set-sheet kh-had">
+      <h3 id="had-h">Had it before</h3>
+      <ul class="set-rows" aria-labelledby="had-h">
+        {has.had.map((h) => (
+          <li class="set-row">
+            <div class="set-who">
+              <IdentityMark name={h.login ?? "?"} kind={h.login === undefined ? "unknown" : "Bot"} size={32} />
+              <div class="set-row-main">
+                <p class="set-row-h">{h.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(h.login, "Bot")}>{h.login}</a>}</p>
+                <p class="set-row-d key-fact">Ended <time datetime={dateValue(h.until ?? now)}>{longDate(h.until ?? now)}</time>{h.used[0] !== undefined && <> · Used it <Time at={h.used[0].at} /><KeyUsedIn at={h.used[0].in} /></>}</p>
+              </div>
+            </div>
+            {h.login !== undefined && <div class="set-row-side"><Button size="sm" href={`${here}?${new URLSearchParams({ give: "1", to: h.login }).toString()}#give`} aria-label={`Give it to ${h.login} again`}>Give it again</Button></div>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )}
+  <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.{record !== undefined && <> <a href={record}>See everything it was used for</a>, hour by hour.</>}</p>
+</section>
+<style>
+  .kh-had > h3 { margin: 0; padding: var(--space-parts) var(--pad-inline) 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .kh-who { align-items: flex-start; }
+  .kh-nobody { margin: 0; padding: var(--pad-sheet); font-size: var(--text-sm); }
+  .kh-nobody + .set-rows { border-top: 1px solid var(--border-muted); }
+  .kh-nobody :global(.octicon) { color: var(--fg-attention); vertical-align: -0.125em; } /* spacing: scales with its text */
+</style>

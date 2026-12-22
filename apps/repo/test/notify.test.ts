@@ -608,6 +608,48 @@ describe("notify at ingest: the recorder", () => {
     });
   });
 
+  it("says who waits on whom it mentions: a person, or an agent that asks, until they write there (githost#793)", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Parser" }, mentions: [] },
+        T0,
+      ).number;
+      const after = EventsSql.lastSeq(access.context.sql);
+      const says = (
+        who: typeof owner,
+        whom: number,
+        at: number,
+        asks?: true,
+      ): void => {
+        IssuesOps.commentOn(
+          access,
+          who,
+          { number: n, body: "Which one?", mentions: [whom], asks },
+          T0 + at,
+        );
+      };
+      says(owner, PERSON, 1);
+      says(agent, PERSON, 2);
+      says(agent, PERSON, 3, true);
+      says(person, OWNER, 4);
+      return recordAll(access, after);
+    });
+    const answers = (to: number): (string | undefined)[] =>
+      out
+        .filter((e) => e.type === "issues.comment_created")
+        .map((e) => {
+          const put = e.puts.find((p) => p.dest === "inbox:" + String(to));
+          return put?.item.type === "inbox/delivery"
+            ? put.item.delivery.state?.now["answer"]
+            : undefined;
+        });
+    const where: unknown = expect.stringMatching(/^wrote:comment:\d+$/);
+    // Asked by a person; only mentioned by an agent; asked by one; and answered as they write there.
+    expect(answers(PERSON)).toEqual([where, undefined, where, ""]);
+  });
+
   it("tells the author of a close as a state change", async () => {
     const out = await withCollab((access) => {
       const n = IssuesOps.openIssue(

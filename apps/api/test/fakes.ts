@@ -897,6 +897,7 @@ async function fakeAuth(
             email: null,
             createdAt: 1,
             lastUsedAt: 2,
+            standing: "good",
           },
         ],
       } satisfies Service.IdentityList,
@@ -3537,6 +3538,15 @@ async function fakeRepo(
     const paths = Array.isArray(edits)
       ? edits.map((e: unknown) => String(field(e, "path")))
       : [];
+    if (field(s.body, "branch") === "nowhere")
+      return {
+        status: 404,
+        body: {
+          type: "no-branch",
+          message:
+            "no branch nowhere: start it with from (a branch or commit to start at)",
+        },
+      };
     if (paths.includes("gone.md"))
       return {
         status: 409,
@@ -4449,7 +4459,7 @@ function fakePulls(s: Sent): Answer | undefined {
         sha: "f".repeat(40),
         applied: numbersOf(field(s.body, "comments")),
         revision: 2,
-      } satisfies Awaited<ReturnType<typeof PullsClient.applySuggestions>>,
+      } satisfies Pulls.Applied,
     };
   if (/^\/pulls\/\d+\/auto-merge$/.test(path))
     return s.method === "PUT"
@@ -5143,6 +5153,22 @@ function directoryRows(
             ),
         )
         .map((r) => ({ wiki_of: r.wiki_of ?? null }));
+    // namedRepo: only its id, its owner, and the repository it is shown as.
+    if (sql.startsWith("SELECT w.id, coalesce"))
+      return repos
+        .filter(
+          (r) =>
+            r.name === lc(name) &&
+            DIRECTORY.accounts.some(
+              (o) => o.id === r.owner_id && o.login === lc(owner),
+            ),
+        )
+        .map((r) => ({
+          id: r.id,
+          shown: r.wiki_of ?? r.id,
+          owner: r.owner_id,
+          created: 1,
+        }));
     return repos.flatMap((r) => {
       const o = DIRECTORY.accounts.find((a) => a.id === r.owner_id);
       return o !== undefined && o.login === lc(owner) && r.name === lc(name)
@@ -5307,6 +5333,31 @@ function directoryRows(
   throw new Error("the fake directory doesn't answer: " + sql);
 }
 
+/** The facts database, as `publicRepo` asks it: each query is one call in `sent`, to "facts". */
+function fakeFacts(sent: Sent[], open: readonly number[] | undefined): D1Like {
+  const statement = (id: unknown): D1StatementLike => ({
+    bind: (...values: unknown[]) => statement(values[0]),
+    all<T>() {
+      sent.push({
+        to: "facts",
+        name: "",
+        method: "QUERY",
+        path: "public",
+        authorization: null,
+        body: [id],
+      });
+      const is = open === undefined ? id !== 0 : open.some((o) => o === id);
+      return Promise.resolve({ results: (is ? [{ public: 1 }] : []) as T[] });
+    },
+  });
+  const session: D1SessionLike = {
+    prepare: () => statement(undefined),
+    batch: () => Promise.reject(new Error("the fake facts take one query")),
+    getBookmark: () => null,
+  };
+  return { withSession: () => session };
+}
+
 /** A D1 over directoryRows; each query or batch is one call in `sent`, to "directory". */
 function fakeDirectory(
   sent: Sent[],
@@ -5407,7 +5458,9 @@ interface FakeOptions {
   /** Whom the directory flags a site administrator (auth's are SITE_ADMINS whatever this says). */
   readonly siteAdmins?: readonly number[] | undefined;
   /** A test's own Repo answers, asked before the shared ones (undefined: not this test's). */
-  readonly repo?: ((s: Sent) => Answer | undefined) | undefined;
+  readonly repo?:
+    | ((s: Sent) => Answer | undefined | Promise<Answer>)
+    | undefined;
   /** The acceptance org's one-member and one-team reads (fakeOrgReach) answer first (org-reads.test). */
   readonly orgReads?: boolean | undefined;
   /** A test's own RepoService answers, asked before the shared ones (undefined: not this test's). */
@@ -5426,6 +5479,8 @@ interface FakeOptions {
   readonly engine?: ((s: Sent) => Answer | undefined) | undefined;
   /** A test's own Tenant answers, asked before the shared ones (undefined: not this test's). */
   readonly tenant?: ((s: Sent) => Answer | undefined) | undefined;
+  /** The repositories the facts database says are public (every one unless given). */
+  readonly publicRepos?: readonly number[] | undefined;
   /** The VERSION binding a deploy gives api (undefined: none, as in the Vitest pool). */
   readonly version?: { readonly id: string; readonly tag: string } | undefined;
 }
@@ -5797,11 +5852,12 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             name,
             sent,
             async (s) =>
-              options.repo?.(s) ??
+              (await options.repo?.(s)) ??
               (await fakeRepo(s, log, options.hidden ?? false)),
           ),
       },
       directory: fakeDirectory(sent, options.repos ?? [], options.siteAdmins),
+      facts: fakeFacts(sent, options.publicRepos),
       LimitDomain: limitsOf(
         {
           AnonLimiter: anon,

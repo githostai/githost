@@ -159,6 +159,16 @@ function sessionAccount(s: Sent): Answer | undefined {
       text: "a picture",
       headers: { "content-type": "image/png" },
     };
+  if (path?.startsWith("/transcripts/" + SESSION + "/subagents/") === true)
+    return {
+      status: 200,
+      body: null,
+      text: '{"type":"assistant"}\n',
+      headers: {
+        "content-type": "application/x-ndjson",
+        "x-githost-subagent-state": "finished",
+      },
+    };
   if (path === "/transcripts/" + SESSION + "/changes")
     return {
       status: 200,
@@ -171,6 +181,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         from: 0,
         text: '{"type":"user"}\n',
         next: 16,
+        before: null,
         final: false,
         pluginOld: false,
       } satisfies Session.TranscriptPage,

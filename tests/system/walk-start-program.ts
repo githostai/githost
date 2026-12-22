@@ -4,7 +4,7 @@
 //   GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-start-program.ts
 //
 // It goes through what a person meets: nowhere to run yet, the key added, the press, the page a minute later before and
-// after the lead writes, a repository they have already with files of its own, a repository whose default branch
+// after the lead writes and on to Done, a repository they have already with files of its own, a repository whose default branch
 // takes changes only by pull request (the start waits for that to be merged, closed and reopened on the way), and the same form sent twice at once. After each it reads what was really made, through
 // the API. It prints what each press cost: web's own subrequests, and every Worker's and object's invocations below it.
 //
@@ -298,6 +298,36 @@ const said = (html: string): string =>
       .join(" | "),
   );
 
+/** The page at `path` left open in a browser while `act` runs: it says each of `says` by itself, with nothing pressed. */
+const watched = async (
+  path: string,
+  act: () => Promise<void>,
+  says: readonly string[],
+): Promise<void> => {
+  const endpoint = process.env.PROGRAM_BROWSER;
+  if (endpoint === undefined) {
+    say(`  not watched in a browser: ${says.join("; ")}`);
+    return act();
+  }
+  const browser = await chromium.connectOverCDP(endpoint);
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 1000 },
+    });
+    await context.addCookies([
+      { name: "githost_session", value: session, url: BASE },
+    ]);
+    const p = await context.newPage();
+    await p.goto(BASE + path, { waitUntil: "load" });
+    await act();
+    for (const words of says)
+      await p.getByText(words).first().waitFor({ timeout: 90_000 });
+    say(`  said by itself: ${says.join("; ")}`);
+  } finally {
+    await browser.close();
+  }
+};
+
 const shoot = async (
   name: string,
   path: string,
@@ -508,6 +538,125 @@ try {
       "it says whether the lead heard",
     );
     await shoot("5-told", started);
+
+    // ---- how it stands, to the end: a question, done, Not yet, Done ----
+    const asLead = String(get(minted.body, "token"));
+    const goal = `/api/v3/users/${PERSON}/lead/goal`;
+    const heading = async (): Promise<string> =>
+      /<div class="fm-stands"[^>]*>\s*<h2[^>]*>([^<]*)</.exec(
+        (await page(started)).html,
+      )?.[1] ?? "";
+    /** The page's heading once it's `want`, or whatever it is after 90 s. */
+    const stands = async (want: RegExp): Promise<void> => {
+      const from = Date.now();
+      let now = "";
+      while (Date.now() - from < 90_000) {
+        now = unescape(await heading());
+        if (want.test(now)) {
+          say(`stands: ${now} (${String(Date.now() - from)} ms)`);
+          return;
+        }
+        await sleep(1000);
+      }
+      throw new Error(`the page says "${now}", not ${String(want)}`);
+    };
+    const tool = async (name: string, args: unknown): Promise<void> => {
+      const res = await fetch(BASE + "/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + asLead,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const text = await res.text();
+      ok(res.ok && !text.includes('"isError":true'), `${name}: ${text}`);
+    };
+    const version = async (): Promise<unknown> =>
+      get((await rest("GET", goal, token)).body, "goal", "version");
+    const comment = async (body: string): Promise<void> => {
+      strictEqual(
+        (await rest("POST", `${repo}/issues/1/comments`, asLead, { body }))
+          .status,
+        201,
+      );
+    };
+    await stands(/is resting|is waiting/);
+    const me = get((await rest("GET", "/api/v3/user", token)).body, "id");
+    await comment(
+      `@${PERSON} Should a street that changed its name twice show both, or only the newest?`,
+    );
+    await tool("turn_rest", {
+      version: await version(),
+      as: "waiting",
+      on: ["mention"],
+      what: [{ on: "mention", account: me, asks: true }],
+      person_only: true,
+    });
+    await stands(/needs your answer/);
+    ok((await page(started)).html.includes("Your answer"), "its box says so");
+    await shoot("5-asks", started);
+    const made = `${BASE}/${PERSON}/lisbon-streets/blob/main/AGENTS.md`;
+    await comment(
+      "Ten old names are on a page you can open. Type one and it shows the street today.",
+    );
+    const claimed = await rest("POST", `${goal}/claim`, asLead, {
+      evidence: [
+        { kind: "pull_request", ref: `${PERSON}/lisbon-streets#1` },
+        { kind: "deployment", ref: made.replace("http:", "https:") },
+      ],
+    });
+    ok(claimed.status < 300, JSON.stringify(claimed));
+    await stands(/says it's done/);
+    const asks = await page(started);
+    ok(asks.html.includes("Open what it made"), "what it made opens first");
+    ok(asks.html.includes("It also points to"), "the rest is linked");
+    ok(
+      !asks.html.includes("Tell your lead"),
+      "Done and Not yet are all it asks",
+    );
+    ok(/\$\d+\.\d\d of \$\d+ spent/.test(asks.html), "what it spent");
+    await shoot("5-says-done", started);
+    const agentId = String(
+      /name="agent" value="(\d+)"/.exec(asks.html)?.[1] ?? "",
+    );
+    const answer = async (verdict: string, reason: string): Promise<Page> =>
+      page(started, {
+        action: "goal-call",
+        agent: agentId,
+        login: `${PERSON}/lead`,
+        verdict,
+        reason,
+        version: String(await version()),
+      });
+    const silent = await answer("done", "");
+    strictEqual(silent.status, 422);
+    ok(silent.html.includes("Say what shows it"), "a Done with no why says so");
+    const notYet = await answer("not_yet", "Names since 1900 are missing.");
+    strictEqual(notYet.status, 303, said(notYet.html));
+    await stands(/is (working|resting|waiting)/);
+    const twice = await rest("POST", `${goal}/claim`, asLead, {
+      evidence: [{ kind: "deployment", ref: made.replace("http:", "https:") }],
+    });
+    ok(twice.status < 300, JSON.stringify(twice));
+    await stands(/says it's done/);
+    const done = await answer("done", "I found my grandmother's street.");
+    strictEqual(done.status, 303, said(done.html));
+    await stands(/Finished/);
+    const finished = (await page(started)).html;
+    ok(finished.includes("You said it"), "who said so");
+    ok(finished.includes("Open what it made"), "what it made still opens");
+    ok(
+      /What('|&#39;)s next/.test(finished),
+      "one more thing is said right there",
+    );
+    await shoot("5-finished", started);
   }
 
   // ---- a repository they have, with an AGENTS.md of its own, whose main takes no direct commits ----
@@ -572,10 +721,18 @@ try {
   // Closed unmerged, it stops and says who closed it; reopened, it waits again.
   const patch = (state: string) =>
     rest("PATCH", `${theirs}/pulls/${pull}`, token, { state });
-  strictEqual((await patch("closed")).status, 200);
+  const turned = async (state: string): Promise<void> => {
+    strictEqual((await patch(state)).status, 200);
+  };
+  await watched(partway, () => turned("closed"), [
+    "without being merged",
+    "To start it after all, reopen",
+    "Nothing more happens until you go on",
+    "Give up this program",
+  ]);
   await until("without being merged");
   await shoot("7-closed", partway);
-  strictEqual((await patch("open")).status, 200);
+  await watched(partway, () => turned("open"), ["is open again"]);
   const again = await page(partway, { action: "start" });
   strictEqual(again.status, 303, said(again.html));
   await until("Your program starts when");

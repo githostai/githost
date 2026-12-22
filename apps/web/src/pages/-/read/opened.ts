@@ -2,7 +2,8 @@
 // `POST /-/read/opened` with `{"repoId", "type": "Issue" | "PullRequest", "number", "at": <when the page was read, ms>}`
 // marks the viewer's own notification about it read, as far as the page showed, and holds pushes about it for
 // five minutes (lib/inbox/read.ts opened); with `"leaving": true`, as the page is closed, it holds them no longer.
-// Answers `{"unread"}`, how many are left, or null when that isn't known. Signed out, 401 (the middleware).
+// Answers `{"unread", "thread"}`: how many are left, and the id of this one's notification, now read, for Mark as
+// unread (pages/-/read/unread.ts); each null when there's none, or it isn't known. Signed out, 401 (the middleware).
 //
 // It touches only the viewer's own Inbox, so a repository they can't read is no more than one they've no notification
 // about, and nothing is said of it.
@@ -42,5 +43,5 @@ export const POST: APIRoute = async ({ request, locals }) => {
     return json(400, {
       message: "opened takes {repoId, type, number, at}, at in ms",
     });
-  return json(200, { unread: await opened(locals.services, subject) });
+  return json(200, await opened(locals.services, subject));
 };

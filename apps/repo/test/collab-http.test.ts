@@ -139,6 +139,8 @@ function fakes(
             paths: [],
             // Production's answer for an unrestricted agent (and ignored for a person).
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: 0,
             ended: false,
@@ -150,6 +152,7 @@ function fakes(
         reserve: async () => ({ ok: true, reservationId: "res-1" }),
         countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),
+        addAgentCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {

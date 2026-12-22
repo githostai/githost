@@ -1425,6 +1425,19 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(300);
   });
 
+  it("is priced as its call ran: twice in fast mode, and a cent for each web search (#621)", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const one = used("c1", 10);
+    const ran = { ...one.usage, fast: true, us: false, searches: 2 };
+    expect((await door({ ...one, usage: ran })).status).toBe(200);
+    expect(await spentNow()).toBe(400 + 20_000);
+    const wrong = { ...one, call: "c2", usage: { ...ran, searches: -1 } };
+    expect((await door(wrong)).status).toBe(422);
+    expect(await spentNow()).toBe(20_400);
+  });
+
   it("a call says it's working until a turn is reported, and never over a turn's end", async () => {
     await world();
     await funded(1e6);
@@ -3836,9 +3849,10 @@ describe("each route's calls, within its row", () => {
     );
   });
 
-  it("GET /budget and GET /usage/goals: the chain's membership", async () => {
+  it("GET /budget and GET /usage/goals: the chain's membership, and the budget's time", async () => {
     await world();
-    // A reader in the chain, still a member of the owner's: one call to its Tenant each.
+    // A reader in the chain, still a member of the owner's: one call to its Tenant each. The budget asks the same
+    // Tenant for what machines and CI used, too.
     await setChain("agent", ["stranger", "person"]);
     await setMembers("person", [], ["stranger"]);
     const reader = await callerOf(await seal("stranger"));
@@ -3848,10 +3862,11 @@ describe("each route's calls, within its row", () => {
     const goals = await counted(ACCOUNTS.agent, reader, (access) =>
       UsageOps.getGoals(access, new URLSearchParams()),
     );
-    expect(budget).toEqual(["t" + String(ACCOUNTS.person)]);
+    const tenant = "t" + String(ACCOUNTS.person);
+    expect(budget).toEqual([tenant, tenant]);
     // The ceiling is its route's, for a reader that's asked its Tenant.
     expect(budget.length).toBeLessThanOrEqual(ceiling("GET /budget"));
-    expect(goals).toEqual(["t" + String(ACCOUNTS.person)]);
+    expect(goals).toEqual([tenant]);
     expect(goals.length).toBeLessThanOrEqual(ceiling("GET /usage/goals"));
   });
 });

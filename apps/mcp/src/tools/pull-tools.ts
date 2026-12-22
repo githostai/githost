@@ -17,6 +17,7 @@ import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import * as Pulls from "@githost/repo/pulls";
+import type { Answered } from "@githost/repo/sends";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import { leftOutNotice, loginsIn } from "@githost/rest/bodies";
@@ -25,8 +26,11 @@ import {
   COLLAB_PURPOSE,
   INBOX_PURPOSE,
   S,
+  SENT_ID,
   WRITE_ONCE,
   collab,
+  sendOnce,
+  sentAgain,
   isResult,
   iso,
   loginOf,
@@ -623,7 +627,7 @@ const reviewPullRequest: Tool = {
   name: "review_pull_request",
   title: "Review a pull request",
   description:
-    "Reviews a pull request as you: `event` APPROVE, REQUEST_CHANGES or COMMENT, with a `body`, and `comments` on the lines they're about (REQUEST_CHANGES and COMMENT need one or the other). Without `event`, the review stays pending, yours alone to see: add comments with its `review` id and no event, then submit it with `review` and an `event`; nobody is told until then. Point at the line wherever you can: whoever fixes it sees your words beside the code. Approving and requesting changes need review rights on the base branch, and the author can't approve their own. `commit_id` is the head you reviewed (pull_request's head.sha): a review of an older head is refused.",
+    "Reviews a pull request as you: `event` APPROVE, REQUEST_CHANGES or COMMENT, with a `body`, and `comments` on the lines they're about (REQUEST_CHANGES and COMMENT need one or the other). Without `event`, the review stays pending, yours alone to see: add comments with its `review` id and no event, then submit it with `review` and an `event`; nobody is told until then. Point at the line wherever you can: whoever fixes it sees your words beside the code. Approving and requesting changes need review rights on the base branch, and the author can't approve their own. APPROVE needs `commit_id`, the head you read (pull_request's head.sha); a review of an older head is refused.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -677,8 +681,9 @@ const reviewPullRequest: Tool = {
       commit_id: {
         type: "string",
         description:
-          "The head commit you reviewed (pull_request's head.sha). Default: the current head.",
+          "The head commit you reviewed: the head.sha pull_request answered with when you read it. APPROVE needs it, a pending review's too. Otherwise the default is the current head.",
       },
+      sent_id: SENT_ID,
     },
     ["repo", "number"],
   ),
@@ -686,7 +691,7 @@ const reviewPullRequest: Tool = {
   purpose: COLLAB_PURPOSE,
   // Submitting a pending review: the repository, the draft, the directory batch for its names, the
   // submission. Adding to one: the repository, its comments in one write. Otherwise the
-  // directory batch and the review.
+  // directory batch and the review, twice where it isn't answered.
   bound: 4,
   write: true,
   async handler(a, ctx) {
@@ -704,10 +709,16 @@ const reviewPullRequest: Tool = {
     if (commit !== undefined && !OID.test(commit))
       return badArguments("commit_id must be a full commit id");
     const full = r.owner + "/" + r.name;
+    // An approval says "I read this", so it names what was read. The newest commit isn't said here: it would be
+    // sent straight back, unread.
+    if (event === "APPROVE" && commit === undefined)
+      return badArguments(
+        "APPROVE needs commit_id, the commit you read: read the pull request with pull_request, and send the head.sha it answers with",
+      );
     if (a.review !== undefined) {
       const reviewId = positive(a, "review");
       if (typeof reviewId === "string") return badArguments(reviewId);
-      if (commit !== undefined)
+      if (commit !== undefined && event !== "APPROVE")
         return badArguments(
           "a pending review stays on the commit it was started on",
         );
@@ -725,6 +736,7 @@ const reviewPullRequest: Tool = {
       return await submitPendingReview(ctx, r, number, reviewId, {
         event,
         body,
+        commit,
       });
     }
     if (
@@ -748,21 +760,24 @@ const reviewPullRequest: Tool = {
     );
     if (isResult(names)) return names;
     const repoId = names.repo.id;
-    const review = await ctx.call("repo", (token) =>
-      PullsClient.submitReview(collab(ctx, token), repoId, number, {
-        event,
-        body,
-        commitOid: commit,
-        ...mentionsAmong(names, body, full),
-        ...(lines.length === 0
-          ? {}
-          : {
-              comments: lines.map((c) => ({
-                ...c,
-                ...mentionsAmong(names, c.body, full),
-              })),
-            }),
-      }),
+    const review = await sendOnce(a, { full, what: "the review" }, (sentId) =>
+      ctx.call("repo", (token) =>
+        PullsClient.submitReview(collab(ctx, token), repoId, number, {
+          sentId,
+          event,
+          body,
+          commitOid: commit,
+          ...mentionsAmong(names, body, full),
+          ...(lines.length === 0
+            ? {}
+            : {
+                comments: lines.map((c) => ({
+                  ...c,
+                  ...mentionsAmong(names, c.body, full),
+                })),
+              }),
+        }),
+      ),
     );
     return reviewed(
       ctx,
@@ -781,11 +796,12 @@ function reviewed(
   ctx: ToolContext,
   names: Resolved,
   number: number,
-  review: Pulls.ReviewVal,
+  review: Answered<Pulls.ReviewVal>,
   lineComments: number,
   said: readonly (string | undefined)[],
   full: string,
 ): ToolResult {
+  const again = sentAgain(review);
   const result = toolResult(
     false,
     {
@@ -794,13 +810,16 @@ function reviewed(
       commit_id: review.commitOid,
       submitted_at: iso(review.submittedAt),
       ...(lineComments === 0 ? {} : { line_comments: lineComments }),
+      ...again.fields,
       url: pageOf(ctx, names, number, true),
     },
     review.state === "PENDING"
       ? "pending review " +
           String(review.reviewId) +
           ": submit it with review and an event"
-      : "reviewed: " + review.state.toLowerCase().replace("_", " "),
+      : "reviewed: " +
+          review.state.toLowerCase().replace("_", " ") +
+          again.words,
   );
   const notice =
     review.state === "PENDING"
@@ -880,6 +899,8 @@ async function submitPendingReview(
   submit: {
     readonly event: Pulls.ReviewVerdict;
     readonly body: string | undefined;
+    /** The commit an approval says was read. */
+    readonly commit: string | undefined;
   },
 ): Promise<ToolResult> {
   const full = r.owner + "/" + r.name;
@@ -894,6 +915,12 @@ async function submitPendingReview(
         String(reviewId) +
         " isn't your pending review on #" +
         String(number),
+    );
+  if (submit.commit !== undefined && submit.commit !== draft.review.commitOid)
+    return badArguments(
+      "your pending review is on " +
+        String(draft.review.commitOid) +
+        ", not the commit you read: submit it with COMMENT, then approve the one you read without `review`",
     );
   const said = [
     submit.body ?? draft.review.body,

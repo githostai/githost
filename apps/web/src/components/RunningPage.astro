@@ -5,9 +5,13 @@
  * stays in sight above the page in every shape, and nothing the page does can cover it. It promises nothing about
  * what's typed there.
  *
- * It names who pushed the file's newest change, "Made by" only where every change was theirs. A commit that came in
- * within a push of others has nobody recorded, and then it says only where the page is. A pull request's version, or a
- * bare commit's, isn't said to be the repository's (lib/code/whose-page.ts).
+ * It names who pushed the file's newest change, or whose pull request it came of, and says "Not a githost page" for
+ * all but a page wholly the reader's own agents' (lib/code/whose-page.ts `lineOf`). A commit that came in within a push
+ * of others has nobody recorded, and then it says only where the page is. A pull request's version, or a bare
+ * commit's, isn't said to be the repository's.
+ *
+ * Nothing in it moves the page as it's used: what shows only once the page has saved something has its room from the
+ * start.
  *
  * `fills`: it's the whole window ("Open it"). Otherwise it stands in the file's page, and on a phone, where a page
  * that scrolls inside another is hard to use, it's the whole screen all the same.
@@ -17,8 +21,9 @@
 import Button from "./Button.astro";
 import Icon from "./Icon.astro";
 import Menu from "./Menu.astro";
+import { viewerAccount } from "../lib/account/read";
 import type { Commit } from "../lib/api";
-import { madeBy, standing } from "../lib/code/whose-page";
+import { lineOf, pushedByMe } from "../lib/code/whose-page";
 import { agentNamed, blobPath, framePath, openPath, treePath } from "../lib/format";
 interface Props {
   repo: string;
@@ -37,33 +42,27 @@ interface Props {
 }
 const { repo, repoId, ref, version, path, changes, allChanges, fills = false } = Astro.props;
 const me = Astro.locals.me;
-const made = madeBy(changes, allChanges);
-const login = made?.login ?? null;
-const { from, place } = standing(repo, version);
-const ours = login !== null && me !== null && login.startsWith(`${me.name}/`);
-const who = login === null ? null : login === me?.name ? "you" : ours ? `your agent ${login.slice(me.name.length + 1)}` : agentNamed(login, undefined, undefined, me).shown;
-/** The reader's own, or their agent's, in its own repository: two rows, whatever it's called. Whose anybody else's is, is said whole. */
-const theirs = made !== null && from === null && (ours || login === me?.name);
-const first = who !== null ? `${made?.alone === true ? "Made by" : "Last changed by"} ${who}` : (from ?? `A page in ${repo}`);
-const where = from === null ? (who === null ? null : repo) : who === null ? place : `${from}, ${place}`;
+// What they're called, one read, only where the commit's name is weighed against it. Unread, it's said as another's.
+const called = pushedByMe(changes, me?.name ?? null) && changes[0]?.author.name !== me?.name ? await viewerAccount(Astro.locals.services).then((u) => [u.name], () => []) : [];
+const line = lineOf({ repo, version, changes, all: allChanges, me: me?.name ?? null, called, shown: (login) => agentNamed(login, undefined, undefined, me).shown });
 const file = path.split("/").at(-1) ?? path;
 const folder = path.split("/").slice(0, -1).join("/");
 const code = `${blobPath(repo, ref, path)}&plain=1`;
 ---
 <section class:list={["rp", { fills }]} aria-label={`${file}, running`} data-running={framePath(repo, ref, path)} data-remembers={[Astro.locals.services.viewerId ?? 0, repoId, version, path].join(":")} data-title={file}>
   <div class="rp-bar" data-line>
-    <a class="icon-btn rp-back" href={treePath(repo, ref, folder)} aria-label={`Back to ${repo}'s files`}><Icon name="arrow-left" /></a>
-    <p class:list={["rp-who", { "rp-theirs": theirs }]}>
-      <strong>{first}</strong>
-      <span class="rp-where"><span class="rp-not">Not a githost page</span>{where !== null && <span class="rp-in"> · {where}</span>}</span>
+    <a class="icon-btn rp-back" data-back href={treePath(repo, ref, folder)} aria-label={`Back to ${repo}'s files`}><Icon name="arrow-left" /></a>
+    <p class:list={["rp-who", { "rp-own": line.own }]}>
+      <strong>{line.first}</strong>
+      <span class="rp-where"><span class="rp-in">{line.then}</span>{line.own && <span class="rp-saved" data-saved hidden> · Saved in this browser</span>}</span>
     </p>
-    <Button size="sm" class="rp-code" href={code}>Code</Button>
-    {!fills && <Button size="sm" class="rp-open" href={openPath(repo, ref, path)}>Open it</Button>}
-    <div data-kept hidden>
+    <div class="rp-kept" data-kept>
       <Menu label="More about this page" icon="kebab-horizontal" align="end">
         <button class="menu-item" type="button" data-forget>Start afresh…</button>
       </Menu>
     </div>
+    <Button size="sm" class="rp-code" href={code}>Code</Button>
+    {!fills && <Button size="sm" class="rp-open" href={openPath(repo, ref, path)}>Open it</Button>}
   </div>
   <p class="rp-says" role="status" data-says hidden></p>
   <div class="rp-page" data-page>
@@ -82,11 +81,15 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
   /* Somebody else's is said whole, however long a name is. */
   .rp-who > * { display: block; overflow-wrap: anywhere; }
   .rp-where { font-size: var(--text-meta); color: var(--fg-muted); }
-  /* The reader's own gives the page the room: its names are cut, "Not a githost page" never is. The whole name is under Code. */
-  .rp-theirs > strong, .rp-theirs .rp-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rp-theirs .rp-where { display: flex; }
-  .rp-theirs .rp-not { flex: none; }
-  .rp-theirs .rp-in { min-inline-size: 0; white-space: pre; }
+  /* The reader's own gives the page the room: two rows, its names cut. The whole name is under Code. */
+  .rp-own > strong, .rp-own .rp-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-own .rp-where { display: flex; }
+  .rp-own .rp-in { min-inline-size: 0; }
+  .rp-saved { flex: none; white-space: pre; }
+  .rp-saved[hidden] { display: none; }
+  /* Its room is there before it is: come with the first thing saved, it would push the page down under a thumb. */
+  .rp-kept { flex: none; }
+  .rp-kept:not([data-on]) { visibility: hidden; }
   .rp-says { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); background: var(--bg-attention-subtle); border-block-end: 1px solid var(--border-default); overflow-wrap: anywhere; }
   .rp-page { flex: 1; min-block-size: 0; }
   .rp-page :global(iframe) { display: block; inline-size: 100%; block-size: 100%; border: 0; background: #fff; color-scheme: normal; } /* global: the script makes the frame. White, as a browser's own page is before a page says otherwise */

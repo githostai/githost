@@ -38,6 +38,11 @@ void describe("listReady", () => {
       ],
     );
     assert.equal(ready.more, true);
+    // It opens the page that asks her, though she can't read the repository yet (#388).
+    assert.equal(
+      ready.groups[3]?.asks[0]?.subject.html_url,
+      ORIGIN + "/hubber/secret/invitations",
+    );
     assert.deepEqual(ready.groups[4]?.asks[0]?.subject, {
       title: "",
       type: "Issue",
@@ -57,6 +62,7 @@ void describe("listReady", () => {
       ready_since: "2026-01-02T00:00:00Z",
       by: "hubber",
       mention: { author: "mona/helper", quote: "@mona went with one" },
+      read: true,
     });
     // Nothing is said of what couldn't be checked, what was written there included.
     assert.equal(ready.groups[4].asks[0].mention, null);

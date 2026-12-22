@@ -285,6 +285,11 @@ const JOB_KINDS = [
   "resume",
   "remove",
   /**
+   * What an agent left on a machine githost runs as it went on somewhere else (githost#780): its session there has
+   * ended, and what it hadn't pushed is saved to ended/. Its folder stays.
+   */
+  "save",
+  /**
    * A person's visit to an asleep agent's machine (program#394, "Wake its machine"): the container up, its
    * folder restored and githostd's machine door served, with no Claude started. The session stays asleep.
    */
@@ -337,6 +342,8 @@ interface KeptWork {
   readonly sha?: string | undefined;
   readonly result?: "nothing" | "skipped" | "failed" | undefined;
   readonly notes?: readonly string[] | undefined;
+  /** A retire's, on githost's own machine: the download made of what couldn't be saved. */
+  readonly download?: Inbound.LeftDownload | undefined;
 }
 
 /**
@@ -361,6 +368,11 @@ interface JobMovedFrom {
   readonly transcript?: true | undefined;
   /** What that session was started with. */
   readonly message?: string | undefined;
+  /**
+   * What it hadn't pushed there may be only in its folder, which githost saves and tells it of: now, or when that
+   * codespace next starts. Absent where its session's end saved it.
+   */
+  readonly saves?: "now" | "next-start" | undefined;
 }
 
 /** A job as the runner takes it (the runner's wire). */
@@ -587,6 +599,8 @@ type CutCause =
   | "harness-failed"
   /** Its turn ended while its plugin couldn't ask githost about its goal: woken, the plugin asks (githost#777). */
   | "goal-unasked"
+  /** It was waiting for a command it had left running, which was stopped for having had as long as one may. */
+  | "command-stopped"
   /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
   | "credential";
 

@@ -1,3 +1,4 @@
+import type { CodeCame } from "@githost/engine/contract";
 // The shapes web's pages hold their data in: who's signed in, repositories, code, checks, releases
 // and what happened. The reads that fill them go through each service's typed client
 // (lib/services/request.ts).
@@ -143,6 +144,8 @@ export interface LogEntry {
   archived?: string | null;
   /** Whom the agent acted for (provenance), or null. */
   on_behalf_of?: { login: string; id: number | null } | null;
+  /** In a fork: the pull request, in the repository it was forked from, that let its maker push here. */
+  through?: number;
 }
 /** A kept tip (`GET /api/v3/repos/{o}/{r}/archived-refs`, docs/api/archived-refs.md). */
 export interface ArchivedRef {
@@ -194,6 +197,8 @@ export interface Commit {
   message: string;
   /** Who first pushed it, when, and the ref that carried it in (refs/heads/main) where known. */
   pushedBy: { agent: string; at: number; ref: string | null } | null;
+  /** In a file's history read with `whose`: how it came to be here, where githost recorded it. */
+  came?: CodeCame | undefined;
   /** Who pushed it, for whom, and the sessions behind it (docs/api/provenance.md "Provenance"), where the API joins it. */
   provenance?: CommitProvenance | undefined;
 }

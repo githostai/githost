@@ -38,6 +38,7 @@ import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as AgentTimeOps from "../agent-time/agent-time-ops.ts";
 import * as UsageActor from "../usage/usage-actor.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import { isAgentId } from "@githost/directory/read";
@@ -107,33 +108,6 @@ function parseStream(v: unknown): StreamRef | null {
   if (v.epoch === undefined) return { kind: v.kind, id: v.id };
   if (!isInt(v.epoch) || v.epoch < 0) return null;
   return { kind: v.kind, id: v.id, epoch: v.epoch };
-}
-
-function parseLimits(v: unknown): Usage.Limits | null {
-  if (!isObject(v) || !isStr(v.plan)) return null;
-  if (v.unlimited === true) return { unlimited: true, plan: v.plan };
-  if (
-    v.unlimited !== false ||
-    typeof v.grace !== "number" ||
-    !isInt(v.storageBytes) ||
-    !isInt(v.repoCount) ||
-    !isInt(v.ciSeconds) ||
-    !isStr(v.label) ||
-    !isStr(v.account) ||
-    !isStr(v.page)
-  )
-    return null;
-  return {
-    unlimited: false,
-    plan: v.plan,
-    label: v.label,
-    account: v.account,
-    page: v.page,
-    grace: v.grace,
-    storageBytes: v.storageBytes,
-    repoCount: v.repoCount,
-    ciSeconds: v.ciSeconds,
-  };
 }
 
 function parseReview(v: unknown): Reviews.Entry | null {
@@ -620,22 +594,15 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "account/plan": {
-      const limits = parseLimits(v.limits);
-      return isInt(v.accountId) && limits !== null
+    case "account/plan":
+      return isInt(v.accountId) && (v.assigned === null || isStr(v.assigned))
         ? {
             ...base,
             type: v.type,
             accountId: v.accountId,
-            // A fact from before it said which plan was given names only the one in force.
-            assigned:
-              v.assigned === null || isStr(v.assigned)
-                ? v.assigned
-                : limits.plan,
-            limits,
+            assigned: v.assigned,
           }
         : null;
-    }
     case "account/deletion": {
       const d = v.deletion;
       if (!isInt(v.accountId)) return null;
@@ -1143,6 +1110,7 @@ function applyEvent(
       ListingSql.setMachine(sql, e.accountId, e.machine, e.at);
       return true;
     case "account/deleted":
+      AgentTimeOps.leaving(sql, e.accountId, Date.now());
       ListingSql.remove(sql, e.accountId);
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
@@ -1185,6 +1153,7 @@ function applyEvent(
       ListingSql.setRevoked(sql, e.accountId, e.at);
       return true;
     case "account/retired":
+      AgentTimeOps.leaving(sql, e.accountId, Date.now());
       ListingSql.remove(sql, e.accountId);
       // For good: the lists of agents at work leave it out. Its place among members and teams and its
       // roles go once it has ended (retiredLeaves).
@@ -1514,9 +1483,7 @@ const AUTHORITY: Readonly<
  * stalls. If a type is added to parseEvent and not here, its malformed instances stall rather than
  * being refused — the safe direction, not a silent ack-past.
  */
-const KNOWN_TYPES: ReadonlySet<string> = new Set<
-  StreamEvent["type"] | "account/session"
->([
+const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/created",
   "account/renamed",
   "account/profile",
@@ -1528,9 +1495,6 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<
   "account/retired",
   "account/deleted",
   "account/deletion",
-  // No longer sent (githost#373): one an Account recorded before is refused, so nothing behind it,
-  // which could be a revoke, waits on it. This goes once no Account holds one.
-  "account/session",
   "account/run",
   "account/spend",
   "account/model",

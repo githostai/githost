@@ -586,24 +586,26 @@ async function deliverStanding(
  * Whether the agent has ended, as its home is told: while it's revoked or retired, so whatever the home
  * judges without a seal (canStill: an auto-merge's enabler, its merge queue) refuses it too. A restore tells it
  * again. Retired with a session still stopping, it's told that it's stopped instead (TreeOps.retire stops it):
- * all that allows is saving its work to ended/, which its runner does last. So is one whose last session had ended
- * on githost's own machine with its work unsaved, while that's saved (SessionOps.reclaimFolder).
+ * all that allows is saving its work to ended/, which its runner does last. So is one that has a session ended on
+ * githost's own machine with its work unsaved, whichever it is, while that's saved (SessionOps.askFolder).
+ *
+ * One its organization's deletion revoked is told as stopped too, which it is. It may do as little, and the
+ * home forgets what an ended agent made and was given, which a restore couldn't give back (githost#362).
  */
 function isEnded(context: Account.Context): boolean {
   const { entity, sql } = context;
-  if (entity.revokedAt !== null || entity.placeholder) return true;
-  if (entity.retiredAt === null) return false;
+  if (entity.placeholder) return true;
+  if (entity.retiredAt === null)
+    return (
+      entity.revokedAt !== null && !TreeSql.selectState(sql).revokedWithOrg
+    );
+  if (entity.revokedAt !== null) return true;
   return (
     StopOps.markOf(context) === undefined ||
     (SessionSql.selectOpen(sql, entity.accountId) === undefined &&
-      !isSaving(SessionSql.selectNewestOnRunner(sql, entity.accountId)))
+      !SessionSql.isSaving(sql, entity.accountId))
   );
 }
-
-/** Whether a retired agent's work is still being saved from githost's own machine, its session over (reclaimFolder). */
-const isSaving = (
-  last: ReturnType<typeof SessionSql.selectNewestOnRunner>,
-): boolean => last?.place === "githost" && last.retiredWork === "later";
 
 /**
  * Something was taken from the agent: a token ended (revoked or rotated), or it was stopped, started again,
@@ -1289,12 +1291,13 @@ async function requireNoKeys(
     { tenantId: agent.ownerId },
     agent.accountId,
   );
-  if (keys.repoIds.length === 0 && !keys.below) return;
+  const has = keys.repoIds.length + keys.accountIds.length > 0;
+  if (!has && !keys.below) return;
   throw new HttpError({
     status: 403,
     type: "agent-has-keys",
     message:
-      (keys.repoIds.length > 0
+      (has
         ? agent.login + " has been given a saved key"
         : "An agent under " + agent.login + " has been given a saved key") +
       ", so replacing its token takes an owner signed in to githost, not a limited token",

@@ -113,6 +113,7 @@ function around(access: Tenant.ContextAccess): Status.Around {
  * Kinds kept in the agent's activity that githost noticed about its work rather than the agent did:
  * an overlap is found when it pushes, under its name. Asking it whether its status still holds
  * because of one lists githost's words as its own (it was told "found githost/githost" nine times).
+ * Nothing writes it now (githost#169): this goes once the kept ones have (RetentionOps.KEEP_MS).
  */
 const NOT_ACTS: readonly string[] = ["overlap.found"];
 

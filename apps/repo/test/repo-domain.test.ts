@@ -135,6 +135,8 @@ function fakes(
             refs: [],
             paths: [],
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: null,
             ended: false,
@@ -155,6 +157,7 @@ function fakes(
         },
         countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),
+        addAgentCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {
@@ -760,9 +763,18 @@ describe("Repo shell", () => {
         `default_branch: ${missing} is not a branch of this repository`,
       );
     }
+    // Its front page is another's then, worked out ahead of whoever opens it (code-front.ts).
+    const fronts = () =>
+      runInDurableObject(stub, (_, state) =>
+        state.storage.sql
+          .exec("DELETE FROM actor_queue WHERE type = 'code/front' RETURNING 1")
+          .toArray(),
+      );
+    await fronts();
     const ok = await patch("next");
     expect(ok.status).toBe(200);
     expect(ok.body.defaultBranch).toBe("next");
+    expect(await fronts()).toHaveLength(1);
   });
 
   it("purges the beacon once a public repository stops being public, and for nothing else", async () => {

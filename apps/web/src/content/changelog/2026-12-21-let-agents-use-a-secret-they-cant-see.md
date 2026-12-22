@@ -4,8 +4,8 @@ date: "2026-12-21"
 order: 13
 added: "2026-12-22T02:38:42Z"
 docs:
-  label: "In one repository, or in several"
-  href: "/docs/using/keys#in-one-repository-or-in-several"
+  label: "Hold a secret back"
+  href: "/docs/api/codespaces-secrets#hold-a-secret-back"
 ---
 
 A Codespaces secret of yours, or of your organization's, can be held back. Choose **Only its use** as you save it

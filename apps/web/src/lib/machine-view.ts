@@ -3,7 +3,7 @@
 // so nothing here touches the server. lib/machine.ts says what each call answers.
 
 import type * as Session from "@githost/auth/session";
-import { cannotStartOf } from "@githost/lib/cannot-start";
+import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 
 /**
  * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
@@ -47,6 +47,9 @@ export const readmeOf = (
     (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
   )?.name;
 
+/** The rest of a repository's history: on its way to the codespace, or it couldn't be brought. */
+export type History = "coming" | "missing";
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
@@ -55,6 +58,8 @@ export interface MachineListing {
   readonly names?: string | undefined;
   /** One's own codespace while its repository is on its way: this is one's home, until it's there. */
   readonly cloning?: boolean | undefined;
+  /** One's own codespace with its repository there at its newest commit alone: how the rest of its history is. */
+  readonly history?: History | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */
@@ -87,8 +92,20 @@ export function namedOf(body: unknown, key: string): MachineNamed | undefined {
   return { name, displayName: displayName === "" ? name : displayName };
 }
 
-const CODESPACE_WAITS = ["runner", "sign-in", "stopped", "full"] as const;
-const COMPUTER_WAITS = ["offline", "full"] as const;
+/** What a start waits for besides what stops agents from starting on a computer. */
+type Waits = Exclude<Session.MachineAskReason, CannotStart>;
+/** Which machine each is said of. A record, so that a reason auth adds is one the compiler asks for here. */
+const WAITS_ON: Readonly<Record<Waits, readonly Session.MachineHeld["on"][]>> =
+  {
+    runner: ["codespace"],
+    "sign-in": ["codespace"],
+    limit: ["codespace"],
+    stopped: ["codespace"],
+    offline: ["computer"],
+    full: ["codespace", "computer"],
+  };
+const isWaits = (why: unknown): why is Waits =>
+  typeof why === "string" && Object.hasOwn(WAITS_ON, why);
 
 /** The `held` a 409 `starting` carries, checked; undefined when nothing holds the start, or it isn't as auth writes it. */
 export function heldStartOf(body: unknown): Session.MachineHeld | undefined {
@@ -97,18 +114,15 @@ export function heldStartOf(body: unknown): Session.MachineHeld | undefined {
   if (typeof held !== "object" || held === null) return undefined;
   const on: unknown = Reflect.get(held, "on");
   const why: unknown = Reflect.get(held, "reason");
-  const reason =
-    on === "codespace"
-      ? CODESPACE_WAITS.find((r) => r === why)
-      : on === "computer"
-        ? (COMPUTER_WAITS.find((r) => r === why) ?? cannotStartOf(why))
-        : undefined;
-  if (
-    (on !== "codespace" && on !== "computer") ||
-    reason === undefined ||
-    reason === null
-  )
-    return undefined;
+  if (on !== "codespace" && on !== "computer") return undefined;
+  const reason = isWaits(why)
+    ? WAITS_ON[why].includes(on)
+      ? why
+      : null
+    : on === "computer"
+      ? cannotStartOf(why)
+      : null;
+  if (reason === null) return undefined;
   return {
     on,
     reason,
@@ -249,10 +263,23 @@ export interface StoppedApp {
   readonly agent: string;
 }
 
+/** A command an agent left running that was stopped as it went to sleep, having had as long as one may. */
+export interface StoppedCommand {
+  /** As it was run, or its beginning; null where the machine can't tell which it was. */
+  readonly command: string | null;
+  /** In seconds since the epoch, both. */
+  readonly started: number;
+  readonly stopped: number;
+  /** Whose it was, `owner/name`. */
+  readonly agent: string;
+}
+
 /** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
   readonly stopped: readonly StoppedApp[];
+  /** Until their agent is next woken. */
+  readonly commands: readonly StoppedCommand[];
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;

@@ -46,13 +46,14 @@ until the next month or a plan with more. What an agent spends on Claude isn't i
 **Whoever runs your githost may set a limit too,** and the lower of the two applies. The page says which.
 You can always hold yourself to less, and never raise theirs. No agent can change either one.
 
-- **At 80%,** you get one [notification](notifications.md), naming what used the most. An
+- **At 80%,** you get one [notification](notifications.md), naming what used the most once it's been charged. An
   organization's goes to its owners.
 - **At the limit,** you get another, and no agent or codespace starts on githost's machines. What's
   already running has ten minutes to finish what it's doing. Then its work is saved, changes it hadn't
   committed included, and it sleeps.
 - **When the month turns, or the limit is raised,** agents carry on by themselves, with their memory. A
-  codespace waits for you to open it. Near the new limit, and at it, you're told again.
+  codespace waits for you to open it. Near the new limit, and at it, you're told again: at once, if it's set there
+  already.
 - **To go on before then,** start the agent on a computer of your own.
 
 The month is the calendar month in UTC. The API has [your own limit and what was

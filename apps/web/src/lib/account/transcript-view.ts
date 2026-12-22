@@ -12,7 +12,7 @@ import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 import { statusHtml } from "../status-html";
 import { markdownOf, parse, type Answer, type Row } from "../transcript";
-import type { TranscriptChunk } from "./sessions";
+import type { SubagentRead, TranscriptChunk } from "./sessions";
 
 /** A chunk of a transcript as the page and its tail show it. */
 export interface TranscriptRows {
@@ -25,6 +25,8 @@ export interface TranscriptRows {
   /** The number of the first line of the next chunk. */
   readonly line: number;
   readonly next: number | null;
+  /** The `before` for the page that ends where this one starts; null: nothing earlier is kept. */
+  readonly before: number | null;
   readonly final: boolean;
   readonly end: number;
 }
@@ -64,6 +66,32 @@ export async function goalTitle(
   }
 }
 
+/** What a subagent did, as the page shows it under the call that started it (githost#612). */
+export interface SubagentRows {
+  readonly rows: Row[];
+  /** Its session stopped before it finished. */
+  readonly cutOff: boolean;
+}
+
+/**
+ * What a subagent did, read into rows as the conversation it's in is. The pictures it looked at are named there
+ * and not kept, and Claude Code's note that it was interrupted is its own, said here in the page's words.
+ */
+export function subagentRows(
+  read: SubagentRead,
+  home: string | null,
+): SubagentRows {
+  const rows = parse(read.text).rows.filter(
+    (r) =>
+      r.kind !== "told" || !r.text.startsWith("[Request interrupted by user"),
+  );
+  for (const r of rows)
+    if (r.kind === "tool")
+      r.pictures = r.pictures.map((x) => ({ ...x, id: null }));
+  for (const w of markdownOf(rows)) w.set(statusHtml(w.text, { home }));
+  return { rows, cutOff: read.state === "cut-off" };
+}
+
 /**
  * `chunk`'s rows, its lines numbered from `line`, its words drawn. `home` is the session goal's
  * repository, `owner/name`, where a `#n` alone is; null for none.
@@ -83,6 +111,7 @@ export function rowsOf(
     // A chunk ends at a line's end (transcriptPage), so nothing waits for the next.
     line: parsed.next,
     next: chunk.next,
+    before: chunk.before,
     final: chunk.final,
     end: chunk.end,
   };

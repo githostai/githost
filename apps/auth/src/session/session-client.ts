@@ -563,13 +563,14 @@ async function getUsageDays(
   return response.json<Session.Days>();
 }
 
-/** `GET /transcripts/:session`: a page of a session's transcript, from a byte or the latest one. */
+/** `GET /transcripts/:session`: a page of a session's transcript, from a byte, up to one, or the latest. */
 async function getTranscript(
   access: Client.AccountAccess,
   ref: Account.Ref,
   session: string,
   q:
     | { readonly from: number; readonly limit?: number | undefined }
+    | { readonly before: number }
     | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
@@ -581,9 +582,11 @@ async function getTranscript(
       query(
         "latest" in q
           ? { latest: 1 }
-          : q.limit === undefined
-            ? { from: q.from }
-            : { from: q.from, limit: q.limit },
+          : "before" in q
+            ? { before: q.before }
+            : q.limit === undefined
+              ? { from: q.from }
+              : { from: q.from, limit: q.limit },
       ),
     null,
   );
@@ -741,6 +744,51 @@ async function getPicture(
     access,
     ref,
     "/transcripts/" + segment(session) + "/pictures/" + segment(sha256),
+  );
+}
+
+/**
+ * `PUT /transcripts/:session/subagents/:call?state=`: what a subagent did, its conversation's lines the
+ * body, in place of what was there (its runner, or its agent on a person's own machine).
+ */
+async function putSubagent(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  call: string,
+  state: Session.SubagentState,
+  bytes: Uint8Array,
+  /** On a person's machine: which yes of its person's it's sent under (MachineAsked's). */
+  yes?: string,
+): Promise<Session.SubagentTaken> {
+  const response = await Client.callAccountBytes(
+    access,
+    ref,
+    "PUT",
+    "/transcripts/" +
+      segment(session) +
+      "/subagents/" +
+      segment(call) +
+      query({ state, ...(yes === undefined ? {} : { yes }) }),
+    bytes,
+  );
+  return response.json<Session.SubagentTaken>();
+}
+
+/**
+ * `GET /transcripts/:session/subagents/:call`: the same lines as a stream, with how it ended in
+ * SUBAGENT_STATE, for whoever may read the transcript.
+ */
+async function getSubagent(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  call: string,
+): Promise<WorkersResponse> {
+  return await Client.callAccountStream(
+    access,
+    ref,
+    "/transcripts/" + segment(session) + "/subagents/" + segment(call),
   );
 }
 
@@ -923,6 +971,8 @@ export {
   getWholeTranscript,
   getPicture,
   putPicture,
+  getSubagent,
+  putSubagent,
   getSessionById,
   startSession,
   startByProgram,

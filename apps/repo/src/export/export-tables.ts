@@ -372,6 +372,9 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   pack_live:
     "the reclaim scan's findings: the next scan records them again from the restored packs",
 
+  code_front:
+    "the front page's answers for the default branch: worked out again from git",
+
   // Search: derived.
   code_index: "code search manifest: its segments are rebuilt from git",
   commit_index: "commit search: rebuilt from git by the history walk",

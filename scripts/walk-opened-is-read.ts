@@ -144,9 +144,22 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(at);
   await becomes("opened and looked at, it's read", false);
+  // Changed their mind on the page itself: unread again, and still so once the page is closed.
+  await page.getByRole("button", { name: "Mark as unread" }).click();
+  await page.getByText("Unread again in your notifications.").waitFor();
+  await page.locator("#side-notify").scrollIntoViewIfNeeded();
+  await four("on-its-page-kept");
+  await page.goto(`${base}/notifications?view=all`);
+  await stays("marked unread on its page, closing it leaves it so", true);
+  await page.goto(at);
+  const offered = page.getByRole("button", { name: "Mark as unread" });
+  await offered.waitFor();
+  await offered.scrollIntoViewIfNeeded();
+  await four("on-its-page");
+  await becomes("opened again, it's read again", false);
   await page.goto(`${base}/notifications?view=all`);
   const row = page.locator(".nt-row").filter({ hasText: TITLE }).first();
-  await row.waitFor();
+  await row.scrollIntoViewIfNeeded();
   await four("read");
   await row.getByRole("button", { name: /^Mark as unread/ }).click();
   await page.getByText(`Marked “${TITLE}” unread.`).first().waitFor();

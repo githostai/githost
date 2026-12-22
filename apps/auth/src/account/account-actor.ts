@@ -8,6 +8,7 @@ import * as BudgetActor from "../budget/budget-actor.ts";
 import * as CodespaceActor from "../codespace/codespace-actor.ts";
 import * as ConnectorActor from "../connector/connector-actor.ts";
 import * as GoalActor from "../goal/goal-actor.ts";
+import * as LeftActor from "../left/left-actor.ts";
 import * as MachineActor from "../machine/machine-actor.ts";
 import * as NoticeActor from "../notice/notice-actor.ts";
 import * as RunnerActor from "../runner/runner-actor.ts";
@@ -32,6 +33,7 @@ type AccountMessage =
   | CodespaceActor.Message
   | ConnectorActor.Message
   | GoalActor.Message
+  | LeftActor.Message
   | MachineActor.Message
   | NoticeActor.Message
   | RunnerActor.Message
@@ -55,6 +57,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...CodespaceActor.policies,
   ...ConnectorActor.policies,
   ...GoalActor.policies,
+  ...LeftActor.policies,
   ...MachineActor.policies,
   ...NoticeActor.policies,
   ...RunnerActor.policies,
@@ -97,6 +100,7 @@ async function receiveAccountMessage(
     case "codespace/ask":
     case "codespace/expire":
     case "codespace/keep":
+    case "codespace/look":
     case "codespace/save-notice":
     case "codespace/tell":
       return await CodespaceActor.receive(access, message);
@@ -105,6 +109,11 @@ async function receiveAccountMessage(
     case "goal/message":
     case "goal/look":
       return await GoalActor.receive(access, message);
+    case "left/tell":
+    case "left/line":
+    case "left/drop":
+    case "left/forget":
+      return await LeftActor.receive(access, message);
     case "machine/ask":
       return await MachineActor.receive(access, message);
     case "notice/page":
@@ -116,6 +125,7 @@ async function receiveAccountMessage(
     case "runner/adder-gone-org":
       return await RunnerActor.receive(access, message);
     case "credential/made-with-end":
+    case "credential/leaked-end":
     case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":

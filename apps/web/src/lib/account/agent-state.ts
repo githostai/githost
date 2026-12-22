@@ -54,6 +54,11 @@ export interface AgentState {
   readonly stoppedOn?: string;
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
   readonly question?: OpenQuestion;
+  /**
+   * Nothing shows it has ever been at work: no session on githost, and no word, act or message read from anywhere
+   * else. A message starts nobody, so what's sent waits until a person starts it (githost#813).
+   */
+  readonly unbegun?: true;
 }
 
 /** `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `asleep`: nobody answered in time. */
@@ -67,7 +72,7 @@ export interface OpenQuestion {
  * The question open in session `s`, as the viewer meets it: only the person who may answer it is told its kind, so
  * a kind says it's theirs. One it fell asleep on is theirs alone to hear of: anyone's message wakes it.
  */
-function questionOf(
+export function questionOf(
   s: Pick<AgentSession, "state" | "asking"> | undefined,
 ): OpenQuestion | null {
   if (s === undefined || s.asking === null) return null;
@@ -257,6 +262,8 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * one (the "On" card, the stream), so they agree.
  */
 export function notHeard(st: AgentState): string {
+  if (st.unbegun === true)
+    return "Not read yet. It reads this once it's started.";
   if (st.question !== undefined && !st.question.asleep)
     return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (st.unheard !== undefined)

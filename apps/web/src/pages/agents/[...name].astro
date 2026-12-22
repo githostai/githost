@@ -6,7 +6,7 @@
 //
 // An agent's page keeps up while it's open (components/agents/KeepsUp.astro), its live parts written again.
 //
-// Calls (lib/account/profile.ts): an agent's page 19 at most (agentProfile); a person's 2 (their
+// Calls (lib/account/profile.ts): an agent's page 19 at most (agentProfile), and 1 for a retired one's unsaved work; a person's 2 (their
 // Account), then together their repositories' first page 3 (the count), the overview's or
 // Activity's acts 3 (4 for a refused cursor) or a later Repositories page 3 (4 for a refused key),
 // and the overview's tokens 1 (auth lists them to the person and an administrator): 9 at most.
@@ -58,6 +58,7 @@ import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
 import GoalLine from "../../components/agents/GoalLine.astro";
 import RoleLine from "../../components/agents/RoleLine.astro";
+import LeftWork from "../../components/agents/LeftWork.astro";
 import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
@@ -87,6 +88,7 @@ import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { deleteLeft, leftAt } from "../../lib/account/left";
 import { machineLimitOf } from "../../lib/account/machine-limit";
 import { moveNow, onGithostNow, startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
@@ -206,7 +208,8 @@ if (Astro.request.method === "POST") {
     const short = name.slice(name.indexOf("/") + 1);
     const earlier = choice === "githost" && field("earlier") === "1";
     const pictures = choice === "githost" && field("pictures") === "1";
-    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier, pictures);
+    const subagents = choice === "githost" && field("subagents") === "1";
+    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier, pictures, subagents);
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
     return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
@@ -445,6 +448,17 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "retire", failed: `It wasn't retired: ${e.message}.` })}#retire`, 303);
     }
   }
+  // A retired agent's work githost couldn't save, deleted for good (components/agents/LeftWork.astro, githost#780).
+  if (action === "delete-left") {
+    const of = Number(form.get("of") ?? "");
+    try {
+      await deleteLeft(s, name, of);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Deleted for good." })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500 && e.status !== 503) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: e.status === 404 ? "There's nothing of that here now to delete." : `It wasn't deleted: ${e.message}.` })}#left`, 303);
+    }
+  }
   if (startRefused === null && goalActed === null && bioTyped === null && addRefused === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     if (whyMissing(form)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "revoke", failed: WHY_MISSING })}#credentials`, 303);
@@ -491,6 +505,8 @@ const compact = sess?.compact ?? { state: "none" as const, since: null, session:
 const live = sess?.live;
 // A retired agent's page reads as it was left: nothing on it acts, and auth would refuse it anyway.
 const retired = a?.retired ?? null;
+// What its machine at githost couldn't save, on its overview (1, once it's retired).
+const left = a !== null && retired !== null && tab === "overview" ? await leftAt(s, a.agent.id) : null;
 // A placeholder for an identity from before githost: never an agent that worked here.
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
@@ -509,7 +525,7 @@ const now = Date.now();
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
 // Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
-const limit = a !== null && head?.state.limited === true ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
+const limit = a !== null && (head?.state.limited === true || head?.held?.limited === true) ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 // Restored by somebody who isn't given its token (restore.astro): who can make it one.
 const note = head !== null && !head.revoked && Astro.url.searchParams.get("restored") === "1"
   ? { kind: "ok" as const, text: `${name} is restored, with no token. ${tokenMaker(head)}` }
@@ -716,7 +732,9 @@ const wrote = (() => {
   return last?.kind === "said" && last.at > back ? { id: last.id, at: last.at, text: last.text } : null;
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
-const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+// Never started here, and nothing it said, did or read shows that it runs anywhere else: what's sent waits for a start.
+const unbegun = a !== null && a.neverRan && !gone && halt === null && feed !== null && feed.events.length === 0 && a.stream !== null && a.stream.latest === null && a.stream.entries.every((e) => e.kind === "note" && e.heard === null);
+const st: AgentState = { ...(head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" }), ...(unbegun ? { unbegun: true } : {}) };
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
 // stopped one reads what its stop put down instead, never both).
 const waitingFor = st.waiting === true && a !== null && halt === null && confirm !== "stop" ? {
@@ -728,7 +746,7 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
-const waits = head === null ? null : waitsFor(head);
+const waits = head === null ? null : waitsFor({ ...head, state: st });
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
 // Its pull requests, open then merged (lib/account/agent-pulls.ts). What it did, below, leaves out what
 // these say.
@@ -798,7 +816,7 @@ const haltRunner = live === undefined ? null : (() => {
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}
     </p>
   )}
-  {retired !== null && !imported && workSaid !== null && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
+  {retired !== null && !imported && workSaid !== null && (left === null || left.left.length === 0) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
   {retired === null && a?.stopped && (
     <Flash variant="attention" title="Stopped." class="profile-flash">
       Its creator left {a.stopped.org}, so {who} can do nothing there. An owner of {a.stopped.org} can adopt it to bring it back by asking Claude to, with githost's tools. They read its messages from then on, and the conversations it starts afresh from then on, not the ones before. Whoever made it is told.
@@ -908,6 +926,7 @@ const haltRunner = live === undefined ? null : (() => {
           {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}{restoreGives(head)} Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
         </Confirm>
       )}
+      {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} />}
       <SinceLooked agent={login} />
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
       <div class="live-bit" id="goal" data-live-part="goal">
@@ -1080,7 +1099,7 @@ const haltRunner = live === undefined ? null : (() => {
                     </ul>
                   ))}
                 </div>
-                {!gone && (a !== null || isSelf) && <Button href={manageTokens} icon="key">Manage tokens…</Button>}
+                {!gone && (a !== null || isSelf) && <Button href={manageTokens} icon="id-badge">Manage tokens…</Button>}
               </li>
               {canCutOff && (
                 <li>

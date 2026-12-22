@@ -246,13 +246,8 @@ describe("the runtime credential", () => {
       notChosen: "CLAUDE_CODE_OAUTH_TOKEN",
     });
     expect((await of(AGENT + 1)).runtime?.name).toBe("CLAUDE_CODE_OAUTH_TOKEN");
-    // No agent named: only one that's for all of them.
-    const unnamed = await claude<CodespacesClaude.Runtime>(
-      p.name,
-      "/runtime",
-      {},
-    );
-    expect(unnamed.body.runtime).toBeNull();
+    // It's always asked for one agent.
+    expect((await claude(p.name, "/runtime", {})).status).toBe(400);
     // The other name, where that one is for the agent.
     await put("ANTHROPIC_API_KEY", {
       value: { value: "sk-ant-api03-made-up" },

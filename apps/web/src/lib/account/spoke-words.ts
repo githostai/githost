@@ -134,6 +134,7 @@ export const machineOf = (x: {
 const HELD_FOR = [
   "runner",
   "sign-in",
+  "limit",
   "offline",
   "stopped",
   "full",

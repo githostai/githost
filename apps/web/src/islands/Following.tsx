@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { sessionPath, sessionsPath } from "../lib/format";
 import { isOwn, machineUrl, shutFor, type Whose } from "../lib/machine-view";
 import {
   Follower,
@@ -25,6 +26,7 @@ import { safeMarkdown } from "../lib/workspace/safe-markdown";
 import { placeOf, travel } from "../lib/workspace/travel";
 import { WriteToIt } from "./workspace/WriteToIt.tsx";
 import type { AgentRun } from "./MachineShell.tsx";
+import { Looked } from "./workspace/Looked.tsx";
 import type { Beside, WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 /** What it's doing, as the line above its files says it. */
@@ -64,6 +66,8 @@ interface Run {
 
 const FILE_FACE = ".ws-face";
 const RUN_FACE = ".fr-face";
+/** Its machine has no session of it any more, which it may know some seconds before githost has it as ended. */
+export const ENDING = "session ending";
 /** Its words kept on the page, newest last. */
 const WORDS = 40;
 /** A page nobody is looking at lets go of the machine after this long, and joins as it is when seen again. */
@@ -469,6 +473,7 @@ export function useFollowing({
         <WordsSaid
           said={said}
           to={to}
+          as={whose.as}
           short={short}
           state={
             doing.kind === "asking" ? "waits for your answer" : (how ?? "")
@@ -497,7 +502,10 @@ export function useFollowing({
 }
 
 /** The machine's reason as a state beside its name: "the agent is asleep" is "asleep" there. */
-const stateOf = (why: string): string => why.replace(/^the agent is /, "");
+const stateOf = (why: string): string =>
+  why === "no agent has a session here"
+    ? ENDING
+    : why.replace(/^the agent is /, "");
 
 /** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
@@ -628,6 +636,7 @@ function RunPanel({
 function WordsSaid({
   said,
   to,
+  as,
   short,
   state,
   later,
@@ -638,6 +647,8 @@ function WordsSaid({
   said: readonly Said[];
   /** The agent, `owner/name`, where the reader can write to it from here. */
   to: string | undefined;
+  /** Its session, where the page is of one: in its place in a codespace. */
+  as: string | undefined;
   short: string;
   /** How it is, in a word: on a phone this covers the line that says it. */
   state: string;
@@ -658,10 +669,16 @@ function WordsSaid({
     (m) =>
       !said.some((w) => w.by !== "agent" && w.text.trim() === m.text.trim()),
   );
-  useLayoutEffect(() => {
+  /** The reader is at its newest words, so what makes the list longer keeps them in view. */
+  const atEnd = useRef(true);
+  const toEnd = useCallback((): void => {
     const el = list.current;
     if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [said, sent]);
+  }, []);
+  useLayoutEffect(toEnd, [said, sent, toEnd]);
+  const grew = useCallback((): void => {
+    if (atEnd.current) toEnd();
+  }, [toEnd]);
   return (
     <aside
       className={open ? "fw open" : "fw"}
@@ -675,12 +692,38 @@ function WordsSaid({
           Close
         </button>
       </header>
-      <ol ref={list}>
+      <ol
+        ref={list}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+      >
         {said.map((w) => (
           <li key={w.id} className={w.by === "agent" ? "fw-its" : "fw-to"}>
             <p className="fw-who">
               {w.by === "agent" ? short : `Written to ${short}`}
             </p>
+            {to !== undefined && w.session !== undefined && (
+              <Looked
+                agent={to}
+                session={w.session}
+                pictures={w.pictures}
+                onShown={grew}
+              />
+            )}
+            {to !== undefined && w.untold && (
+              <p className="fw-who">
+                It looked at a picture.{" "}
+                <a
+                  href={
+                    as === undefined ? sessionsPath(to) : sessionPath(to, as)
+                  }
+                >
+                  See it in its session
+                </a>
+              </p>
+            )}
             {w.by === "agent" ? (
               <Its text={w.text} />
             ) : (

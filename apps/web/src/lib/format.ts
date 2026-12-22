@@ -140,6 +140,17 @@ export const dayAndTime = (ms: number, now = Date.now()): string =>
     ? momentDay(ms, now)
     : `${momentDay(ms, now)} at ${timeOfDay(ms, now)}`;
 
+/** From one moment to another, in the reader's zone: "Dec 17, 9:43 AM to 9:55 AM"; the days alone where the zone isn't known. */
+export function between(from: number, to: number, now = Date.now()): string {
+  const [first, last] = [momentDay(from, now), momentDay(to, now)];
+  const known = currentZone() !== undefined;
+  if (first !== last)
+    return `${dayAndTime(from, now)} to ${dayAndTime(to, now)}`;
+  return known
+    ? `${first}, ${timeOfDay(from, now)} to ${timeOfDay(to, now)}`
+    : first;
+}
+
 /** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
 export const dateValue = (ms: number): string =>
   new Intl.DateTimeFormat("en-CA", {
@@ -386,6 +397,7 @@ export const settingsPath = (
     | "blocked_users"
     | "security-log"
     | "agents"
+    | "keys"
     | "runners"
     | "billing",
 ) => `/settings${section !== undefined ? `/${section}` : ""}`;

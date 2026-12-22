@@ -65,6 +65,10 @@ pub struct MovedFrom {
     /// What that session was started with, by whoever started it then.
     #[serde(default)]
     pub message: Option<String>,
+    /// What wasn't pushed there may be only in its folder, and githost saves it: `now`, or at that codespace's
+    /// `next-start`.
+    #[serde(default)]
+    pub saves: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -671,6 +675,36 @@ impl Client {
                 422 | 429 | 500.. if tries < 2 => {}
                 s => return Err(Some(format!("picture: githost answered {s}"))),
             }
+        }
+    }
+
+    /// What one of a session's subagents did, in place of what githost had of it (githost#612). `Err(None)` where
+    /// trying again later could go better; otherwise what githost said.
+    pub fn subagent(
+        &self,
+        session: &str,
+        call: &str,
+        finished: bool,
+        lines: &[u8],
+    ) -> Result<(), Option<String>> {
+        let state = if finished { "finished" } else { "cut-off" };
+        let url = format!(
+            "{}/api/runner/sessions/{session}/transcript/subagents/{call}?state={state}",
+            self.host
+        );
+        let r = self
+            .http
+            .put(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/x-ndjson")
+            .header("Content-Digest", crate::machine_door::content_digest(lines))
+            .send(lines)
+            .map_err(|_| None)?;
+        match r.status().as_u16() {
+            200..=299 => Ok(()),
+            // 422: it arrived changed.
+            422 | 429 | 500.. => Err(None),
+            s => Err(Some(format!("githost answered {s}"))),
         }
     }
 

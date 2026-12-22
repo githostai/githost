@@ -546,17 +546,25 @@ export interface OpenedSubject {
   readonly leaving: boolean;
 }
 
+/** What's left once a page was looked at: how many are unread, and the subject's own notification, now read. */
+export interface Left {
+  readonly unread: number | null;
+  readonly thread: number | null;
+}
+const UNSAID: Left = { unread: null, thread: null };
+
 /**
  * The viewer has looked at `subject`: its notification is read, unless something about it happened after its page
- * was read, and pushes about it wait HELD_MS. Answers how many notifications are left unread; null when the Inbox
- * doesn't say (one still on the version before, in a deploy).
+ * was read, and pushes about it wait HELD_MS. Answers how many notifications are left unread, and the id of the
+ * subject's own when it's now read, for Mark as unread; each null when the Inbox doesn't say (one still on the
+ * version before, in a deploy).
  */
 export async function opened(
   s: Services,
   { at, leaving, ...subject }: OpenedSubject,
-): Promise<number | null> {
+): Promise<Left> {
   const accountId = s.viewerId;
-  if (accountId === null) return null;
+  if (accountId === null) return UNSAID;
   const now = Date.now();
   return onInbox(s, "inbox opened", (a) =>
     InboxClient.lookedAtSubjects(
@@ -569,9 +577,12 @@ export async function opened(
       },
     ),
   ).then(
-    (left) => left.unread,
+    (left: Partial<Left>) => ({
+      unread: left.unread ?? null,
+      thread: left.thread ?? null,
+    }),
     (e: unknown) => {
-      if (e instanceof SyntaxError) return null;
+      if (e instanceof SyntaxError) return UNSAID;
       throw e;
     },
   );

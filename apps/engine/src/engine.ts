@@ -574,7 +574,24 @@ export type CodeListedCommit = CodeCommit & {
   tree: string;
   /** With `landedIn`: the pull request that merged as that merge, if one did. */
   landedPull?: number | undefined;
+  /** Asked with `whose`. */
+  came?: CodeCame | undefined;
 };
+
+/** How a commit came to a repository, as far as githost knows (code-ops.ts `cameBy`). */
+export type CodeCame =
+  /** Whoever pushed it wrote it, under the address githost gives them. */
+  | { readonly kind: "own" }
+  /** Pushed, and what's in it may be anybody's. */
+  | { readonly kind: "pushed" }
+  /** githost made it from others' commits, for whoever pressed; the pull request it came of, and who opened that. */
+  | {
+      readonly kind: "made";
+      readonly pull: {
+        readonly number: number;
+        readonly by: string | null;
+      } | null;
+    };
 
 export interface CodeCommit extends Omit<
   CodeEngineCommit,
@@ -853,7 +870,14 @@ export interface CodeActions {
   };
   /** History of a path, a page at a time: `next` is an opaque cursor. */
   history: {
-    params: { ref?: string; path: string; limit?: number; cursor?: string };
+    params: {
+      ref?: string;
+      path: string;
+      limit?: number;
+      cursor?: string;
+      /** Say of each commit how it came to be here (`came`). */
+      whose?: boolean;
+    };
     answer: {
       commits: CodeListedCommit[];
       next: string | null;
@@ -866,6 +890,11 @@ export interface CodeActions {
     params: {
       oid: string;
       hl?: boolean;
+      /**
+       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
+       */
+      hlWait?: number | undefined;
       /**
        * Lines that differ only in whitespace aren't changes (GitHub's `?w=1`); the lines shown are
        * still the real ones. A file whose only change was whitespace is listed with `omitted:
@@ -888,6 +917,8 @@ export interface CodeActions {
       totalFiles: number;
       /** The change list stopped at 3,000: `totalFiles` is at least this many. */
       totalFilesCapped?: boolean | undefined;
+      /** With `hl`: some of it is still being worked out, and a later read has it. */
+      hlLate?: true | undefined;
     };
   };
   /**
@@ -906,6 +937,11 @@ export interface CodeActions {
       stats?: boolean;
       hl?: boolean;
       /**
+       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
+       */
+      hlWait?: number | undefined;
+      /**
        * Lines that differ only in whitespace aren't changes (GitHub's `?w=1`); the lines shown are
        * still the real ones. A file whose only change was whitespace is listed with `omitted:
        * "whitespace"`.
@@ -915,6 +951,8 @@ export interface CodeActions {
     answer: {
       mergeBase: string | null;
       files: CodeDiffFile[];
+      /** With `hl`: some of it is still being worked out, and a later read has it. */
+      hlLate?: true | undefined;
       totalFiles: number;
       additions?: number;
       deletions?: number;
@@ -937,6 +975,11 @@ export interface CodeActions {
       perPage?: number;
       files?: boolean;
       hl?: boolean;
+      /**
+       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
+       */
+      hlWait?: number | undefined;
       /** One changed file alone, under a one-file budget (a page's "Load diff"). */
       path?: string | undefined;
       /**
@@ -961,6 +1004,8 @@ export interface CodeActions {
       perPage: number;
       commits: CodeListedCommit[];
       files: CodeDiffFile[] | null;
+      /** With `hl`: some of it is still being worked out, and a later read has it. */
+      hlLate?: true | undefined;
       filesTruncated: boolean;
       totalFiles: number | null;
       /** With files: the change list stopped at 3,000, so `totalFiles` is at least this many. */

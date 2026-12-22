@@ -1,8 +1,8 @@
 ---
 title: "Mark a notification as unread"
 date: "2026-12-22"
-order: 5
-added: "2026-12-22T11:05:07Z"
+order: 15
+added: "2026-12-22T11:06:08Z"
 docs:
   label: "Your inbox"
   href: "/docs/using/notifications#your-inbox"

@@ -16,6 +16,8 @@ import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
 import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import migration0019 from "../../migrations/pulls/0019-commits.sql";
+import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
+import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -32,6 +34,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
   { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
   { aspect: "pulls", version: 19, name: "commits", sql: migration0019 },
+  { aspect: "pulls", version: 20, name: "maintainers-act", sql: migration0020 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -50,7 +53,8 @@ type PullRow = {
   readonly baseRef: string;
   readonly baseOid: string;
   readonly draft: number;
-  readonly maintainerCanModify: number;
+  /** The act by which its author let the base's maintainers push to its branch; null: they haven't. */
+  readonly maintainersAct: Acts.Id | null;
   readonly revision: number;
   readonly decision: string;
   readonly mergedAt: number | null;
@@ -73,10 +77,22 @@ type PullRow = {
   readonly act: Acts.Id;
 };
 
+/** repo.epoch_base, which a recovery to an earlier moment raises (repo-sql.ts recoverRepo). */
+const EPOCH_BASE = "(SELECT epoch_base FROM repo)";
+
+/**
+ * Whether pull `p`'s author lets maintainers push to its branch: they said so, and not before a recovery.
+ * They may have taken it back since the moment it went back to, and the fork didn't go back with it.
+ */
+const MAINTAINED =
+  "(p.maintainers_act IS NOT NULL AND p.maintainers_base = " + EPOCH_BASE + ")";
+
 const PULL_COLUMNS =
   "p.number, p.head_ref AS headRef, p.head_oid AS headOid, p.head_repo_id AS headRepoId, " +
   "p.head_gone_at AS headGoneAt, p.head_kept_at AS headKeptAt, p.base_ref AS baseRef, p.base_oid AS baseOid, p.draft, " +
-  "p.maintainer_can_modify AS maintainerCanModify, p.revision, p.decision, p.merged_at AS mergedAt, " +
+  "CASE WHEN " +
+  MAINTAINED +
+  " THEN p.maintainers_act END AS maintainersAct, p.revision, p.decision, p.merged_at AS mergedAt, " +
   "p.merged_by_id AS mergedById, p.merged_by_owner_id AS mergedByOwnerId, p.merged_oid AS mergedOid, " +
   "p.merge_method AS mergeMethod, p.facts_head AS factsHead, p.mergeable, p.rebaseable, p.commits, " +
   "p.additions, p.deletions, p.changed_files AS changedFiles, p.waiting_on AS waitingOn, p.version, p.topic, " +
@@ -367,6 +383,7 @@ type PullInsert = {
   readonly head: Pulls.Branch;
   readonly base: Pulls.Branch;
   readonly draft: boolean;
+  /** Its author, opening it, lets the base's maintainers push to its branch. */
   readonly maintainerCanModify: boolean;
   readonly waitingOn: Pulls.WaitingOn;
   /** The act that opens it. */
@@ -376,11 +393,14 @@ type PullInsert = {
 };
 
 function insertPull(sql: SqlStorage, pull: PullInsert): void {
+  const act = ActsSql.put(sql, pull.act);
   sql
     .exec(
       "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, draft, " +
-        "maintainer_can_modify, waiting_on, act, topic) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "maintainers_act, maintainers_base, waiting_on, act, topic) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
+        (pull.maintainerCanModify ? EPOCH_BASE : "NULL") +
+        ", ?, ?, ?) RETURNING number",
       pull.number,
       pull.head.ref,
       pull.head.oid,
@@ -388,9 +408,9 @@ function insertPull(sql: SqlStorage, pull: PullInsert): void {
       pull.base.ref,
       pull.base.oid,
       pull.draft ? 1 : 0,
-      pull.maintainerCanModify ? 1 : 0,
+      pull.maintainerCanModify ? act : null,
       JSON.stringify(pull.waitingOn),
-      ActsSql.put(sql, pull.act),
+      act,
       pull.topic,
     )
     .toArray();
@@ -435,7 +455,8 @@ type PullUpdate = PullRowKey & {
   readonly headGoneAt?: Repo.Millis | null | undefined;
   readonly base?: Pulls.Branch | undefined;
   readonly draft?: boolean | undefined;
-  readonly maintainerCanModify?: boolean | undefined;
+  /** The author's act that lets the base's maintainers push to its branch; null: no longer. */
+  readonly maintainers?: Acts.Def | null | undefined;
   readonly revision?: number | undefined;
   readonly decision?: "none" | "approved" | "changes_requested" | undefined;
   readonly merged?: Pulls.Merged | undefined;
@@ -471,9 +492,11 @@ function updatePull(sql: SqlStorage, update: PullUpdate): void {
     columns.push("draft = ?");
     values.push(update.draft ? 1 : 0);
   }
-  if (update.maintainerCanModify !== undefined) {
-    columns.push("maintainer_can_modify = ?");
-    values.push(update.maintainerCanModify ? 1 : 0);
+  if (update.maintainers !== undefined) {
+    columns.push("maintainers_act = ?", "maintainers_base = " + EPOCH_BASE);
+    values.push(
+      update.maintainers === null ? null : ActsSql.put(sql, update.maintainers),
+    );
   }
   if (update.revision !== undefined) {
     columns.push("revision = ?");
@@ -606,7 +629,7 @@ function fromPullRow(
           },
     base: { ref: row.baseRef, oid: row.baseOid, repoId },
     draft: row.draft !== 0,
-    maintainerCanModify: row.maintainerCanModify !== 0,
+    maintainerCanModify: row.maintainersAct !== null,
     issue,
     merged:
       row.mergedAt === null || row.mergedById === null || row.mergedOid === null
@@ -759,6 +782,54 @@ function selectOpenPullsWithHead(
     )
     .toArray()
     .map((r) => r.number);
+}
+
+/** The newest open pull from `ref` of fork `headRepoId` whose author lets maintainers push there, and that act. */
+function selectMaintained(
+  sql: SqlStorage,
+  headRepoId: number,
+  ref: string,
+): { readonly number: number; readonly act: Acts.Id } | undefined {
+  return sql
+    .exec<{ number: number; act: number }>(
+      "SELECT p.number, p.maintainers_act AS act FROM pulls p JOIN issues i ON i.number = p.number " +
+        "WHERE p.head_repo_id = ? AND p.head_ref = ? AND i.state = 'open' AND " +
+        MAINTAINED +
+        " " +
+        "ORDER BY p.number DESC LIMIT 1",
+      headRepoId,
+      ref,
+    )
+    .toArray()[0];
+}
+
+/**
+ * The open pulls from fork `headRepoId` whose author lets maintainers push to their branch, newest first, of
+ * the newest `most` that ever did, and whether there were more to look through.
+ */
+function selectAllowing(
+  sql: SqlStorage,
+  headRepoId: number,
+  most: number,
+): { readonly pulls: readonly Forks.Allowing[]; readonly more: boolean } {
+  const rows = sql
+    .exec<{ number: number; branch: string; open: number }>(
+      "SELECT p.number, p.head_ref AS branch, i.state = 'open' AS open " +
+        "FROM (SELECT number, head_ref FROM pulls p WHERE head_repo_id = ? AND " +
+        MAINTAINED +
+        " ORDER BY number DESC LIMIT ?) p JOIN issues i ON i.number = p.number ORDER BY p.number DESC",
+      headRepoId,
+      most + 1,
+    )
+    .toArray();
+  return {
+    pulls: rows
+      .slice(0, most)
+      .flatMap(({ number, branch, open }) =>
+        open === 0 ? [] : [{ number, branch }],
+      ),
+    more: rows.length > most,
+  };
 }
 
 /** The newest pull from this repository's branch `ref`, open or not. */
@@ -1018,6 +1089,45 @@ function selectCommitPulls(
     )
     .toArray()
     .map((r) => r.number);
+}
+
+/**
+ * The pull request each of `oids` came by, with the act that opened it: one that merged as it, had it as a head or
+ * brought it in. Where there are several, one from another repository, then the oldest.
+ */
+function selectBroughtBy(
+  sql: SqlStorage,
+  oids: readonly Repo.Oid[],
+  repoId: number,
+): ReadonlyMap<Repo.Oid, { number: number; headRepoId: number; act: number }> {
+  const out = new Map<
+    Repo.Oid,
+    { number: number; headRepoId: number; act: number }
+  >();
+  if (oids.length === 0) return out;
+  const rows = sql.exec<{
+    oid: string;
+    number: number;
+    headRepoId: number;
+    act: number;
+  }>(
+    "WITH o AS (SELECT value AS oid FROM json_each(?)), n AS (" +
+      "SELECT o.oid, r.number FROM o JOIN pull_revisions r ON r.head_oid = o.oid " +
+      "UNION SELECT o.oid, m.number FROM o JOIN pulls m ON m.merged_oid = o.oid " +
+      "UNION SELECT o.oid, c.number FROM o JOIN pull_commits c ON c.oid = o.oid) " +
+      "SELECT n.oid, n.number, p.head_repo_id AS headRepoId, p.act FROM n JOIN pulls p ON p.number = n.number " +
+      "ORDER BY n.number",
+    JSON.stringify(oids),
+  );
+  for (const { oid, ...pull } of rows) {
+    const held = out.get(oid);
+    if (
+      held === undefined ||
+      (held.headRepoId === repoId && pull.headRepoId !== repoId)
+    )
+      out.set(oid, pull);
+  }
+  return out;
 }
 
 /** Merged pull `number` brought these commits in (pulls-commits.ts). */
@@ -2977,6 +3087,8 @@ export {
   headGoneWhy,
   selectPull as select,
   selectPulls as list,
+  selectAllowing,
+  selectMaintained,
   selectNewestFrom,
   selectOpenPullsWithHead,
   selectMergedFrom,
@@ -2987,6 +3099,7 @@ export {
   selectOpenPullsForHeads,
   selectProposedAt,
   selectCommitPulls,
+  selectBroughtBy,
   insertPullCommits as insertCommits,
   selectUnkeptPull as selectUnkept,
   markCommitsKept,

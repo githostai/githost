@@ -21,10 +21,14 @@ import Layout from "../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
+import { agentsWaiting, type AgentWaits } from "../../lib/inbox/agents-wait";
+import { askedThere } from "../../lib/account/asked-there";
+import { mentionWords, type On } from "../../lib/account/ask-words";
+import { agentOf } from "../../lib/inbox/subject";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
-import { READY_WORDS } from "../../lib/ready";
+import { READY_WORDS, stillReady } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, loadFound } from "../../lib/page";
 
@@ -113,10 +117,15 @@ const data = await loadFound(Astro, "Your notifications", () =>
       if (!isUnanswered(e)) throw e;
       return { orgs: [], waiting: { items: [], full: false }, unread: true };
     }),
+    // On the first page: the agents that wait on the reader by how they stand now, from Home's own read (5).
+    // Agents aren't in a repository, so one repository's list leaves them out. Unread, the rest still shows.
+    cursor === undefined && view !== "participating" && repo === null
+      ? agentsWaiting(s, Astro.locals.me?.name ?? null).catch((): AgentWaits => ({ items: [], more: false, unread: true }))
+      : Promise.resolve<AgentWaits>({ items: [], more: false, unread: false }),
   ]),
 );
 if (data instanceof Response) return data;
-const [listed, { items: recentAll }, readyRead, { orgs: myOrgList, waiting: waitingRead, unread: waitingUnread }] = data;
+const [listed, { items: recentAll }, readyRead, { orgs: myOrgList, waiting: waitingRead, unread: waitingUnread }, standing] = data;
 const me = Astro.locals.me ?? null;
 type RepoThread = Inbox.Thread & { repository: NonNullable<Inbox.Thread["repository"]> };
 const inRepo = (t: Inbox.Thread): t is RepoThread => t.repository !== null;
@@ -148,15 +157,27 @@ const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.i
 const tierOf = (t: Inbox.Thread): number => readyTier(threadKind(t), true);
 const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
-const asks = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isNotice(t)) && !isMessage(t));
+/** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
+const asksYou = (t: Inbox.Thread): boolean => (isNotice(t) || t.tier === "ready_for_you") && stillReady(t);
+const asks = shown.filter((t) => !aside(t) && asksYou(t) && !isMessage(t));
+/** What was asked of them, read since or not: each says so when its repository is archived. */
+const everAsked = shown.filter((t) => t.tier === "ready_for_you" && !aside(t) && !isMessage(t));
 /**
  * What waits in a repository since archived asks nothing (asksWhenArchived): it's information, with no
- * button. One more read, of the asks' repositories; where it fails, they stay ready.
+ * button. One more read, of the repositories of what was asked; where it fails, they stay ready.
  */
-const archivedRepos = await Inbox.archivedAmong(s, asks.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
-const over = new Set(asks.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
+const archivedRepos = await Inbox.archivedAmong(s, everAsked.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
+const over = new Set(everAsked.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
 const ready = asks.filter((t) => !over.has(t.id));
-const info = shown.filter((t) => (over.has(t.id) || aside(t) || (t.tier !== "ready_for_you" && !isNotice(t))) && !isMessage(t));
+/** A question they've read is quoted until it's answered: its thread holds its words no more, so the Inbox is asked for them (1, and none where nothing read asks). */
+const stillAsks = ready.flatMap((t): { id: string; on: On }[] => {
+  const type = t.subject.type;
+  const n = Number(Inbox.numberOf(t));
+  return t.unread || t.asks !== "mention" || t.repository === null || (type !== "Issue" && type !== "PullRequest") || !(n > 0) ? [] : [{ id: t.id, on: { repoId: t.repository.id, type, number: n } }];
+});
+const wrote = await askedThere(s, stillAsks.map((x) => x.on)).catch(() => []);
+const askedWords = new Map(stillAsks.map((x) => [x.id, mentionWords(wrote, x.on, me?.name ?? "")]));
+const info = shown.filter((t) => (over.has(t.id) || aside(t) || !asksYou(t)) && !isMessage(t));
 /**
  * Messages, one line per sender: a team of agents sends enough that a line each would bury
  * everything below them on a phone. An agent's report is information; what it asks of a person belongs on its issue, where
@@ -230,14 +251,23 @@ const waitingLines = [
     (w) => `${w.repo}\u0000${w.kind}`,
   ).values(),
 ];
+/**
+ * One agent, one line: an unread notice that it stopped, or its question where it asked it, says more than how it
+ * stands does, and has its own button. Once that's read, how it stands still says it waits.
+ */
+const noticed = new Set(ready.flatMap((t) => agentOf(t.subject) ?? []));
+const askers = new Set(ready.flatMap((t) => (t.actor?.type === "Bot" && (t.reason === "mention" || t.asks === "mention") ? [t.actor.login.toLowerCase()] : [])));
+const agentLines = standing.items.filter((a) => a.kind === "done" || !(a.kind === "stopped" ? noticed : askers).has(a.login.toLowerCase()));
 /** Ready for you, threads and the index's pull requests together, in the rule's order. */
 const readyAll = [
-  ...readyLines.map((line) => ({ tier: tierOf(line[0]), since: sinceOf(line[0]), line, w: undefined, more: 0, others: 0 })),
+  ...readyLines.map((line) => ({ tier: tierOf(line[0]), since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),
+  ...agentLines.map((agent) => ({ tier: readyTier(agent.kind === "stopped" ? "failure" : "ask", true), since: agent.since ?? 0, line: undefined, w: undefined, agent, more: 0, others: 0 })),
   ...waitingLines.map(([w, ...rest]) => ({
     tier: Math.min(w!.tier, ...rest.map((r) => r.tier)),
     since: w!.since,
     line: undefined,
     w: w!,
+    agent: undefined,
     more: rest.length,
     others: new Set(rest.map((r) => r.author).filter((a) => a !== w!.author)).size,
   })),
@@ -248,7 +278,7 @@ const infoLines = fold(info);
 const handle = (full: string) => (full.startsWith("acceptance/") ? full.slice("acceptance/".length) : full);
 
 const views = [
-  { label: "Unread", href: here({ view: null, cursor: null }), icon: "inbox" as const, current: view === "unread" },
+  { label: "Inbox", href: here({ view: null, cursor: null }), icon: "inbox" as const, current: view === "unread" },
   { label: "Participating", href: here({ view: "participating", cursor: null }), icon: "person" as const, current: view === "participating" },
   { label: "All", href: here({ view: "all", cursor: null }), icon: "bell" as const, current: view === "all" },
 ];
@@ -298,13 +328,14 @@ const self = here();
       <Button href="/notifications/new" icon="pencil">New message</Button>
     </div>
   </PageHeader>
+  {standing.unread && !waitingUnread && <CouldntRead what="which of your agents wait on you" />}
   {waitingUnread && <CouldntRead what="what your agents have waiting on you" />}
   {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
   <div class="nt">
     <div class="nt-nav">
       <nav aria-label="Notification filters" class="nt-views">
         <ul>
-          {views.map((v) => <li><a href={v.href} aria-current={v.current ? "page" : undefined}><Icon name={v.icon} inline /><span>{v.label}</span>{v.label === "Unread" && unreadAll > 0 && <span class="nt-count" title={countTitle}>{countText(unreadAll)}</span>}</a></li>)}
+          {views.map((v) => <li><a href={v.href} aria-current={v.current ? "page" : undefined}><Icon name={v.icon} inline /><span>{v.label}</span>{v.label === "Inbox" && unreadAll > 0 && <span class="nt-count" title={countTitle}>{countText(unreadAll)}</span>}</a></li>)}
         </ul>
       </nav>
       {inbox.length > 0 && (
@@ -332,9 +363,18 @@ const self = here();
             <h2 id="g-ready">Ready for you</h2>
           </div>
           <ul class="nt-rows">
-            {readyAll.map(({ line, w, more, others }) =>
+            {readyAll.map(({ line, w, agent, more, others }) =>
               line !== undefined ? (
-                <NoticeRow thread={line[0]} also={line[1]} back={self} whose={whose} short={short} />
+                <NoticeRow thread={line[0]} also={line[1]} asked={askedWords.get(line[0].id)} back={self} whose={whose} short={short} />
+              ) : agent !== undefined ? (
+                <li class="nt-row nt-waiting">
+                  <span class="n-kind" aria-hidden="true"><Icon name={agent.kind === "stopped" ? "alert" : agent.kind === "done" ? "check-circle" : "comment"} /></span>
+                  <div class="n-body">
+                    <p class="n-said-by"><Who name={agent.login} kind="Bot" size={16} {...whose({ login: agent.login, owner: agent.owner })} /> {agent.says}</p>
+                    {agent.since !== null && <p class="facts-line n-meta"><span><Time at={agent.since} /></span></p>}
+                  </div>
+                  <div class="n-actions"><Button href={agent.href} size="sm" class="n-ask" aria-label={`${agent.button}: ${short(agent.login)} ${agent.says}`}>{agent.button}</Button></div>
+                </li>
               ) : w !== undefined && more > 0 ? (
                 <li class="nt-row nt-waiting">
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
@@ -358,6 +398,7 @@ const self = here();
           </ul>
           {/* An offer, so it has no count: a number here would read as a backlog. */}
           {readyRead.next !== null && <p class="nt-rest"><a href={here({ view: "ready", cursor: readyRead.next })}>More that's ready for you</a></p>}
+          {standing.more && <p class="nt-rest"><a href="/agents">More of your agents</a></p>}
         </section>
       )}
       {messages.length > 0 && (

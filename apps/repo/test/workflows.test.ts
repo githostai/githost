@@ -302,6 +302,8 @@ async function inWorld<T>(
                 refs: [],
                 paths: [],
                 countsAs: null,
+                named: false,
+                blocked: false,
                 cappedBy: null,
                 version: 0,
                 ended: false,
@@ -1994,6 +1996,91 @@ describe("a hook that starts an agent", () => {
     });
   });
 
+  describe("that's at work already", () => {
+    const long = "Find the cause. ".repeat(200);
+    const startsMate: Register = (on) => {
+      on(
+        "issues.labeled",
+        { start: "octo/mate" },
+        function fix($: Starts, e: Labeled) {
+          $.start({ goal: e.issue.number, message: long });
+        },
+      );
+    };
+    /** What octo/mate hears of `opened` starts, each answered twice as at work, and what the runs say. */
+    const atWork = (
+      arrange: (w: World) => void,
+      opened: readonly number[] = [WRITER],
+    ) =>
+      inWorld(startsMate, async (w) => {
+        arrange(w);
+        await land(w, startsMate);
+        for (const who of opened) bug(w, who);
+        await react(w);
+        await starting(w);
+        ReplicationOps.forgetPending(w.access.context);
+        for (const { key } of w.sent)
+          for (let i = 0; i < 2; i += 1)
+            PushHooksStart.answerStart(
+              w.access.context,
+              { key, session: "s1", why: "octo/mate is already at work" },
+              Date.now(),
+            );
+        await react(w);
+        const told = ReplicationOps.pending(w.access.context)
+          .filter((r) => r.dest.startsWith(`inbox:${String(MATE)}`))
+          .map(
+            (r) =>
+              (JSON.parse(r.event) as { delivery: Inbox.Delivery }).delivery,
+          );
+        const kept = w.access.context.sql
+          .exec<{ words: string | null }>("SELECT words FROM push_hook_starts")
+          .toArray();
+        return { told, kept, run: runOf(w, "fix") };
+      });
+
+    it("tells it the hook's words whole, once, and wakes it, each start a thread of its own", async () => {
+      const got = await atWork(
+        (w) => w.roles.set(MATE, "write"),
+        [WRITER, WRITER],
+      );
+      expect(got.told.map((d) => [d.reason, d.reach])).toEqual([
+        ["hook", "now"],
+        ["hook", "now"],
+      ]);
+      expect(new Set(got.told.map((d) => d.subject.id)).size).toBe(2);
+      expect(got.told[0]?.state?.now["said:fix"]).toBe(
+        "when wren labeled #1 · ada answers for it\n" +
+          "This would have started you on octo/flows#1, but you were already at work, so your goal is still the one you had\n\n" +
+          long,
+      );
+      expect(got.run).toMatchObject({
+        outcome: "pass",
+        message:
+          "octo/mate was already at work, so it was told instead of started",
+        startRefused: false,
+      });
+      expect(got.kept).toEqual([{ words: null }, { words: null }]);
+    });
+
+    it("tells it without waking it when its own act asked", async () => {
+      const got = await atWork((w) => w.roles.set(MATE, "write"), [MATE]);
+      expect(got.told.map((d) => d.reach)).toEqual(["send"]);
+    });
+
+    it("tells it nothing of a repository it can't read, and keeps why as a refusal's", async () => {
+      const got = await atWork(() => undefined);
+      expect(got.told).toEqual([]);
+      expect(got.run).toMatchObject({
+        message: "didn't start octo/mate",
+        refusal: {
+          agent: "octo/mate",
+          why: "octo/mate is already at work, and can't read this repository, so it wasn't told",
+        },
+      });
+    });
+  });
+
   it("never starts one for someone whose credential can't push, though the hook hears them", async () => {
     await inWorld(onBugStart, async (w) => {
       await land(w, onBugStart);
@@ -2151,7 +2238,7 @@ describe("a hook that starts an agent", () => {
         {
           key: w.sent[0]?.key ?? "",
           session: null,
-          why: "octo/fixer is already running, and a mod starts only an agent that isn't",
+          why: "octo/fixer has no budget",
         },
         Date.now(),
       );
@@ -2160,7 +2247,7 @@ describe("a hook that starts an agent", () => {
         message: "didn't start octo/fixer; fix: asking for a fixer",
         refusal: {
           agent: "octo/fixer",
-          why: "octo/fixer is already running, and a mod starts only an agent that isn't",
+          why: "octo/fixer has no budget",
         },
       });
       // The notice went all the same.
@@ -3945,7 +4032,7 @@ describe("a hook that may call out", () => {
       expect(runs(w).find((r) => r.hook === "out")).toMatchObject({
         outcome: "skipped",
         message: expect.stringMatching(
-          /octo\/mate, who put register.ts in place, was suspended by octo/,
+          /octo\/mate, who put register.ts in place, was stopped by octo/,
         ) as unknown,
       });
     });

@@ -2,12 +2,14 @@
 // understood, in the lead's own comment on their issue, and what it's doing. Nothing here is guessed for it: until the
 // lead has written, the page says only that it's starting or reading.
 //
-// Bounds, in subrequests, the shell's 2 apart: startedPage 7 (the proposal; the issue, the session and the budget together; the
-// comments' HTML 3), or 4 while the start waits for its pull request (the proposal; that pull request and what stands before
+// Bounds, in subrequests, the shell's 2 apart: startedPage 8 (the proposal; the issue, the session, the budget and the goal together;
+// the comments' HTML 3), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import * as ProposalClient from "@githost/auth/proposal-client";
 import * as BudgetClient from "@githost/auth/budget-client";
+import type * as Goal from "@githost/auth/goal";
+import * as GoalClient from "@githost/auth/goal-client";
 import type * as Proposal from "@githost/auth/proposal";
 import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -16,10 +18,13 @@ import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { bodies, onRepo } from "../repo/collab";
+import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
+import { standsOf, waitsOn, type LeadIs, type Stands } from "../program-stands";
 import { leadNameWrong, repoNameWrong, understoodAt } from "../start-program";
 import { endedWords, shownState } from "../sessions";
+import { questionOf, questionWords, restingSince } from "./agent-state";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import { pressStart, readProposal } from "./start-program";
 
@@ -35,17 +40,6 @@ export interface Remark {
   readonly heardAt: number | null;
 }
 
-/** How the lead is, as the page says it. */
-export type LeadIs =
-  | "starting"
-  | "waiting"
-  | "reading"
-  | "working"
-  | "spent"
-  | "failed"
-  | "ended"
-  | "unread";
-
 /** The pull request with the start's files, as its person reads it: what somebody has to do for the start to go on. */
 export interface FilesPull {
   readonly number: number;
@@ -58,9 +52,24 @@ export interface FilesPull {
   readonly auto: boolean;
 }
 
+/** Where what they asked for stands: the lead's goal. */
+export interface StartedGoal {
+  /** `done`: its person said so, and it has no goal now. */
+  readonly state: "working" | "says_done" | "idle" | "done";
+  readonly sentence: string;
+  /** Whether the viewer set it. */
+  readonly mine: boolean;
+  readonly version: number | null;
+  readonly mayCall: boolean;
+  /** What it pointed to when it said it's done, each as its reader names it, and where it opens. */
+  readonly evidence: readonly { readonly ref: string; readonly href: string }[];
+  /** Whether it was the viewer who called it done. */
+  readonly calledByMe: boolean;
+}
+
 export interface StartedPage {
   readonly proposal: Proposal.View;
-  /** While its files wait to be merged; null when they don't, or when it can't be read now. */
+  /** While its files wait to be merged, or it stopped since they were closed; null otherwise, or when it can't be read now. */
   readonly pull: FilesPull | null;
   /** Null while the start's steps are still going, or stopped partway. */
   readonly now: {
@@ -68,7 +77,22 @@ export interface StartedPage {
     readonly lead: string;
     readonly issue: number;
     readonly session: string;
+    readonly agentId: number;
     readonly is: LeadIs;
+    readonly stands: Stands;
+    /** A question to them open in its session, answered there: how the agent's page says it. */
+    readonly question: string | null;
+    /** What it waits for besides them, in words that follow "waiting for". */
+    readonly waitsOn: readonly string[];
+    /** Null when it has none, or it can't be read. */
+    readonly goal: StartedGoal | null;
+    /** What it has spent, and given the agents it started, in dollars; null when that can't be read. */
+    readonly spent: {
+      readonly itself: number;
+      readonly given: number;
+      /** What it may spend now, which its person may have raised since; null: no limit. */
+      readonly of: number | null;
+    } | null;
     /** How it ended, for one that did. */
     readonly ended: string | null;
     readonly remarks: readonly Remark[];
@@ -86,6 +110,52 @@ const unreadable = (e: unknown): null => {
   throw e;
 };
 
+/** Where a piece of evidence opens: `owner/name#12`, or a web address; null for anything else. */
+function opensAt(ref: string): string | null {
+  const at = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
+  if (at?.[1] !== undefined && at[2] !== undefined)
+    return issuePath(at[1], Number(at[2]));
+  return /^https:\/\/\S+$/.test(ref) && URL.canParse(ref) ? ref : null;
+}
+
+const linksTo = (evidence: readonly Goal.Evidence[]): StartedGoal["evidence"] =>
+  evidence.flatMap(({ ref }) => {
+    const href = opensAt(ref);
+    return href === null ? [] : [{ ref, href }];
+  });
+
+function goalFrom(
+  read: Goal.Read | null,
+  viewerId: number,
+): StartedGoal | null {
+  if (read === null) return null;
+  const { goal, met, mayCall, lastCall } = read;
+  const calledByMe = lastCall?.by === viewerId;
+  if (goal !== null)
+    return {
+      state: goal.state,
+      sentence: goal.sentence ?? "",
+      mine: goal.setBy === viewerId,
+      version: goal.version,
+      mayCall,
+      evidence: linksTo(goal.claim?.evidence ?? []),
+      calledByMe,
+    };
+  return met === null
+    ? null
+    : {
+        state: "done",
+        sentence: met.sentence,
+        mine: true,
+        version: null,
+        mayCall: false,
+        evidence: linksTo(
+          lastCall?.verdict === "done" ? lastCall.evidence : [],
+        ),
+        calledByMe,
+      };
+}
+
 /** Whether `comment` mentions the lead, and when it was heard: the comment's own word, so no call. */
 function heardBy(
   comment: Issues.CommentVal,
@@ -95,7 +165,10 @@ function heardBy(
   return { toLead: m !== undefined, heardAt: m?.heard?.at ?? null };
 }
 
-/** The pull request a start waits for (2 calls), and, once it's merged or closed, the start asked to look at once (1). */
+/**
+ * The pull request a start waits for (2 calls), and, once it's merged or closed, the start asked to look at once (1). One
+ * that stopped is only read: going on is its person's to say.
+ */
 async function filesPull(
   s: Services,
   me: { readonly id: number },
@@ -119,7 +192,8 @@ async function filesPull(
         ? "closed"
         : "open";
   // The start looks for itself in a while either way: where this can't have it look sooner, that's all that's lost.
-  if (state !== "open") await goOn(s, me, proposal);
+  if (state !== "open" && proposal.state === "starting")
+    await goOn(s, me, proposal);
   return {
     number,
     state,
@@ -158,7 +232,8 @@ export async function startedPage(
     sessionId === undefined
   ) {
     const waits =
-      proposal.state === "starting" && made.commit === undefined
+      made.commit === undefined &&
+      (proposal.state === "starting" || proposal.stopped?.at === "closed")
         ? made.pull
         : undefined;
     return {
@@ -173,7 +248,7 @@ export async function startedPage(
   const full = `${plan.repository.owner}/${plan.repository.name}`;
   const login = `${plan.repository.owner}/${plan.lead}`;
   const ref = { accountId: agentId };
-  const [page, detail, budget] = await Promise.all([
+  const [page, detail, budget, goal] = await Promise.all([
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
@@ -183,6 +258,9 @@ export async function startedPage(
     onAccount(s, "auth budget", (a) =>
       BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
     ).catch(unreadable),
+    onAccount(s, "auth goal", (a) => GoalClient.getGoal(a, ref)).catch(
+      unreadable,
+    ),
   ]);
   const said = (
     page === null ? [] : [...page.timeline.head, ...page.timeline.tail]
@@ -216,11 +294,14 @@ export async function startedPage(
           kept.map((c) => c.body),
         );
   const session = detail === null ? null : sessionFrom(detail, login, () => "");
-  const state =
-    session === null
-      ? null
-      : shownState(session, budget === null ? null : budgetFrom(budget.state));
+  const money = budget === null ? null : budgetFrom(budget.state);
+  const state = session === null ? null : shownState(session, money);
   const answered = first >= 0;
+  const question = questionOf(session ?? undefined);
+  // Between turns, still up or not, as the agent's page has it; one waiting on something it started goes on by itself.
+  const between =
+    session !== null &&
+    (session.state === "asleep" || restingSince(session) !== null);
   const is: LeadIs =
     state === null
       ? "unread"
@@ -234,9 +315,11 @@ export async function startedPage(
               ? detail?.queued === true
                 ? "waiting"
                 : "starting"
-              : answered
-                ? "working"
-                : "reading";
+              : !answered
+                ? "reading"
+                : between
+                  ? "asleep"
+                  : "working";
   return {
     proposal,
     pull: null,
@@ -245,7 +328,22 @@ export async function startedPage(
       lead: login,
       issue,
       session: sessionId,
+      agentId,
       is,
+      stands: standsOf({
+        is,
+        goal,
+        viewerId: me.id,
+        started: session?.usage?.waits === "started",
+        question: question?.mine === true,
+      }),
+      question: question?.mine === true ? questionWords(question, null) : null,
+      waitsOn: waitsOn(goal?.rest ?? null),
+      goal: goalFrom(goal, me.id),
+      spent:
+        money === null
+          ? null
+          : { itself: money.spent, given: money.allotted, of: money.budget },
       ended:
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)

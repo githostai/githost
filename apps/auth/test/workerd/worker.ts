@@ -650,6 +650,22 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
+    // What an agent used besides model calls, as a test set it (`time`); 503 for "away".
+    if (
+      request.method === "GET" &&
+      /^\/usage\/agents\/\d+\/time$/.test(url.pathname)
+    ) {
+      const time = await this.ctx.storage.get<object | "away">("time");
+      return time === "away"
+        ? Response.json({ type: "away", message: "Away" }, { status: 503 })
+        : Response.json({
+            machineMs: 0,
+            ciSeconds: 0,
+            own: { machineMs: 0, ciSeconds: 0 },
+            countedSince: null,
+            ...time,
+          });
+    }
     // Whether a limit for the month refuses the payer a start, as a test set it (`refused`).
     if (request.method === "GET" && url.pathname === "/usage/machines")
       return Response.json({
@@ -706,8 +722,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
  */
 class FakeTenantDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/reach/named")
-      return super.fetch(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/views/writes") {
+      await super.fetch(request);
+      return Response.json({
+        among: [],
+        first: [],
+        several: false,
+        ...(await this.ctx.storage.get<object>("writes")),
+      });
+    }
+    if (pathname !== "/reach/named") return super.fetch(request);
     const body: unknown = await request.clone().json();
     // Kept as sent, like every call.
     await super.fetch(request);
@@ -730,7 +755,23 @@ class FakeTenantDomain extends FakeRepoDomainBase {
 }
 class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
-class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
+/** A runner's queue: a retired agent's downloads (GET and DELETE /left…) too, or 503 while a test set `leftDown`. */
+class FakeRunnerQueueDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (!/^\/left(\/|$)/.test(pathname)) return super.fetch(request);
+    // Kept as sent, like every call.
+    await super.fetch(request.clone());
+    if ((await this.ctx.storage.get<boolean>("leftDown")) === true)
+      return Response.json(
+        { type: "unavailable", message: "The engine is down" },
+        { status: 503 },
+      );
+    return request.method === "GET"
+      ? new Response("zip of " + pathname)
+      : new Response(null, { status: pathname === "/left" ? 202 : 204 });
+  }
+}
 
 /**
  * An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`; and

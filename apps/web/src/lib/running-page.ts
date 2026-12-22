@@ -125,6 +125,22 @@ function keepInSight(section: HTMLElement, line: HTMLElement): void {
   addEventListener("scroll", follow, { passive: true });
 }
 
+/**
+ * Where Back goes: the page of githost somebody came here from, where the browser says which. Undefined where it was
+ * somewhere else, or a page that would only send them here again (signing in, or this one), and Back is then the
+ * repository's files.
+ */
+export function backTo(referrer: string, here: string): string | undefined {
+  if (!URL.canParse(referrer)) return undefined;
+  const from = new URL(referrer);
+  const at = new URL(here);
+  const again =
+    from.pathname === at.pathname ||
+    /^\/signin(?:\/|$)/.test(from.pathname) ||
+    from.pathname.endsWith("/open");
+  return from.origin !== at.origin || again ? undefined : from.href;
+}
+
 function run(section: HTMLElement): void {
   const { running: src, remembers, title } = section.dataset;
   const place = section.querySelector<HTMLElement>("[data-page]");
@@ -148,12 +164,15 @@ function run(section: HTMLElement): void {
     says.hidden = false;
   };
   const menu = section.querySelector<HTMLElement>("[data-kept]");
-  const shown = (): void => {
-    if (menu !== null) menu.hidden = held === null;
+  const saved = section.querySelector<HTMLElement>("[data-saved]");
+  // `kept`: this browser holds it, so it's there next time.
+  const shown = (kept: boolean): void => {
+    menu?.toggleAttribute("data-on", held !== null);
+    if (saved !== null) saved.hidden = !kept;
   };
   const save = (kept: Readonly<Record<string, string>>): void => {
     held = Object.keys(kept).length === 0 ? null : JSON.stringify(kept);
-    shown();
+    shown(false);
     try {
       if (theirs && localStorage.getItem(LEFT) !== left) {
         say(
@@ -165,6 +184,7 @@ function run(section: HTMLElement): void {
       else if (keptBeside(localStorage, key) + held.length > KEEPS_ALL_MAX)
         throw new Error("full");
       else localStorage.setItem(key, held);
+      shown(held !== null);
     } catch {
       say(
         "This browser couldn't save what you've done here, so it will be gone when you close the page.",
@@ -251,7 +271,13 @@ function run(section: HTMLElement): void {
     say("Everything this page has saved in this browser will be gone. ", yes);
     yes.focus();
   });
-  shown();
+  shown(held !== null);
+  const back = section.querySelector<HTMLAnchorElement>("[data-back]");
+  const from = backTo(document.referrer, location.href);
+  if (back !== null && from !== undefined) {
+    back.href = from;
+    back.setAttribute("aria-label", "Back");
+  }
   const line = section.querySelector<HTMLElement>("[data-line]");
   if (line !== null) keepInSight(section, line);
   start();

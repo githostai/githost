@@ -459,7 +459,7 @@ function keyStanding(access: Account.ContextAccess): Stop.KeyStanding {
   if (entity.revokedAt !== null || entity.retiredAt !== null)
     return { may: false, why: "agent" };
   return markOf(context) === undefined
-    ? { may: true }
+    ? { may: true, homeId: entity.ownerId }
     : { may: false, why: "stopped" };
 }
 
