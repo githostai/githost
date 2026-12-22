@@ -10,7 +10,11 @@
 //!   first saved then. A failure keeps nobody out: the terminal opens from the start, and
 //!   agents still work here.
 //! - **It goes on where it stopped** when githostd is started again partway, after the last step done.
-//!   A clone cut short starts over, since it's put in its place only when whole.
+//!   A clone cut short starts over, since it's put in its place only when all its files are there.
+//! - **Its files come first, and its history after** (history.rs): the clone goes in its place with its newest
+//!   commit, for its person to work in, and the rest joins it there. Until then the setup is `cloning`, so no agent
+//!   and no command of the setup's meets a `git log` or a merge that's cut short. What's still to come is kept here,
+//!   and gone on with at the next start. `.git/shallow` doesn't say it: a person may want a shallow clone.
 //! - **One that failed is run again when somebody asks** (`githost-runner retry-setup`), from the step that
 //!   failed, or an earlier one whose line they changed: with devcontainer.json as it is in the folder then,
 //!   and with the access of whoever asks.
@@ -99,6 +103,9 @@ struct Kept {
     login: Option<String>,
     /// Its repository's clone, once it's whole.
     workspace: Option<PathBuf>,
+    /// That clone has its files, and not all its history yet.
+    #[serde(default)]
+    history_coming: bool,
     /// The setup it began with, which a later start goes on with.
     devcontainer: Option<Devcontainer>,
     /// The last phase done (`Phase::name`).
@@ -117,6 +124,18 @@ struct Kept {
     started_in: String,
 }
 
+/// How much of a repository a clone brought.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cloned {
+    Whole,
+    /// Its files, at its newest commit: its history and its other branches are still to come.
+    Files,
+}
+
+/// What a terminal says while a clone's history is on its way.
+pub const HISTORY_COMING: &str =
+    "You can work here now. Its history is still coming, so git log and merges may stop short.";
+
 /// What only githostd knows of the machine.
 pub struct Machine<'a> {
     /// Where its repository's folder goes: `/workspaces`, as in Codespaces.
@@ -130,7 +149,9 @@ pub struct Machine<'a> {
     /// Where features are kept once fetched.
     pub cache: PathBuf,
     /// Clone a repository's branch into a folder that isn't there yet, as the codespace's person.
-    pub clone: &'a dyn Fn(&Repository, &Path) -> Res<()>,
+    pub clone: &'a dyn Fn(&Repository, &Path) -> Res<Cloned>,
+    /// Bring the rest of its history into the clone at the first path, by way of a folder at the second.
+    pub history: &'a dyn Fn(&Repository, &Path, &Path) -> Res<()>,
     /// Where and as whom the setup's commands run, in this workspace.
     pub place: &'a dyn Fn(&Path) -> Place,
     /// Put the setup's environment in the codespace's own shells.
@@ -148,6 +169,8 @@ pub struct Standing {
     pub login: Option<String>,
     /// Its folder, once it's there.
     pub workspace: Option<PathBuf>,
+    /// Its history is still on its way there.
+    pub history_coming: bool,
     pub over: bool,
     /// Why its setup failed, with where to read more.
     pub failed: Option<String>,
@@ -161,6 +184,7 @@ impl Standing {
             repository: k.repository,
             login: k.login,
             workspace: k.workspace.filter(|w| w.is_dir()),
+            history_coming: k.history_coming,
             over: k.setup.over(),
             failed: match k.setup {
                 Setup::Failed { why, log } => Some(format!("{why}\nThe log: {}", log.display())),
@@ -250,6 +274,27 @@ impl OwnCodespace {
         hold(&self.kept).as_ref().and_then(|k| k.login.clone())
     }
 
+    /// What's to be said of the history of a repository that's there to work in without it: `coming`, or `missing`
+    /// once it couldn't be brought. None when it's all there.
+    pub fn history(&self) -> Option<&'static str> {
+        self.workspace()?;
+        let kept = hold(&self.kept);
+        let k = kept.as_ref().filter(|k| k.history_coming)?;
+        Some(if k.setup.over() { "missing" } else { "coming" })
+    }
+
+    /// What an agent is told as it starts, where that history couldn't be brought.
+    pub fn missing_history(&self) -> Option<String> {
+        self.history().filter(|h| *h == "missing")?;
+        let work = self.workspace()?;
+        Some(format!(
+            "Only the newest commit of {} is in {}: the rest of its history couldn't be brought. Before you merge, \
+             rebase or read its history there, run `git fetch --unshallow`.",
+            self.repository().unwrap_or_default(),
+            work.display()
+        ))
+    }
+
     /// Whether its repository may still come: it isn't there, and its setup isn't over.
     pub fn cloning(&self) -> bool {
         self.workspace().is_none() && self.setup().is_none_or(|s| !s.over())
@@ -279,6 +324,7 @@ impl OwnCodespace {
             out += &format!("{}\n", not_its_image(image));
         }
         out += &match &k.setup {
+            Setup::Cloning if k.workspace.is_some() => format!("{HISTORY_COMING}\n"),
             // While it's cloned, the terminal says so itself (first_shell.rs).
             Setup::Done | Setup::Cloning => String::new(),
             Setup::Running { step } => format!("Its setup is still running ({step}).\n"),
@@ -416,6 +462,7 @@ impl OwnCodespace {
             login: None,
             setup: Setup::Cloning,
             workspace: None,
+            history_coming: false,
             devcontainer: opened.devcontainer.clone(),
             phase: None,
             feature_env: Vec::new(),
@@ -433,6 +480,10 @@ impl OwnCodespace {
         k.name = opened.name.clone();
         k.repository = opened.repository.as_ref().map(|r| r.name.clone());
         k.login.clone_from(&opened.login);
+        // Its history failed to come last time: it's asked for again at every start until it's here.
+        if k.history_coming {
+            k.setup = Setup::Cloning;
+        }
         if !k.setup.over() {
             if let Some(image) = &m.missing {
                 log.line(&not_its_image(image));
@@ -474,11 +525,18 @@ impl OwnCodespace {
             Some(w) => w.clone(),
             None => {
                 self.keep(k, m.told)?;
-                let w = self.clone_of(repo, m, log)?;
+                let (w, cloned) = self.clone_of(repo, m, log)?;
                 k.workspace = Some(w.clone());
+                k.history_coming = cloned == Cloned::Files;
                 w
             }
         };
+        if k.history_coming {
+            k.setup = Setup::Cloning;
+            self.keep(k, m.told)?;
+            self.history_of(repo, &workspace, m, log)?;
+            k.history_coming = false;
+        }
         let Some(dc) = k.devcontainer.clone() else {
             return self.keep(k, m.told);
         };
@@ -513,8 +571,34 @@ impl OwnCodespace {
         self.start(k, m, log)
     }
 
-    /// Its repository, cloned beside where it goes and moved there whole.
-    fn clone_of(&self, repo: &Repository, m: &Machine, log: &Log) -> Res<PathBuf> {
+    /// The rest of its history, brought into its clone. Its person may have moved or removed that meanwhile.
+    fn history_of(&self, repo: &Repository, work: &Path, m: &Machine, log: &Log) -> Res<()> {
+        if !work.join(".git").is_dir() {
+            log.line(&format!(
+                "{} isn't a clone anymore, so its history was left out",
+                work.display()
+            ));
+            return Ok(());
+        }
+        let by = m.root.join(".codespaces").join("history");
+        let _ = std::fs::remove_dir_all(&by);
+        devcontainer::ensure_dir(&by)?;
+        log.line(&format!("Bringing the rest of {}'s history...", repo.name));
+        let came = (m.history)(repo, work, &by.join("whole.git"));
+        let _ = std::fs::remove_dir_all(&by);
+        came.map_err(|e| {
+            format!(
+                "{} has only its newest commit, since the rest of its history couldn't be brought: {}",
+                repo.name,
+                e.trim()
+            )
+        })?;
+        log.line("Its history is all here");
+        Ok(())
+    }
+
+    /// Its repository, cloned beside where it goes and moved there once all its files are in it.
+    fn clone_of(&self, repo: &Repository, m: &Machine, log: &Log) -> Res<(PathBuf, Cloned)> {
         let Some(dir) = folder_name(&repo.name) else {
             return Err(format!("{:?} isn't a repository's name", repo.name));
         };
@@ -531,16 +615,18 @@ impl OwnCodespace {
         let _ = std::fs::remove_dir_all(&from);
         devcontainer::ensure_dir(from.parent().unwrap_or(&m.root))?;
         log.line(&format!("Cloning {} at {}...", repo.name, repo.branch));
-        let cloned = (m.clone)(repo, &from).and_then(|()| {
+        let cloned = (m.clone)(repo, &from).and_then(|cloned| {
             if to.exists() {
                 return Err(format!("{} was made meanwhile", to.display()));
             }
-            std::fs::rename(&from, &to).map_err(|e| format!("{}: {e}", to.display()))
+            std::fs::rename(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+            Ok(cloned)
         });
         let _ = std::fs::remove_dir_all(&from);
-        cloned.map_err(|e| format!("{} couldn't be cloned: {}", repo.name, e.trim()))?;
+        let cloned =
+            cloned.map_err(|e| format!("{} couldn't be cloned: {}", repo.name, e.trim()))?;
         log.line(&format!("Cloned into {}", to.display()));
-        Ok(to)
+        Ok((to, cloned))
     }
 
     /// What runs at each start of its container.
@@ -661,6 +747,9 @@ mod tests {
         start: RefCell<String>,
         clones: Cell<u32>,
         refused: Cell<Option<&'static str>>,
+        /// Its clone brings its files alone, and this is how its history then goes: "" when it comes.
+        history: Cell<Option<&'static str>>,
+        ran_before_history: Cell<bool>,
         live: Cell<bool>,
         shells: Cell<u32>,
     }
@@ -677,6 +766,8 @@ mod tests {
                 start: RefCell::new("one".into()),
                 clones: Cell::new(0),
                 refused: Cell::new(None),
+                history: Cell::new(None),
+                ran_before_history: Cell::new(false),
                 live: Cell::new(true),
                 shells: Cell::new(0),
             }
@@ -697,7 +788,20 @@ mod tests {
                 if let Some(why) = self.refused.get() {
                     return Err(why.to_string());
                 }
-                std::fs::write(to.join("branch"), &r.branch).map_err(|e| e.to_string())
+                std::fs::write(to.join("branch"), &r.branch).map_err(|e| e.to_string())?;
+                if self.history.get().is_none() {
+                    return Ok(Cloned::Whole);
+                }
+                std::fs::create_dir_all(to.join(".git")).map_err(|e| e.to_string())?;
+                Ok(Cloned::Files)
+            };
+            let history = |_: &Repository, work: &Path, _: &Path| {
+                self.ran_before_history
+                    .set(self.ran_before_history.get() || work.join("ran").exists());
+                match self.history.get() {
+                    Some("") | None => Ok(()),
+                    Some(why) => Err(why.to_string()),
+                }
             };
             let place = |w: &Path| Place {
                 workspace: w.to_path_buf(),
@@ -714,6 +818,7 @@ mod tests {
                 logs: vec![self.d.join("creation.log")],
                 cache: self.d.join("features"),
                 clone: &clone,
+                history: &history,
                 place: &place,
                 shells: &|_, _, _| self.shells.set(self.shells.get() + 1),
                 live: &|| self.live.get(),
@@ -791,6 +896,40 @@ mod tests {
         assert_eq!(t.ran(), "create\npost\nstart\nstart\n");
         assert_eq!((t.told(), t.clones.get()), (vec![], 1));
         assert_eq!(own.setup(), Some(Setup::Done));
+    }
+
+    #[test]
+    fn its_files_come_first_and_its_setup_waits_for_its_history() {
+        let t = Try::new("history");
+        t.history.set(Some("githost hung up"));
+        let own = t.open(&harbor(Some(commands())));
+        // Its person can work there, and nothing ran. Agents may start: a failure keeps nobody out, and says why.
+        assert!(own.workspace().is_some() && !own.cloning());
+        assert_eq!(own.history(), Some("missing"));
+        assert!(
+            own.missing_history()
+                .is_some_and(|w| w.contains("git fetch --unshallow"))
+        );
+        assert_eq!(t.ran(), "");
+        assert_eq!(
+            t.told(),
+            [
+                "cloning",
+                "failed: heron/harbor has only its newest commit, since the rest of its history couldn't be brought: \
+                 githost hung up"
+            ]
+        );
+        // The next start asks again by itself, and then its setup runs, once.
+        t.history.set(Some(""));
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!(
+            (t.ran().as_str(), t.clones.get()),
+            ("create\npost\nstart\n", 1)
+        );
+        assert_eq!(t.told()[0], "cloning");
+        assert_eq!(own.setup(), Some(Setup::Done));
+        assert_eq!((own.history(), own.missing_history()), (None, None));
+        assert!(!t.ran_before_history.get());
     }
 
     #[test]

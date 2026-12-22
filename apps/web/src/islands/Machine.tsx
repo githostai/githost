@@ -51,6 +51,7 @@ import {
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
+import { HistoryLine } from "./workspace/HistoryLine.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
@@ -1367,6 +1368,9 @@ function Open({
             />
           )}
       </div>
+      {isOwn(whose) && up.kind === "up" && (
+        <HistoryLine whose={whose} first={folder.history} />
+      )}
       {isOwn(whose) && (
         <div role="status">
           <CrashLine

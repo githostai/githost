@@ -643,6 +643,26 @@ fn clone_watched(
     }
 }
 
+/// `clone_watched`, from the start again when it fails in a way that may pass.
+fn clone_tried(
+    args: &[String],
+    env: &[(String, String)],
+    into: &Path,
+    live: &dyn Fn() -> bool,
+) -> Res<()> {
+    let mut tried = 0;
+    loop {
+        tried += 1;
+        let _ = std::fs::remove_dir_all(into);
+        match clone_watched(args, env, into, CLONE_STALL, live) {
+            Err(e) if live() && tried < CLONE_TRIES && clone_may_pass(&e) => {
+                std::thread::sleep(CLONE_BACKOFF * tried);
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Move a finished clone into the agent's folder, whole: a rename, or a copy and delete where
 /// githostd's own folder is on another filesystem.
 fn move_into_place(from: &Path, to: &Path) -> Res<()> {
@@ -1413,6 +1433,9 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn cloning(&self) -> bool {
         self.0.own.as_ref().is_some_and(|o| o.cloning())
+    }
+    fn history(&self) -> Option<&'static str> {
+        self.0.own.as_ref()?.history()
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.apps_stopped(session)
@@ -3014,6 +3037,18 @@ impl Runner {
         Ok(answer.left)
     }
 
+    /// `prompt`, and in a new conversation what to do about a codespace's repository whose history couldn't be
+    /// brought: an agent would otherwise find out halfway, from a merge that makes no sense.
+    fn telling_history(&self, s: &Session, prompt: String) -> String {
+        let words = self.own.as_ref().and_then(|o| o.missing_history());
+        match words {
+            Some(words) if !prompt.is_empty() && self.transcript_path(s).is_none() => {
+                format!("{prompt}\n\n{words}")
+            }
+            _ => prompt,
+        }
+    }
+
     /// `prompt`, with what it isn't given of its secrets when its conversation hasn't been told. Told
     /// only with something else to say: a launch with no words of its own leaves it for the next.
     fn telling_left(&self, s: &Session, prompt: String, left: &[crate::secrets::Left]) -> String {
@@ -3699,6 +3734,7 @@ impl Runner {
             );
         }
         // Last, once nothing above can fail: what's marked as told has been.
+        let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_left(s, prompt, &left);
         Ok(Launch {
             workdir: s.workdir.clone(),
@@ -4071,6 +4107,7 @@ impl Runner {
             ],
             cache: self.home.join("features"),
             clone: &|r, to| self.clone_own(r, to, session, &live),
+            history: &|r, work, by| self.history_own(r, work, by, session, &live),
             place: &|w| self.own_place(w, session),
             shells: &|dc, place, env| self.write_shell(dc, place, env),
             live: &live,
@@ -4210,17 +4247,17 @@ impl Runner {
         })
     }
 
-    /// A codespace's repository cloned as its person, or as `session`'s agent, tried again when it fails in a way that may pass.
+    /// A codespace's repository cloned as its person, or as `session`'s agent: its newest commit alone, so that its
+    /// files are there in seconds, and whole when that can't be had.
     fn clone_own(
         &self,
         r: &crate::own_codespace::Repository,
         to: &Path,
         session: Option<&str>,
         live: &dyn Fn() -> bool,
-    ) -> Res<()> {
-        let mut env = self.door_env(session)?;
-        env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
-        let url = format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name);
+    ) -> Res<crate::own_codespace::Cloned> {
+        use crate::own_codespace::Cloned;
+        let (url, env) = self.own_origin(r, session)?;
         let mut args = vec![];
         // A repository with nothing in it has no branch to name, and opens as an empty clone on the
         // branch the person chose, so their first push makes it.
@@ -4233,19 +4270,82 @@ impl Runner {
                 "-q".into(),
                 format!("--branch={}", r.branch),
             ]);
-        }
-        args.extend(["--".into(), url, to.display().to_string()]);
-        let mut tried = 0;
-        loop {
-            tried += 1;
+            let mut files = args.clone();
+            files.extend([
+                "--depth=1".into(),
+                "--".into(),
+                url.clone(),
+                to.display().to_string(),
+            ]);
             let _ = std::fs::remove_dir_all(to);
-            match clone_watched(&args, &env, to, CLONE_STALL, live) {
-                Err(e) if live() && tried < CLONE_TRIES && clone_may_pass(&e) => {
-                    std::thread::sleep(CLONE_BACKOFF * tried);
+            match clone_watched(&files, &env, to, CLONE_STALL, live) {
+                Ok(()) => {
+                    // A depth narrows what later fetches bring to this one branch.
+                    let every = [
+                        "config",
+                        "remote.origin.fetch",
+                        crate::history::EVERY_BRANCH,
+                    ];
+                    crate::clones::git(&to.join(".git"), &every, &[], None)?;
+                    return Ok(Cloned::Files);
                 }
-                done => return done,
+                Err(e) if !live() => return Err(e),
+                Err(e) => record(
+                    &self.home,
+                    json!({ "clone_failed": url, "depth": 1, "why": e }),
+                ),
             }
         }
+        args.extend(["--".into(), url, to.display().to_string()]);
+        clone_tried(&args, &env, to, live).map(|()| Cloned::Whole)
+    }
+
+    /// The rest of a codespace's repository, brought into its clone at `work` as whoever cloned it: a whole clone at
+    /// `by`, which githost streams from the packs it stores, joined to it (history.rs).
+    fn history_own(
+        &self,
+        r: &crate::own_codespace::Repository,
+        work: &Path,
+        by: &Path,
+        session: Option<&str>,
+        live: &dyn Fn() -> bool,
+    ) -> Res<()> {
+        let (url, env) = self.own_origin(r, session)?;
+        let args = [
+            "clone",
+            "-q",
+            "--bare",
+            "--",
+            &url,
+            &by.display().to_string(),
+        ]
+        .map(String::from);
+        clone_tried(&args, &env, by, live)?;
+        if crate::history::join(work, by)? {
+            return Ok(());
+        }
+        // Its branch was rewritten since its files came. githost may still have what it was made on, and git asks for it.
+        crate::clones::git(
+            &work.join(".git"),
+            &["fetch", "-q", "--unshallow", "origin"],
+            &env,
+            None,
+        )
+        .map(|_| ())
+    }
+
+    /// Where a codespace's repository is, and the environment its git runs in as its person, or as `session`'s agent.
+    fn own_origin(
+        &self,
+        r: &crate::own_codespace::Repository,
+        session: Option<&str>,
+    ) -> Res<(String, Vec<(String, String)>)> {
+        let mut env = self.door_env(session)?;
+        env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+        Ok((
+            format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name),
+            env,
+        ))
     }
 
     /// Where a codespace's setup runs, with what a terminal of its person's has, or of `session`'s agent.

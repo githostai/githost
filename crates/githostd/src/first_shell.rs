@@ -8,7 +8,7 @@
 //!
 //! How far the clone is comes from what githostd keeps (own_codespace.rs), so nothing here holds it up.
 
-use crate::own_codespace::{Standing, folder_name};
+use crate::own_codespace::{HISTORY_COMING, Standing, folder_name};
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -66,6 +66,9 @@ fn wait(
             ..Start::default()
         };
         if s.workspace.is_some() {
+            if s.history_coming && !s.over {
+                let _ = writeln!(out, "{HISTORY_COMING}\n");
+            }
             start.folder = s.workspace;
             return start;
         }
