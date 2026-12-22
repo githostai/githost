@@ -126,7 +126,10 @@ async function forwardMessage(
 ): Promise<Inbox.MessageAnswer> {
   const { accountId } = context.entity;
   const heir = await context.ports.heir.of(context.directory, accountId);
-  if (heir === null) return ThreadsOps.noOne();
+  if (heir === null)
+    return ThreadsOps.noOne(
+      "That agent has retired, and nobody stands in for it",
+    );
   if (heir.id === sender.id)
     throw new HttpError({
       status: 422,
