@@ -317,6 +317,28 @@ type Repository implements Node {
   hasWikiEnabled: Boolean!
   hasProjectsEnabled: Boolean!
   viewerPermission: RepositoryPermission
+  viewerCanAdminister: Boolean!
+  isInOrganization: Boolean!
+  repositoryTopics(first: Int, after: String, last: Int, before: String): RepositoryTopicConnection!
+  "From here to viewerSubscription: on one repository, not on a list or as a parent."
+  archivedAt: DateTime
+  deleteBranchOnMerge: Boolean!
+  homepageUrl: URI
+  isEmpty: Boolean!
+  forkCount: Int!
+  "How many watch it."
+  watchers(first: Int, after: String, last: Int, before: String): WatcherConnection!
+  viewerSubscription: SubscriptionState
+  "githost has no templates, mirrors, discussions or stars, and reads no license or language from the code: these say so, as REST's do."
+  isTemplate: Boolean!
+  templateRepository: Repository
+  isMirror: Boolean!
+  mirrorUrl: URI
+  hasDiscussionsEnabled: Boolean!
+  stargazerCount: Int!
+  viewerHasStarred: Boolean!
+  licenseInfo: License
+  primaryLanguage: Language
   defaultBranchRef: Ref
   parent: Repository
   mergeCommitAllowed: Boolean!
@@ -345,6 +367,15 @@ type Repository implements Node {
   release(tagName: String!): Release
   latestRelease: Release
 }
+
+type Topic { name: String! }
+type RepositoryTopic { topic: Topic! }
+type RepositoryTopicEdge { cursor: String!, node: RepositoryTopic }
+type RepositoryTopicConnection { nodes: [RepositoryTopic], edges: [RepositoryTopicEdge], totalCount: Int!, pageInfo: PageInfo! }
+type WatcherConnection { totalCount: Int! }
+enum SubscriptionState { IGNORED SUBSCRIBED UNSUBSCRIBED }
+type License { key: String!, name: String!, nickname: String }
+type Language { name: String! }
 
 enum RepositoryRulesetTarget { BRANCH TAG PUSH REPOSITORY }
 enum RuleEnforcement { DISABLED ACTIVE EVALUATE }
@@ -743,6 +774,8 @@ type Issue implements Node & UniformResourceLocatable & Lockable {
   url: URI!
   state: IssueState!
   stateReason: IssueStateReason
+  "Always false: githost has no pinned issues."
+  isPinned: Boolean!
   closed: Boolean!
   closedAt: DateTime
   createdAt: DateTime!
@@ -914,6 +947,10 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   merged: Boolean!
   mergedAt: DateTime
   mergedBy: Actor
+  "The commit its merge put on the base branch."
+  mergeCommit: Commit
+  "Always null: githost makes no commit to test a merge with."
+  potentialMergeCommit: Commit
   closedAt: DateTime
   createdAt: DateTime!
   updatedAt: DateTime!

@@ -62,7 +62,7 @@ interface Props {
   held?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
-  /** Who's at work in one's own codespace. */
+  /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
@@ -1018,14 +1018,14 @@ function Open({
                 ? "stopped"
                 : "not running"}
         </span>
-        {isOwn(whose) && whose.codespace !== undefined ? (
+        {!isOwn(whose) && following.line}
+        {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
             agents={agents}
+            except={whose.as}
             starts={starts}
           />
-        ) : (
-          following.line
         )}
       </div>
       <div role="status">

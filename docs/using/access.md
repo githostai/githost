@@ -276,8 +276,9 @@ working, so go on at step 4.
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
-   The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page: delete
-   any you didn't make, and [start the rest](codespaces.md#when-the-token-that-made-one-is-revoked).
+   The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
+   through that page and delete any you don't recognize, including ones a connected app made, which go on after its
+   connection ends. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
@@ -384,7 +385,7 @@ that: storage is rewritten without the commits.
 
 ## Block someone
 
-You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
+You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. The menu on their comment and their profile lead there with their login filled in. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
 
 You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered, and you can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
 

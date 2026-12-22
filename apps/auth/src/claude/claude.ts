@@ -42,13 +42,14 @@ const NEW_AGENT = "new";
 
 /**
  * GET /claude, for the account's own people: whether this instance runs agents in its containers and, with `?agent=`,
- * whether that agent, or one made next (`new`), could run there now. Never anything of the credential but the name of one that isn't for it.
+ * whether that agent, or one made next (`new`), could run there now. Never anything of the credential but the name it's kept as, which says who pays.
  */
 interface ClaudeHere {
   readonly containers: boolean;
   /** null: no agent was named, or this instance runs no containers. */
   readonly credential:
-    | { readonly state: "kept" | "none" }
+    | { readonly state: "kept"; readonly secret?: string | undefined }
+    | { readonly state: "none" }
     | { readonly state: "not-chosen"; readonly secret: string }
     | null;
 }
