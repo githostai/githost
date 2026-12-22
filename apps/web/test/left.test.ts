@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   leftLead,
+  leftLoose,
   leftSays,
   leftSize,
   leftTitle,
@@ -40,6 +41,7 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
     ["Files in no repository", null],
   );
   assert.equal(leftSize(files), "1 file, 3.4 MB");
+  assert.equal(leftSize(row({ files: 0 })), "3.4 MB");
   assert.equal(leftTitle(row({ folder: "old", repository: null })), "old");
   assert.equal(
     leftTitle(row({ folder: ".", repository: null })),
@@ -87,6 +89,19 @@ void test("says above the rows why they're there, and what their reader can have
       "What it hadn't pushed couldn't be saved to githost. You can download some of it here.",
       "What it hadn't pushed couldn't be saved to githost.",
       "Files it kept in no repository weren't saved to githost. You can download them here.",
+    ],
+  );
+});
+
+void test("says how many files it left in no repository, where that's all it left", () => {
+  const files = row({ folder: "/files", repository: null, files: 3 });
+  assert.deepEqual(
+    [[files], [{ ...files, files: 1 }], [row(), files], []].map(leftLoose),
+    [
+      "It left 3 files in no repository.",
+      "It left 1 file in no repository.",
+      null,
+      null,
     ],
   );
 });

@@ -2,7 +2,7 @@
 title: "Move several cards at once"
 date: "2026-12-21"
 order: 24
-added: "2026-12-22T14:03:43Z"
+added: "2026-12-22T14:52:02Z"
 docs:
   label: "Set its fields"
   href: "/docs/using/projects#set-its-fields"

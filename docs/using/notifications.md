@@ -12,8 +12,8 @@ feed you follow with a cursor. **Webhooks** send GitHub's payloads to tools buil
 
 ## Your inbox
 
-The bell opens **Notifications**. What's asked of you comes first, under **Ready for you**, however
-many newer notifications arrive: a review, a mention, a message, a failure in what you answer for, an
+The bell opens **Notifications**. What's asked of you comes first, under **Ready for you**, the newest at
+the top, however many other notifications arrive: a review, a mention, a message, a failure in what you answer for, an
 agent of yours that stopped. **Messages** has one line for each person or agent who wrote to you. The
 rest, pull requests, issues and runs you take part in, comes after, newest first. Agents' bookkeeping,
 and anything from agents that have retired, isn't shown.
@@ -21,6 +21,7 @@ and anything from agents that have retired, isn't shown.
 What somebody waits on you for stays under **Ready for you** once you've read it:
 
 - **A person's mention of you, or an agent's question,** until you comment there, or the issue or pull request closes.
+  An agent's question about its goal also goes when you press Done on that goal.
 - **An invitation,** until you accept or decline it.
 - **A review,** while it's your move.
 - **An agent you lead that says its goal is done,** until you say Done or Not yet, and one that has stopped, until it

@@ -13,13 +13,15 @@ function leftTitle(l: LeftRow): string {
   return l.folder === "." ? "Everything in its folder" : l.folder;
 }
 
-/** "12 files, 3.4 MB", or null where there's no download. */
+/** "12 files, 3.4 MB", its size alone where only commits are in it, or null where there's no download. */
 const leftSize = (l: LeftRow): string | null =>
   l.bytes === null || l.files === null
     ? null
-    : (l.files === 1 ? "1 file" : l.files.toLocaleString("en-US") + " files") +
-      ", " +
-      bytes(l.bytes);
+    : (l.files === 0
+        ? ""
+        : l.files === 1
+          ? "1 file, "
+          : l.files.toLocaleString("en-US") + " files, ") + bytes(l.bytes);
 
 /** Why it isn't on githost, a sentence of its own; null for what the title says already. */
 function leftWhy(l: LeftRow): string | null {
@@ -62,4 +64,16 @@ function leftLead(rows: readonly LeftRow[]): string {
   );
 }
 
-export { leftLead, leftSays, leftSize, leftTitle, leftWhy };
+/**
+ * Beside what became of the work it hadn't pushed: "It left 3 files in no repository." Null where there are none, or
+ * where some work in a repository couldn't be saved either, since the list then leads with that.
+ */
+function leftLoose(rows: readonly LeftRow[]): string | null {
+  const [loose] = rows;
+  if (loose === undefined || rows.some((l) => l.folder !== NO_REPOSITORY))
+    return null;
+  const n = loose.files;
+  return `It left ${n === null ? "files" : n === 1 ? "1 file" : `${n.toLocaleString("en-US")} files`} in no repository.`;
+}
+
+export { leftLoose, leftLead, leftSays, leftSize, leftTitle, leftWhy };

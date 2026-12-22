@@ -211,6 +211,34 @@ function answered(
   );
 }
 
+/** `POST /subjects/answered`'s body. */
+function answeredOnOf(
+  body: Readonly<Record<string, unknown>>,
+): Inbox.AnsweredOnBody {
+  const { repoId, number, from, at } = body;
+  if (!isInt(repoId) || !isInt(number) || !isInt(from) || !isInt(at))
+    return contract("answered takes {repoId, number, from, at}");
+  return { repoId, number, from, at };
+}
+
+/** `POST /subjects/answered`: what `from` had asked on the issue by `at` is answered. */
+function answeredOn(
+  context: Ctx.Context,
+  { repoId, number, from, at }: Inbox.AnsweredOnBody,
+  now: number,
+): void {
+  // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
+  context.storage.transactionSync(() => {
+    for (const type of ["Issue", "PullRequest"])
+      SlotsOps.answeredElsewhere(
+        context,
+        String(repoId) + "|" + type + "|" + String(number),
+        { from, at },
+        now,
+      );
+  });
+}
+
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
 function readUpTo(
   context: Ctx.Context,
@@ -301,7 +329,7 @@ function deliverIn(
     return;
   }
   // The same holds of one that tells nobody anything.
-  if (delivery.quiet === true) {
+  if (delivery.quiet === true && delivery.subject.type !== "AccountNotice") {
     SlotsOps.quiet(context, delivery);
     return;
   }
@@ -353,11 +381,12 @@ function deliverIn(
       title: d.subject.title,
       url: d.subject.url,
       at: d.at,
+      actor: d.actor?.accountId,
     });
     return;
   }
   if (d.subject.id !== undefined) {
-    ThreadsSql.foldNotice(sql, {
+    const folds = {
       key: "account|" + d.subject.type + "|" + d.subject.id,
       repo: null,
       subject: d.subject,
@@ -369,10 +398,11 @@ function deliverIn(
       retiredMentionId: d.retiredMentionId,
       retiredMentionAt: null,
       watch: null,
-    });
+    };
+    ThreadsSql.foldNotice(sql, folds, d.quiet !== true);
     return;
   }
-  ThreadsSql.insertNotice(sql, {
+  const write = {
     key: "account|" + d.subject.type + "|" + d.event,
     repo: null,
     subject: d.subject,
@@ -384,7 +414,8 @@ function deliverIn(
     retiredMentionId: d.retiredMentionId,
     retiredMentionAt: null,
     watch: null,
-  });
+  };
+  ThreadsSql.insertNotice(sql, write, d.quiet !== true);
 }
 
 /** The first line with words on it, cut to MESSAGE_TITLE_MAX. */
@@ -673,6 +704,8 @@ export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
   answered,
   answeredOf,
+  answeredOn,
+  answeredOnOf,
   answeredPolicy,
   tellAsker,
   askStart,

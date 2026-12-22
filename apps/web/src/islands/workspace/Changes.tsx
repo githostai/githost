@@ -2,7 +2,14 @@
 // about to commit wants first, then its commits that aren't pushed, then what else its branch holds. Pressing a file
 // opens it on what changed in it.
 import { useState, type ReactNode } from "react";
-import { isOwn, joinPath, splitPath, type Whose } from "../../lib/machine-view";
+import {
+  isLeft,
+  isOwn,
+  isPersons,
+  joinPath,
+  splitPath,
+  type Whose,
+} from "../../lib/machine-view";
 import type { ChangedFile, Clone } from "../MachineChanges.tsx";
 import { Commit } from "./Commit.tsx";
 
@@ -132,6 +139,11 @@ export function Changes({
         </p>
       ) : some.length === 0 ? (
         <p>Nothing has changed here since the default branch.</p>
+      ) : isLeft(whose) ? (
+        <p>
+          These are the files {short} left. What you commit here is under your
+          name.
+        </p>
       ) : !isOwn(whose) ? (
         // An agent's place doesn't push from the page; a person's own codespace does (pages/codespaces).
         <p>
@@ -148,7 +160,7 @@ export function Changes({
         const at = (f: ChangedFile): string => joinPath(c.path, f.path);
         const ticked = (path: string): boolean =>
           picked.get(path) ??
-          (mine.has(path) || (mine.size === 0 && isOwn(whose)));
+          (mine.has(path) || (mine.size === 0 && isPersons(whose)));
         const going = loose.filter((f) => ticked(at(f)));
         const waiting = c.commits.filter((x) => !x.pushed);
         return (
@@ -189,7 +201,14 @@ export function Changes({
                 <h2>{many(waiting.length, "commit")} not pushed</h2>
                 <ul className="ws-ch-commits">
                   {waiting.map((x) => (
-                    <li key={x.id}>{x.subject}</li>
+                    <li key={x.id}>
+                      <span>
+                        {x.subject}
+                        {x.by !== undefined && (
+                          <span className="ws-ch-by"> by {x.by}</span>
+                        )}
+                      </span>
+                    </li>
                   ))}
                 </ul>
               </>

@@ -760,14 +760,19 @@ function setRevoked(
   );
 }
 
+type BudgetsAbove = {
+  readonly path: string;
+  readonly budgeted: readonly number[];
+};
+
 /**
  * Agent `accountId`'s path, and which of the agents on it, itself included, have a budget of their own;
- * undefined when it has no row here. A row for each on the path, which is capped (MAX_PATH_DEPTH).
+ * undefined when it has no row here. Three rows for each on the path, which is capped (MAX_PATH_DEPTH).
  */
 function selectBudgetsAbove(
   sql: SqlStorage,
   accountId: number,
-): { readonly path: string; readonly budgeted: readonly number[] } | undefined {
+): BudgetsAbove | undefined {
   const path = sql
     .exec<{ path: string }>(
       "SELECT path FROM agent_listing WHERE account_id = ?",
@@ -779,7 +784,8 @@ function selectBudgetsAbove(
     .exec<{ id: number }>(
       "SELECT account_id AS id FROM agent_listing " +
         "WHERE account_id IN (SELECT value FROM json_each(?)) AND budget IS NOT NULL",
-      JSON.stringify(CreatorPath.idsOf(path)),
+      // The path's first is the owner, who has no row here.
+      JSON.stringify(CreatorPath.idsOf(path).slice(1)),
     )
     .toArray()
     .map((r) => r.id);
@@ -1457,6 +1463,7 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
     .toArray();
 }
 
+export type { BudgetsAbove };
 export {
   selectClaudeWaits,
   beforeOf,

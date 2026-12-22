@@ -235,6 +235,9 @@ const isHeldOnPerson = (v: string): v is HeldOnPerson =>
 /** Claude Code has a question open in the agent's session: what's sent waits behind it (githost#760). */
 const QUESTION_OPEN = "question-open";
 
+/** The kind that's no question: nobody is signed in to Claude on the agent's computer (session-asking.ts). */
+const SIGN_IN = "sign-in";
+
 /**
  * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
@@ -242,6 +245,8 @@ const QUESTION_OPEN = "question-open";
  * question, said only to who may answer it.
  */
 function waitWords(cause: string, on?: string): string | undefined {
+  if (cause === QUESTION_OPEN && on === SIGN_IN)
+    return "can't answer until you sign in to Claude on its computer";
   if (cause === QUESTION_OPEN)
     return on === undefined
       ? "is waiting for its person to answer a question: it reads this after that"

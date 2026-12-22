@@ -232,29 +232,42 @@ export async function homeStops(
  */
 export async function homeNeeds(deps: Deps) {
   const now = Date.now();
+  const viewer = personOf(deps);
   const { standings } = await Tenant.viewNeeds(deps.tenant, {
-    tenantId: personOf(deps),
+    tenantId: viewer,
   });
-  const counts = { ...Tenant.Needs.NO_COUNTS };
-  for (const s of standings)
-    for (const need of Tenant.Needs.NEEDS) counts[need] += s.counts[need];
   const passed = (until: number | null): boolean =>
     until !== null && until <= now;
-  const all = standings.flatMap((s) => {
-    // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
-    const late = s.agents.filter(
-      (a) => a.need === "waits" && passed(a.until),
-    ).length;
-    // Those that wait are named last: one past its time that isn't named still counts, once at least.
-    const stuck = Math.max(late, passed(s.waitsUntil) ? 1 : 0);
-    counts.waits -= stuck;
-    counts.stuck += stuck;
-    return s.agents.map((a) =>
+  // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
+  const all = standings.flatMap((s) =>
+    s.agents.map((a) =>
       a.need === "waits" && passed(a.until)
         ? { ...a, need: "stuck" as const }
         : a,
-    );
-  });
+    ),
+  );
+  const groups = Tenant.Needs.groupsOf(
+    standings.flatMap((s) =>
+      s.groups.flatMap((g): Tenant.Needs.Group[] => {
+        if (g.need !== "waits" || !passed(g.firstUntil)) return [g];
+        // Those that wait are named last: one past its time that isn't named still counts, once at least.
+        const named = s.agents.filter(
+          (a) => a.need === "waits" && a.why === g.cause && passed(a.until),
+        ).length;
+        const late = passed(g.lastUntil) ? g.count : Math.max(named, 1);
+        const stuck: Tenant.Needs.Group = {
+          ...g,
+          need: "stuck",
+          count: late,
+          firstUntil: null,
+          lastUntil: null,
+        };
+        return late === g.count
+          ? [stuck]
+          : [stuck, { ...g, count: g.count - late }];
+      }),
+    ),
+  );
   const rank = (a: (typeof all)[number]): number =>
     Tenant.Needs.NEEDS.indexOf(a.need);
   const agents = all
@@ -264,9 +277,10 @@ export async function homeNeeds(deps: Deps) {
     .slice(0, Tenant.Needs.MAX_NAMED);
   const { agents: named } = await namedByIds(
     deps.directory,
-    agents.flatMap((a) =>
-      a.lead === null ? [a.agentId] : [a.agentId, a.lead],
-    ),
+    [
+      ...agents.flatMap((a) => [a.agentId, a.lead]),
+      ...groups.flatMap((g) => [g.lead, g.about]),
+    ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
   );
   const bot = (id: number) => {
     const login = named.get(id)?.login ?? null;
@@ -279,12 +293,26 @@ export async function homeNeeds(deps: Deps) {
   };
   return {
     as_of: whenOf(now),
-    stuck_count: counts.stuck,
-    asks_count: counts.asks,
-    waits_count: counts.waits,
-    unheard_count: counts.unheard,
+    stuck_count: Tenant.Needs.countOf(groups, "stuck"),
+    asks_count: Tenant.Needs.countOf(groups, "asks"),
+    waits_count: Tenant.Needs.countOf(groups, "waits"),
+    unheard_count: Tenant.Needs.countOf(groups, "unheard"),
     // An owner has more than it counts (Tenant.Needs.MAX_COUNTED), so each count is at least that many.
     more: standings.some((s) => s.more),
+    // Every one of them counted, by what it needs and why: the most agents first.
+    groups: groups.map((g) => ({
+      need: g.need,
+      why: g.cause,
+      agents_count: g.count,
+      since: whenOf(g.since),
+      // When the last of them goes on by itself.
+      until: iso(g.lastUntil),
+      // It's the reader who can put it right, as with a budget they fund.
+      yours: g.about === viewer,
+      // The agent that can, where it's one that made them.
+      about: g.about === null || g.about === viewer ? null : bot(g.about),
+      lead: g.lead === null ? null : bot(g.lead),
+    })),
     agents: agents.map((a) => ({
       agent: bot(a.agentId),
       need: a.need,
