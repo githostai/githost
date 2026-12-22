@@ -106,7 +106,10 @@ interface NeedsGroup {
   readonly count: number;
   /** Since the first of them. */
   readonly since: number;
-  /** When the first and the last of those that wait go on by themselves; null where none says. */
+  /**
+   * When the first and the last of those that wait go on by themselves; null where none says. For one cause either
+   * all of them say or none does (`limit` always, `no-place` never), so past `lastUntil` every one is late.
+   */
   readonly firstUntil: number | null;
   readonly lastUntil: number | null;
   /** Who could put it right, where that's the same for all of them and is the person told or the agent that made them. */
