@@ -4,8 +4,8 @@
 // finds slow can be read in their own browser's devtools, signed in as them.
 //
 // A page being opened also gives up on a call that hasn't begun its answer in time (githost#787): `within`.
-// What it gave up on, it doesn't ask again: each further call there would wait as long. A form's post is
-// never cut short, since what it asked for may have been done.
+// What it gave up on, it doesn't ask again: each further call there would wait as long. A form's post isn't
+// cut short, since what it asked for may have been done, but for one that can be sent again safely (lib/sent.ts).
 
 import type { Env } from "../../cloudflare";
 import type { Budget } from "../budget";

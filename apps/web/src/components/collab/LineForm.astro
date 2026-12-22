@@ -6,6 +6,7 @@
  * @example <LineForm at={{ side: "RIGHT", num: 12, text: "let x = 1;" }} path="src/a.ts" index={0} here={url} head={sha} pending={null} />
  */
 import MarkdownBox from "../MarkdownBox.astro";
+import SendId from "../SendId.astro";
 import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 
@@ -27,6 +28,7 @@ interface Props {
 const { at, path, index, here, head, pending, reach } = Astro.props;
 ---
 <form method="post" class="stack-sm line-form" action={here} data-awaits>
+  <SendId />
   <input type="hidden" name="action" value="line-comment" />
   <input type="hidden" name="path" value={path} />
   <input type="hidden" name="line" value={String(at.num)} />

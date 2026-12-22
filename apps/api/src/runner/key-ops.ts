@@ -114,7 +114,7 @@ async function sessionKeys(
   { token, agentId }: EngineClaim,
 ): Promise<Keys.HeldAnswer> {
   const homeId = (await ownersOfAgents(directory, [agentId])).get(agentId);
-  if (homeId === undefined) return { keys: [], more: false };
+  if (homeId === undefined) return { keys: [], more: false, left: [] };
   const where = await TenantClient.agentKeys(
     {
       TenantDomain: env.TenantDomain,
@@ -146,6 +146,7 @@ async function sessionKeys(
       where.repoIds.length > asked.length ||
       held.some((h) => h.more) ||
       keys.length > MAX_HELD,
+    left: [],
   };
 }
 
@@ -205,20 +206,28 @@ const CUT: Readonly<Record<"agent" | "stopped", string>> = {
   stopped: "this agent is stopped, and can use it again once it's started",
 };
 
-/** Why agent `agentId` may use no key now, as its own account has it; undefined when it may. One call. */
-async function cutOff(
+/** Why an agent may use no key now, or its owner, whose Tenant is its home (undefined: its account didn't say). */
+type Standing =
+  | { readonly cut: string }
+  | { readonly cut: undefined; readonly homeId: number | undefined };
+
+/** Whether agent `agentId` may use its keys now, as its own account has it. One call. */
+async function standingOf(
   { env }: KeyCall,
   token: string,
   agentId: number,
-): Promise<string | undefined> {
+): Promise<Standing> {
   try {
     const stands = await StopClient.keyStanding(
       { AccountDomain: env.AccountDomain, token },
       { accountId: agentId },
     );
-    return stands.may ? undefined : CUT[stands.why];
+    return stands.may
+      ? { cut: undefined, homeId: stands.homeId }
+      : { cut: CUT[stands.why] };
   } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return CUT.agent;
+    if (error instanceof HttpError && error.status === 404)
+      return { cut: CUT.agent };
     console.error("keys/use: agent " + String(agentId) + "'s standing", error);
     throw new HttpError({
       status: 503,
@@ -233,7 +242,7 @@ async function postKeyUse(call: KeyCall): Promise<Response> {
   const { env, request } = call;
   const question = await questionOf(request);
   const uses: unknown = Reflect.get(Object(question), "uses");
-  // One call is one repository's, so one object's. Each use in it is judged by itself there.
+  // One call is one repository's or account's, so one object's. Each use in it is judged by itself there.
   const scopes = new Set(
     (Array.isArray(uses) ? uses : []).map((use: unknown) => {
       const key: unknown = Reflect.get(Object(use), "key");
@@ -243,14 +252,18 @@ async function postKeyUse(call: KeyCall): Promise<Response> {
     }),
   );
   const [scope] = scopes;
-  if (scopes.size !== 1 || scope === undefined || !scope.startsWith("r"))
+  if (scopes.size !== 1 || scope === undefined || !/^[ra]\d+$/.test(scope))
     throw new HttpError({
       status: 400,
       type: "contract",
-      message: "uses must each name a key, all of one repository's",
+      message:
+        "uses must each name a key, all of one repository's or one account's",
     });
-  const cut =
-    agentId === undefined ? undefined : await cutOff(call, token, agentId);
+  const stands: Standing =
+    agentId === undefined
+      ? { cut: undefined, homeId: undefined }
+      : await standingOf(call, token, agentId);
+  const { cut } = stands;
   if (cut !== undefined)
     return answered({
       answers: (Array.isArray(uses) ? uses : []).map(() => ({
@@ -258,11 +271,23 @@ async function postKeyUse(call: KeyCall): Promise<Response> {
         message: cut,
       })),
     });
+  const keys: KeysClient.Access = { KeysDomain: env.KeysDomain, token };
+  const id = Number(scope.slice(1));
+  if (scope.startsWith("r"))
+    return answered(await KeysClient.use(keys, { repoId: id }, question));
+  // An account on the version before a deploy: it passes in minutes, and without a home the answer would be a wrong no.
+  if (stands.homeId === undefined)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "Couldn't check this agent just now. Try again shortly",
+    });
   return answered(
     await KeysClient.use(
-      { KeysDomain: env.KeysDomain, token },
-      { repoId: Number(scope.slice(1)) },
-      question,
+      keys,
+      { accountId: id },
+      // Its owner is its account's word, whatever the question says; where it works is the engine's.
+      { ...question, homeId: stands.homeId },
     ),
   );
 }

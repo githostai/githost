@@ -1,0 +1,80 @@
+---
+/**
+ * What a retired agent's machine couldn't save, one row each (githost#780, lib/account/left-words.ts): what it is, why it
+ * isn't on githost, its size and the day it goes, with Download and Delete for whoever may have it. Delete… asks in
+ * place, on the same page.
+ *
+ * @example <LeftWork page={left} short="scout" here="/agents/mona/scout" confirm={null} />
+ */
+import type * as Left from "@githost/auth/left";
+import { NO_REPOSITORY } from "@githost/lib/inbound";
+import { leftLead, leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
+import Confirm from "../Confirm.astro";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  page: Left.Page;
+  short: string;
+  /** The agent's page. */
+  here: string;
+  /** The one being deleted, by its id (`?confirm=left&of=`). */
+  confirm: string | null;
+}
+const { page, short, here, confirm } = Astro.props;
+const some = page.left.some((l) => l.may && l.bytes !== null);
+const ask = (id: number) => `${here}?confirm=left&of=${String(id)}#left-delete`;
+const zip = (id: number) => `${here}/left?of=${String(id)}`;
+---
+<section class="left-work" id="left" aria-labelledby="left-h">
+  <h2 id="left-h">What githost couldn't save</h2>
+  <p class="left-lead"><span class="left-mark"><Icon name="alert" /></span><span>{leftLead(page.left)}</span></p>
+  {some && <p class="left-about">Each download is a ZIP of the files {short} changed, with the commits it hadn't pushed. A note inside says how to use them, and names files git ignores, such as <code>.env</code>, which aren't in it.</p>}
+  <ul role="list">
+    {page.left.map((l) => {
+      const title = leftTitle(l);
+      const size = leftSize(l);
+      const lines = [leftWhy(l), leftSays(l)].filter((x) => x !== null);
+      return (
+        <li>
+          {l.may && confirm === String(l.id) ? (
+            <Confirm id="left-delete" title={`Delete ${l.folder === NO_REPOSITORY ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm="Delete for good" cancel={`${here}#left`}>
+              <input slot="fields" type="hidden" name="of" value={l.id} />
+              githost has the only copy, and nobody can get it back.
+            </Confirm>
+          ) : (
+            <>
+              <div class="left-what">
+                <p class="left-title">{title}{size !== null && <span class="left-size">{" "}{size}</span>}</p>
+                {lines.length > 0 && <p class="left-says">{lines.join(" ")}</p>}
+                {l.goesAt !== null && <p class="left-says">githost deletes it on <Time at={l.goesAt} format="date" />.</p>}
+              </div>
+              {l.may && (
+                <div class="left-acts">
+                  {l.bytes !== null && <a class="btn btn-sm" href={zip(l.id)} download aria-label={`Download ${title}`}>Download</a>}
+                  <a class="btn btn-sm btn-outline-danger" href={ask(l.id)} aria-label={`Delete ${title}…`}>Delete…</a>
+                </div>
+              )}
+            </>
+          )}
+        </li>
+      );
+    })}
+  </ul>
+  {page.more > 0 && <p class="left-says">And {page.more.toLocaleString("en-US")} more, shown here as these go.</p>}
+</section>
+<style>
+  .left-work { margin-block-end: var(--gap-rows); }
+  .left-work h2 { font-size: var(--text-md); margin: 0 0 var(--space-line); }
+  .left-lead { display: flex; align-items: baseline; gap: var(--space-inline); margin: 0 0 var(--space-line); }
+  .left-mark { flex: none; color: var(--fg-attention); }
+  .left-about, .left-says { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .left-work ul { margin: var(--gap-rows) 0 0; padding: 0; list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); }
+  .left-work li { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); align-items: center; padding: var(--pad-row); }
+  .left-work li + li { border-block-start: 1px solid var(--border-default); }
+  .left-work li > :global(.confirm) { flex: 1; }
+  .left-what { flex: 1 1 16rem; min-inline-size: 0; }
+  .left-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .left-size { font-weight: 400; color: var(--fg-muted); }
+  .left-acts { display: flex; gap: var(--space-inline); }
+</style>

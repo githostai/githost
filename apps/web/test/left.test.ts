@@ -1,0 +1,102 @@
+// A retired agent's downloads as its page's rows say them (lib/account/left-words.ts, githost#780).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  leftLead,
+  leftSays,
+  leftSize,
+  leftTitle,
+  leftWhy,
+  type LeftRow,
+} from "../src/lib/account/left-words.ts";
+
+const row = (over: Partial<LeftRow> = {}): LeftRow => ({
+  id: 1,
+  folder: "site",
+  repository: "mona/site",
+  hidden: false,
+  why: "githost refused the push to https://githost.test/mona/site.git: ",
+  bytes: 3_565_158,
+  files: 1200,
+  goesAt: 0,
+  may: true,
+  who: null,
+  ...over,
+});
+
+void test("says what it is, its size, and why it wasn't pushed", () => {
+  assert.deepEqual(
+    [leftTitle(row()), leftSize(row()), leftWhy(row())],
+    [
+      "mona/site",
+      "1,200 files, 3.4 MB",
+      "githost refused the push, and didn't say why.",
+    ],
+  );
+  assert.equal(leftSays(row()), null);
+  const files = row({ folder: "/files", repository: null, files: 1 });
+  assert.deepEqual(
+    [leftTitle(files), leftWhy(files)],
+    ["Files in no repository", null],
+  );
+  assert.equal(leftSize(files), "1 file, 3.4 MB");
+  assert.equal(leftTitle(row({ folder: "old", repository: null })), "old");
+  assert.equal(
+    leftTitle(row({ folder: ".", repository: null })),
+    "Everything in its folder",
+  );
+});
+
+void test("says who can have it, and names nothing its reader can't see", () => {
+  assert.equal(
+    leftSays(row({ may: false, who: "mona" })),
+    "mona can download it.",
+  );
+  assert.equal(leftSays(row({ may: false })), null);
+  const hidden = row({
+    folder: "",
+    repository: null,
+    hidden: true,
+    why: null,
+    may: false,
+  });
+  assert.deepEqual(
+    [leftTitle(hidden), leftWhy(hidden)],
+    ["A repository you can't see", null],
+  );
+});
+
+void test("says one with no download is kept until it's deleted", () => {
+  const none = row({ bytes: null, files: null, goesAt: null });
+  assert.equal(leftSize(none), null);
+  assert.equal(
+    leftSays(none),
+    "githost couldn't make a download of it. It's kept until you delete it.",
+  );
+});
+
+void test("says above the rows why they're there, and what their reader can have", () => {
+  const files = row({ folder: "/files", repository: null });
+  const none = row({ bytes: null, files: null });
+  assert.deepEqual(
+    [[row(), files], [row(), none], [row({ may: false })], [files]].map(
+      leftLead,
+    ),
+    [
+      "What it hadn't pushed couldn't be saved to githost. You can download it here.",
+      "What it hadn't pushed couldn't be saved to githost. You can download some of it here.",
+      "What it hadn't pushed couldn't be saved to githost.",
+      "Files it kept in no repository weren't saved to githost. You can download them here.",
+    ],
+  );
+});
+
+void test("says githost's answer to the push, without git's words around it", () => {
+  const why =
+    "githost won't take a push to https://githost.ai/mona/site.git from here (http status 403: pushing to this " +
+    "repository needs the write role (you have read) (open a pull request or ask an admin for write access))";
+  assert.equal(
+    leftWhy(row({ why })),
+    "It wasn't pushed: pushing to this repository needs the write role.",
+  );
+});
