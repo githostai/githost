@@ -11,10 +11,10 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as StatusOps from "../status/status-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Listing from "./listing.ts";
-import * as ListingOps from "./listing-ops.ts";
 import * as SpendSql from "./spend-sql.ts";
 
 /** How often the step runs while anything is spent, after the first of a quarter hour. */
@@ -181,8 +181,8 @@ function spend(
 }
 
 /**
- * GET /agents/home: what stopped its agents, what they spent, and what a merge got done since `since`
- * (outcomes-ops.ts), at the three reads' rows together.
+ * GET /agents/home: what its agents spent, and what a merge got done since `since` (outcomes-ops.ts), at the two
+ * reads' rows together. For the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
  */
 function home(
   access: Tenant.ContextAccess,
@@ -190,8 +190,8 @@ function home(
   since: number,
   now: number,
 ): Listing.Home {
+  StatusOps.requireAll(access);
   return {
-    incidents: ListingOps.incidents(access),
     spend: spend(access, bounds, now),
     done: OutcomesOps.done(access, since, now),
   };
