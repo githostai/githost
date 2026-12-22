@@ -27,6 +27,7 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
         signedIn,
         agents,
         accessEndedAt: null,
+        locked: null,
       }),
       standing,
     );
@@ -49,6 +50,7 @@ void test("one between the two, or that failed, says only that", () => {
         signedIn: true,
         agents: 1,
         accessEndedAt: null,
+        locked: null,
       }),
       standing,
     );
@@ -65,10 +67,27 @@ void test("one whose person's access to its repository ended says that, whatever
         signedIn: true,
         agents: 2,
         accessEndedAt: 1,
+        locked: null,
       }),
       "access_ended",
     );
   assert.equal(BY_KIND.codespace["access_ended"]?.word, "Access ended");
+});
+
+void test("one that's locked says it's stopped, whatever its machine is doing", () => {
+  for (const state of ["Available", "ShuttingDown", "Shutdown"] as const)
+    assert.equal(
+      codespaceStanding({
+        state,
+        standingBy: true,
+        signedIn: true,
+        agents: 0,
+        accessEndedAt: null,
+        locked: { at: 1, token: "deploys" },
+      }),
+      "locked",
+    );
+  assert.equal(BY_KIND.codespace["locked"]?.word, "Stopped");
 });
 
 void test("why a codespace couldn't start reads as a sentence, whoever said it", () => {
