@@ -13,7 +13,7 @@ import Icon from "../../../components/Icon.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import PeopleSheet from "../../../components/collab/PeopleSheet.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { peoplePath, plural, repoParam, settingsPath } from "../../../lib/format";
+import { peoplePath, repoParam, settingsPath } from "../../../lib/format";
 import { flash, loadFound } from "../../../lib/page";
 import Flash from "../../../components/Flash.astro";
 import ForkAllows from "../../../components/repo/ForkAllows.astro";
@@ -23,7 +23,7 @@ import { codespacesOn } from "../../../lib/account/codespaces";
 import { leaveRepo } from "../../../lib/repo/access";
 import { forkAllows } from "../../../lib/repo/forks";
 import { repoPage } from "../../../lib/repo/page";
-import { GROUP_TITLE, type GroupKey } from "../../../lib/people";
+import { GROUP_TITLE, type GroupKey, listedHere } from "../../../lib/people";
 import { peopleKey, repoPeople } from "../../../lib/repo/people";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
@@ -58,14 +58,11 @@ const leaving = viewer !== null && Astro.url.searchParams.get("confirm") === "le
 const closes = leaving && !isPublic && page.you.every((s) => s.kind === "direct");
 const codespaces = closes ? await codespacesOn(services, found.repoId).then((c) => ({ count: c.rows.length, more: c.more }), () => null) : null;
 const note = flash(Astro.url);
-// Everyone, where every group's total is known (PeopleGroup.total).
-const totals = role === undefined && page.groups.length > 0 ? page.groups.map((g) => g.total) : [undefined];
-const total = totals.reduce((n, t) => (n === undefined || t === undefined ? undefined : n + t), 0);
 const more = (key: string, cursor: string) => peoplePath(name, cursor, key);
 ---
 <Layout title={`Members · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
   <PageHeader title="Members">
-    <Fragment slot="description">{total !== undefined ? `${plural(total, "user or agent", "users and agents")} with a role here` : "Users and agents with a role here"}, and where it comes from.</Fragment>
+    <Fragment slot="description">{listedHere(page.groups, role)}</Fragment>
   </PageHeader>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
