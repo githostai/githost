@@ -478,7 +478,7 @@ async function set(
   access: Account.ContextAccess,
   body: Goal.SetBody,
   now: number,
-): Promise<Goal.View> {
+): Promise<Goal.SetView> {
   const by = await SessionOps.requireMayRun(access);
   const { context } = access;
   const { sql } = context;
@@ -512,7 +512,15 @@ async function set(
   });
   if (followed !== undefined)
     await SessionOps.wakeIfAsleep(access, followed, by);
-  return viewFor(access);
+  return {
+    ...viewFor(access),
+    hears:
+      followed === undefined
+        ? "at-start"
+        : followed.state === "asleep"
+          ? "waking"
+          : "now",
+  };
 }
 
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */

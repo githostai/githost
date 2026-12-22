@@ -54,6 +54,21 @@ impl Said {
         said
     }
 
+    /// `line`, whole and as it is, before all of it.
+    pub fn begin_with(&mut self, line: &str) {
+        self.text.splice(0..0, line.bytes());
+        for e in &mut self.ends {
+            e.sent += line.len();
+        }
+        self.ends.insert(
+            0,
+            End {
+                sent: line.len(),
+                raw: 0,
+            },
+        );
+    }
+
     /// Where the line that `sent` bytes end in, or after, ended in the file, and how much of what's sent that
     /// is. After the last one, all that was read, as nothing in the rest goes.
     pub fn place(&self, sent: usize) -> (usize, usize) {
