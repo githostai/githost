@@ -3879,6 +3879,12 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
     std::fs::write(&list, rows.to_string()).unwrap();
     // The fake holds a take the first container left open for 5 s.
     std::thread::sleep(Duration::from_secs(6));
+    // Its person changed their permission mode meanwhile.
+    std::fs::write(
+        person.join(".claude/settings.json"),
+        r#"{"permissions":{"defaultMode":"acceptEdits"}}"#,
+    )
+    .unwrap();
     let _c = Contained::start_as(&fake, &person, &env);
     fake.push_job(json!({ "id": "j2", "kind": "wake", "agent": agent, "session": "s-ivy", "cut": "its container stopped" }));
     let a = ack_of(&fake, "j2", 60);
@@ -3886,6 +3892,11 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
         (&a["ok"], &a["native_id"]),
         (&json!(true), &json!(native)),
         "{a}"
+    );
+    let rows: serde_json::Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    assert_eq!(
+        rows[0]["flags"]["permissionMode"], "acceptEdits",
+        "it goes on in its person's mode: {rows}"
     );
     // What it's told is written once it's running, which is after the answer.
     let until = Instant::now() + Duration::from_secs(30);
