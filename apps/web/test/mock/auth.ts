@@ -95,6 +95,7 @@ function ownCodespaces(
       signedIn: true,
       everSignedIn: true,
       agents: 0,
+      working: null,
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
@@ -102,6 +103,7 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      setup: { state: "done" },
       unpushed: null,
       crashes: [],
       held: null,
@@ -143,6 +145,7 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          setup: { state: "cloning" },
         }),
         one(2, "harbor", {
           state: "Available",
@@ -150,6 +153,7 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
         }),
@@ -649,6 +653,9 @@ export class AccountDomain {
         }),
       );
     }
+    // builder-1's: its owner's limit, ada's.
+    if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
+      return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
     if (
       request.method === "GET" &&
@@ -1028,6 +1035,8 @@ function planRoutes(
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
 let builderEarlier = false;
+/** Whether the wrong words were just typed for the computer that answered a code. */
+let joinEnded = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
@@ -1304,10 +1313,12 @@ async function runnerRoutes(
       refusedBy: null,
     });
   if (method === "GET" && path === `/joins/${joinId}`)
-    return json(joinView("ready"));
+    return json(joinView(joinEnded ? "refused" : "ready"));
   if (method === "POST" && path === `/joins/${joinId}/add`) {
     const b = record(await request.json());
-    return b.words === "apple river stone"
+    // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
+    joinEnded = b.words !== "apple river stone";
+    return !joinEnded
       ? json(joinView("adding"))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
@@ -2026,6 +2037,15 @@ async function sessionRoutes(
     const one = byId[decodeURIComponent(path.slice("/session/".length))];
     return one === undefined ? notFound() : json(JSON.stringify(one));
   }
+  // A picture its conversation names: one kept, one whose conversation was deleted, and no other.
+  const picture = /^\/transcripts\/[^/]+\/pictures\/(.+)$/.exec(path)?.[1];
+  if (method === "GET" && picture === "a".repeat(64))
+    return new Response("a picture", {
+      headers: { "content-type": "image/png", "content-length": "9" },
+    });
+  if (method === "GET" && picture === "d".repeat(64))
+    return json(JSON.stringify({ message: "Deleted" }), 410);
+  if (method === "GET" && picture !== undefined) return notFound();
   if (method === "GET" && path.startsWith("/transcripts/")) {
     const id = decodeURIComponent(path.slice("/transcripts/".length));
     if (byId[id] === undefined) return notFound();

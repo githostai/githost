@@ -39,6 +39,11 @@ export interface AgentState {
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */
   readonly waiting?: true;
   /**
+   * Its account reached a limit for the month on githost's machines (githost#739): nothing broke, and it carries on
+   * by itself when that lifts. Its page says which limit, and who can raise it (LimitLine).
+   */
+  readonly limited?: true;
+  /**
    * It waits for its computer, offline since `since`, and starts somewhere else at `movesAt` if it may; null:
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
@@ -46,6 +51,12 @@ export interface AgentState {
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
 }
+
+/** The causes that wait for the month to turn, or for the limit to be raised. */
+export const MONTHLY: ReadonlySet<string> = new Set([
+  "machine-minutes",
+  "machine-limit",
+]);
 
 /** Between turns: done for now, or waiting for something it started. */
 export const atRest = (s: Pick<AgentState, "state">): boolean =>
@@ -161,7 +172,7 @@ export const offWords = (off: string, stopped = false) => ({
 
 /** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237). */
 export const goesAlong = (computer: string): string =>
-  `There it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed is saved to githost only if ${computer} is back within a day.`;
+  `There it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed from its repositories is saved only if ${computer} is back within a day, and its other files stay on ${computer}.`;
 
 /**
  * How fast an agent answers when it's reached (githost#145; these numbers are
@@ -211,6 +222,8 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function notHeard(st: AgentState): string {
   if (st.unheard !== undefined)
     return "Not read yet: nothing is taking its messages.";
+  if (st.limited === true)
+    return "Not read yet. It reads this when it carries on.";
   if (st.state === "running")
     return "Not read yet. It reads this after the step it's on.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
@@ -407,7 +420,13 @@ export function agentState(f: AgentStateFacts): AgentState {
         : null;
     if (against !== null)
       return {
-        ...AGAINST[against.next],
+        ...(MONTHLY.has(against.cause)
+          ? {
+              state: "asleep" as const,
+              label: "Waiting",
+              limited: true as const,
+            }
+          : AGAINST[against.next]),
         at: compact.since,
         live: true,
         by: null,

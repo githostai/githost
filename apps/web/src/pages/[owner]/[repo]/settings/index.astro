@@ -495,7 +495,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               </div>
               {deletable && confirm === "delete" && (
                 <Confirm id="delete" title={`Delete ${fullName}?`} action={here} value="delete" confirm={`Delete ${fullName}`} cancel={`${here}#danger`}>
-                  This deletes {fullName}, its branches, tags, pull requests, issues and runs. Clones elsewhere keep their copies. For 90 days it can be restored, its name stays taken and it still counts toward storage; after that it's gone for good, or sooner from there. It's restored from {restoreWhere}.
+                  This deletes {fullName}, its branches, tags, pull requests, issues and runs. Clones elsewhere keep their copies. For 90 days it can be restored, its name stays taken and it still counts toward storage; after that it's gone for good, or sooner from there. It's restored from {restoreWhere}.{found.view.repo.visibility !== "public" && <> Its private forks are deleted with it, and come back if it's restored.</>}
                   <Fragment slot="fields">
                     <div class="field">
                       <label for="verify">To confirm, type <strong class="mono">{fullName}</strong></label>

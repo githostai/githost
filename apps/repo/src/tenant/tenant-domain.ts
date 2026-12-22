@@ -1946,6 +1946,9 @@ class TenantDomain extends DurableObject<Env> {
             url.searchParams.has("except")
               ? requiredIntParam(url, "except")
               : null,
+            url.searchParams.has("owner")
+              ? requiredIntParam(url, "owner")
+              : undefined,
           ),
         );
       case "GET /reach/assignable":
@@ -2406,7 +2409,13 @@ class TenantDomain extends DurableObject<Env> {
             waitsForPlace:
               listed !== undefined &&
               waitsForPlace(listed.run.state, listed.machine?.state ?? null),
-            asks: ListingOps.asksHeardBy(listed?.asks ?? null, reader),
+            asks: Listing.asksHeardBy(
+              listed?.asks ?? null,
+              reader,
+              context.entity.kind === "Organization"
+                ? context.entity.tenantId
+                : null,
+            ),
           });
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);

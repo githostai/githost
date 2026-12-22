@@ -968,7 +968,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "Whom a run held for approval tells (?repoId=&except=): the people who administer the repository, by id, at most 20, never an organization or an agent, nor `except` (whose change it is).",
+      "Whom a run held for approval tells (?repoId=&except=&owner=): the people who administer the repository, by id, at most 20, never an organization or an agent, nor `except` (whose change it is). And whom a deleted private fork tells of itself: `owner` is its owner then, since a deleted repository isn't listed here.",
     // Five sources of at most 20 each (reach-sql.ts administrators), the repository's row and its owner's.
     rows: { read: 120, written: 0 },
   },

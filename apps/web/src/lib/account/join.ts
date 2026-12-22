@@ -1,4 +1,4 @@
-// Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
+// Adding a computer with a code, as Settings → Computers makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
 // takes these from a person signed in themselves (here) or on their own full-access token (the API, or a
 // browser it opened; neither is shown the words, so its yes brings them typed), and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").
@@ -193,14 +193,25 @@ export async function joinPage(
             status: 422,
             typed,
           };
-        return {
-          view: await addJoin(s, accountId, id, {
-            words: lettersOf(text(form, "words")),
-            others: others.ids,
-          }),
-          said: null,
-          status: 200,
-        };
+        try {
+          return {
+            view: await addJoin(s, accountId, id, {
+              words: lettersOf(text(form, "words")),
+              others: others.ids,
+            }),
+            said: null,
+            status: 200,
+          };
+        } catch (e) {
+          if (!gone(e)) throw e;
+          // Its code, ended by the wrong words, still says which computer answered it: the page names that one.
+          const after = await lookJoin(s, accountId, id);
+          return {
+            view: after.state === "refused" ? after : null,
+            said: null,
+            status: 200,
+          };
+        }
       }
       if (action === "refuse") {
         await refuseJoin(s, accountId, id);

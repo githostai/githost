@@ -1030,8 +1030,9 @@ function hooksOption(options: readonly string[]): string | null {
 
 /**
  * The push hooks' verdict on what the engine accepted, from the hooks leaf (pushhooks-judge.ts):
- * null when the engine refused the push, or when there is no registration and the push makes none
- * (no call). At most two calls to the leaf: register, then judge.
+ * null when the engine refused the push, when there is no registration and the push makes none, or
+ * when it moves nothing hooks judge, such as a private repository's save under ended/ (no call). At most
+ * two calls to the leaf: register, then judge.
  */
 async function judgePush(
   leaf: HooksService,
@@ -1041,6 +1042,8 @@ async function judgePush(
   if (a.kind !== "received" || a.error !== null) return null;
   const h = s.hooks;
   if (h.registration === null && a.hooks?.githost === undefined) return null;
+  if (!s.engine.commands.some((c) => PushHooksJudge.judged(c.ref, h.isPublic)))
+    return null;
   return PushHooksJudge.judge({
     leaf: { hooks: leaf, key: h.key, now: Date.now() },
     reg: h.registration,
@@ -1051,6 +1054,7 @@ async function judgePush(
     pusher: h.pusher,
     admin: h.admin,
     skip: h.skip,
+    isPublic: h.isPublic,
     registering: h.registering,
   });
 }
