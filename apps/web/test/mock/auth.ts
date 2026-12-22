@@ -365,7 +365,10 @@ export class AccountDomain {
       if (url.pathname === "/codespaces/use")
         return json(
           JSON.stringify(
-            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+            USE[url.searchParams.get("repo") ?? ""] ?? {
+              may: true,
+              setupUnasked: true,
+            },
           ),
         );
       const answer = ownCodespaces(

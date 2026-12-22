@@ -90,6 +90,7 @@ async function world(): Promise<void> {
         visibility: "private",
         tenantId: ACCOUNTS.org,
         defaultBranch: "main",
+        parentId: null,
       },
     },
     repoDown: false,
@@ -286,6 +287,37 @@ describe("making codespaces", () => {
     expect(await lastPut(plain.id)).not.toHaveProperty("image");
   });
 
+  it("runs a setup nobody was asked about only where the repository is theirs or their organization's, and no fork", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    await set(repo(), { setup: { devcontainer: { path, commit: OID } } });
+    const unasked = async () => {
+      const { body } = await send(
+        "GET",
+        "/codespaces/use?repo=" + String(REPO),
+        undefined,
+      );
+      const { on } = await makeOne({ ...ON_REPO, setup: "if-yours" });
+      return { body, on };
+    };
+    const runs = (may: boolean) => ({
+      body: { may: true, setupUnasked: may },
+      on: { setupCommit: may ? OID : null, devcontainerPath: path },
+    });
+    expect(await unasked()).toMatchObject(runs(true));
+    await set(tenant(ACCOUNTS.org), { yours: false });
+    expect(await unasked()).toMatchObject(runs(false));
+    // Asked for, it runs there too.
+    expect((await makeOne(ON_REPO)).on).toMatchObject({ setupCommit: OID });
+    await set(tenant(ACCOUNTS.org), { yours: true });
+    await set(repo(), {
+      repoView: {
+        repo: { tenantId: ACCOUNTS.org, defaultBranch: "main", parentId: 77 },
+      },
+    });
+    expect(await unasked()).toMatchObject(runs(false));
+  });
+
   it("says which image its repository asked for, where it runs on the standard one", async () => {
     await world();
     const path = ".devcontainer/devcontainer.json";
@@ -365,7 +397,7 @@ describe("making codespaces", () => {
     await world();
     const use = (bearer?: string): Promise<Answer> =>
       send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
-    expect((await use()).body).toEqual({ may: true });
+    expect((await use()).body).toEqual({ may: true, setupUnasked: true });
     await set(tenant(ACCOUNTS.org), { mayUse: false });
     expect((await use()).body).toMatchObject({ may: false, why: "off" });
     await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
