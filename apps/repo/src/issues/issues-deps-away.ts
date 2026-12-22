@@ -315,13 +315,19 @@ function turnedPrivate(context: Repo.Context, now: number): void {
  * issues/dep-state: one issues/dep-tell for each end of `number` elsewhere (at most
  * MAX_DEPENDENCIES each way), with the issue's state as it is now. An end with another owner's issue
  * hears nothing while this repository is private. Its ends here are search's to hear, in one item.
+ * One deleted or restored is told the same way (issues-delete.ts), and one deleted for good, dropped.
  */
 function stateStep(access: Repo.ContextAccess, message: DepStateMessage): void {
   const { context } = access;
   const now = Date.now();
   context.storage.transactionSync(() => {
     const row = IssuesSql.selectRow(context.sql, message.number);
-    if (row === undefined) return;
+    // A deleted issue blocks nothing: it's as one closed, and one deleted for good drops its ends.
+    const deleted =
+      row === undefined
+        ? IssuesSql.selectHidden(context.sql, message.number)
+        : undefined;
+    if (row === undefined && deleted === undefined) return;
     ReplicationOps.recordBlocks(
       context,
       context.entity.repoId,
@@ -333,6 +339,14 @@ function stateStep(access: Repo.ContextAccess, message: DepStateMessage): void {
       context.sql,
       message.number,
     )) {
+      if (typeof deleted?.purgedAt === "number") {
+        IssuesSql.deleteDependencyAway(context.sql, d.number, d.side, {
+          repoId: d.repoId,
+          number: d.other,
+        });
+        tellDropped(access, null, d, now);
+        continue;
+      }
       if (d.otherOwner && hidden) continue;
       enqueue(
         access,
@@ -341,7 +355,7 @@ function stateStep(access: Repo.ContextAccess, message: DepStateMessage): void {
           to: { repoId: d.repoId, number: d.other },
           side: OTHER_SIDE[d.side],
           from: { repoId: context.entity.repoId, number: d.number },
-          open: row.state === "open",
+          open: row?.state === "open",
         },
         now,
       );
@@ -408,8 +422,9 @@ const depsAwayPolicies: Queue.Policies<DepsAwayMessage> = {
     why: "An issue closed or reopened, fanned out to its ends elsewhere, one issues/dep-tell each (at most MAX_DEPENDENCIES each way). Lost, those issues' Blocked wouldn't follow it, nor is:blocked those here.",
     cost: 0,
     // One message enqueued for each end elsewhere, both ways: measured 152 and 100 for 50.
-    // The issues here it stands beside are one item: 209 and 2 for 50 each way.
-    rows: { read: 400, written: 220 },
+    // The issues here it stands beside are one item: 209 and 2 for 50 each way. One deleted for good
+    // drops each end elsewhere too.
+    rows: { read: 700, written: 330 },
   },
   "issues/deps-private": {
     kind: "must-not-be-lost",

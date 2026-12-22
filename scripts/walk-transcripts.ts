@@ -331,9 +331,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
   await page.getByText("B: said after the yes").waitFor();
-  await page
-    .getByText("This conversation began before it was shared.")
-    .waitFor();
+  await page.getByText("This conversation began earlier.").waitFor();
   await four("session-sent");
 
   // 4. Its own choice, on its page: only on the computer for tidewater alone, while the computer

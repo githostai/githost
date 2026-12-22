@@ -231,6 +231,12 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
 - **Focus the outcome** when the page comes back: `Flash focus`, or `data-focus-on-load` on the line that says it, where
   the page has one (an answered goal's "You called it done").
 
+### Fields most people leave alone
+
+They go behind one closed line: `<details class="form-more">`, whose summary says in words what's inside ("Give it a display
+name too"), with ordinary fields under it. It's open when the page comes back with something typed or refused in it, so nobody's
+words are hidden. A field the form can't be sent without never goes there.
+
 ### Settings pages
 
 A settings page is often left open, so it must not undo what someone changed since. **Send only what this person changed.**

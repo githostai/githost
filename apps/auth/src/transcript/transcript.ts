@@ -37,6 +37,11 @@ const MERGE_PARTS = MERGE_AT;
 const MERGE_COST = MERGE_PARTS + 1;
 /** A transcript stays open this long after its session ends, for the runner's last appends. */
 const OPEN_AFTER_END_MS = 24 * 3600_000;
+/**
+ * The pictures an agent keeps, its last ones, whichever sessions they're of (githost/githost#764): a long
+ * afternoon of one checking its work. The page says where one is no longer kept.
+ */
+const MAX_PICTURES = 200;
 const DAY_MS = 24 * 3600_000;
 /** Transcripts one retention pass lets go of, their days past. */
 const EXPIRE_PER_PASS = 10;
@@ -172,6 +177,20 @@ function partKey(ref: TranscriptRef, start: number, nonce: string): string {
   );
 }
 
+/** A picture's R2 key: beside its session's parts, with a nonce of its own. */
+function pictureKey(ref: TranscriptRef, sha256: string, nonce: string): string {
+  return (
+    "transcripts/" +
+    String(ref.accountId) +
+    "/" +
+    ref.session +
+    "/picture-" +
+    sha256 +
+    "-" +
+    nonce
+  );
+}
+
 /** A session with no transcript yet. */
 function emptyOf(ref: TranscriptRef): TranscriptVal {
   return {
@@ -226,6 +245,7 @@ export {
   WHOLE_PART,
   emptyOf,
   partKey,
+  pictureKey,
   DAY_MS,
   DROP_PER_APPEND,
   EXPIRE_PER_PASS,
@@ -237,6 +257,7 @@ export {
   MERGE_COST,
   MERGE_PARTS,
   MOVE_PER_PASS,
+  MAX_PICTURES,
   MAX_PIECE,
   OPEN_AFTER_END_MS,
   PAGE_BYTES,

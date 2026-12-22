@@ -39,6 +39,8 @@ type Doing =
       readonly failed: boolean;
     }
   | { readonly kind: "waiting"; readonly since: number }
+  /** It has a question open for its person, and does nothing until it's answered. */
+  | { readonly kind: "asking" }
   | { readonly kind: "away"; readonly why: string };
 
 /** Where its face is: a file, or the command it's writing or running. */
@@ -78,6 +80,10 @@ export interface Following {
   readonly following: boolean;
   /** What it said, and what was written to it. */
   readonly words: ReactNode;
+  /** How it is, in a word, as its machine says it: "awake", "asleep". Undefined until the machine has said. */
+  readonly how: string | undefined;
+  /** It has a question open for its person, in its session. */
+  readonly asking: boolean;
   /** What it's doing, for the page to draw by: `thinking` makes its face breathe. */
   readonly doing: Doing["kind"];
   /** The person went somewhere of their own: the page stops going after the agent. */
@@ -86,6 +92,8 @@ export interface Following {
 
 export function useFollowing({
   whose,
+  atSession,
+  trouble,
   short,
   to,
   mark,
@@ -93,6 +101,10 @@ export function useFollowing({
   root,
 }: {
   whose: Whose;
+  /** Its session is in front of its person, and so is any question it has open. */
+  atSession: boolean;
+  /** Something keeps it from working or hearing, which the page says: "has finished its turn" beside it would mislead. */
+  trouble: boolean;
   short: string;
   /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
   to: string | undefined;
@@ -108,7 +120,11 @@ export function useFollowing({
   const [folder, setFolder] = useState<string>();
   /** On a phone: the conversation, open over the view. */
   const [talk, setTalk] = useState(false);
+  const [heardIt, setHeardIt] = useState(false);
   const commands = useRef(new Map<string, Command>());
+  /** Its turn is over, so a command without an end was cut off and isn't running: it slept, or was stopped. */
+  const turnOver = useRef(false);
+  const askingNow = useRef(false);
   const from = useRef<DOMRect | undefined>(undefined);
   const followingNow = useRef(true);
   followingNow.current = following;
@@ -137,6 +153,7 @@ export function useFollowing({
       }
       const command = commands.current.get(sight.step);
       if (command === undefined) return;
+      if (turnOver.current && command.over === undefined) return;
       goTo({ at: "run" });
       if (followingNow.current) workspace.current?.showTerminal();
       setRun({
@@ -147,6 +164,7 @@ export function useFollowing({
         began: Date.now() - command.ranFor,
         over: sight.kind === "ran" ? command.over : undefined,
       });
+      if (askingNow.current) return;
       if (sight.kind === "run") setDoing({ kind: "running", command });
       else setDoing({ kind: "ran", command, failed: sight.failed });
     },
@@ -176,6 +194,16 @@ export function useFollowing({
     let tool: string | undefined;
     const onNow = (now: Now): void => {
       tool = now.writing?.tool;
+      turnOver.current = now.turn === undefined;
+      if (turnOver.current)
+        setRun((had) =>
+          had?.writing === false && had.over === undefined ? undefined : had,
+        );
+      askingNow.current = now.asking;
+      if (now.asking) {
+        setDoing({ kind: "asking" });
+        return;
+      }
       setDoing((had) => {
         // Waiting on its model, after a call's result, is the pause in which it reads what came back: to
         // somebody watching, it's thinking. Only a turn that has ended is over.
@@ -186,7 +214,9 @@ export function useFollowing({
         if (now.turn === undefined)
           return had.kind === "idle" || had.kind === "waiting"
             ? had
-            : { kind: "waiting", since: Date.now() };
+            : had.kind === "running"
+              ? { kind: "idle" }
+              : { kind: "waiting", since: Date.now() };
         const w = now.writing;
         if (w !== undefined) {
           if (had.kind === "writing") return had;
@@ -204,7 +234,11 @@ export function useFollowing({
         }
         // What it's writing stays until the call it was for begins, or it stops writing.
         if (had.kind === "writing") return { kind: "idle" };
-        if (had.kind === "thinking" || had.kind === "waiting")
+        if (
+          had.kind === "thinking" ||
+          had.kind === "waiting" ||
+          had.kind === "asking"
+        )
           return { kind: "idle" };
         return had;
       });
@@ -212,6 +246,7 @@ export function useFollowing({
 
     const hear = (message: unknown): void => {
       const heard = follower.hear(message);
+      setHeardIt(true);
       if (heard.away !== undefined) {
         setDoing({ kind: "away", why: heard.away });
         return;
@@ -226,6 +261,8 @@ export function useFollowing({
       if (heard.command !== undefined) {
         const c = heard.command;
         commands.current.set(c.id, c);
+        // It may have committed, which changes no file the page watches.
+        if (c.over !== undefined) workspace.current?.changed();
         // Once it begins, the whole command takes the place of what was gathered as it was written, and it runs.
         setRun((had) =>
           had?.id === c.id
@@ -340,10 +377,30 @@ export function useFollowing({
     void travel(el, face.at === "run" ? RUN_FACE : FILE_FACE, from.current);
   }, [face, root]);
 
+  const how = !heardIt
+    ? undefined
+    : doing.kind === "away"
+      ? stateOf(doing.why)
+      : "awake";
   const latest = said.findLast((w) => w.by === "agent");
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
-      <Words doing={doing} short={short} />
+      {/* In its place in a codespace, whether it's asleep is said beside its name. */}
+      {(doing.kind === "away" && whose.as !== undefined) ||
+      (doing.kind === "waiting" && trouble) ? (
+        <p className="fl-w" />
+      ) : (
+        <Words doing={doing} short={short} />
+      )}
+      {doing.kind === "asking" && !atSession && (
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => workspace.current?.showSession()}
+        >
+          See the question
+        </button>
+      )}
       {latest !== undefined && (
         // On a phone, where its words aren't beside the files: its latest sentence, and all of them when pressed.
         <button
@@ -397,6 +454,7 @@ export function useFollowing({
               <RunPanel
                 run={{ ...run, text: inFolder(run.text, folder) }}
                 short={short}
+                asking={doing.kind === "asking"}
                 face={face?.at === "run" ? mark : undefined}
               />
             ),
@@ -409,14 +467,29 @@ export function useFollowing({
           said={said}
           to={to}
           short={short}
+          state={
+            doing.kind === "asking" ? "waits for your answer" : (how ?? "")
+          }
+          later={
+            doing.kind === "asking"
+              ? `${short} reads this once you've answered its question.`
+              : trouble
+                ? `This is kept, and ${short} reads it once it can work again.`
+                : undefined
+          }
           open={talk}
           onClose={() => setTalk(false)}
         />
       ),
     doing: doing.kind,
+    how,
+    asking: doing.kind === "asking",
     theirOwn: () => setFollowing(false),
   };
 }
+
+/** The machine's reason as a state beside its name: "the agent is asleep" is "asleep" there. */
+const stateOf = (why: string): string => why.replace(/^the agent is /, "");
 
 /** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
@@ -433,6 +506,12 @@ function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
       );
     case "waiting":
       return <p className="fl-w">{short} has finished its turn.</p>;
+    case "asking":
+      return (
+        <p className="fl-w">
+          <b className="fl-asks">{short} waits for your answer.</b>
+        </p>
+      );
     case "away":
       return <p className="fl-w">{doing.why}</p>;
     case "writing":
@@ -469,10 +548,13 @@ const clock = (ms: number): string => {
 function RunPanel({
   run,
   short,
+  asking,
   face,
 }: {
   run: Run;
   short: string;
+  /** It waits for its person's answer, so it isn't running yet. */
+  asking: boolean;
   face: ReactNode;
 }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
@@ -508,6 +590,8 @@ function RunPanel({
             ) : (
               <b className="fl-good">done</b>
             )
+          ) : asking ? (
+            "waits for your answer"
           ) : run.began !== undefined ? (
             `running, ${clock(now - run.began)}`
           ) : null}
@@ -537,6 +621,8 @@ function WordsSaid({
   said,
   to,
   short,
+  state,
+  later,
   open,
   onClose,
 }: {
@@ -544,6 +630,10 @@ function WordsSaid({
   /** The agent, `owner/name`, where the reader can write to it from here. */
   to: string | undefined;
   short: string;
+  /** How it is, in a word: on a phone this covers the line that says it. */
+  state: string;
+  /** What keeps it from reading a message now, and when it will. */
+  later: string | undefined;
   /** Over the view, on a phone. */
   open: boolean;
   onClose: () => void;
@@ -566,9 +656,14 @@ function WordsSaid({
       className={open ? "fw open" : "fw"}
       aria-label={`What ${short} said`}
     >
-      <button type="button" className="fw-x mc-ico" onClick={onClose}>
-        <span className="sr-only">Close</span>×
-      </button>
+      <header className="fw-h">
+        <p>
+          <b>{short}</b> <span className="fw-who">{state}</span>
+        </p>
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      </header>
       <ol ref={list}>
         {said.map((w) => (
           <li key={w.id} className={w.by === "agent" ? "fw-its" : "fw-to"}>
@@ -600,6 +695,7 @@ function WordsSaid({
         <WriteToIt
           to={to}
           short={short}
+          later={later}
           onSent={(text, words) => setSent((had) => [...had, { text, words }])}
         />
       )}

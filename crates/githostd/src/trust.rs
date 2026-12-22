@@ -14,6 +14,7 @@
 use crate::util::Real;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The person's Claude Code state file: in `$CLAUDE_CONFIG_DIR` when that's set, else `~/.claude.json`.
 pub fn state_file() -> PathBuf {
@@ -156,6 +157,46 @@ pub fn forget(file: &Path, root: &Path, ours: bool) -> Result<Outcome, String> {
         || {},
     )
 }
+
+/// What came of `forget_for_good`.
+#[derive(Debug, PartialEq)]
+pub enum Forgotten {
+    /// There was nothing to take back.
+    Nothing,
+    /// Taken back, and still gone after `quiet`.
+    Gone,
+    /// Another Claude Code put it back each time, for as long as it was watched.
+    PutBack,
+}
+
+/// `forget`, held to: every Claude Code open here writes the whole file, and one that read it before the
+/// change can write what was taken back in again just after. So it's looked at until `quiet` has passed
+/// with nothing back, and what comes back is taken out again, for at most `most`.
+pub fn forget_for_good(
+    file: &Path,
+    root: &Path,
+    ours: bool,
+    quiet: Duration,
+    most: Duration,
+) -> Result<Forgotten, String> {
+    if matches!(forget(file, root, ours)?, Outcome::Already) {
+        return Ok(Forgotten::Nothing);
+    }
+    let began = Instant::now();
+    let mut gone_since = began;
+    while gone_since.elapsed() < quiet {
+        if began.elapsed() >= most {
+            return Ok(Forgotten::PutBack);
+        }
+        std::thread::sleep(LOOK_EVERY.min(quiet));
+        if matches!(forget(file, root, ours)?, Outcome::Trusted { .. }) {
+            gone_since = Instant::now();
+        }
+    }
+    Ok(Forgotten::Gone)
+}
+
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// The one-time "Enable Remote Control? (y/n)" answered yes, as a person answers it once at a
 /// terminal: `remoteDialogSeen` in the state file. A session `claude --bg` starts has no terminal
@@ -421,6 +462,57 @@ mod tests {
         );
         assert_eq!(v["numStartups"], 3);
         assert!(matches!(forget(&f, &root, true).unwrap(), Outcome::Already));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_another_claude_code_puts_back_is_taken_out_again() {
+        let d = std::env::temp_dir().join(format!("githostd-forget-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join(".claude.json");
+        let root = d.join("agents");
+        let (quiet, most) = (Duration::from_millis(600), Duration::from_secs(20));
+        std::fs::write(&f, r#"{"numStartups": 3}"#).unwrap();
+        assert_eq!(
+            forget_for_good(&f, &root, true, quiet, most).unwrap(),
+            Forgotten::Nothing
+        );
+        trust(&f, &root).unwrap();
+        let old = std::fs::read(&f).unwrap();
+        // Written whole beside it and moved into place, so a look never finds half a file.
+        let put_back = |n: usize| {
+            let tmp = d.join(format!("old{n}"));
+            std::fs::write(&tmp, &old).unwrap();
+            std::fs::rename(&tmp, &f).unwrap();
+        };
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                put_back(0);
+            });
+            assert_eq!(
+                forget_for_good(&f, &root, true, quiet, most).unwrap(),
+                Forgotten::Gone
+            );
+        });
+        assert!(!trusted(&f, &root), "put back once, and taken out again");
+        // One that never stops: said so, rather than that it's gone.
+        put_back(1);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let mut n = 2;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    put_back(n);
+                    n += 1;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            let came = forget_for_good(&f, &root, true, quiet, Duration::from_secs(2));
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(came.unwrap(), Forgotten::PutBack);
+        });
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -677,7 +677,7 @@ async function eventBodyOf(
  * engine's read of the workflow files, a pull's or release's GitHub body named (eventBodyOf) and the
  * planner; for a fork's pull, whether its author writes here, the loan of its head's packs and whom its
  * held run tells; for any other, the default branch's files (ownFiles) and, when a file names `vars`, the
- * organization's variables (orgVarsFor); and two for what its runs call elsewhere (CiCalledOps.read).
+ * organization's variables (orgVarsFor); and what reading the workflows its runs call elsewhere takes (CiCalledOps.READ_COST).
  * A throw is tried again later.
  */
 async function planOne(
@@ -956,6 +956,14 @@ function withRun(planned: Plan.Run, run: Ci.RunVal): Plan.Run {
   ) as Plan.Run;
 }
 
+/** The issue whose event made this dispatch (ci-default-ops.ts), a comment's too. */
+function issueOf({ payload }: Dispatch.Body): number | undefined {
+  const issue: unknown = payload?.["issue"];
+  if (typeof issue !== "object" || issue === null) return undefined;
+  const number: unknown = Reflect.get(issue, "number");
+  return typeof number === "number" ? number : undefined;
+}
+
 /**
  * One of a dispatch's workflows starts: its run and its jobs, queued, with what the run goes on with
  * (ci_plans), in the dispatch's transaction. A re-run's is its run's next attempt. Whether there's
@@ -999,7 +1007,7 @@ function registerRun(
       calls.push({ path, why: read.why });
     else if (read !== undefined) {
       calls.push({ path, content: read.content });
-      called.push({ uses: path, commit: read.commit });
+      called.push({ uses: path, commit: read.commit, here: read.here });
     }
   }
   // Its jobs run what its commit's files say, with its secrets: it has them only if each file may. One
@@ -1027,6 +1035,7 @@ function registerRun(
           d.body.pr?.title ??
           d.body.headTitle ??
           (answer.title === undefined ? null : CiJobsOps.clip(answer.title)),
+        issue: issueOf(d.body),
         event: d.body.event,
         headOid: d.body.sha,
         headBranch: headBranchOf(d.body),
@@ -1210,7 +1219,7 @@ function insertJob(
     outputs: carried?.plan?.outputs ?? {},
   });
   if (carried === undefined) CiJobsOps.recordQueued(context, run, check, now);
-  else CiRunsSql.carryJobLog(sql, check.checkId, carried.check.checkId);
+  else CiRunsSql.carryJob(sql, check.checkId, carried.check.checkId);
 }
 
 /**
@@ -1540,6 +1549,7 @@ function insertQueued(
     {
       workflowId,
       title: d.body.pr?.title ?? d.body.headTitle ?? null,
+      issue: issueOf(d.body),
       event: d.body.event,
       headOid: d.body.sha,
       headBranch: headBranchOf(d.body),

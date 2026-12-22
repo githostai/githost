@@ -163,8 +163,8 @@ interface SessionLinkMessage {
 }
 
 /**
- * Look at a session that nothing took for while it was still coming up, once it's had COMING_UP_MS
- * (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
+ * Look at a session that nothing took for while it was still coming up, or that was woken for something
+ * (SessionOps.lookAfterWake), once it's had COMING_UP_MS (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
  * never reported.
  */
 interface SessionComingUpMessage {

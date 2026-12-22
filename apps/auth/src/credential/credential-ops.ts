@@ -48,6 +48,7 @@ import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
+import * as WebSessionsOps from "./web-sessions-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
 import type * as CredentialActor from "./credential-actor.ts";
@@ -845,7 +846,7 @@ function parseBrowserSignInBody(body: unknown): Credential.BrowserSignInBody {
     code.length > MAX_CREDENTIAL_LENGTH
   )
     throw invalid("code: the sign-in code");
-  return { code };
+  return { code, from: WebSessionsOps.parseFrom(body) };
 }
 
 const notRunning = (): HttpError =>
@@ -1150,6 +1151,7 @@ function openAgentBrowser(
 async function openPersonBrowser(
   context: Account.Context,
   code: Credential.BrowserVal,
+  from: Credential.SignInFrom,
   now: number,
 ): Promise<Credential.BrowserOpened | undefined> {
   const accountId = context.entity.accountId;
@@ -1169,6 +1171,7 @@ async function openPersonBrowser(
   const opened = await openSession(
     context,
     opener,
+    { from, method: null },
     now,
     {
       by: { kind: "user", id: accountId, owner: null, chain: [] },
@@ -1211,7 +1214,7 @@ async function openBrowser(
     const opened =
       code === undefined || code.expiresAt <= now
         ? undefined
-        : await openPersonBrowser(context, code, now);
+        : await openPersonBrowser(context, code, body.from, now);
     if (opened === undefined) throw codeRefused();
     return opened;
   }
@@ -1536,6 +1539,7 @@ async function verifyConnector(
         credential: {
           kind: "connector",
           app: appLabel(stands.grant),
+          connection: stands.grant.id,
         },
         session: null,
         grantVersion: null,
@@ -1923,14 +1927,13 @@ function originOf(
     : { by: token.madeBy, at: token.createdAt };
 }
 
-/** Whether this account's token `tokenId` has ended by `now`: revoked, or past its expiry. */
+/** Whether this account's token or connection `tokenId` has ended by `now`: revoked, or past its end. */
 function isEnded(
   context: Account.Context,
   tokenId: string,
   now: number,
 ): boolean {
-  const { accountId } = context.entity;
-  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
+  return ConnectorOps.makerEnded(context, tokenId, now);
 }
 
 /**
@@ -1964,17 +1967,27 @@ function makerAfter(
   by: CredentialGiver,
 ): string | null {
   const { accountId } = context.entity;
-  if (by.madeBy !== accountId) return by.madeWithId;
-  const seen = new Set<string>();
-  let id = by.madeWithId;
-  while (id !== null && !seen.has(id)) {
-    if (id === old.tokenId) return old.madeWithId;
-    seen.add(id);
-    id =
-      CredentialSql.select(context.sql, { accountId, tokenId: id })
-        ?.madeWithId ?? null;
-  }
-  return by.madeWithId;
+  const { madeBy, madeWithId } = by;
+  if (madeBy !== accountId || madeWithId === null) return madeWithId;
+  return CredentialSql.selectLine(context.sql, {
+    accountId,
+    tokenId: madeWithId,
+  }).includes(old.tokenId)
+    ? old.madeWithId
+    : madeWithId;
+}
+
+/**
+ * What a credential is, by id, for what's made with it to keep (Credential.Val's madeWithId): a token, a
+ * session's token, or a connected app's connection. null for anything else.
+ */
+function madeWithIdOf(
+  credential: Principal["credential"] | undefined,
+): string | null {
+  if (credential?.kind === "token") return credential.id;
+  return credential?.kind === "connector"
+    ? (credential.connection ?? null)
+    : null;
 }
 
 /** The caller as a token's giver; nobody when it's no principal. */
@@ -1984,7 +1997,7 @@ function giverOf(access: Account.ContextAccess): CredentialGiver {
   return {
     madeBy: principal?.id ?? null,
     madeWith: credential?.kind ?? null,
-    madeWithId: credential?.kind === "token" ? credential.id : null,
+    madeWithId: madeWithIdOf(credential),
     origin:
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
@@ -2014,6 +2027,8 @@ interface CredentialMint
   readonly lastUsedAt?: number | null | undefined;
   /** A session's: it was opened by following a link its opener made. */
   readonly link?: boolean | undefined;
+  /** A session's: the browser, and how it signed in. */
+  readonly signedInAs?: Credential.SignedInAs | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
   /** Made as a site administrator, for a stand-in. Undefined: not. */
@@ -2132,6 +2147,8 @@ function store(
           ? {}
           : { lastUsedAt: params.lastUsedAt }),
       });
+      if (params.signedInAs !== undefined)
+        CredentialSql.noteSignIn(sql, made, params.signedInAs);
       if (made.kind === "s")
         AuditSql.entry(sql, {
           what: "sign-in",
@@ -2417,6 +2434,7 @@ function expiryAt(
 async function openSession(
   context: Account.Context,
   opener: Pick<Credential.Val, "tokenId" | "expiresAt"> | null,
+  signedInAs: Credential.SignedInAs,
   now: number,
   actor: Audit.Actor = AuditActs.selfActor(context.entity),
   link = false,
@@ -2446,6 +2464,7 @@ async function openSession(
       origin: null,
       ownHands: false,
       link,
+      signedInAs,
     },
     now,
   );
@@ -2461,11 +2480,12 @@ async function openSession(
 async function signIn(
   context: Account.Context,
   credential: string,
+  from: Credential.SignInFrom,
   now: number,
 ): Promise<Credential.SessionOpened> {
   const token = await liveToken(context, credential, now);
   if (token.kind !== "p" || !token.full) throw badCredentials();
-  return await openSession(context, token, now);
+  return await openSession(context, token, { from, method: null }, now);
 }
 
 /** End the web session the caller holds: its own raw token is the authority. Anything else: nothing. */
@@ -2542,7 +2562,7 @@ function revokeToken(
  */
 const MADE_WITH_PAGE = 20;
 
-/** A page of what `tokenId`, revoked at `at`, made: the tokens ended, and whether there may be more of either. */
+/** A page of what `tokenId`, a token or a connection revoked at `at`, made: the tokens ended, and whether there may be more of either. */
 function revokeMadeWithPage(
   { sql, entity: { accountId } }: Account.Context,
   tokenId: string,
@@ -2568,6 +2588,36 @@ function revokeMadeWithPage(
     tokens,
     more: tokens.length === MADE_WITH_PAGE || apps === MADE_WITH_PAGE,
   };
+}
+
+/**
+ * End connection `id` in an act of `params`: every token it issued, and what was made through it, all the way
+ * down, as a token's revoke ends what it made. The one way a connection is ended before its time; false when it
+ * was already. One that ends by time takes nothing with it, as a token that runs out doesn't.
+ */
+function endConnection(
+  context: Account.Context,
+  id: string,
+  params: AuditActs.ActParams,
+): boolean {
+  const { sql, entity } = context;
+  const { now } = params;
+  const act = params.act ?? crypto.randomUUID();
+  const made = AuditActs.act(context, { ...params, act }, () => {
+    if (!ConnectorSql.revokeGrant(sql, id, now)) return undefined;
+    CodespaceActOps.lock(
+      context,
+      CredentialSql.selectBelow(sql, entity.accountId, id, now),
+      now,
+    );
+    return revokeMadeWithPage(context, id, now, now);
+  });
+  if (made === undefined) return false;
+  if (made.more) queueMadeWithEnd(context, id, now, act);
+  if (made.tokens.length === 0) return true;
+  endWithTokens(context, made.tokens, now);
+  scheduleAfterChange(context);
+  return true;
 }
 
 /** What goes with each ended token: the web sessions it opened, and the computers it added hear of it. */
@@ -2624,6 +2674,8 @@ function madeWithEndStep(
   );
   if (made.more)
     queueMadeWithEnd(context, message.tokenId, message.at, message.act);
+  // The revoked connections it went through were kept until it was done (ConnectorSql.selectEnded).
+  else ConnectorSql.ensurePrune(context.sql);
   if (made.tokens.length === 0) return;
   endWithTokens(context, made.tokens, now);
   scheduleAfterChange(context);
@@ -3183,6 +3235,8 @@ export {
   retain,
   revokeToken,
   revokeMadeBy,
+  endConnection,
+  madeWithIdOf,
   madeWithEndStep,
   rotateToken,
   sealRunner,

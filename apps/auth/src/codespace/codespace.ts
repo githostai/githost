@@ -21,7 +21,9 @@ import {
   machineUnpushedOf,
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
+import type { OrgCodespaces } from "@githost/repo/tenant";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import type * as Runner from "../runner/runner.ts";
 
 /** Most made in one press, and most named in one stop or delete. */
 const MAX_AT_ONCE = 20;
@@ -264,16 +266,11 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
-  /**
-   * Why Claude Code's sandbox can't start there, in its own words; null: it started, or nothing said. Its
-   * agents are held while it can't: the first reason to show, since nothing typed on the page fixes it.
-   */
-  readonly sandboxRefused: string | null;
   /** Whether its person last chose that their agents may work there; asleep, it still stands. */
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
   readonly choice: number;
-  /** How many agents are placed there now. */
+  /** How many agents have a live session there now. */
   readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
@@ -315,6 +312,15 @@ interface CodespaceVal extends CodespaceSettings {
 }
 
 /**
+ * GET /codespaces/use: whether a person may make one on a repository now, as its owner answers. `setupUnasked`:
+ * its setup runs without asking them, since the repository is their own or an organization's they're a member of,
+ * and no fork. Anybody else's is a stranger's code, whatever role they hold there.
+ */
+type CodespaceUse =
+  | { readonly may: true; readonly setupUnasked: boolean }
+  | Extract<OrgCodespaces.Use, { may: false }>;
+
+/**
  * POST /codespaces: what one press of "Create" asks for. `key` names the press, so the same one sent again
  * answers what it made and makes no more.
  */
@@ -326,8 +332,11 @@ interface CodespaceMake {
   /** A branch by name; null: the repository's default. */
   readonly ref: string | null;
   readonly devcontainerPath: string | null;
-  /** Whether to run the repository's setup, as it is at that branch now. */
-  readonly setup: boolean;
+  /**
+   * Whether to run the repository's setup, as it is at that branch now. `if-yours`: nobody was asked, so it runs
+   * only where it may unasked (CodespaceUse's `setupUnasked`).
+   */
+  readonly setup: boolean | "if-yours";
   readonly size: AgentSize;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
@@ -434,6 +443,14 @@ type CodespaceStartSecrets = {
   readonly repoId: number | null;
 } | null;
 
+/**
+ * POST /codespaces/agent-secrets: what the secrets of one agent's session there are chosen by, as its own container's
+ * would be (Runner.StartSecrets), and who owns the codespace's own repository (null: it has none). Null: none.
+ */
+type CodespaceAgentSecrets =
+  | (Runner.StartSecrets & { readonly repoOwnerId: number | null })
+  | null;
+
 /** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
 type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
 
@@ -526,7 +543,6 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
-  readonly sandboxRefused: string | null;
   readonly standingBy: number;
   readonly choice: number;
   readonly agents: number;
@@ -599,7 +615,6 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
-    sandboxRefused: row.sandboxRefused,
     standingBy: row.standingBy === 1,
     choice: row.choice,
     agents: row.agents,
@@ -713,6 +728,7 @@ export type {
   CodespaceAsk as Ask,
   CodespaceChange as Change,
   CodespaceMake as Make,
+  CodespaceUse as Use,
   CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceCredential as Credential,
@@ -732,6 +748,7 @@ export type {
   CodespaceQuery as Query,
   CodespaceRow as Row,
   CodespaceSettings as Settings,
+  CodespaceAgentSecrets as AgentSecrets,
   CodespaceStartSecrets as StartSecrets,
   CodespaceStop as Stop,
   CodespaceVal as Val,

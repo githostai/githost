@@ -11,9 +11,10 @@ person. Who it's for and what must not go wrong help most. Everything else on th
 of it.
 
 You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, and tells you what it would
-make, the most it can cost, and whether that's on your Claude plan or billed to an API key. Say "go ahead" and it starts, on githost.
+make, where it runs, the most it can cost, and whether that's on your Claude plan or billed to an API key. Say "go ahead" and it starts: on githost, or
+in one of your codespaces if githost has no Claude credential of yours and agents may work there.
 Or open the link it gives you: this page, with everything filled in, where you can change any of it and press **Start**. Nothing is
-made until you do one or the other. In a repository you have, or before githost has a Claude credential of yours, it starts here.
+made until you do one or the other. In a repository you have, or with nowhere ready for it to run, it starts here.
 
 Before you press **Start**, the page lists what it will make:
 
@@ -49,6 +50,15 @@ its guesses marked as guesses. If one is wrong, say so in the box below. The lea
 Once you've pressed **Start** you can close the page: everything is made without it. If githost can't make something, such as a lead
 whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
 nothing is made twice.
+
+### Where changes go in by pull request
+
+If your repository's default branch takes changes only by pull request, githost opens one with the files, in your name. It says to
+whoever reviews it what the files are and what merging it starts. **Your program starts by itself once it's merged**: the page says
+what the merge still needs, and you can close it meanwhile. Your lead works from what was merged, so a reviewer can change the files
+first.
+
+If it's closed instead, nothing starts. Reopen it and press **Go on**, or give the program up.
 
 ## Make it yours
 

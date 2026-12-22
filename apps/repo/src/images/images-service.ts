@@ -17,6 +17,7 @@ import {
   type ServiceSub,
 } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import { SNIFF_BYTES, sniffType } from "@githost/lib/image-type";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import * as Parse from "../issues/issues-parse.ts";
@@ -29,7 +30,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as ImagesClient from "./images-client.ts";
 import { imageIdOf } from "./images-http.ts";
 import { IMAGES_SERVICE_ROUTES } from "./images-routes.ts";
-import { MAX_IMAGE_BYTES, SNIFF_BYTES, sniffType } from "./images.ts";
+import { MAX_IMAGE_BYTES } from "./images.ts";
 
 const PURPOSE = "images";
 

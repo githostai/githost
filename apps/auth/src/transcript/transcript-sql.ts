@@ -10,8 +10,10 @@ import migration0007 from "../../migrations/transcript/0007-last-byte.sql";
 import migration0008 from "../../migrations/transcript/0008-gone-with.sql";
 import migration0009 from "../../migrations/transcript/0009-last-said.sql";
 import migration0010 from "../../migrations/transcript/0010-whole-given.sql";
+import migration0011 from "../../migrations/transcript/0011-pictures.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
+import * as PicturesSql from "./transcript-pictures-sql.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
 const transcriptMigrations: readonly Migration[] = [
@@ -27,6 +29,7 @@ const transcriptMigrations: readonly Migration[] = [
     name: "whole-given",
     sql: migration0010,
   },
+  { aspect: "transcript", version: 11, name: "pictures", sql: migration0011 },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];
@@ -276,6 +279,7 @@ function dropTranscript(
       )
       .toArray();
     dropWhole(sql, ref, after);
+    PicturesSql.drop(sql, ref, after);
   } else if (!left) {
     sql
       .exec(
@@ -286,14 +290,15 @@ function dropTranscript(
       .toArray();
     // Its whole object goes with it, a grace later like its parts.
     dropWhole(sql, ref, after);
+    PicturesSql.drop(sql, ref, after);
   }
   return page.n;
 }
 
 /**
  * Deleted for good by `by`: its row marked (made, holding nothing, where nothing came yet, so what
- * comes later is still refused), its merge no longer due, and its whole let go after `after`. Its
- * parts, if it has any, are due to go now. False when it already was.
+ * comes later is still refused), its merge no longer due, and its whole and pictures let go after `after`.
+ * Its parts, if it has any, are due to go now. False when it already was.
  */
 function markDeleted(
   sql: SqlStorage,
@@ -318,7 +323,10 @@ function markDeleted(
         by,
       )
       .toArray().length > 0;
-  if (marked) dropWhole(sql, ref, after);
+  if (marked) {
+    dropWhole(sql, ref, after);
+    PicturesSql.drop(sql, ref, after);
+  }
   return marked;
 }
 

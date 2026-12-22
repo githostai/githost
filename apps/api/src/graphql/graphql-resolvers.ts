@@ -30,7 +30,7 @@ import type { Principal } from "@githost/lib/claims";
 import type * as Ci from "@githost/repo/ci";
 import type * as Issues from "@githost/repo/issues";
 import type * as MergeQueue from "@githost/repo/merge-queue";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
 import type * as Refs from "@githost/repo/refs";
@@ -1558,6 +1558,20 @@ const REACTIONS = [
   ["eyes", "EYES"],
 ] as const;
 
+const NO_REACTIONS: Issues.ReactionCounts = {
+  total: 0,
+  counts: {
+    "+1": 0,
+    "-1": 0,
+    laugh: 0,
+    confused: 0,
+    heart: 0,
+    hooray: 0,
+    rocket: 0,
+    eyes: 0,
+  },
+};
+
 /** What a reaction is on, for the read of who left it; null for what takes none (a review). */
 interface Reactable {
   readonly ctx: GraphqlContext;
@@ -2720,8 +2734,18 @@ class PullRequestNode extends Conversation {
     }));
     return sliceConnection([...people, ...teams], a);
   }
-  /** The view's first reviews; with a cursor, the `reviewsPage` read from it. */
-  async reviews(a: PageArgs): Promise<Connection<ReviewNode>> {
+  /**
+   * The view's first reviews; with a cursor, `states` or `last` alone, the `reviewsPage` read; and for
+   * `states: [PENDING]`, the caller's own draft.
+   */
+  async reviews(
+    a: PageArgs & { readonly states: readonly string[] | null | undefined },
+  ): Promise<Connection<ReviewNode>> {
+    const states = statesAsked(a.states);
+    const last =
+      givenNumber(a.first) === undefined && givenNumber(a.last) !== undefined;
+    if (states !== undefined || last)
+      return await this.reviewsOf(a, states, last);
     const v = await this.view();
     const at = cursorAfter(a.after);
     const n = wanted(a);
@@ -2742,6 +2766,127 @@ class PullRequestNode extends Conversation {
       n,
       first.items.length + page.value.items.length,
       make(page.names),
+    );
+  }
+  /** `reviews` of some states, or its last ones. */
+  private async reviewsOf(
+    a: PageArgs,
+    asked: readonly string[] | undefined,
+    last: boolean,
+  ): Promise<Connection<ReviewNode>> {
+    const n = wanted(a);
+    const { data } = this.ctx;
+    if (asked?.includes("PENDING") === true) {
+      if (asked.length > 1)
+        throw new GqlFail(
+          "UNPROCESSABLE",
+          "`states: [PENDING]` is your own draft: ask for it by itself.",
+        );
+      const p = await data.pendingReview(this.scope, this.number);
+      const items = p.value === undefined ? [] : [p.value];
+      const at = cursorAfter(a.after);
+      return pageConnection(
+        { items, next: null },
+        at,
+        n,
+        items.length,
+        (x) => new ReviewNode(this.ctx, this.scope, x, p.names),
+      );
+    }
+    const states =
+      asked === undefined
+        ? undefined
+        : Pulls.SUBMITTED_STATES.filter((s) => asked.includes(s));
+    if (last) {
+      if (given(a.before) !== undefined || given(a.after) !== undefined)
+        throw new GqlFail(
+          "UNPROCESSABLE",
+          "`reviews` pages forward here: use `first` and `after`, or `last` alone.",
+        );
+      const page = await data.reviews(this.scope, this.number, {
+        limit: Math.max(1, n),
+        order: "desc",
+        states,
+      });
+      const items = page.value.items.slice(0, n).toReversed();
+      return connection(
+        items.map((x) => ({
+          node: new ReviewNode(this.ctx, this.scope, x, page.names),
+          cursor: encodeCursor({ from: String(x.reviewId), skip: 0 }),
+        })),
+        items.length + (page.value.next === null ? 0 : 1),
+        false,
+        page.value.next !== null,
+      );
+    }
+    const at = cursorAfter(a.after);
+    const page = await data.reviews(this.scope, this.number, {
+      ...(at.from === "" ? {} : { cursor: at.from }),
+      limit: Math.min(100, at.skip + Math.max(1, n)),
+      states,
+    });
+    return pageConnection(
+      page.value,
+      at,
+      n,
+      page.value.items.length + (page.value.next === null ? 0 : 1),
+      (x) => new ReviewNode(this.ctx, this.scope, x, page.names),
+    );
+  }
+  /** Its line conversations (`reviewThreads`): a page from a cursor, or its last ones. */
+  async reviewThreads(a: PageArgs): Promise<Connection<ReviewThreadNode>> {
+    const n = wanted(a);
+    const make = (p: Named<Pulls.ReviewThreadsPage>) => {
+      const { canResolve } = p.value;
+      return (t: Pulls.ReviewThreadVal) =>
+        new ReviewThreadNode(
+          this.ctx,
+          this.scope,
+          { ...t, canResolve },
+          p.names,
+        );
+    };
+    const last =
+      givenNumber(a.first) === undefined && givenNumber(a.last) !== undefined;
+    if (last || given(a.before) !== undefined) {
+      if (
+        !last ||
+        given(a.before) !== undefined ||
+        given(a.after) !== undefined
+      )
+        throw new GqlFail(
+          "UNPROCESSABLE",
+          "`reviewThreads` pages forward here: use `first` and `after`, or `last` alone.",
+        );
+      const page = await this.ctx.data.reviewThreads(this.scope, this.number, {
+        limit: Math.max(1, n),
+        order: "desc",
+      });
+      const items = page.value.items.slice(0, n).toReversed();
+      return connection(
+        items.map((t) => ({
+          node: make(page)(t),
+          cursor: encodeCursor({ from: String(t.threadId), skip: 0 }),
+        })),
+        items.length + (page.value.next === null ? 0 : 1),
+        false,
+        page.value.next !== null,
+      );
+    }
+    const at = cursorAfter(a.after);
+    if (at.from !== "" && !/^\d{1,15}$/.test(at.from))
+      throw badCursor(given(a.after) ?? "");
+    const page = await this.ctx.data.reviewThreads(this.scope, this.number, {
+      ...(at.from === "" ? {} : { cursor: at.from }),
+      limit: Math.min(100, at.skip + Math.max(1, n)),
+      order: "asc",
+    });
+    return pageConnection(
+      page.value,
+      at,
+      n,
+      page.value.items.length + (page.value.next === null ? 0 : 1),
+      make(page),
     );
   }
   /**
@@ -2931,6 +3076,302 @@ function selectsAny(
 
 const short = (ref: string): string => ref.replace(/^refs\/heads\//, "");
 
+/** A line conversation, by the read that gave it: its comments and their names in hand. */
+class ReviewThreadNode {
+  readonly __typename = "PullRequestReviewThread";
+  readonly path: string;
+  readonly isOutdated: boolean;
+  readonly isResolved: boolean;
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly t: Pulls.ReviewThreadRead;
+  private readonly names: Names;
+  /** Its first comment that's still there: every one of a thread's is on the same lines. */
+  private readonly at: Pulls.ReviewCommentVal | undefined;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    t: Pulls.ReviewThreadRead,
+    names: Names,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.t = t;
+    this.names = names;
+    this.path = t.path;
+    this.isOutdated = t.outdated;
+    this.isResolved = t.resolved !== null;
+    this.at = t.comments[0];
+  }
+  id(): string {
+    return nodeId(
+      "PullRequestReviewThread",
+      naming(this.r),
+      String(this.t.pull) + "/" + String(this.t.threadId),
+    );
+  }
+  isCollapsed(): boolean {
+    return this.isResolved;
+  }
+  viewerCanResolve(): boolean {
+    return this.t.canResolve && !this.isResolved;
+  }
+  viewerCanUnresolve(): boolean {
+    return this.t.canResolve && this.isResolved;
+  }
+  resolvedBy(): ActorNode | null {
+    return this.t.resolved === null
+      ? null
+      : actorOf(this.ctx, this.names, this.t.resolved.by);
+  }
+  line(): number | null {
+    return this.at?.line ?? null;
+  }
+  startLine(): number | null {
+    return this.at?.startLine ?? null;
+  }
+  originalLine(): number | null {
+    return this.at?.originalLine ?? null;
+  }
+  originalStartLine(): number | null {
+    return this.at?.originalStartLine ?? null;
+  }
+  diffSide(): Pulls.DiffSide {
+    return this.at?.side ?? "RIGHT";
+  }
+  startDiffSide(): Pulls.DiffSide | null {
+    return this.at?.startSide ?? null;
+  }
+  comments(a: PageArgs): Connection<ReviewCommentNode> {
+    if (
+      this.t.more &&
+      givenNumber(a.first) === undefined &&
+      givenNumber(a.last) !== undefined
+    )
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A review thread gives its first 100 comments, and this one has more: ask with `first`.",
+      );
+    return {
+      ...sliceConnection(
+        this.t.comments.map(
+          (c) => new ReviewCommentNode(this.ctx, this.r, c, this.names, this.t),
+        ),
+        a,
+      ),
+      totalCount: Math.max(this.t.comments.length, this.t.replies + 1),
+    };
+  }
+  pullRequest(): PullRequestNode {
+    return new PullRequestNode(this.ctx, this.r, this.t.pull, {});
+  }
+  repository(): RepositoryNode {
+    return new RepositoryNode(this.ctx, this.r, factsOf(this.r));
+  }
+}
+
+/** A comment on a line of a pull request. */
+class ReviewCommentNode {
+  readonly __typename = "PullRequestReviewComment";
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly c: Pulls.ReviewCommentVal;
+  private readonly names: Names;
+  /** The thread it was read with; undefined for a comment read alone. */
+  private readonly thread: Pulls.ReviewThreadVal | undefined;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    c: Pulls.ReviewCommentVal,
+    names: Names,
+    thread?: Pulls.ReviewThreadVal,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.c = c;
+    this.names = names;
+    this.thread = thread;
+  }
+  id(): string {
+    return nodeId("PullRequestReviewComment", naming(this.r), this.c.commentId);
+  }
+  databaseId(): number | null {
+    return graphqlDatabaseId(this.c.commentId);
+  }
+  fullDatabaseId(): string {
+    return String(this.c.commentId);
+  }
+  author(): ActorNode | null {
+    return actorOf(this.ctx, this.names, this.c.author);
+  }
+  authorAssociation(): string {
+    return ASSOCIATION[this.c.authorRelation];
+  }
+  body(): string {
+    return this.c.body;
+  }
+  bodyText(): string {
+    return this.c.body;
+  }
+  createdAt(): string | null {
+    return iso(this.c.createdAt);
+  }
+  updatedAt(): string | null {
+    return iso(this.c.updatedAt ?? this.c.createdAt);
+  }
+  publishedAt(): string | null {
+    return iso(this.c.createdAt);
+  }
+  pullRequestReview(): ReviewRefNode | null {
+    return this.c.reviewId === null
+      ? null
+      : new ReviewRefNode(this.ctx, this.r, this.c.pull, this.c.reviewId);
+  }
+  path(): string {
+    return this.c.path;
+  }
+  line(): number | null {
+    return this.c.line;
+  }
+  startLine(): number | null {
+    return this.c.startLine;
+  }
+  originalLine(): number {
+    return this.c.originalLine;
+  }
+  originalStartLine(): number | null {
+    return this.c.originalStartLine;
+  }
+  outdated(): boolean {
+    return this.c.line === null;
+  }
+  diffHunk(): string {
+    return this.c.diffHunk;
+  }
+  commit(): CommitNode {
+    return new CommitNode(this.ctx, this.r, this.c.commitOid, undefined);
+  }
+  originalCommit(): CommitNode {
+    return new CommitNode(
+      this.ctx,
+      this.r,
+      this.c.originalCommitOid,
+      undefined,
+    );
+  }
+  /**
+   * The comment it answers, its thread's first: in hand with its thread (null once it's deleted), and
+   * read for a comment reached alone (`reviewComment`).
+   */
+  async replyTo(): Promise<ReviewCommentNode | null> {
+    const to = this.c.inReplyTo;
+    if (to === null) return null;
+    if (this.thread !== undefined) {
+      const first = this.thread.comments.find((c) => c.commentId === to);
+      return first === undefined
+        ? null
+        : new ReviewCommentNode(
+            this.ctx,
+            this.r,
+            first,
+            this.names,
+            this.thread,
+          );
+    }
+    const c = await this.ctx.data.reviewComment(this.r, to);
+    return new ReviewCommentNode(this.ctx, this.r, c.value, c.names);
+  }
+  isMinimized(): boolean {
+    return false;
+  }
+  minimizedReason(): null {
+    return null;
+  }
+  reactionGroups() {
+    return reactionGroups(this.c.reactions, null);
+  }
+  url(): string {
+    return (
+      repoHtmlUrl(this.ctx.origin, this.r.dir.owner, this.r.dir.name) +
+      "/pull/" +
+      String(this.c.pull) +
+      "#discussion_r" +
+      String(this.c.commentId)
+    );
+  }
+  viewerDidAuthor(): boolean {
+    return isViewer(this.ctx, this.c.author);
+  }
+  pullRequest(): PullRequestNode {
+    return new PullRequestNode(this.ctx, this.r, this.c.pull, {});
+  }
+  repository(): RepositoryNode {
+    return new RepositoryNode(this.ctx, this.r, factsOf(this.r));
+  }
+}
+
+/** A review's id names its pull request too, as REST's node_id does: a review is read there. */
+const reviewNodeId = (r: GraphqlRepo, pull: number, reviewId: number): string =>
+  nodeId("PullRequestReview", naming(r), String(pull) + "/" + String(reviewId));
+
+/** A review named by one of its comments: its id in hand, the rest read when it's asked (`review`). */
+class ReviewRefNode {
+  readonly __typename = "PullRequestReview";
+  readonly databaseId: number;
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly pull: number;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    pull: number,
+    reviewId: number,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.pull = pull;
+    this.databaseId = reviewId;
+  }
+  id(): string {
+    return reviewNodeId(this.r, this.pull, this.databaseId);
+  }
+  private async whole(): Promise<ReviewNode> {
+    const v = await this.ctx.data.review(this.r, this.pull, this.databaseId);
+    return new ReviewNode(this.ctx, this.r, v.value, v.names);
+  }
+  async author(): Promise<ActorNode | null> {
+    return (await this.whole()).author();
+  }
+  async authorAssociation(): Promise<string> {
+    return (await this.whole()).authorAssociation();
+  }
+  async body(): Promise<string> {
+    return (await this.whole()).body();
+  }
+  async state(): Promise<string> {
+    return (await this.whole()).state();
+  }
+  async submittedAt(): Promise<string | null> {
+    return (await this.whole()).submittedAt();
+  }
+  async createdAt(): Promise<string | null> {
+    return (await this.whole()).createdAt();
+  }
+  async commit(): Promise<CommitNode> {
+    return (await this.whole()).commit();
+  }
+  async url(): Promise<string> {
+    return (await this.whole()).url();
+  }
+  includesCreatedEdit(): boolean {
+    return false;
+  }
+  /** A review takes none (ReviewNode). */
+  reactionGroups() {
+    return reactionGroups(NO_REACTIONS, null);
+  }
+}
+
 class ReviewNode {
   readonly __typename = "PullRequestReview";
   private readonly ctx: GraphqlContext;
@@ -2949,7 +3390,7 @@ class ReviewNode {
     this.names = names;
   }
   id(): string {
-    return nodeId("PullRequestReview", naming(this.r), this.x.reviewId);
+    return reviewNodeId(this.r, this.x.pull, this.x.reviewId);
   }
   databaseId(): number {
     return this.x.reviewId;
@@ -2979,22 +3420,7 @@ class ReviewNode {
     return false;
   }
   reactionGroups() {
-    return reactionGroups(
-      {
-        total: 0,
-        counts: {
-          "+1": 0,
-          "-1": 0,
-          laugh: 0,
-          confused: 0,
-          heart: 0,
-          hooray: 0,
-          rocket: 0,
-          eyes: 0,
-        },
-      },
-      null,
-    );
+    return reactionGroups(NO_REACTIONS, null);
   }
   url(): string {
     return (
@@ -4005,12 +4431,117 @@ const VERDICTS = {
   COMMENT: "COMMENT",
 } as const;
 
-/** `node(id:)` for a repository's node: the repository, an issue or a pull request in it. */
-function repoNode(
+/** The review states a `reviews` field asks for; undefined when it names none. */
+export function statesAsked(states: unknown): readonly string[] | undefined {
+  if (typeof states === "string") return [states];
+  if (!Array.isArray(states) || states.length === 0) return undefined;
+  return [...new Set(states.filter((s) => typeof s === "string"))];
+}
+
+/** A review a node id names, and the pull request it's on. */
+function reviewOf(
+  ctx: GraphqlContext,
+  id: string,
+): {
+  readonly scope: GraphqlRepo;
+  readonly pull: number;
+  readonly reviewId: number;
+} {
+  const { scope, key } = scopeOfNode(ctx, id, ["PullRequestReview"]);
+  const [, pull, reviewId] =
+    /^([1-9]\d{0,14})\/([1-9]\d{0,14})$/.exec(key) ?? [];
+  if (pull === undefined || reviewId === undefined) throw notFoundNode(id);
+  return { scope, pull: Number(pull), reviewId: Number(reviewId) };
+}
+
+/** The pending review a write names: by its id, or as the caller's own on a pull request. */
+function draftOf(
+  ctx: GraphqlContext,
+  i: {
+    readonly pullRequestId: string | null | undefined;
+    readonly pullRequestReviewId: string | null | undefined;
+  },
+): {
+  readonly scope: GraphqlRepo;
+  readonly pull: number;
+  readonly reviewId: number | undefined;
+} {
+  const review = given(i.pullRequestReviewId);
+  if (review !== undefined) return reviewOf(ctx, review);
+  const id = given(i.pullRequestId);
+  if (id === undefined)
+    throw new GqlFail(
+      "UNPROCESSABLE",
+      "Name the review by pullRequestReviewId, or its pull request by pullRequestId",
+    );
+  const s = pullOf(ctx, id);
+  return { scope: s.scope, pull: s.number, reviewId: undefined };
+}
+
+/** A review thread a node id names: its pull request, and its first comment's id. */
+function threadOf(
+  ctx: GraphqlContext,
+  id: string,
+): {
+  readonly scope: GraphqlRepo;
+  readonly pull: number;
+  readonly threadId: number;
+} {
+  const { scope, key } = scopeOfNode(ctx, id, ["PullRequestReviewThread"]);
+  const [, pull, threadId] =
+    /^([1-9]\d{0,14})\/([1-9]\d{0,14})$/.exec(key) ?? [];
+  if (pull === undefined || threadId === undefined) throw notFoundNode(id);
+  return { scope, pull: Number(pull), threadId: Number(threadId) };
+}
+
+/** A thread resolved or reopened, as it is after. */
+async function resolution(
+  i: Input<{ readonly threadId: string }>["input"],
+  ctx: GraphqlContext,
+  resolved: boolean,
+) {
+  const { scope, pull, threadId } = threadOf(ctx, i.threadId);
+  const t = await ctx.data
+    .resolveThread(scope, pull, threadId, resolved)
+    .catch(
+      mutationFail(
+        resolved ? "resolve the review thread" : "reopen the review thread",
+      ),
+    );
+  return {
+    clientMutationId: mutationId(i),
+    thread: new ReviewThreadNode(ctx, scope, t.value, t.names),
+  };
+}
+
+/** `node(id:)` for a repository's node: the repository, or what's in it. */
+async function repoNode(
   a: { readonly id: string },
   ctx: GraphqlContext,
-): RepositoryNode | IssueNode | PullRequestNode {
-  const { scope, type } = scopeOfNode(ctx, a.id, undefined);
+): Promise<
+  | RepositoryNode
+  | IssueNode
+  | PullRequestNode
+  | ReviewThreadNode
+  | ReviewCommentNode
+  | ReviewNode
+> {
+  const { scope, type, key } = scopeOfNode(ctx, a.id, undefined);
+  if (type === "PullRequestReviewThread") {
+    const at = threadOf(ctx, a.id);
+    const t = await ctx.data.reviewThread(scope, at.pull, at.threadId);
+    return new ReviewThreadNode(ctx, scope, t.value, t.names);
+  }
+  if (type === "PullRequestReview") {
+    const at = reviewOf(ctx, a.id);
+    const v = await ctx.data.review(scope, at.pull, at.reviewId);
+    return new ReviewNode(ctx, scope, v.value, v.names);
+  }
+  if (type === "PullRequestReviewComment") {
+    if (!/^[1-9]\d{0,14}$/.test(key)) throw notFoundNode(a.id);
+    const c = await ctx.data.reviewComment(scope, Number(key));
+    return new ReviewCommentNode(ctx, scope, c.value, c.names);
+  }
   if (type === "Repository")
     return new RepositoryNode(ctx, scope, factsOf(scope));
   if (type === "Issue" || type === "PullRequest")
@@ -4560,6 +5091,159 @@ const rootValue = {
       issue: new IssueNode(ctx, s.scope, s.number, j),
     };
   },
+  async addPullRequestReviewThreadReply(
+    {
+      input: i,
+    }: Input<{
+      readonly pullRequestReviewThreadId: string;
+      readonly pullRequestReviewId: string | null | undefined;
+      readonly body: string;
+    }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, threadId } = threadOf(
+      ctx,
+      i.pullRequestReviewThreadId,
+    );
+    // With a pending review named, the reply waits in it; without one, it's posted at once.
+    const held = given(i.pullRequestReviewId);
+    const review = held === undefined ? undefined : reviewOf(ctx, held);
+    if (
+      review !== undefined &&
+      (review.pull !== pull || review.scope.dir.id !== scope.dir.id)
+    )
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "The thread and the pending review are on different pull requests",
+      );
+    const c = await (
+      review === undefined
+        ? ctx.data.replyInThread(scope, pull, threadId, i.body)
+        : ctx.data.draftReply(scope, pull, review.reviewId, threadId, i.body)
+    ).catch(mutationFail("reply in the review thread"));
+    return {
+      clientMutationId: mutationId(i),
+      comment: new ReviewCommentNode(ctx, scope, c.value, c.names),
+    };
+  },
+  async addPullRequestReviewThread(
+    {
+      input: i,
+    }: Input<{
+      readonly pullRequestId: string | null | undefined;
+      readonly pullRequestReviewId: string | null | undefined;
+      readonly path: string | null | undefined;
+      readonly body: string;
+      readonly line: number | null | undefined;
+      readonly side: string | null | undefined;
+      readonly startLine: number | null | undefined;
+      readonly startSide: string | null | undefined;
+      readonly subjectType: string | null | undefined;
+    }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, reviewId } = draftOf(ctx, i);
+    const path = given(i.path);
+    const line = givenNumber(i.line);
+    if (i.subjectType === "FILE")
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A review comment here is on a line, not a whole file: give its line",
+      );
+    if (path === undefined || line === undefined)
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A review comment needs the path and the line it's on",
+      );
+    const startLine = givenNumber(i.startLine);
+    const c = await ctx.data
+      .addDraftThread(scope, pull, reviewId, {
+        path,
+        body: i.body,
+        line,
+        side: side(i.side),
+        startLine,
+        // It defaults to RIGHT, which says nothing without a line to start from.
+        startSide: startLine === undefined ? undefined : side(i.startSide),
+      })
+      .catch(mutationFail("add the comment to the pending review"));
+    return {
+      clientMutationId: mutationId(i),
+      // Submitting keeps a draft's id, so this is the thread's from here on.
+      thread: new ReviewThreadNode(
+        ctx,
+        scope,
+        {
+          threadId: c.value.commentId,
+          pull,
+          path: c.value.path,
+          resolved: null,
+          outdated: false,
+          comments: [c.value],
+          more: false,
+          replies: 0,
+          canResolve: false,
+        },
+        c.names,
+      ),
+    };
+  },
+  async submitPullRequestReview(
+    {
+      input: i,
+    }: Input<{
+      readonly pullRequestId: string | null | undefined;
+      readonly pullRequestReviewId: string | null | undefined;
+      readonly event: string;
+      readonly body: string | null | undefined;
+    }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, reviewId } = draftOf(ctx, i);
+    if (
+      i.event !== "APPROVE" &&
+      i.event !== "REQUEST_CHANGES" &&
+      i.event !== "COMMENT"
+    )
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A pending review is submitted with APPROVE, REQUEST_CHANGES or COMMENT",
+      );
+    // GitHub's MCP server sends "" when it was given none: the draft's own stands.
+    const body = i.body === "" ? undefined : given(i.body);
+    const v = await ctx.data
+      .submitDraft(scope, pull, reviewId, VERDICTS[i.event], body)
+      .catch(mutationFail("submit the review"));
+    return {
+      clientMutationId: mutationId(i),
+      pullRequestReview: new ReviewNode(ctx, scope, v.value, v.names),
+    };
+  },
+  async deletePullRequestReview(
+    { input: i }: Input<{ readonly pullRequestReviewId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, reviewId } = reviewOf(ctx, i.pullRequestReviewId);
+    const v = await ctx.data
+      .discardDraft(scope, pull, reviewId)
+      .catch(mutationFail("discard the pending review"));
+    return {
+      clientMutationId: mutationId(i),
+      pullRequestReview: new ReviewNode(ctx, scope, v.value, v.names),
+    };
+  },
+  async resolveReviewThread(
+    { input: i }: Input<{ readonly threadId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    return await resolution(i, ctx, true);
+  },
+  async unresolveReviewThread(
+    { input: i }: Input<{ readonly threadId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    return await resolution(i, ctx, false);
+  },
   async updateIssueComment(
     { input: i }: Input<{ readonly id: string; readonly body: string }>,
     ctx: GraphqlContext,
@@ -4582,6 +5266,20 @@ const rootValue = {
       .deleteComment(scope, commentId)
       .catch(mutationFail("delete the comment"));
     return { clientMutationId: mutationId(i) };
+  },
+  /** GitHub's deleteIssue: an admin's, the issue hidden at once and restorable on githost for a while. */
+  async deleteIssue(
+    { input: i }: Input<{ readonly issueId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    const s = conversationOf(ctx, i.issueId, ["Issue"]);
+    await ctx.data
+      .deleteIssue(s.scope, s.number)
+      .catch(mutationFail("delete the issue"));
+    return {
+      clientMutationId: mutationId(i),
+      repository: new RepositoryNode(ctx, s.scope, factsOf(s.scope)),
+    };
   },
   /** GitHub's lockLockable: the issue or pull request locked, with a reason or none. */
   async lockLockable(

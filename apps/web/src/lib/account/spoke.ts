@@ -96,7 +96,7 @@ function withMeOf(a: Row): WithMe | null {
         ? null
         : { ...messageOf(w.last), heardAt: ms(w.last.heard_at) },
     next: w.next === null ? null : messageOf(w.next),
-    asked: w.asked === null ? null : messageOf(w.asked),
+    asked: w.asked === null ? null : { ...messageOf(w.asked), id: w.asked.id },
   };
 }
 

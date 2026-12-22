@@ -319,7 +319,8 @@ impl Config {
 
     /// The container, where it's one agent's own machine: Claude is reached through githost, the agent's home
     /// is saved outside, and githostd exits when there's nothing to do. None on a person's computer and in
-    /// their codespace, where the Claude sign-in is the person's: nothing that asks this may touch it.
+    /// their codespace, where the Claude sign-in is the person's: nothing that asks this may touch it. Their
+    /// `git` and `gh` are there too, so a repository's setup sent with an agent's start isn't run there.
     pub fn agents_machine(&self) -> Option<&Container> {
         self.container.as_ref().filter(|c| !c.codespace)
     }

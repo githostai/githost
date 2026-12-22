@@ -1213,10 +1213,11 @@ function askOf(
   rest: Session.Rest | null,
 ): Ask | null {
   if (rest === null || live?.usage?.activity === "working") return null;
-  const asks = rest.what.flatMap(({ asks, account, on, repoId, thing }) =>
-    asks === true && account !== null
-      ? [{ account, at: rest.at, on, repoId, thing }]
-      : [],
+  const asks = rest.what.flatMap(
+    ({ asks, account, answeredAt, on, repoId, thing }) =>
+      asks === true && account !== null && answeredAt === undefined
+        ? [{ account, at: rest.at, on, repoId, thing }]
+        : [],
   );
   return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
 }
@@ -1500,8 +1501,7 @@ const startAgent: Tool = {
         session: started.id,
         state: started.state,
         runner: started.runner,
-        // Not `place`, whose "codespace" is githost's own container: a chat told its person it was in a
-        // codespace, as one of theirs would be (githost#583).
+        // Where it went: `on` has its name and what else could take it, which the session's `place` doesn't.
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
         ...(kept === undefined ? {} : { kept }),

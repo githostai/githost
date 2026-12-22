@@ -39,9 +39,11 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
     // Its items are the keys it moves to the gone list and the keys it deletes. Past those it reads the
     // transcripts that go now, by the index of when each does (EXPIRE_PER_PASS at most), and none of
     // those that stay, however many an agent has.
+    // Pictures: the agent's MAX_PICTURES (200) at most, moved to the gone list with their transcripts,
+    // for 603 written (transcript-pictures.test.ts).
     rows: {
-      read: 200,
-      written: 100,
+      read: 600,
+      written: 900,
       each: {
         read: 7,
         written: 2,

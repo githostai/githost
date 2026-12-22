@@ -6,7 +6,6 @@
 // lib/account/agents.ts); the list and forms are AgentsPanel, shared with an org's agents. Agents
 // an organization owns are its, as an org's apps are on GitHub: listed and managed on its Agents
 // tab, which this page leads to for each organization the viewer is in (myOrgs: 2 subrequests).
-import SignInFirst from "../../components/SignInFirst.astro";
 import AgentsPanel from "../../components/AgentsPanel.astro";
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
@@ -37,9 +36,9 @@ if (Astro.request.method === "POST") {
 
 const at = keyAt(Astro.url, nameKey);
 const q = Astro.url.searchParams;
-// Making an agent takes the person signed in themselves, not a browser a token opened (auth's OWN_PRESS, githost#677).
-const ownPress = Astro.locals.me?.signedIn === true;
-const showForm = ownPress && (q.get("new") === "1" || refused !== null);
+// A person makes theirs here; an agent makes its own from its session or the API.
+const mayMake = Astro.locals.me?.kind === "user";
+const showForm = mayMake && (q.get("new") === "1" || refused !== null);
 const [agents, orgs, secrets] = await Promise.all([listOwned(services, owner, at.after, { stats: true }), myOrgs(services), showForm ? newAgentSecrets(services, owner) : null]);
 const links = keyLinks(Astro.url, at, agents.next);
 const note = flash(Astro.url);
@@ -50,12 +49,11 @@ const checking = q.get("check") === "1";
 <SettingsLayout title="Agents" current="agents">
   <PageHeader title="Agents">
     <Fragment slot="description">Each agent has its own login, tokens and history, and works only where you add it.</Fragment>
-    {ownPress && !showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
+    {mayMake && !showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
   </PageHeader>
 
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {!ownPress && Astro.locals.me?.kind === "user" && <div class="set-sheet"><div class="set-body"><SignInFirst what="Making an agent" here={here} /></div></div>}
     {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
     <AgentsPanel
       agents={agents.items}

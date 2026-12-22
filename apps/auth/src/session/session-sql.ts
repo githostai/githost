@@ -19,6 +19,7 @@ import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
+import place0001 from "../../migrations/session-place/0001-githost.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -134,6 +135,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
   // That its person was told its Remote Control link is down: a column of SessionState, after session-waits.
   { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
+  // What Session.place says (githost/program#494): rows of Session, after everything that made its columns.
+  { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
   // Sessions past those kept as rows of Session (githost#765): after SessionState's other changes, since
   // it drops a column of it.
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },

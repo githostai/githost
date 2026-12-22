@@ -17,6 +17,7 @@ pub const INTERNAL: &[&str] = &[
     "alive",
     "first-shell",
     "held",
+    "ssh-shell",
 ];
 
 /// The guide, on githost.ai whichever githost this computer is for: the program is the same.
