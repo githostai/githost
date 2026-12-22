@@ -13764,10 +13764,15 @@ jobs:
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
       // Among those that have stopped, it comes first, says who stopped it and why, and is one press from
       // running again (#675).
-      const listed = await b.get("/agents/stopped?mine=1");
-      const top = /<li class="item-row roomy st-row[\s\S]*?<\/li>/.exec(
-        listed.html,
-      )?.[0];
+      const first = (page: { html: string }): string | undefined =>
+        /<li class="item-row roomy st-row[\s\S]*?<\/li>/.exec(page.html)?.[0];
+      // The stop reaches the list from the agent's own home, after the press answers.
+      const listed = await until(
+        () => b.get("/agents/stopped?mine=1"),
+        (page) => first(page)?.includes("Stopped by you: a web check") === true,
+        "/agents/stopped: the agent just stopped, first",
+      );
+      const top = first(listed);
       expect(
         top !== undefined &&
           top.includes(`href="${home}"`) &&
