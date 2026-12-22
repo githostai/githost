@@ -335,7 +335,7 @@ function toolContext(call: McpCall, tool: Tool): ToolContext {
       pending.retryAfter ?? MAX_PENDING_WAIT_S,
       MAX_PENDING_WAIT_S,
     );
-    // The only await on a timer in mcp: nothing else of this request runs meanwhile, and the
+    // An await on a timer, as propose_program's looks are: nothing else of this request runs meanwhile, and the
     // isolate serves other requests while it waits (a timer holds no CPU).
     await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
     return await again();
