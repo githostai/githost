@@ -83,6 +83,7 @@ import {
 import { viewerRef } from "./read";
 import { needsYou, spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
+import { timeUsedOf, type TimeUsed } from "./time-used";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
 import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
@@ -620,6 +621,8 @@ export interface AgentProfile {
    * overview only, from its own budget, and never for one with agents below it, whose work is theirs.
    */
   readonly outran: Outran | null;
+  /** How long machines of githost's were up and how much CI it set going, over what its spend covers (time-used.ts). */
+  readonly timeUsed: TimeUsed | null;
   /** What it left unsaved in codespaces it no longer runs in (left-work.ts); none once it's retired. */
   readonly leftElsewhere: readonly LeftWork[];
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
@@ -1569,6 +1572,7 @@ async function profileOf(
     belowMore: belowRead !== null && belowRead.next !== null,
     belowWorking:
       belowRead === null || belowRead.next !== null ? null : workingIn(below),
+    timeUsed: timeUsedOf(budget?.time),
     outran:
       tab !== "overview" ||
       budget === null ||
