@@ -3681,10 +3681,23 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
 
     c.child.kill().unwrap();
     c.child.wait().unwrap();
+    // Claude Code finds a conversation by its file. Its stand-in goes by a list of its own, which is put on the
+    // new disk, with nothing running.
+    let list = person.join(".claude/roster.json");
+    let mut rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    for r in rows.as_array_mut().unwrap() {
+        let r = r.as_object_mut().unwrap();
+        r.remove("pid");
+        r.remove("status");
+        r.insert("state".into(), json!("stopped"));
+    }
     drop(c);
     assert!(!person.exists(), "its disk is gone");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, rows.to_string()).unwrap();
     // The fake holds a take the first container left open for 5 s.
     std::thread::sleep(Duration::from_secs(6));
     let _c = Contained::start_as(&fake, &person, &env);
