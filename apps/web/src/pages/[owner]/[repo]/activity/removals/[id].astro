@@ -15,6 +15,7 @@ import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../../../components/Button.astro";
 import Confirm from "../../../../../components/Confirm.astro";
 import Flash from "../../../../../components/Flash.astro";
+import Follow from "../../../../../components/Follow.astro";
 import Oid from "../../../../../components/Oid.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Time from "../../../../../components/Time.astro";
@@ -101,6 +102,7 @@ const status: Record<Removal.State["state"], string> = {
 };
 ---
 <Layout title={`${title} · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
+  <Follow on={underWay(r)} now={status[r.state].replace(/…$/, "")}><div data-live-part="removal" data-standing={r.state}>
   <PageHeader title={title}>
     <Fragment slot="description">{commit !== null && <><Oid oid={commit} href={said !== null ? commitPath(name, commit) : undefined} />{said !== null && <> by {said.author}, <Time at={said.at} /></>} · </>}<strong>{status[r.state]}</strong></Fragment>
   </PageHeader>
@@ -115,7 +117,7 @@ const status: Record<Removal.State["state"], string> = {
     )}
 
     {underWay(r) && (
-      <p class="rm-wait"><span>This runs on its own, and you can leave this page.{r.state === "removing" && " People can go on pushing: none is refused for it, though one may wait up to 30 seconds."}</span> <Button size="sm" href={here}>Check again</Button></p>
+      <p class="rm-wait"><span>This runs on its own, and this page keeps up with it. You can leave.{r.state === "removing" && " People can go on pushing: none is refused for it, though one may wait up to 30 seconds."}</span></p>
     )}
 
     {r.state === "refused" && <Flash variant="danger" title="Not removed.">{r.reason}. Check the id: it's the commit's full id, as <code>git log</code> shows it. <a href={removalsPath(name)}>Ask again</a></Flash>}
@@ -200,6 +202,7 @@ const status: Record<Removal.State["state"], string> = {
       </>
     )}
   </div>
+  </div></Follow>
 </Layout>
 <style>
   .rm { max-inline-size: 56rem; }

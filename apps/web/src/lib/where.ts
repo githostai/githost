@@ -2,6 +2,8 @@
 // theirs, on githost, or on the computer and on githost when that's off or full. The start form and the
 // agent's Sessions tab offer the same choices. Reading and keeping one: lib/account/place.ts.
 
+import type * as Session from "@githost/auth/session";
+import type { CannotStart } from "@githost/lib/cannot-start";
 import type * as Place from "@githost/auth/place";
 import {
   IN_CODESPACES_LABEL,
@@ -21,6 +23,8 @@ export interface WhereRunner {
   readonly conditions: readonly string[];
   /** Whether Claude Code is signed in there, as githost-runner last said; null: it hasn't. */
   readonly claudeSignedIn: boolean | null;
+  /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /**
@@ -263,7 +267,7 @@ export function whereChoices(of: {
       ? [
           {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
-            label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off or full`,
+            label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off, full or can't start agents`,
             detail: `Decided at each start. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
             link: null,
             spend: `${STOPS} On githost,${bills}`,
@@ -351,12 +355,12 @@ export function placeWords(
   const named = computers.find((r) => r.id === choice.runner);
   const alone = computers.length + standing.length === 1;
   if (named === undefined && alone && standing[0] !== undefined)
-    return `on ${standing[0].displayName}, your codespace${choice.place === "computer" ? "" : ", or on githost when it's off or full"}`;
+    return `on ${standing[0].displayName}, your codespace${choice.place === "computer" ? "" : ", or on githost when it's off, full or can't start agents"}`;
   const name = (named ?? (alone ? computers[0] : undefined))?.name;
   const on = name ?? anyOf(whose, computers.length, standing.length);
   return choice.place === "computer"
     ? `on ${on}`
-    : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off or full`;
+    : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off, full or can't start agents`;
 }
 
 /**
@@ -405,7 +409,7 @@ export function stillThere(
 
 /** Why it's on githost rather than on its computer, after where it ran. */
 export const overflowWords = (
-  short: "offline" | "full" | "removed",
+  short: Session.Overflow,
   /** On another computer, not on githost: the one its conversation was on was offline (githost#237). */
   computer = false,
 ): string =>
@@ -415,4 +419,8 @@ export const overflowWords = (
       ? "in a new conversation, because the computer its last one is on was offline"
       : short === "offline"
         ? "because its computer was offline"
-        : "because its computer was full";
+        : short === "full"
+          ? "because its computer was full"
+          : short === "claude-missing"
+            ? "because Claude Code was missing or too old on its computer"
+            : "because Claude Code didn't trust the agents' folder on its computer";

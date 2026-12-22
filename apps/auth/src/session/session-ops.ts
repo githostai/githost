@@ -29,6 +29,7 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
@@ -749,6 +750,9 @@ const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
   "sign-in": "codespace-sign-in",
   runner: "codespace-runner",
   offline: "computer-offline",
+  "claude-missing": "computer-claude-missing",
+  "not-trusted": "computer-not-trusted",
+  "signing-in": "computer-signing-in",
 };
 
 /**
@@ -3688,7 +3692,9 @@ const busy = (): HttpError =>
  * The owner's pick of a runner for this agent's start (1 call): the one named, its container, or one
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
  * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
- * when the computer is off or full, as the computer's own queue says (2 calls more).
+ * when the computer is off or full, as the computer's own queue says (2 calls more), or can't start any agent
+ * now. Then one whose conversation is there waits for it instead, and so does any while somebody is signing in
+ * to Claude there: both are usually put right in minutes (githost#639).
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -3839,6 +3845,11 @@ async function pickRunner(
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
     if (short === undefined) return { id, container, on, ...moved };
+    if (
+      short === "signing-in" ||
+      (cannotStartOf(short) !== null && ask.resumes === id)
+    )
+      return { id, container, waits: short, on };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -3859,6 +3870,8 @@ async function pickRunner(
     return { id, container, waits: picked.waits, on, ...moved };
   if (picked.wakes !== undefined) return { id, container, on, ...moved };
   if (!picked.online) return { id, container, waits: "offline", on };
+  if (picked.cannotStart !== null)
+    return { id, container, waits: picked.cannotStart, on };
   return picked.live >= picked.capacity
     ? { id, container, waits: "full", on }
     : { id, container, on, ...moved };
@@ -3871,7 +3884,7 @@ function placeWords(place: Place.Place, computer: string | null): string {
   if (place === "codespaces") return "in its person's codespaces";
   return place === "computer"
     ? on
-    : `${on}, or on githost when that's off or full`;
+    : `${on}, or on githost when that's off, full or can't start agents`;
 }
 
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
@@ -3882,6 +3895,7 @@ async function shortOf(
   const queue = await runnerQueueAccess(access, "session");
   const now = await RunnerQueueClient.placement(queue, { runnerId });
   if (!now.online) return "offline";
+  if (now.cannotStart !== null) return now.cannotStart;
   return now.room === 0 ? "full" : undefined;
 }
 
