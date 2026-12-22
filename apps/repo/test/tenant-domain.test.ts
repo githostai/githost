@@ -5153,7 +5153,7 @@ describe("lists", () => {
         [A.orgAgent, "send"],
       ]);
       expect(taken[0]?.lines[0]?.title).toMatch(
-        / removed your role in [^ ]+, so you can't change anything there any more\.$/,
+        / removed your role in [^ ]+, so you can't change anything there anymore\.$/,
       );
       // Still named, and still its own role's, so it reaches an agent that no longer reads there.
       expect(taken[0]?.lines[0]).toMatchObject({
@@ -5176,7 +5176,7 @@ describe("lists", () => {
       });
       expect(all[0]?.lines[0]?.repo).toBeNull();
       expect(all[0]?.lines[0]?.title).toMatch(
-        / removed your role in all of .+'s repositories, so you can't change anything there any more\.$/,
+        / removed your role in all of .+'s repositories, so you can't change anything there anymore\.$/,
       );
       // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
       // person is told, by the agent's name.
@@ -17787,6 +17787,23 @@ describe("retention", () => {
     );
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.event).toContain('"elsewhere"');
+  });
+
+  it("forgets what it refused of a repository that starts its stream over", async () => {
+    const t = tenantName("org");
+    const renamed = {
+      type: "repo/renamed" as const,
+      at: 0,
+      repoId: 999,
+      name: "x",
+    };
+    const kept = (): Promise<number> =>
+      inOrg((sql) => sql.exec("SELECT 1 FROM rejected").toArray().length);
+    await deliver(t, orgStream, [{ ...renamed, seq: 2 }]);
+    expect(await kept()).toBe(1);
+    // Nothing to apply: only that it's a later run.
+    await deliver(t, { ...orgStream, epoch: 1 }, []);
+    expect(await kept()).toBe(0);
   });
 });
 

@@ -20,7 +20,7 @@ export const said = (status: number, message: string): Response =>
 
 const WORDS: ReadonlyMap<string, string> = new Map([
   ["already_exists", "a file with this name is already on the release."],
-  ["Not Found", "the release is gone, or you can't change it any more."],
+  ["Not Found", "the release is gone, or you can't change it anymore."],
 ]);
 
 /** `call`'s answer as JSON, on the repository the path names; its refusal as `{message}`. */

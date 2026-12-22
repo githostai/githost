@@ -452,7 +452,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                       <li><strong>Goes with it:</strong> its code, issues, pull requests, releases, wiki and workflow history.</li>
                       {losing.length > 0 && <li><strong>Loses access:</strong> {andList(losing)}.</li>}
                       {deleted.length > 0 && <li><strong>Deleted:</strong> {andList(deleted)}.</li>}
-                      {left !== undefined && left.bypassRules > 0 && <li><strong>No longer skipped:</strong> {left.bypassRules === 1 ? "its branch rule that let someone skip it by name doesn't any more." : `its ${String(left.bypassRules)} branch rules that let someone skip them by name don't any more.`}</li>}
+                      {left !== undefined && left.bypassRules > 0 && <li><strong>No longer skipped:</strong> {left.bypassRules === 1 ? "its branch rule that let someone skip it by name doesn't anymore." : `its ${String(left.bypassRules)} branch rules that let someone skip them by name don't anymore.`}</li>}
                       <li><strong>Projects:</strong> its issues stay in the Projects they're in, but only people who can read it see them there.</li>
                       <li><strong>To move it back,</strong> transfer it again{deleted.length > 0 ? ": what was deleted doesn't come back" : ""}.</li>
                     </Fragment>

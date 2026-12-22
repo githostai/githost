@@ -6,7 +6,7 @@
 //! A look costs a walk of the whole folder, so githostd makes one when a folder may have changed: as its agent's
 //! session ends, after its retire, as githostd starts, and as a codespace goes to sleep. Between those it says nothing.
 
-use crate::ended::{Loose, loose, says_left_out};
+use crate::ended::{Loose, NAMED, bundles, loose, says_left_out};
 use crate::left_here;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -128,10 +128,19 @@ pub fn look(path: &Path, host: &str, saved: &[Value], at: i64, until: Instant) -
     if let Some(all) = unpushed["clones"].as_array_mut() {
         all.sort_by_key(|c| !c["saved"].is_null());
     }
-    Found {
-        loose: loose(path, until),
-        unpushed,
-    }
+    // Work githost didn't take, which may be in no clone any more.
+    let mut loose = loose(path, until);
+    let bundles = bundles(path);
+    loose.files += bundles.len();
+    let named = std::mem::take(&mut loose.named);
+    loose.named = bundles
+        .into_iter()
+        .rev()
+        .map(|(name, _)| name)
+        .chain(named)
+        .take(NAMED)
+        .collect();
+    Found { loose, unpushed }
 }
 
 impl Folder {
@@ -288,6 +297,12 @@ mod tests {
             Instant::now() + Duration::from_secs(20),
         );
         assert_eq!((found.loose.files, found.loose.whole), (1, true));
+        std::fs::create_dir_all(d.join(crate::ended::KEPT_DIR)).unwrap();
+        std::fs::write(d.join(crate::ended::KEPT_DIR).join("1.bundle"), "b").unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let found = look(&d, "https://githost.example", &[], 7, until);
+        assert_eq!(found.loose.files, 2);
+        assert_eq!(found.loose.named, [".githost-kept/1.bundle", "notes/a.txt"]);
         let late = look(&d, "https://githost.example", &[], 7, Instant::now());
         assert!(!late.loose.whole);
         assert_eq!(late.unpushed["cut"], true);

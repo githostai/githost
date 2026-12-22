@@ -22,6 +22,7 @@
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
+  GOAL_UNASKED,
   causeOfWire,
   causeRow,
   isCause,
@@ -7172,6 +7173,8 @@ async function tellCut(
     return;
   const goal = GoalSql.select(context.sql, agent.accountId);
   if (goal !== undefined && !Goal.isHeld(goal.state)) return;
+  // Woken only to ask about its goal: one at rest has been asked about since, or there's nothing to ask.
+  if (message.how === GOAL_UNASKED && goal?.state !== "working") return;
   const woken = await wakeFromQueue(context, live, "session/cut", message.how);
   if (woken === "later") {
     const attempt = (message.attempt ?? 0) + 1;
@@ -8144,7 +8147,7 @@ async function goOnAfterStop(
         ]);
   if (by === null || by === undefined)
     return {
-      refused: (login ?? "whoever started it") + " may not start it any more",
+      refused: (login ?? "whoever started it") + " may not start it anymore",
     };
   try {
     const limit =

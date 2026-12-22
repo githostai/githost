@@ -296,6 +296,61 @@ export async function codespaceCall(
   });
 }
 
+/** What became of deleting a retired agent's folder: the bytes freed, or githost-runner's word for why it stayed. */
+export type ClearedFolder =
+  | { readonly bytes: number }
+  | {
+      readonly kept:
+        | "changed"
+        | "not-retired"
+        | "busy"
+        | "no-folder"
+        | "failed";
+    };
+
+/**
+ * Delete the folder the retired `agent` left in the viewer's own codespace, as they saw it when it was looked at at
+ * `looked` (ms); anything changed since and it stays (githost#778). Bounds: 1.
+ */
+export async function clearFolder(
+  s: Services,
+  codespace: string,
+  agent: string,
+  looked: number,
+): Promise<ClearedFolder> {
+  const asked = new URL("https://machine/clear");
+  asked.search = new URLSearchParams({
+    retired: agent,
+    looked: String(looked),
+  }).toString();
+  const res = await codespaceCall(
+    s,
+    codespace,
+    "clear",
+    new Request(asked, { method: "PUT" }),
+    null,
+  );
+  const said: unknown = await res.json().catch(() => null);
+  const of = (key: string): unknown =>
+    typeof said === "object" && said !== null
+      ? Reflect.get(said, key)
+      : undefined;
+  if (res.ok) {
+    const bytes = of("bytes");
+    return { bytes: typeof bytes === "number" ? bytes : 0 };
+  }
+  const type = of("type");
+  return {
+    kept:
+      type === "changed" ||
+      type === "not-retired" ||
+      type === "busy" ||
+      type === "no-folder"
+        ? type
+        : "failed",
+  };
+}
+
 /**
  * `gh codespace ssh`'s tunnel into the agent `login`'s codespace (program#394), or a person's own codespace
  * when `login` is its name (ownTunnelCall): the Dev Tunnels relay

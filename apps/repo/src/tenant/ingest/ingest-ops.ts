@@ -1776,6 +1776,8 @@ function applyBatch(
       // A repository tells all of itself again: an issue made after the moment it was recovered to
       // isn't there any more. One that moved here has none yet.
       else {
+        // Refused before: applied later, one would set back what's told again now.
+        IngestSql.clearRejected(context.sql, batch.stream);
         ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
         ReviewsActor.removed(context.sql);
       }
