@@ -2051,7 +2051,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     const w = world({ answer: "githost", earlier: false });
     const ship = new Shipper(w.dock);
     await begin(w, ship, "n1", RUN);
-    const prompt = "Look in /Users/ada/x";
+    const prompt = "Look in /Users/ada/x"; // paths-ok: a made-up home, what hideHome masks
     w.write(
       starts("c1", NOW, prompt) +
         starts("c2", NOW, prompt) +

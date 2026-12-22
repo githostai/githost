@@ -1013,9 +1013,10 @@ lines, to whoever may read the transcript.
   the calls in its conversation.
 - `X-Githost-Subagent-State` is `finished`, or `cut-off` where the session ended first.
 - One past 4 MiB has its start and its end, with `{"type": "githost", "left_out": <bytes>}` between them.
-- 404 while it's still working, and for one that was never sent, as on a person's own computer until they say what subagents do may go. Agents that a workflow starts have no call of
+- 404 with `type` `subagent-not-yet` while its session runs and it may still come, and a plain 404 for one that isn't kept. On
+  a person's own computer whose yes doesn't cover subagents it's `subagent-not-chosen`, or `subagent-yours-to-choose` to that person. Agents that a workflow starts have no call of
   their own, and aren't kept.
-- A session keeps 200. Deleting its transcript deletes them.
+- A session keeps 200. They go when its transcript does, deleted or past its days.
 
 On a person's own computer, githost's plugin sends them ([`append_subagent`](mcp.md)), only under a yes that covers
 them, and one past 1.9 MB goes without its middle. A session's runner sends each with

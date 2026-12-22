@@ -218,7 +218,8 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
 When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you
-what it built. githost keeps the last 200 pictures each agent looked at. Keys are written over in a transcript's text, and
+what it built. githost keeps the last 200 pictures each agent looked at. Where it started a subagent, open that
+step to see what the subagent did, once it has finished. Keys are written over in a transcript's text, and
 can't be in a picture: a key that shows on the screen is in its screenshot.
 
 Claude sometimes hands part of a job to helpers it starts, called subagents. <a id="what-its-subagents-did"></a>What each one did is

@@ -226,6 +226,23 @@ describe("what a session's subagents did", () => {
     );
   });
 
+  it("leaves out what was typed in the session that started it, which its file repeats", async () => {
+    const typed = (attachment: object): string =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "queued_command", prompt: "Mind x", ...attachment },
+      }) + "\n";
+    await put(
+      "toolu_1",
+      typed({ forwardedIntent: { source: "typed" } }) +
+        line('It has "forwardedIntent" in it') +
+        typed({}),
+    );
+    expect((await get("toolu_1")).text).toBe(
+      keptLine('It has "forwardedIntent" in it') + typed({}),
+    );
+  });
+
   it("is replaced when it's sent again, and the object it was in goes", async () => {
     await put("toolu_1", line("One"), "cut-off");
     await put("toolu_1", line("One, and more"));

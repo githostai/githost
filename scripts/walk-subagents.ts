@@ -286,8 +286,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("phone", true);
-  const wide = await page.evaluate(
+  const wide = await page.evaluate<number>(
     "document.documentElement.scrollWidth - innerWidth",
   );
-  check("a phone shows it with nothing to the side", Number(wide) <= 0, wide);
+  check("a phone shows it with nothing to the side", wide <= 0, wide);
 }

@@ -372,12 +372,16 @@ export default async function walk(w: Walk): Promise<void> {
   await b.say("B: said under a yes to the words alone");
   await b.helped("B: helped under a yes to the words alone");
   await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
-  const step = page.locator("details", {
-    hasText: "B: helped under a yes to the words alone",
-  });
-  // A folded run of steps opens onto each.
-  for (let i = 0; i < (await step.count()); i++)
-    await step.nth(i).locator("summary").first().click();
+  // Its script runs first: what's opened sooner opens with nothing asked.
+  await page
+    .locator("astro-island[ssr]:has(.tx-steps)")
+    .waitFor({ state: "detached" });
+  await page.locator(".tx-steps > details > summary").last().click();
+  await page
+    .locator(".tx-step > details > summary", {
+      hasText: "B: helped under a yes to the words alone",
+    })
+    .click();
   const choose = page.getByRole("link", {
     name: "Choose whether subagents' work comes to githost",
   });

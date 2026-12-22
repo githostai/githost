@@ -7064,10 +7064,10 @@ describe("a session on a person's own machine (begin_session, append_transcript,
         at(
           (await callTool(w, token, "append_subagent", { ...helped, ...no }))
             .body,
-          "error",
-          "code",
+          "result",
+          "isError",
         ),
-      ).toBe(-32602);
+      ).toBe(true);
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
       how: "ended",
