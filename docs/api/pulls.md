@@ -748,8 +748,8 @@ moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `r
 request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
 a branch pull request, anyone who may push the head branch, in the fork when it's in one; for a `refs/for` one, its author while
 they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, is on a whole file, or is on the
-LEFT side; 409 if the commented lines changed since (the suggestion is outdated) or the head
-moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
+LEFT side; 409 if the suggestion was applied already (the message names the commit), if the commented lines
+changed since (it's outdated), or if the head moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/comments` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
 

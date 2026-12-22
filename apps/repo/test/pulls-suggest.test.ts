@@ -277,6 +277,64 @@ describe("pulls: applying suggestions", () => {
     expect(fake.calls).toEqual(["blobs"]);
   });
 
+  it("says a suggestion went in already, and as which commit, before or after its comment is outdated", async () => {
+    const B = "b".repeat(40);
+    const C = "c".repeat(40);
+    const out = await withCollab(async (access) => {
+      const { sql, entity } = access.context;
+      const admin = acting(OWNER, "admin");
+      const n = PullsOps.openPull(
+        access,
+        admin,
+        {
+          create: {
+            title: "From a fork",
+            head: { ref: "wrap", oid: B, repoId: 2002 },
+            base: { ref: "main", oid: A, repoId: entity.repoId },
+          },
+          mentions: [],
+        },
+        T0 + 20,
+      ).issue.number;
+      const { commentId } = PullsOps.commentOnLine(
+        access,
+        admin,
+        n,
+        { path: "a.ts", line: 2, body: "```suggestion\nTWO\n```" },
+        T0 + 30,
+      );
+      const refused = async (
+        applied: string | null,
+        line: number | null,
+      ): Promise<string> => {
+        sql.exec(
+          "UPDATE review_comments SET applied_oid = ?, line = ? WHERE comment_id = ?",
+          applied,
+          line,
+          commentId,
+        );
+        try {
+          await PullsSuggest.applySuggestions(access, owner(), n, {
+            ids: [commentId],
+          });
+          return "applied";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
+      return [
+        await refused(C, null),
+        await refused(B, 2),
+        await refused(null, null),
+      ].map((said) => said.replace(/^comment \d+/, "comment N"));
+    });
+    expect(out).toEqual([
+      "comment N's suggestion was applied already, as " + C,
+      "comment N's suggestion was applied already, as " + B,
+      "comment N is outdated: its lines have changed since",
+    ]);
+  });
+
   it("splices a suggestion's lines, last first, keeping the final newline, and refuses overlaps", () => {
     const text = "one\ntwo\nthree\nfour\n";
     expect(
