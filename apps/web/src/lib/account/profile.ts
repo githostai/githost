@@ -1521,7 +1521,7 @@ async function profileOf(
               current === undefined
                 ? null
                 : sessionFrom(current, agent.login, loginOf).usage,
-            budget: budget === null ? null : budgetFrom(budget.state),
+            budget: budget === null ? null : budgetFrom(budget.state, budget),
             ledger: ledger.map((e) => ledgerOf(e, loginOf)),
             goals: spentOn === null ? null : goalsOf(spentOn),
             funded:
