@@ -10,6 +10,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as LeftSql from "../../src/left/left-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -730,13 +731,17 @@ describe("a token of an agent that ended", () => {
     );
   });
 
-  /** Mona's agent, retired with nothing left, by `by`: what her Inbox was told of it. */
-  const retiredBy = async (by: {
-    readonly id: number;
-    readonly owner: number | null;
-  }): Promise<string[]> => {
+  /** Mona's agent, retired with nothing left to hand over, by `by`: what her Inbox was told of it. */
+  const retiredBy = async (
+    by: { readonly id: number; readonly owner: number | null },
+    /** Before it's retired, at the agent's own object. */
+    first: (sql: SqlStorage, id: number) => void = () => undefined,
+  ): Promise<string[]> => {
     await makeWorld(AGENTS_FIXTURES.create);
     const one = await makeAgent("one");
+    await runInDurableObject(agentStub(one.id), (_i, state) => {
+      first(state.storage.sql, one.id);
+    });
     // The first to retire it is who did, whoever makes this call.
     await runInDurableObject(agentStub(one.id), (_i, state) => {
       TreeSql.setRetiredBy(state.storage.sql, { login: "someone", ...by });
@@ -749,6 +754,65 @@ describe("a token of an agent that ended", () => {
       .map((sent) => JSON.stringify(sent.body))
       .filter((body) => body.includes("was retired"));
   };
+
+  const loose = {
+    folder: "/files",
+    runner: "r1",
+    repository: null,
+    why: "in no repository",
+    download: { name: "left-files.zip", bytes: 483, files: 3 },
+    tries: 0,
+  };
+  const other = { id: ACCOUNTS.stranger, owner: null };
+
+  it("says in that line how many files it left in no repository, and opens them", async () => {
+    const told = await retiredBy(other, (sql) => {
+      LeftSql.put(sql, loose);
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      '"title":"mona/one was retired, and left 3 files in no repository"',
+    );
+    expect(told[0]).toContain('"url":"/agents/mona/one#left"');
+    expect(told[0]).toContain('"reason":"state_change"');
+  });
+
+  it("leaves them to the line about its unsaved work where there's one", async () => {
+    const told = await retiredBy(other, (sql) => {
+      LeftSql.put(sql, loose);
+      LeftSql.put(sql, { ...loose, folder: "site", repository: "mona/r501" });
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"title":"mona/one was retired"');
+  });
+
+  it("waits for githost's machine to say what it kept, and then tells it once", async () => {
+    let one = 0;
+    const told = await retiredBy(other, (sql, id) => {
+      one = id;
+      makePast(sql, id);
+      sql.exec(
+        "UPDATE Session SET retiredWork = 'later', place = 'githost' WHERE accountId = ? AND id = (SELECT max(id) FROM Session)",
+        id,
+      );
+    });
+    expect(told).toEqual([]);
+    await runInDurableObject(agentStub(one), async (_i, state) => {
+      const { sql } = state.storage;
+      LeftSql.put(sql, loose);
+      sql.exec("UPDATE Session SET retiredWork = NULL");
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'tree/notice'",
+      );
+      await state.storage.setAlarm(Date.now());
+    });
+    await runDurableObjectAlarm(agentStub(one));
+    const after = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+    expect(after).toHaveLength(1);
+    expect(after[0]).toContain("left 3 files in no repository");
+  });
 
   it("is information to its creator when somebody else retired it and it left them nothing", async () => {
     const told = await retiredBy({ id: ACCOUNTS.stranger, owner: null });
