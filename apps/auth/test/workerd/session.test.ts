@@ -2941,6 +2941,21 @@ describe("an agent revoked or retired while its session runs", () => {
         via,
       }),
     );
+  /** Whether each request of a push goes through: the first verifies, and the rest are charged on its seal. */
+  const pushes = async (token: string): Promise<boolean> => {
+    const first = (await front(token)).status === 200;
+    const hash = await Credential.hash(token);
+    const rest = await runInDurableObject(stubOf("person"), (instance) => {
+      if (
+        !(instance instanceof AccountDomain) ||
+        instance.context === undefined
+      )
+        throw new Error("not an Account");
+      return CredentialOps.standsByHash(instance.context, hash, Date.now());
+    });
+    expect(rest).toBe(first);
+    return first;
+  };
   const personSql = (query: string): Promise<void> =>
     runInDurableObject(stubOf("person"), (_i, state) => {
       state.storage.sql.exec(query);
@@ -3018,8 +3033,8 @@ describe("an agent revoked or retired while its session runs", () => {
       expect((await front(token, via)).status, via).toBe(401);
     // The newest is the one that works.
     let next = text(await runnersToken(id), "token");
-    expect((await front(token)).status).toBe(401);
-    expect((await front(next)).status).toBe(200);
+    expect(await pushes(token)).toBe(false);
+    expect(await pushes(next)).toBe(true);
     // Locked, or its repository lost: not while that stands.
     for (const [shut, open] of [
       ["accessEndedAt = 5", "accessEndedAt = NULL"],
@@ -3029,7 +3044,7 @@ describe("an agent revoked or retired while its session runs", () => {
       ],
     ] as const) {
       await personSql("UPDATE Codespace SET " + shut);
-      expect((await front(next)).status, shut).toBe(401);
+      expect(await pushes(next), shut).toBe(false);
       expect(await runnersToken(id), shut).toEqual({ refused: "ended" });
       await personSql("UPDATE Codespace SET " + open);
     }
@@ -3062,12 +3077,12 @@ describe("an agent revoked or retired while its session runs", () => {
       await personSql(
         "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL",
       );
-      expect((await front(next)).status).toBe(401);
+      expect(await pushes(next)).toBe(false);
       next = text(await runnersToken(id), "token");
-      expect((await front(next)).status).toBe(200);
+      expect(await pushes(next)).toBe(true);
     }
     await personSql("UPDATE CodespaceSave SET expiresAt = 1");
-    expect((await front(next)).status).toBe(401);
+    expect(await pushes(next)).toBe(false);
     expect(
       (await call(AGENT, await seal("person"), "POST", "/revoke", {})).status,
     ).toBeLessThan(300);
