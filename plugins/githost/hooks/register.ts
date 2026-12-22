@@ -2765,8 +2765,7 @@ export class Courier {
     try {
       acked = ackedOf(await this.port.recheck()) ?? [];
     } catch (err) {
-      if (!(err instanceof Refused) && !/unknown tool/i.test(String(err)))
-        throw err;
+      if (!(err instanceof Refused) && !lacksTool(err)) throw err;
       this.rechecked = true;
       return;
     }
@@ -3485,6 +3484,16 @@ export class Refused extends Error {
  */
 const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
+
+/**
+ * Whether a call failed because this githost doesn't have the tool: in githost's words, or in Claude
+ * Code's, which refuses a tool the server didn't list before githost hears of it (githost#758). The
+ * plugin is installed from main and can be ahead of the githost it talks to, so a tool that isn't there
+ * yet may cost only what that tool does. `readSession` doesn't ask this: its answer lasts the whole
+ * session, and it hasn't been seen whether Claude Code says the same before it has the server's list.
+ */
+export const lacksTool = (err: unknown): boolean =>
+  /unknown tool|no tool "[^"]*" on a server named/i.test(String(err));
 
 /**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude

@@ -6,6 +6,7 @@
 // open page doesn't keep a codespace awake. One that's starting is joined as it comes up: TerminalView keeps
 // trying, more slowly each time.
 import { useEffect, useState, type ReactNode } from "react";
+import { RUNNER_TITLE } from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView";
 
 interface Props {
@@ -17,9 +18,6 @@ interface Props {
 
 /** How long a hidden tab holds its terminals. */
 const LET_GO_MS = 60_000;
-
-/** The title githostd gives a terminal while githost-runner runs in it (machine_door.rs). */
-const RUNNER_TITLE = "githost-runner";
 
 export default function CodespaceTerminal({ url, place }: Props): ReactNode {
   /** Which to join: "" for the first, until the list names the one githost-runner runs in. */

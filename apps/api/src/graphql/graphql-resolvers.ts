@@ -3803,7 +3803,7 @@ const unsupportedIssueFields = (i: {
   if ((i.projectIds ?? []).length > 0)
     throw new GqlFail(
       "UNPROCESSABLE",
-      "projectIds are not supported: githost has no projects",
+      "projectIds name GitHub's classic projects: add it to a Project with addProjectV2ItemById",
     );
 };
 
@@ -4686,23 +4686,17 @@ const rootValue = {
   ) {
     const s = pullOf(ctx, i.pullRequestId);
     // gh sends any reviewer with a slash as a team (`org/team`), and an agent's login is
-    // `owner/name`: a slug that names an agent is that agent; one that doesn't is a team, which
-    // isn't served here. One directory batch either way.
+    // `owner/name`: a slug that names an agent is that agent, and any other a team of the
+    // repository's organization. One directory batch for the logins.
     const slugs = i.teamSlugs ?? [];
     const logins = [...(i.userLogins ?? []), ...(i.botLogins ?? [])];
     const found =
       logins.length + slugs.length === 0
         ? undefined
         : await ctx.data.accounts([...logins, ...slugs]);
-    const team = slugs.find((t) => found?.get(t.toLowerCase()) === undefined);
-    if (team !== undefined)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "teamSlugs name agents (owner/name) here; '" +
-          team +
-          "' names none, and teams aren't served (request one with POST /repos/{owner}/{repo}/pulls/{n}/requested_reviewers)",
-      );
-    const ids = [...logins, ...slugs].map((l) => {
+    const isAgent = (slug: string): boolean =>
+      slug.includes("/") && found?.get(slug.toLowerCase()) !== undefined;
+    const ids = [...logins, ...slugs.filter(isAgent)].map((l) => {
       const id = found?.get(l.toLowerCase());
       if (id === undefined)
         throw new GqlFail(
@@ -4712,7 +4706,13 @@ const rootValue = {
       return id;
     });
     const j = await ctx.data
-      .requestReviews(s.scope, s.number, [...new Set(ids)], i.union === true)
+      .requestReviews(
+        s.scope,
+        s.number,
+        [...new Set(ids)],
+        slugs.filter((t) => !isAgent(t)),
+        i.union === true,
+      )
       .catch(mutationFail("request the reviews"));
     return {
       clientMutationId: mutationId(i),

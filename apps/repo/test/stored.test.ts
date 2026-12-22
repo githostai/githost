@@ -105,6 +105,8 @@ async function repo(failures = 0): Promise<{
       }),
     },
     directory: {
+      kin: () =>
+        Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
       claimWiki: () => Promise.reject(new Error("unused")),
       settle: () => Promise.reject(new Error("unused")),
       wikiOf: async () => null,

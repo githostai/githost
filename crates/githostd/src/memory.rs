@@ -320,6 +320,10 @@ pub struct Memory {
     root: PathBuf,
     /// Paths under the root that aren't kept: caches the harness or a tool makes again.
     skip: Vec<PathBuf>,
+    /// The only files and folders under the root that are kept, where not all of it is ([`Memory::only`]).
+    only: Option<Vec<PathBuf>>,
+    /// The file a save reads before the others: githostd's own record ([`Memory::record_first`]).
+    first: Option<String>,
     store: std::sync::Arc<dyn Store>,
     last: Manifest,
     /// Clones (their folders, relative to the root) a restore left for [`Behind`] that aren't back
@@ -789,6 +793,8 @@ impl Memory {
             restored: Restored::default(),
             root: root.into(),
             skip,
+            only: None,
+            first: None,
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
             last: Manifest::default(),
@@ -798,6 +804,80 @@ impl Memory {
             sent_packs: BTreeMap::new(),
             sweep: true,
         }
+    }
+
+    /// Keep only these from now on, each a file or a folder with all that's in it. What was kept and isn't
+    /// among them goes with the next save.
+    pub fn only(&mut self, these: Vec<PathBuf>) {
+        self.only = Some(these);
+    }
+
+    /// Read githostd's record before anything else in a save. It says how much of each conversation githost
+    /// has, so saved after one that grew meanwhile, it would point past that conversation's end.
+    pub fn record_first(mut self, record: &Path) -> Memory {
+        self.first = self.rel(record);
+        self
+    }
+
+    /// Whether `p` is kept: under `only`'s, or a folder on the way to one.
+    fn wanted(&self, p: &Path) -> bool {
+        self.only
+            .as_ref()
+            .is_none_or(|only| only.iter().any(|o| p.starts_with(o) || o.starts_with(p)))
+    }
+
+    /// Put back over a disk that has its own copies, each file only where the saved one was written later.
+    /// Which files were. For what's only ever added to, as a conversation is: the later has all the earlier
+    /// had. Where the two went on apart, because an earlier restore failed, the later is the one that was used.
+    ///
+    /// A file is written beside its place and renamed into it, so one that can't be read back leaves the disk's.
+    pub fn restore_later(&mut self) -> Res<Vec<PathBuf>> {
+        let Some((raw, tag)) = read_unpacked(self.store.as_ref(), MANIFEST)? else {
+            self.tag = Expect::Absent;
+            return Ok(Vec::new());
+        };
+        self.tag = tag.map_or(Expect::Any, Expect::At);
+        let mut m: Manifest = serde_json::from_slice(&raw)
+            .map_err(|e| format!("the saved conversations' manifest: {e}"))?;
+        if m.version != VERSION {
+            return Err(format!(
+                "the saved conversations are version {}, and this githost-runner reads {VERSION}",
+                m.version
+            ));
+        }
+        let mut now: Vec<(PathBuf, &mut Entry)> = Vec::new();
+        let mut files: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for (rel, e) in m.entries.iter_mut() {
+            let to = under(&self.root, rel)?;
+            let there = fs::symlink_metadata(&to).ok();
+            match e {
+                Entry::File { mtime: saved, .. } => {
+                    if there.is_some_and(|t| mtime(&t) >= *saved) {
+                        continue;
+                    }
+                    let mut beside = to.clone().into_os_string();
+                    beside.push(RESTORING);
+                    let beside = PathBuf::from(beside);
+                    files.push((beside.clone(), to));
+                    now.push((beside, e));
+                }
+                _ if there.is_some() => {}
+                _ => now.push((to, e)),
+            }
+        }
+        let put = put_back(self.store.as_ref(), &mut now).and_then(|_| {
+            files.iter().try_for_each(|(from, to)| {
+                fs::rename(from, to).map_err(|e| format!("{}: {e}", to.display()))
+            })
+        });
+        if let Err(e) = put {
+            for (from, _) in &files {
+                let _ = fs::remove_file(from);
+            }
+            return Err(e);
+        }
+        self.last = m;
+        Ok(files.into_iter().map(|(_, to)| to).collect())
     }
 
     /// Clones of repositories at `from` (githost's address) kept without their objects.
@@ -1033,6 +1113,7 @@ impl Memory {
             for e in list.flatten() {
                 let p = e.path();
                 if self.skip.contains(&p)
+                    || !self.wanted(&p)
                     || lean.contains(&p)
                     || pending.contains(&p)
                     || p.file_name()
@@ -1159,8 +1240,11 @@ impl Memory {
         // What saves that failed sent goes in a manifest, or is deleted, though nothing changed since.
         let mut shape_changed =
             found.len() + carried.len() != self.last.entries.len() || !self.sent_packs.is_empty();
+        let first = |rel: &String| self.first.as_ref() == Some(rel);
+        let mut found: Vec<(&String, &fs::Metadata)> = found.iter().collect();
+        found.sort_by_key(|(rel, _)| !first(rel));
         let sending = (|| -> Res<()> {
-            for (rel, m) in &found {
+            for (rel, m) in found.iter().copied() {
                 let path = self.root.join(rel);
                 let e = if m.is_dir() {
                     Entry::Dir { mode: m.mode() }
@@ -1722,6 +1806,83 @@ mod tests {
             let _ = fs::set_permissions(d.join("work/closed"), fs::Permissions::from_mode(0o755));
             let _ = fs::remove_dir_all(d);
         }
+    }
+
+    #[test]
+    fn what_was_written_later_comes_back_over_an_older_disk_and_only_whats_kept() {
+        let talk = ".claude/projects/kim/one.jsonl";
+        let theirs = ".claude/projects/kim/two.jsonl";
+        let at = |d: &Path, rel: &str, text: &str, secs: u64| {
+            let p = d.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, text).unwrap();
+            let t = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+            fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
+        };
+        let read = |d: &Path, rel: &str| fs::read_to_string(d.join(rel)).ok();
+        let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+        at(&a, talk, "one\ntwo\n", 200);
+        at(&a, theirs, "the person's own", 200);
+        at(&a, "record.json", "{}", 200);
+        let kept = |d: &Path| {
+            let mut m = Memory::new(d, vec![], Box::new(store.clone()));
+            m.only(vec![d.join(talk), d.join("record.json")]);
+            m.record_first(&d.join("record.json"))
+        };
+        kept(&a).save().unwrap();
+
+        // The disk as it was before: a shorter conversation, and a record written since.
+        at(&b, talk, "one\n", 100);
+        at(&b, "record.json", "{\"later\":1}", 300);
+        let mut m = kept(&b);
+        assert_eq!(m.restore_later().unwrap(), vec![b.join(talk)]);
+        assert_eq!(read(&b, talk).unwrap(), "one\ntwo\n");
+        assert_eq!(read(&b, "record.json").unwrap(), "{\"later\":1}");
+        assert_eq!(read(&b, theirs), None, "a person's own is never kept");
+        assert_eq!(
+            fs::read_dir(b.join(talk).parent().unwrap())
+                .unwrap()
+                .count(),
+            1
+        );
+
+        // It goes on being saved from there, and one no longer kept goes.
+        m.only(vec![b.join("record.json")]);
+        m.save().unwrap();
+        kept(&c).restore_later().unwrap();
+        assert_eq!(read(&c, talk), None);
+        assert_eq!(read(&c, "record.json").unwrap(), "{\"later\":1}");
+    }
+
+    #[test]
+    fn later_files_that_cant_be_read_back_leave_the_disks_own() {
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::write(a.join("talk"), "one\ntwo\n").unwrap();
+        Memory::new(&a, vec![], Box::new(store.clone()))
+            .save()
+            .unwrap();
+        store
+            .objects
+            .lock()
+            .unwrap()
+            .retain(|n, _| !n.starts_with("pack-"));
+        fs::write(b.join("talk"), "one\n").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(b.join("talk"))
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let mut m = Memory::new(&b, vec![], Box::new(store));
+        assert!(m.restore_later().is_err());
+        assert_eq!(fs::read_to_string(b.join("talk")).unwrap(), "one\n");
+        assert_eq!(fs::read_dir(&b).unwrap().count(), 1);
+        m.save().unwrap();
     }
 
     #[test]
