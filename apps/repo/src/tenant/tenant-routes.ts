@@ -98,9 +98,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
     // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
     // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
+    // One that leaves also has the budget it spent from kept (AgentTimeOps.leaving): 1 R 1 W, and 3 R for
+    // each agent from the owner's down to it, so 10 and 1 for one three down.
     rows: {
-      read: 87,
-      written: 44,
+      read: 97,
+      written: 45,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
