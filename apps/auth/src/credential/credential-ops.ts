@@ -3086,7 +3086,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off, the codespaces their tokens made locked. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, their codespaces locked. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -3102,7 +3102,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
-    CodespaceActOps.lock(context, ended, now);
+    CodespaceActOps.lockAll(context, now);
     return ended.length;
   });
 }
