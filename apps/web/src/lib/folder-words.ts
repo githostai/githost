@@ -1,6 +1,6 @@
 // What's known to be in an agent's folder on a machine, and nowhere else (githost/githost#778): a sentence
-// each, for its row and for the question before it's deleted. Files git ignores aren't looked for, so with nothing
-// found there's no sentence: a row never says that everything is saved.
+// each, for its row and for the question before it's deleted. Files git ignores aren't looked for, so where nothing was
+// found it says that too: a row never says that everything is saved.
 import type { AgentFolder, LooseFiles } from "@githost/lib/agent-folders";
 import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import { counted, plural } from "./format.ts";
@@ -10,6 +10,10 @@ import { foundWork, unpushedLines } from "./unpushed-words.ts";
 export type FolderOn =
   | { readonly codespace: string; readonly up: boolean }
   | "computer";
+
+/** With what the look leaves out, or it would read as "everything is saved". */
+const NOTHING_FOUND =
+  "Nothing found that's only here. githost doesn't look for files git ignores.";
 
 /** An agent as its person calls it: `scout` of `ada/scout`. */
 export const shortAgent = (login: string): string =>
@@ -32,7 +36,7 @@ function looseLine({ files, named, whole }: LooseFiles): string | null {
 export const notLooked = (f: AgentFolder): boolean =>
   f.loose === null && f.unpushed === null;
 
-/** What's only there, or why nobody knows; empty where nothing was found. */
+/** What's only there, that nothing was found, or why nobody knows. Never empty. */
 export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
   const agent = shortAgent(f.agent);
   if (f.session)
@@ -49,15 +53,19 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
     ];
   const lines: string[] = [];
   const u = f.unpushed;
-  if (u !== null && !nothingUnpushed(u)) {
+  if (u === null) lines.push("githost couldn't look in its repositories.");
+  else if (!nothingUnpushed(u)) {
     const said = unpushedLines(u);
     lines.push(
       foundWork(u) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
     );
   }
-  const loose = f.loose === null ? null : looseLine(f.loose);
+  const loose =
+    f.loose === null
+      ? "githost couldn't look for files outside its repositories."
+      : looseLine(f.loose);
   if (loose !== null) lines.push(loose);
-  return lines;
+  return lines.length > 0 ? lines : [NOTHING_FOUND];
 }
 
 /** "2 more folders", for those past what a report names; null for none. */

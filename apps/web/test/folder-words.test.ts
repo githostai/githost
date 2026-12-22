@@ -18,8 +18,10 @@ const loose = (files: number, named: readonly string[], whole = true) =>
   folderLines({ ...FOLDER, loose: { files, named, whole } }, "computer");
 
 void describe("what's only in an ended agent's folder", () => {
-  void it("says nothing where nothing was found, never that all is saved", () => {
-    assert.deepEqual(folderLines(FOLDER, "computer"), []);
+  void it("says what the look leaves out where nothing was found, never that all is saved", () => {
+    assert.deepEqual(folderLines(FOLDER, "computer"), [
+      "Nothing found that's only here. githost doesn't look for files git ignores.",
+    ]);
   });
 
   void it("counts the files found, and names a few", () => {
@@ -44,6 +46,13 @@ void describe("what's only in an ended agent's folder", () => {
     const none = { ...FOLDER, loose: null, unpushed: null };
     assert.deepEqual(folderLines(none, "computer"), [
       "githost couldn't look in it, so it may have work that's nowhere else.",
+    ]);
+    // Looked in by half, it never says that nothing was found.
+    assert.deepEqual(folderLines({ ...FOLDER, unpushed: null }, "computer"), [
+      "githost couldn't look in its repositories.",
+    ]);
+    assert.deepEqual(folderLines({ ...FOLDER, loose: null }, "computer"), [
+      "githost couldn't look for files outside its repositories.",
     ]);
     const there = { ...none, session: true };
     assert.deepEqual(folderLines(there, { codespace: "harbor", up: false }), [

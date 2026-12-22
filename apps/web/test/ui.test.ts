@@ -9655,7 +9655,7 @@ void describe("server rendering", () => {
     assert.match(changed, /folder=ada%2Fdrafter&was=\d+/);
     assert.match(
       await get(changed),
-      /Something in it changed, so nothing was deleted\. This is how it is now\./,
+      /Something in it changed, so nothing was deleted\. Here is what githost found since\./,
     );
     assert.match(
       await get(`${at}?folder=ada/drafter&was=${String(Date.now())}`),
