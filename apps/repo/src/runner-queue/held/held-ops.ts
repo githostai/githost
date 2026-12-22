@@ -1,7 +1,7 @@
 // The held aspect's ops (program#474): a start held on the runner's person, or its organization, says so wherever they look.
-// A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there (standing-by.ts); a computer, a person's own
+// A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there, and while it's still being set up (standing-by.ts); a computer, a person's own
 // or an organization's (githost#763), while it's offline, or while no agent can start there (githost#639). Either
-// holds those that need room while it runs as many as it may, which is nobody's to answer. A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its owner
+// holds those that need room while it runs as many as it may, which is nobody's to answer, as a setup isn't. A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its owner
 // (auth's setMachineAsk), told again when the reason changes, and cleared once it's taken or ends.
 //
 // `note` runs after every request and every alarm (runner-queue-domain.ts), so no change in what holds
@@ -12,7 +12,13 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
-import { cannotStart, heldBy, isHeld } from "../codespace/standing-by.ts";
+import {
+  cannotStart,
+  heldBy,
+  isEnding,
+  isLocked,
+  isSettingUp,
+} from "../codespace/standing-by.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
@@ -78,8 +84,11 @@ function reasonNow(
       return "limit";
     if (waits.includes("not-standing-by")) return "runner";
     if (waits.includes("sign-in")) return "sign-in";
-    // Stopped by its person, it isn't room that a start waits for.
-    return waitsForRoom(context, look) && !isHeld(context) ? "full" : null;
+    const room = waitsForRoom(context, look);
+    // Locked by its person, it's neither its setup nor room that a start waits for.
+    if (isLocked(context) || isEnding(context)) return null;
+    if (!isAsleep(context) && isSettingUp(context)) return "setup";
+    return room ? "full" : null;
   }
   if (kind !== "local") return null;
   const inTouch =
@@ -202,23 +211,26 @@ function queueSweep(context: Ctx.Context): void {
 /**
  * The sweep, in its own transaction: every queued start held for what holds the runner now; when nothing
  * does, those its person's Stop holds are held for that, and every other released. While it's full, those that
- * need room are held for that, beside those a Stop holds. Then the send queued for
+ * need room are held for that, beside those a Stop holds; while it's being set up, all but those. Then the send queued for
  * what changed. Bounded by the runner's open jobs (MAX_OPEN_JOBS).
  */
 function sweep(context: Ctx.Context, now: number): void {
   const { sql } = context;
   const reason = stateOf(context);
   let written: number;
-  if (reason === null || reason === "full") {
+  if (reason === null || reason === "full" || reason === "setup") {
     const stopped = JobsSql.selectHeldStarts(sql);
+    const stops = new Set(stopped.map((s) => s.id));
     const waiting =
       reason === "full"
         ? JobsSql.selectWaitingForRoom(sql, JobsSql.MAX_OPEN_JOBS)
-        : [];
+        : reason === "setup"
+          ? JobsSql.selectQueuedStarts(sql).filter((s) => !stops.has(s.id))
+          : [];
     const still = new Set([...stopped, ...waiting].map((s) => s.id));
     written =
       HeldSql.hold(sql, stopped, "stopped", now) +
-      HeldSql.hold(sql, waiting, "full", now) +
+      (reason === null ? 0 : HeldSql.hold(sql, waiting, reason, now)) +
       HeldSql.release(
         sql,
         HeldSql.selectJobs(sql).filter((job) => !still.has(job)),

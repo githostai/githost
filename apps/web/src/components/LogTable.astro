@@ -34,8 +34,10 @@ interface Props {
   remove?: ((archive: string) => string | undefined) | undefined;
   /** One ref's history: the page names the ref, so no column repeats it, and the caption is heard only. */
   oneRef?: boolean;
+  /** The repository this one was forked from, where the viewer can open it: whose pull request let somebody push here. */
+  parent?: string | null | undefined;
 }
-const { repo, entries, caption, refHref, restore, remove, oneRef = false } = Astro.props;
+const { repo, entries, caption, refHref, restore, remove, oneRef = false, parent } = Astro.props;
 const now = Date.now();
 const keptOf = (l: LogEntry) => {
   const k = l.archived ? keptTip(l.archived) : null;
@@ -69,6 +71,7 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
             {what === "created" && <>created{l.new !== null && <> at <Oid oid={l.new} href={idHref(l.new)} /></>}</>}
             {what === "deleted" && <>deleted{l.old !== null && <>, was <Oid oid={l.old} href={oldHref} /></>}</>}
             {what === "updated" && (l.new === null ? "updated" : <>{l.old === null ? "replaced" : <Oid oid={l.old} href={oldHref} />} → <Oid oid={l.new} href={idHref(l.new)} /></>)}
+            {l.through !== undefined && <span class="through muted">through {parent == null ? "a pull request that allows it" : <a href={`${pullPath(parent, l.through)}#side-maintainers`}>{parent}#{l.through}</a>}</span>}
           </td>
           <td class="how"><Label size="sm">{kept && what === "updated" && l.reason === "push" ? "force push" : reasonLabel(l.reason)}</Label></td>
           <td class="nowrap muted"><Time at={l.at} /></td>
@@ -90,6 +93,8 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
 </DataTable>
 <style>
   .log-table :global(td.refcell) { white-space: nowrap; }
+  /* Why somebody with no role here could push: a line of its own under the change. */
+  .through { display: block; font-size: var(--text-sm); white-space: normal; }
   /* Until when the replaced tip is kept, then Restore…: one line, the button at the row's end. */
   :global(.log-table table.data td.kept) { white-space: nowrap; padding-block: 0; vertical-align: middle; }
   .kept-in { display: inline-flex; align-items: center; gap: var(--space-inline); }

@@ -1941,6 +1941,23 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
+      const res = await fetch(`${base}${at}`, { headers });
+      assert.equal(res.status, 200, at);
+      const html = await res.text();
+      assert.match(
+        html,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+      );
+      assert.match(
+        html,
+        /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
+      );
+    }
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
@@ -2335,6 +2352,34 @@ void describe("server rendering", () => {
     const cookie = ok.headers.get("set-cookie") ?? "";
     assert.ok(cookie.startsWith(`githost_session=${SESSION};`), cookie);
     assert.match(cookie, /HttpOnly/i);
+  });
+
+  void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
+    const text = (value: string): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(value);
+    // Bytes carry no type of their own, so the first is sent with none.
+    for (const [type, body] of [
+      [undefined, text("name=ada&token=x")],
+      ["application/json", text("{}")],
+      ["multipart/form-data", text("--x--")],
+      [
+        "multipart/form-data; boundary=x",
+        text('--x\r\ncontent-disposition: form-data; name="name"\r\n\r\nad'),
+      ],
+    ] as const) {
+      const res = await fetch(`${base}/signin`, {
+        method: "POST",
+        body,
+        headers: {
+          origin: base,
+          ...(type === undefined ? {} : { "content-type": type }),
+        },
+        redirect: "manual",
+      });
+      const said = await res.text();
+      assert.equal(res.status, 400, `${type}: ${said.slice(0, 300)}`);
+      assert.match(said, /takes a form/);
+    }
   });
 
   void test("connecting an app: its name is text, the answer goes back to it, an expired request starts again", async () => {
@@ -2985,6 +3030,17 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
+    assert.match(
+      runs,
+      /Nothing starts <a [^>]*>Deploy<\/a>: its file asks only/,
+    );
+    assert.doesNotMatch(byFile, /Nothing starts <a/);
+    const idle = await (
+      await get("/acceptance/atlas/actions?workflow=2")
+    ).text();
+    assert.match(idle, /Nothing starts this workflow\./);
+    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
       await get("/acceptance/atlas/actions?workflow=past-the-page.yml")
@@ -4406,6 +4462,17 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a fork's activity names the pull request that let its parent's maintainer push", async () => {
+    const r = await fetch(`${base}/ada/notes/activity`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(r.status, 200);
+    assert.match(
+      await r.text(),
+      /through <a href="\/acceptance\/atlas\/pulls?\/3#side-maintainers"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+  });
+
   void test("the ref log is repo's, a page at a time, newest first, its people named", async () => {
     const get = (q: string) =>
       fetch(`${base}/acceptance/atlas/activity${q}`, {
@@ -4426,6 +4493,11 @@ void describe("server rendering", () => {
       /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
     );
     assert.match(page, /topic\/000/);
+    // One push came through a pull request in a repository this page can't name, so it isn't named.
+    assert.equal(
+      page.match(/through a pull request that allows it/g)?.length,
+      1,
+    );
     // Who reads "builder-1"; the full name stays in the link's title.
     assert.match(page, /title="ada\/builder-1"[^>]*>builder-1<\/a>/);
     assert.doesNotMatch(page, />ada\/builder-1</);
@@ -5252,6 +5324,30 @@ void describe("server rendering", () => {
       /done=Maintainers can push to this branch\./,
     );
     assert.match(to, /#side-maintainers$/);
+  });
+
+  void test("a suggestion on a fork's pull request is offered to a maintainer its author let in, and says the pull request follows", async () => {
+    const files = `${base}/acceptance/atlas/pull/78/files`;
+    const cookie = `githost_session=${SESSION}`;
+    const page = await (await fetch(files, { headers: { cookie } })).text();
+    assert.match(page, /name="action" value="apply"/);
+    const applied = await fetch(files, {
+      method: "POST",
+      body: new URLSearchParams({ action: "apply", comment: "71" }),
+      headers: {
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(applied.headers.get("location") ?? "").replace(
+        /\+/g,
+        " ",
+      ),
+      /done=Suggestion applied as 6b6b6b6b, in the fork\. The pull request takes it in a moment/,
+    );
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
@@ -7112,6 +7208,11 @@ void describe("server rendering", () => {
     assert.match(
       page,
       /data-login="ada\/old-scribe"[\s\S]*?retired, and keeps this role until its work is saved/,
+    );
+    // One that's revoked keeps its row, and says it can do nothing with it.
+    assert.match(
+      page,
+      /data-login="ada\/old-bot"(?:(?!<\/li>)[\s\S])*?revoked, and can do nothing unless it's restored/,
     );
     // Each role its own group, in GitHub's order; the row doesn't repeat it at its side.
     const heads = [...page.matchAll(/id="people-(\w+)"/g)].map((m) => m[1]);
@@ -9785,6 +9886,15 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // No press there that can only be refused.
+      const settings = await (
+        await ask("/codespaces/week-numbers-3333333333333333/settings")
+      ).text();
+      assert.match(
+        settings,
+        /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
+      );
+      assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
       // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
@@ -11338,6 +11448,53 @@ void describe("in a browser", () => {
     assert.equal(await box.inputValue(), "Seen in Lyon too.");
     assert.equal(await box.evaluate((b) => b === document.activeElement), true);
     assert.equal(await shown.isVisible(), false);
+    await ctx.close();
+  });
+
+  void test("a codespace a limit keeps asleep offers Start only once the limit has lifted, and starts by a press (githost#163)", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light");
+    const page = await ctx.newPage();
+    let limited = true;
+    let wakes = 0;
+    await page.route("**/-/machine/**", async (route) => {
+      const op = new URL(route.request().url()).pathname.split("/").at(-1);
+      if (op === "limit")
+        return route.fulfill({
+          json: {
+            limit: limited
+              ? {
+                  kind: "cost",
+                  account: "ada",
+                  mine: true,
+                  setBy: "account",
+                  until: Date.UTC(2027, 0, 1),
+                  mayRaise: true,
+                  page: "/settings/billing",
+                }
+              : null,
+          },
+        });
+      if (op === "wake") {
+        wakes++;
+        return route.fulfill({
+          status: 403,
+          json: { type: "over-limit", message: "the month's limit is reached" },
+        });
+      }
+      return route.fulfill({ status: 404, json: { type: "not-found" } });
+    });
+    await page.goto(`${base}/codespaces/week-numbers-3333333333333333`);
+    await page.getByRole("link", { name: "Raise the limit" }).waitFor();
+    const start = page.getByRole("button", { name: "Start week-numbers" });
+    assert.equal(await start.count(), 0);
+    limited = false;
+    // Coming back to the page from raising it, which asks at most every two seconds.
+    await page.waitForTimeout(2_100);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await start.waitFor();
+    assert.equal(await page.getByText("limit").count(), 0);
+    assert.equal(wakes, 1, "only its opening asked it to start");
     await ctx.close();
   });
 

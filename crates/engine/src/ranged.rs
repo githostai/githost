@@ -176,6 +176,12 @@ impl Cache {
         m.entry(at).or_default().clone()
     }
 
+    /// The pack's length, when its last block is `block` and is held: only that one is short.
+    fn ends_in(&self, key: &Arc<str>, block: u64) -> Option<u64> {
+        let len = lock(&self.blocks).map.get(&(key.clone(), block))?.len() as u64;
+        (len < BLOCK).then_some(block * BLOCK + len)
+    }
+
     /// Bytes `start..end` of a pack, when every block they fall in is held (`end` within the pack).
     /// Only those bytes are copied: an entry of a few hundred bytes copied its whole 64 KiB block,
     /// which made a fetch's write, one entry at a time, 20 times slower than the gets it made.
@@ -430,7 +436,15 @@ impl<'a> Store<'a> {
             return Ok(*next);
         }
         if pack.len.get().is_none() {
-            self.bytes(p, offset, offset + 1)?;
+            let block = offset / BLOCK;
+            if pack.file.is_some() {
+                self.bytes(p, offset, offset + 1)?;
+            } else if let Some(len) = self.cache.ends_in(&pack.key, block) {
+                pack.len.get_or_init(|| len);
+            } else {
+                // Its block may be held, from an earlier request, and not say: a get does.
+                self.get(p, block, block + 1)?;
+            }
         }
         let len = pack.len.get().ok_or("a pack of unknown length")?;
         Ok(len.checked_sub(20).filter(|e| *e > offset).ok_or("an entry past its pack's end")?)
@@ -1821,6 +1835,55 @@ mod tests {
         assert_eq!((v["objects"].as_u64(), v["headMissing"].as_bool()), (Some(0), Some(true)), "{v}");
         assert!(!lock(&stored).keys().any(|k| k.starts_with("r/g.")));
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A fork's head is copied into its base again after the fork is rebased, on the same engine and
+    /// after a page has read the new commit: every block the copy needs is then in memory, and
+    /// nothing it fetches says how long the fork's pack is (githost/githost#814).
+    #[test]
+    fn a_rebased_head_is_copied_after_a_page_has_read_it() {
+        let root = scratch("adopt-rebased");
+        let (src, pack, tip) = repository(&root, 5, &[]);
+        let file = |p: &Path| std::fs::read(p).unwrap();
+        let commit = |parent: &str, text: &str| {
+            let blob = line(&src, &["hash-object", "-w", "--stdin"], text.as_bytes());
+            let tree = line(&src, &["mktree"], format!("100644 blob {blob}\ta.txt\n").as_bytes());
+            line(&src, &["commit-tree", &tree, "-p", parent, "-m", text], b"")
+        };
+        let main = commit(&tip, "main\n");
+        let one = commit(&tip, "one\n");
+        let rebased = commit(&main, "one, rebased\n");
+        let mut stored = HashMap::from([("r/old.pack".to_owned(), file(&pack)), ("r/old.idx".to_owned(), file(&pack.with_extension("idx")))]);
+        for (key, revs) in [("r/main", format!("{main}\n^{tip}\n")), ("f/one", format!("{one}\n^{tip}\n")), ("f/rebased", format!("{rebased}\n^{main}\n"))] {
+            let id = line(&src, &["pack-objects", "--revs", "-q", root.join("k").to_str().unwrap()], revs.as_bytes());
+            let p = root.join(format!("k-{id}.pack"));
+            stored.insert(format!("{key}.pack"), file(&p));
+            stored.insert(format!("{key}.idx"), file(&p.with_extension("idx")));
+        }
+        let (url, _log, _stored) = gateway(stored);
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let copy = |from: &[&str], packs: &[&str], head: &str, have: &[&str], key: &str| {
+            let body = serde_json::json!({"source": "f", "from": from, "packs": packs, "head": [head], "have": have, "key": key});
+            crate::forks::adopt(&cfg, "r", body.to_string().as_bytes())
+        };
+        let v = copy(&["f/one.pack"], &["r/old.pack", "r/main.pack"], &one, &[&main], "r/a.pack").unwrap();
+        assert_eq!(v["objects"], 3, "{v}");
+        let from = ["f/one.pack", "f/rebased.pack"];
+        let base = ["r/old.pack", "r/main.pack", "r/a.pack"];
+        // A page's read of the new commit, by range.
+        let packs = ranged_packs(&cfg, &from);
+        let gateway = Gateway(&cfg);
+        let page = Store::new(packs, &gateway, &cfg.fill.1);
+        for id in [rebased.clone(), line(&src, &["rev-parse", &format!("{rebased}^{{tree}}")], b""), line(&src, &["rev-parse", &format!("{rebased}:a.txt")], b"")] {
+            assert!(Live::find(&page, &ObjectId::from_hex(id.as_bytes()).unwrap(), &mut Vec::new()).unwrap().is_some());
+        }
+        let v = copy(&from, &base, &rebased, &[&main, &one], "r/b.pack").expect("copied, whatever is in memory");
+        assert_eq!(v["objects"], 3, "{v}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn ranged_packs(cfg: &Cfg, keys: &[&str]) -> Vec<Pack> {
+        open(cfg, "f", &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()).unwrap()
     }
 
     /// A repository started from a template takes its files and none of its history: a commit of its

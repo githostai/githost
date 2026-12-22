@@ -65,7 +65,7 @@
 //! - `GET /unpushed`: in a person's codespace, the work in every clone there that no remote has, looked at now
 //!   (left_here.rs). Somebody asks before they delete it, so it's no visit either.
 //! - `PUT /clear?retired=<login>&looked=`: no body. In a person's codespace, delete the folder that retired agent
-//!   left, as it was at `looked` (ms). `{bytes}` freed, or 409 `changed`, `not-retired` or `busy`, 404 `no-folder`.
+//!   left, as it was at `looked` (ms). `{bytes}` freed, or 409 `changed` or `busy`, 404 `no-folder`.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
 //!   by itself on news.

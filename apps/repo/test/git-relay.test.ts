@@ -225,7 +225,7 @@ describe("an engine's whole answer to a clone that waited", () => {
 
   it("is the engine's own refusal when it's an ERR line: busy says when to come back", async () => {
     const busy =
-      "githost: the server is busy (builds waited 120s); try again in a minute";
+      "githost: the server is busy, and this waited 120 s for its turn; try again in a minute";
     expect(await wholeError(streamOf(pkt(`ERR ${busy}\n`)))).toBe(busy);
   });
 
