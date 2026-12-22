@@ -198,7 +198,7 @@ function waitWords(cause: string, on?: string): string | undefined {
     return on === undefined
       ? "is waiting for its person to answer a question: it reads this after that"
       : (on === "permission prompt"
-          ? "is asking whether it may run a command"
+          ? "is asking for your permission"
           : "has a question open for you") +
           ": it reads this once you've answered";
   if (isHeldOnPerson(cause))
