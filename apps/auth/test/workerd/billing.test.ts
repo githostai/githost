@@ -7,7 +7,10 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import { reads } from "@githost/directory/d1";
 import { describe, expect, it } from "vitest";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as BillingOps from "../../src/billing/billing-ops.ts";
 import * as BillingSignature from "../../src/billing/billing-signature.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
@@ -19,8 +22,10 @@ import {
   makeWorld,
   principalSeal,
   sentTo,
+  setMembers,
   stubOf,
 } from "./replay.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 function field(value: unknown, ...path: string[]): unknown {
   let at: unknown = value;
@@ -348,6 +353,149 @@ describe("billing", () => {
       status: 201,
       body: { url: "https://billing.stripe.test/cus_" + String(ACCOUNTS.org) },
     });
+  });
+
+  it("ends a deleted organization's plan: not renewed, kept until it's paid to, and canceled now where a payment failed (githost#862)", async () => {
+    const orgId = String(ACCOUNTS.org);
+    const event = (id: string, status: string) =>
+      subscriptionEvent(
+        id,
+        "customer.subscription.updated",
+        status,
+        ACCOUNTS.org,
+      );
+    /** What Stripe says of a subscription now. */
+    const atStripe = async (named: string): Promise<unknown> =>
+      await (
+        await fetch(
+          `https://stripe.test/v1/subscriptions/sub_${named}_${orgId}`,
+          {
+            headers: { Authorization: "Bearer sk_test_fixture" },
+          },
+        )
+      ).json();
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 12; i++) await runDurableObjectAlarm(stubOf("org"));
+    };
+    // The stand-in remembers a subscription from test to test, so these are this test's alone.
+    for (const status of ["active", "past_due", "trialing"])
+      await fetch(
+        `https://stripe.test/test/subscriptions/sub_ends_${status}_${orgId}`,
+        { method: "POST", body: JSON.stringify({ status }) },
+      );
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person"], []);
+    await call("org", "person", "POST", "/billing/checkout", {
+      plan: "team",
+      successUrl: "http://127.0.0.1/a",
+      cancelUrl: "http://127.0.0.1/b",
+    });
+    await deliver(event("evt_o1", "ends_active"));
+    await settle();
+    expect(await atStripe("ends_active")).toMatchObject({
+      cancel_at_period_end: false,
+    });
+
+    expect((await call("org", "person", "PUT", "/deletion")).status).toBe(200);
+    await settle();
+    expect(await atStripe("ends_active")).toMatchObject({
+      status: "active",
+      cancel_at_period_end: true,
+    });
+
+    // What ending one reads and writes, as if Stripe hadn't been told yet.
+    await fetch(
+      `https://stripe.test/test/subscriptions/sub_ends_active_${orgId}`,
+      { method: "POST", body: JSON.stringify({ status: "active" }) },
+    );
+    const spent = await runInDurableObject(
+      stubOf("org"),
+      async (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
+        if (context === undefined) throw new Error("not constructed");
+        state.storage.sql.exec(
+          "UPDATE BillingSubscription SET cancelAtPeriodEnd = 0",
+        );
+        return await spentBy(context, (c) => BillingOps.endNext(c));
+      },
+    );
+    expectWithin("billing/end", spent);
+    await settle();
+    expect(await atStripe("ends_active")).toMatchObject({
+      cancel_at_period_end: true,
+    });
+
+    // One whose payment failed is canceled now, so that Stripe stops trying the card.
+    await deliver(event("evt_o2", "ends_past_due"));
+    await settle();
+    expect(await atStripe("ends_past_due")).toMatchObject({
+      status: "canceled",
+    });
+    // One bought as the organization was being deleted doesn't renew either.
+    await deliver(event("evt_o3", "ends_trialing"));
+    await settle();
+    expect(await atStripe("ends_trialing")).toMatchObject({
+      cancel_at_period_end: true,
+    });
+
+    // Restored, it has its plan for as long as that's paid for, and nothing buys it again.
+    expect((await call("org", "person", "DELETE", "/deletion")).status).toBe(
+      200,
+    );
+    await settle();
+    expect((await call("org", "person", "GET", "/billing")).body).toMatchObject(
+      {
+        plan: "team",
+        subscription: {
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: 1_800_000_000,
+        },
+      },
+    );
+    // Nobody was told that nothing was deleted.
+    expect(
+      field((await call("org", "person", "GET", "/notices")).body, "notices") ??
+        [],
+    ).toEqual([]);
+  });
+
+  it("leaves the plan of an organization restored before its end was asked for", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person"], []);
+    await call("org", "person", "POST", "/billing/checkout", {
+      plan: "team",
+      successUrl: "http://127.0.0.1/a",
+      cancelUrl: "http://127.0.0.1/b",
+    });
+    const named = "sub_trial_" + String(ACCOUNTS.org);
+    await fetch("https://stripe.test/test/subscriptions/" + named, {
+      method: "POST",
+      body: JSON.stringify({ status: "active" }),
+    });
+    await deliver(
+      subscriptionEvent(
+        "evt_r1",
+        "customer.subscription.created",
+        "trial",
+        ACCOUNTS.org,
+      ),
+    );
+    await runDurableObjectAlarm(stubOf("org"));
+    expect((await call("org", "person", "PUT", "/deletion")).status).toBe(200);
+    expect((await call("org", "person", "DELETE", "/deletion")).status).toBe(
+      200,
+    );
+    for (let i = 0; i < 12; i++) await runDurableObjectAlarm(stubOf("org"));
+    expect((await call("org", "person", "GET", "/billing")).body).toMatchObject(
+      { plan: "team", subscription: { cancelAtPeriodEnd: false } },
+    );
   });
 
   it("delivers an organization's notice to every owner, a page at a time", async () => {

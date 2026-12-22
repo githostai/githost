@@ -12,6 +12,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Account from "../account/account.ts";
+import * as DeletionSql from "../deletion/deletion-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as PlanConfig from "@githost/lib/plan-config";
 import * as PlanOps from "../plan/plan-ops.ts";
@@ -323,15 +324,11 @@ async function applyEvent(
   )
     return refuse("the subscription names another account");
   const now = Date.now();
-  BillingSql.upsertSubscription(sql, {
-    accountId: entity.accountId,
-    subscriptionId: sub.id,
-    status: sub.status,
-    priceId: sub.priceId,
-    cancelAtPeriodEnd: sub.cancelAtPeriodEnd ? 1 : 0,
-    currentPeriodEnd: sub.currentPeriodEnd,
-    created: sub.created,
-    updatedAt: now,
+  const deleted = DeletionSql.selectMark(sql, entity.accountId) !== undefined;
+  context.storage.transactionSync(() => {
+    recordSubscription(context, sub, now);
+    // Bought, or taken up again, as the organization was being deleted.
+    if (deleted) endWithOrg(context, now);
   });
   BillingSql.updateEvent(sql, entity.accountId, ev.id, "applied");
   const before = PlanOps.currentPlan(
@@ -344,7 +341,10 @@ async function applyEvent(
   const label = (name: string): string =>
     cfg.plans.plans.get(name)?.label ?? name;
   const key = "billing:" + ev.id;
-  if (
+  // Its owners were told that a deleted organization's plan ends before they deleted it.
+  if (deleted) {
+    // Nothing more to say.
+  } else if (
     ev.type === "invoice.payment_failed" &&
     Billing.ENTITLED_STATUSES.includes(sub.status)
   )
@@ -384,6 +384,73 @@ async function applyEvent(
     },
     crypto.randomUUID(),
   );
+}
+
+/** A subscription as Stripe just said it is. */
+function recordSubscription(
+  context: Account.Context,
+  sub: BillingStripe.StripeSubscription,
+  now: number,
+): void {
+  BillingSql.upsertSubscription(context.sql, {
+    accountId: context.entity.accountId,
+    subscriptionId: sub.id,
+    status: sub.status,
+    priceId: sub.priceId,
+    cancelAtPeriodEnd: sub.cancelAtPeriodEnd ? 1 : 0,
+    currentPeriodEnd: sub.currentPeriodEnd,
+    created: sub.created,
+    updatedAt: now,
+  });
+}
+
+/**
+ * In the act that deletes the organization: what it pays for is to be ended (billing/end), if it pays for anything
+ * (githost/githost#862). Nobody can reach its billing page from then on.
+ */
+function endWithOrg(context: Account.Context, now: number): void {
+  if (
+    BillingSql.selectGoingOn(context.sql, context.entity.accountId) ===
+    undefined
+  )
+    return;
+  QueueSql.ensure(
+    context.sql,
+    { type: "billing/end" },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+  );
+}
+
+/**
+ * billing/end: one subscription of a deleted organization, not renewed. What was paid for lasts until its period is
+ * over, so an organization restored before then has its plan until then, and nothing is charged again without a
+ * person buying it. One whose payment failed is canceled now, or Stripe would go on trying the card. Read from
+ * Stripe first (1), so one ended there already is left alone; then ended (1).
+ * Restored meanwhile: nothing. Throws StripeError when Stripe can't be reached, and the queue tries again.
+ */
+async function endNext(context: Account.Context): Promise<void> {
+  const cfg = BillingStripe.stripeConfig(context.env);
+  if (cfg === undefined) return;
+  const { sql, entity } = context;
+  const stands = (): boolean =>
+    DeletionSql.selectMark(sql, entity.accountId) === undefined;
+  const row = BillingSql.selectGoingOn(sql, entity.accountId);
+  if (row === undefined || stands()) return;
+  let sub = await BillingStripe.getSubscription(cfg, row.subscriptionId);
+  // Restored while Stripe was asked: its plan goes on.
+  if (stands()) return;
+  const unpaid = sub.status === Billing.PAST_DUE;
+  if (
+    Billing.ENTITLED_STATUSES.includes(sub.status) &&
+    (unpaid || !sub.cancelAtPeriodEnd)
+  )
+    sub = await BillingStripe.endSubscription(cfg, sub.id, unpaid);
+  const now = Date.now();
+  // The plan itself follows from Stripe's event once the subscription is over (applyEvent).
+  context.storage.transactionSync(() => {
+    recordSubscription(context, sub, now);
+    endWithOrg(context, now);
+  });
 }
 
 /**
@@ -458,6 +525,8 @@ async function view(access: Account.ContextAccess): Promise<Plan.BillingView> {
 export {
   acceptEvent,
   applyEvent,
+  endNext,
+  endWithOrg,
   entitledPlan,
   parseCheckout,
   parsePointer,

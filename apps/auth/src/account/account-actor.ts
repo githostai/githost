@@ -90,6 +90,7 @@ async function receiveAccountMessage(
     case "audit/deliver":
       return await AuditActor.receive(access, message);
     case "billing/stripe":
+    case "billing/end":
       return await BillingActor.receive(access, message);
     case "budget/close":
     case "budget/land":

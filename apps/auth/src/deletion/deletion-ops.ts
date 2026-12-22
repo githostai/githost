@@ -17,6 +17,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as BillingOps from "../billing/billing-ops.ts";
 import { organizationsCap } from "../caps/organizations-cap.ts";
 import { actsAsPerson } from "@githost/lib/claims";
 import { signInRequired } from "../route-guard.ts";
@@ -161,6 +162,7 @@ async function remove(access: Account.ContextAccess): Promise<Deletion.View> {
     queueTold(context, now);
     DeletionSql.putWalk(context.sql, entity.accountId, "stop", now);
     queueStep(context, now);
+    BillingOps.endWithOrg(context, now);
     return true;
   });
   if (set) await tell(access);

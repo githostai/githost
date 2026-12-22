@@ -114,6 +114,25 @@ function selectEntitled(
     .toArray()[0];
 }
 
+/** An entitled subscription that would go on: one that renews, or that Stripe still tries to collect for. */
+function selectGoingOn(
+  sql: SqlStorage,
+  accountId: number,
+): Billing.SubscriptionVal | undefined {
+  return sql
+    .exec<Billing.SubscriptionVal>(
+      "SELECT " +
+        SUBSCRIPTION_COLUMNS +
+        " FROM BillingSubscription WHERE accountId = ? AND " +
+        ENTITLED_IN +
+        " AND (cancelAtPeriodEnd = 0 OR status = ?) ORDER BY created, subscriptionId LIMIT 1",
+      accountId,
+      ...Billing.ENTITLED_STATUSES,
+      Billing.PAST_DUE,
+    )
+    .toArray()[0];
+}
+
 /** The subscription to show: the entitled one, else the most recent of any status. */
 function selectShown(
   sql: SqlStorage,
@@ -204,6 +223,7 @@ export {
   pruneEvents,
   selectBilling,
   selectEntitled,
+  selectGoingOn,
   selectEvent,
   selectShown,
   updateEvent,

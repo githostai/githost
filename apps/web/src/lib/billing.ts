@@ -4,6 +4,7 @@
 // refuses everyone else.
 
 import type { BillingView } from "./api.ts";
+import { longDate } from "./format.ts";
 
 /** The form actions BillingBox posts: `billing-checkout` (with `plan`) and `billing-portal`. */
 export const BILLING_ACTIONS = ["billing-checkout", "billing-portal"] as const;
@@ -124,4 +125,20 @@ export function endedWords(status: string): string {
     default:
       return "The subscription has ended";
   }
+}
+
+/**
+ * What deleting an organization does to the plan it pays for (githost/githost#862, auth's billing/end), before it's
+ * done; null where it pays for none. One paid up lasts until the date it's paid to, whoever has the organization then.
+ */
+export function planEndsWords(b: BillingView | null): string | null {
+  const s = b?.subscription ?? null;
+  if (b === null || s === null) return null;
+  const label = b.plans.find((p) => p.name === s.plan)?.label ?? "its plan";
+  if (s.status === "past_due")
+    return `${label} is canceled now, and its failed payment isn't tried again.`;
+  if (s.status !== "active" && s.status !== "trialing") return null;
+  return s.currentPeriodEnd === null
+    ? `${label} isn't renewed, so nothing more is charged.`
+    : `${label} isn't renewed, so nothing more is charged. If you restore the organization before ${longDate(s.currentPeriodEnd * 1000)}, it has ${label} until then.`;
 }

@@ -9,7 +9,8 @@ const META_ACCOUNT = "githost_account";
 const META_ACCOUNT_ID = "githost_account_id";
 
 /** Statuses that keep the paid plan. past_due: Stripe is still retrying the payment. */
-const ENTITLED_STATUSES: readonly string[] = ["active", "trialing", "past_due"];
+const PAST_DUE = "past_due";
+const ENTITLED_STATUSES: readonly string[] = ["active", "trialing", PAST_DUE];
 
 /** The payer's billing row: the Stripe customer recorded before its first Checkout Session. */
 type BillingVal = {
@@ -47,4 +48,4 @@ export type {
   BillingSubscriptionVal as SubscriptionVal,
   BillingEventVal as EventVal,
 };
-export { ENTITLED_STATUSES, META_ACCOUNT, META_ACCOUNT_ID };
+export { ENTITLED_STATUSES, META_ACCOUNT, META_ACCOUNT_ID, PAST_DUE };

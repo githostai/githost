@@ -56,5 +56,10 @@ Canceled in Stripe, a plan stays until the end of the period you've paid for, an
 date. Until then, Manage billing is where you keep it. After it, the account is on the free plan, with
 nothing deleted, as above.
 
+**When you delete an organization,** its plan isn't renewed, and nothing more is charged. Restored before the end of
+the period you've paid for, the organization has its plan until then. Restored later, it's on the free plan, and
+an owner can choose one again on its Billing page. If its last payment had failed, the plan is canceled at once and
+Stripe stops trying the card.
+
 For the limits that hold whatever the plan, see [Limits](limits.md). The API's side is
 [Billing](../api/billing.md).

@@ -1,6 +1,6 @@
 // Stripe, by fetch (docs/selfhost/deploy.md, "Billing with
-// Stripe"). No SDK: githost makes four calls (customer, Checkout Session, portal session,
-// subscription read) and verifies one signature, so a few dozen lines of form encoding and
+// Stripe"). No SDK: githost makes five calls (customer, Checkout Session, portal session,
+// subscription read and end) and verifies one signature, so a few dozen lines of form encoding and
 // WebCrypto are easier to read, count and test than a client built for Node. Every call is one
 // subrequest, made inside the payer's Account, never in a loop.
 import type { Env } from "../cloudflare.ts";
@@ -88,7 +88,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  */
 async function stripe(
   cfg: StripeConfig,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   path: string,
   params: { readonly [k: string]: Param },
   idempotencyKey: string | null,
@@ -167,7 +167,7 @@ interface StripeSubscription {
   readonly currentPeriodEnd: number | null;
 }
 
-/** Read a subscription: 502 when Stripe's answer lacks what it always sends. */
+/** Read a subscription. */
 async function getSubscription(
   cfg: StripeConfig,
   subscriptionId: string,
@@ -179,6 +179,29 @@ async function getSubscription(
     {},
     null,
   );
+  return subscriptionOf(v);
+}
+
+/**
+ * End a subscription for good, and what it is then. `now`: canceled at once, so Stripe stops collecting an invoice
+ * still unpaid. Otherwise it isn't renewed, and lasts until the period already paid for is over. Either can be asked
+ * again.
+ */
+async function endSubscription(
+  cfg: StripeConfig,
+  subscriptionId: string,
+  now: boolean,
+): Promise<StripeSubscription> {
+  const path = "/v1/subscriptions/" + encodeURIComponent(subscriptionId);
+  return subscriptionOf(
+    now
+      ? await stripe(cfg, "DELETE", path, {}, null)
+      : await stripe(cfg, "POST", path, { cancel_at_period_end: true }, null),
+  );
+}
+
+/** Stripe's subscription object as githost reads it: 502 when it lacks what Stripe always sends. */
+function subscriptionOf(v: Record<string, unknown>): StripeSubscription {
   const id = text(v, "id");
   const status = text(v, "status");
   if (id === null || status === null)
@@ -202,6 +225,7 @@ export type { Param, StripeConfig, StripeSubscription };
 export {
   STRIPE_API_VERSION,
   StripeError,
+  endSubscription,
   formEncode,
   getSubscription,
   idOf,
