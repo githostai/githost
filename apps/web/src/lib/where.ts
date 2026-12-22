@@ -194,7 +194,24 @@ function paysWords(state: ClaudeHere["credential"], whose: string): string {
   return "";
 }
 
-/** What a form offers: any of several computers and codespaces standing by, githost, the one and then the other, then each computer, one that's on first, then the viewer's own codespaces. */
+/**
+ * A computer where no agent can start now (githost#639): what's wrong there, and that a start waits for it. githost-runner
+ * looks again by itself.
+ */
+const CANNOT_START: Readonly<Record<CannotStart, string>> = {
+  "claude-missing":
+    "No agent can start there now: Claude Code isn't installed, or it's too old. A start waits until that's put right.",
+  "not-trusted":
+    "No agent can start there now: Claude Code doesn't trust the agents' folder. A start waits until `githost-runner trust` is run on it.",
+  "signing-in":
+    "No agent can start there now: a sign-in to Claude is open in its terminal. A start waits until that's finished.",
+};
+
+/** Those an agent can start on now come first, then those that are on, then the rest. */
+const readiness = (r: WhereRunner): number =>
+  !r.online ? 0 : r.cannotStart === null ? 2 : 1;
+
+/** What a form offers: any of several computers and codespaces standing by, githost, the one and then the other, then each computer, one an agent can start on first, then the viewer's own codespaces. */
 export function whereChoices(of: {
   readonly runners: readonly WhereRunner[];
   readonly codespaces: readonly WhereCodespace[];
@@ -213,7 +230,7 @@ export function whereChoices(of: {
   const below = starting ? ", below" : "";
   const computers = of.runners
     .filter((r) => r.kind !== "container")
-    .sort((x, y) => Number(y.online) - Number(x.online));
+    .sort((x, y) => readiness(y) - readiness(x));
   const state =
     claude?.containers === true ? (claude.credential ?? null) : null;
   // githost is a choice when a start there would go, or when the viewer can make it go in another tab first.
@@ -279,13 +296,15 @@ export function whereChoices(of: {
       value: r.id,
       label: `On ${r.name}`,
       detail:
-        r.online && r.claudeSignedIn === false
-          ? `Standing by, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
-          : r.online
-            ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
-            : starting
-              ? `Offline. It starts if ${r.name} connects within 15 minutes.`
-              : "Offline now.",
+        r.online && r.cannotStart !== null
+          ? CANNOT_START[r.cannotStart]
+          : r.online && r.claudeSignedIn === false
+            ? `Standing by, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
+            : r.online
+              ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
+              : starting
+                ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+                : "Offline now.",
       link: null,
       spend: STOPS,
       onlyNamed: false,

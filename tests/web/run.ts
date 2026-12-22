@@ -6002,7 +6002,7 @@ jobs:
         // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
           !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
-            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+            /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(pr.html),
           `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
@@ -6780,7 +6780,7 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(r.html),
         "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {
@@ -6872,9 +6872,11 @@ jobs:
       );
       page = await hb.get(path);
       expect(
-        !sheet(page.html).includes("You approved") &&
-          sheet(page.html).includes('value="APPROVE"'),
-        "after a push, the full sheet with Approve",
+        sheet(page.html).includes("You approved an earlier commit") &&
+          sheet(page.html).includes(": 1 push since.") &&
+          sheet(page.html).includes('value="APPROVE"') &&
+          !sheet(page.html).includes("<details"),
+        "after a push, the full sheet with Approve, and which commit they approved",
       );
       await hb.post(path, { action: "close" });
     },
@@ -10756,7 +10758,10 @@ jobs:
           made.html,
         );
       const tok = secret?.[1] ?? secret?.[2];
-      expect(tok?.startsWith("ghp_") === true, "the new token isn't shown");
+      expect(
+        tok?.startsWith("github_pat_") === true,
+        "the new token isn't shown",
+      );
       const as = (path: string) =>
         fetch(`${BASE}${path}`, {
           headers: { authorization: `Bearer ${tok}` },
@@ -11209,7 +11214,8 @@ jobs:
       };
       const check = await me.post(page, form);
       expect(
-        check.html.includes('id="check-h"') && !check.html.includes("ghp_"),
+        check.html.includes('id="check-h"') &&
+          !check.html.includes('id="new-token"'),
         `not read back first: ${check.status}`,
       );
       let v = await audit(`${page} (check)`, check.html);
@@ -11217,7 +11223,7 @@ jobs:
       const shown = await me.post(page, { ...form, checked: "1" });
       const byPage =
         /id="new-token"[^>]*value="([^"]+)"/.exec(shown.html)?.[1] ?? "";
-      expect(byPage.startsWith("ghp_"), `no token: ${shown.status}`);
+      expect(byPage.startsWith("github_pat_"), `no token: ${shown.status}`);
       const paged = await as(byPage, "POST", agents, {
         name: "paged",
         ...works,
@@ -12098,6 +12104,37 @@ jobs:
         `answering without choosing: ${unchosen.status}`,
       );
       await audited(askPage, answering.html);
+      // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
+      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      const unknown = await api<{ id: number }>(
+        "POST",
+        "/api/repos/ada/e2e-new/keys/asks",
+        {
+          auth: `Bearer ${asker.token}`,
+          body: {
+            name: "TIDE_TABLES_KEY",
+            where: {
+              hosts: ["api.tides.example"],
+              headers: [{ header: "x-api-key", how: "bare" }],
+              calls: [{ name: "read", method: "GET", path: "/v1/tides/**" }],
+            },
+            why: "To read the tide tables.",
+          },
+        },
+      );
+      const unknownPage = `${list}/asks/${String(unknown.id)}`;
+      const typing = await get(unknownPage);
+      expect(
+        typing.status === 200 &&
+          text(typing.html).includes("asked for api.tides.example") &&
+          text(typing.html).includes("in its words: read.") &&
+          !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
+          />GET \/v1\/tides\/\*\*</.test(typing.html) &&
+          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+        `an ask for a name githost doesn't know: ${typing.status}`,
+      );
+      await audited(unknownPage, typing.html);
+      await post(unknownPage, { action: "decline" });
       const declined = await post(askPage, { action: "decline" });
       expect(
         declined.status === 303 &&

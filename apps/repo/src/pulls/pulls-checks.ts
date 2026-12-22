@@ -29,6 +29,13 @@ function requiredRule(
   return mostSpecific(base, ProtectionSql.list(sql))?.rule.checks ?? null;
 }
 
+/** Whether the most specific protection rule on `baseRef` wants an approval, as the merge gate counts them. */
+function wantsApproval(sql: SqlStorage, baseRef: string): boolean {
+  const base = baseRef.startsWith("refs/") ? baseRef : "refs/heads/" + baseRef;
+  const reviews = mostSpecific(base, ProtectionSql.list(sql))?.rule.reviews;
+  return (reviews?.count ?? 0) > 0;
+}
+
 /** The contexts a pull into `baseRef` must pass, in the rule's order; none without a rule. */
 function requiredContexts(sql: SqlStorage, baseRef: string): readonly string[] {
   return requiredRule(sql, baseRef)?.contexts ?? [];
@@ -144,4 +151,5 @@ export {
   listedChecks,
   requiredContexts,
   rolledUp,
+  wantsApproval,
 };

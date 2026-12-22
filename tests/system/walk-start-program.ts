@@ -298,6 +298,36 @@ const said = (html: string): string =>
       .join(" | "),
   );
 
+/** The page at `path` left open in a browser while `act` runs: it says each of `says` by itself, with nothing pressed. */
+const watched = async (
+  path: string,
+  act: () => Promise<void>,
+  says: readonly string[],
+): Promise<void> => {
+  const endpoint = process.env.PROGRAM_BROWSER;
+  if (endpoint === undefined) {
+    say(`  not watched in a browser: ${says.join("; ")}`);
+    return act();
+  }
+  const browser = await chromium.connectOverCDP(endpoint);
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 1000 },
+    });
+    await context.addCookies([
+      { name: "githost_session", value: session, url: BASE },
+    ]);
+    const p = await context.newPage();
+    await p.goto(BASE + path, { waitUntil: "load" });
+    await act();
+    for (const words of says)
+      await p.getByText(words).first().waitFor({ timeout: 90_000 });
+    say(`  said by itself: ${says.join("; ")}`);
+  } finally {
+    await browser.close();
+  }
+};
+
 const shoot = async (
   name: string,
   path: string,
@@ -691,10 +721,18 @@ try {
   // Closed unmerged, it stops and says who closed it; reopened, it waits again.
   const patch = (state: string) =>
     rest("PATCH", `${theirs}/pulls/${pull}`, token, { state });
-  strictEqual((await patch("closed")).status, 200);
+  const turned = async (state: string): Promise<void> => {
+    strictEqual((await patch(state)).status, 200);
+  };
+  await watched(partway, () => turned("closed"), [
+    "without being merged",
+    "To start it after all, reopen",
+    "Nothing more happens until you go on",
+    "Give up this program",
+  ]);
   await until("without being merged");
   await shoot("7-closed", partway);
-  strictEqual((await patch("open")).status, 200);
+  await watched(partway, () => turned("open"), ["is open again"]);
   const again = await page(partway, { action: "start" });
   strictEqual(again.status, 303, said(again.html));
   await until("Your program starts when");
