@@ -98,7 +98,24 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
   if (a.asks === null || selfId === null || a.asks.id !== selfId) return false;
   if (isForRoom(a.asks)) return false;
   const inMessage = a.asks.on === null || a.asks.on === "message";
-  return !inMessage || (a.withMe?.asked ?? null) !== null;
+  // A list that doesn't read the viewer's conversations (`withMe` null) still says that it asked.
+  return !inMessage || a.withMe === null || a.withMe.asked !== null;
+}
+
+/**
+ * An agent that needs whoever answers for it: something stopped it, it isn't getting what's sent, it waits for the
+ * viewer's answer, or it says its goal is met and they may answer. As on Home (home/led.ts waitOf), one somebody
+ * stopped was a choice, and one that goes on by itself needs nobody.
+ */
+export function needsYou(a: Spoke, selfId: number | null): boolean {
+  if (a.retired) return false;
+  const t = a.trouble;
+  if (t !== null)
+    return t.kind === "unheard" || (t.kind === "fault" && t.until === null);
+  return (
+    asksYou(a, selfId) ||
+    (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall)
+  );
 }
 
 /** Whether what it waits for is its machine, and no answer: a start held on a codespace or computer. */
