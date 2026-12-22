@@ -2500,7 +2500,12 @@ class TenantDomain extends DurableObject<Env> {
           await FeedOps.pull(context, TenantAuth.readerOf(access), {
             kind,
             cursor: cursorParam(url),
-            ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
+            ...(kind === "repos"
+              ? {
+                  order: repoOrderOf(url),
+                  repos: DirectoryNarrow.reposNarrowOf(url.searchParams),
+                }
+              : {}),
             limit: limitParam(
               url,
               kind === "repos"
