@@ -1098,6 +1098,12 @@ describe("starting and stopping", () => {
     expect((await read(c.id))?.standingBy).toBe(true);
     await send("POST", "/codespaces/standing", { names: [c.name], on: false });
     expect((await read(c.id))?.standingBy).toBe(false);
+    // Pressed again before its queue heard: what it ends on is the last.
+    await send("POST", "/codespaces/standing", { names: [c.name], on: true });
+    await send("POST", "/codespaces/standing", { names: [c.name], on: false });
+    await settle(80);
+    expect(await lastPut(c.id)).toMatchObject({ press: false });
+    expect((await read(c.id))?.standingBy).toBe(false);
     console.info("standing by, 20 codespaces", rows.read, rows.written);
     const route = ACCOUNT_ROUTES.find(
       (r) => r.method === "POST" && r.path === "/codespaces/standing",
