@@ -212,7 +212,7 @@ it("pages through every event the reader reads, in the feed's order, both ways",
     seq % 100 < 40
       ? HIDDEN + (seq % 7)
       : seq % 100 < 70
-        ? (OPEN[0] ?? 0)
+        ? OPEN[0]
         : 7410 + ((seq * 31) % 11);
   await put(
     repos(span(HIDDEN, 7), "private"),
