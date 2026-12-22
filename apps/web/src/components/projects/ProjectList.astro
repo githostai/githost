@@ -30,6 +30,7 @@ import StatusBadge from "./StatusBadge.astro";
 import { cursorLinks, withCursor, type CursorAt } from "../../lib/cursor-trail";
 import { dayWords } from "../../lib/projects/rows";
 import { listHref, projectHref, searchText, SORTS, sortWords, type ListSearch } from "../../lib/projects/project-lists";
+import { filled } from "../../lib/slots";
 
 interface Props {
   /** The list's own address. */
@@ -43,6 +44,7 @@ interface Props {
   owners?: boolean;
 }
 const { path, search: q, page, at, whose, owners = false } = Astro.props;
+const actions = await filled(Astro.slots, "actions");
 const here = listHref(path, q.text);
 const paging = cursorLinks(at, page.next === undefined ? null : String(page.next), (c, t) => withCursor(here, c, t));
 const searching = q.words !== "" || q.visibility !== undefined || q.template;
@@ -53,13 +55,13 @@ const caption = `${q.closed ? "Closed" : "Open"} projects${q.words !== "" ? ` ma
 const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
 ---
 <div class="stack-lg">
-  {(!none || Astro.slots.has("actions")) && <div class="pl-bar">
+  {(!none || actions !== "") && <div class="pl-bar">
     {!none && <form class="pl-search" role="search" method="get" action={path}>
       <label for="pl-query" class="sr-only">Search projects</label>
       <span class="pl-field"><Icon name="search" /><input id="pl-query" class="input" type="search" name="query" value={q.text} placeholder="Search all projects" autocomplete="off" spellcheck="false" maxlength="200" /></span>
       <Button type="submit">Search</Button>
     </form>}
-    {Astro.slots.has("actions") && <div class="pl-acts"><slot name="actions" /></div>}
+    {actions !== "" && <div class="pl-acts" set:html={actions} />}
   </div>}
   <slot name="notes" />
   {none ? <slot name="none" /> : (

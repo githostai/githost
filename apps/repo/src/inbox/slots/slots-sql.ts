@@ -864,6 +864,24 @@ function readyGroup(
     .toArray();
 }
 
+/** What one subject's row holds, by its key, where the scope lets it be seen. One row. */
+function selectAsked(
+  sql: SqlStorage,
+  key: string,
+  repoId: number,
+  scope: Inbox.Scope | null,
+): { readonly seen: string; readonly now: string } | undefined {
+  const scoped = scopeTerm(scope, "", repoId);
+  return sql
+    .exec<{ seen: string; now: string }>(
+      "SELECT seen_facets AS seen, now_facets AS now FROM slots WHERE key = ? AND held = 0 AND " +
+        scoped.sql,
+      key,
+      ...scoped.args,
+    )
+    .toArray()[0];
+}
+
 /** When the first line kept back (waitSlot) may go, or null. */
 function nextWaitEnd(sql: SqlStorage, t: number): number | null {
   return sql
@@ -984,6 +1002,7 @@ export {
   readSlot as read,
   readySlots as ready,
   readyGroup,
+  selectAsked,
   readyRepo,
   quietSlot as quiet,
   rewriteSlot as rewrite,

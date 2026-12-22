@@ -301,6 +301,7 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
       ? null
       : {
           reason: t.reason,
+          type: t.subject.type,
           actor: actor ?? undefined,
           repoName: s.repoName,
           change: {
@@ -590,6 +591,14 @@ export const REASONS = {
     addressed: true,
     settle: "comment",
     told: true,
+  },
+  // Whoever this agent said it can't go on without wrote back, naming no one (issues-reach.ts).
+  answered_you: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: true,
+    settle: "comment",
+    told: false,
   },
   // A build of the reader's own work failed.
   ci_activity: {
@@ -1037,6 +1046,8 @@ const cut = (s: string, n: number): string =>
 /** What the summary reads: the reason, the actor, the change with its authors by login. */
 export interface SummaryFacts {
   readonly reason: string;
+  /** What the thread is about ("Issue", "KeyAsk"). */
+  readonly type: string;
   readonly actor?: ThreadActor | undefined;
   readonly change: {
     readonly by: readonly string[];
@@ -1080,7 +1091,11 @@ function whyOf(s: SummaryFacts): string {
       return on === null ? hook : hook + ", " + on;
     }
     case "state_change":
-      return "You closed or reopened it";
+      // Only an issue or a pull request is closed and reopened. An answered ask for a key, or a
+      // session that ended, says what happened in its title.
+      return s.type === "Issue" || s.type === "PullRequest"
+        ? "You closed or reopened it"
+        : "";
     case "delegated": {
       // It concerns an agent: named, with who made it (brand: never "your agent", never "owned by").
       const a = s.actor;
