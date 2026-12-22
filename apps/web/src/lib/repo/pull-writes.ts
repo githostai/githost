@@ -13,6 +13,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import * as TenantClient from "@githost/repo/tenant";
 import type { Earlier, LineComment, PullWrites } from "../collab-forms";
 import type { Services } from "../services/request";
 import { deleteBranch } from "./branch-writes";
@@ -90,10 +91,41 @@ function headMoved(e: unknown): never {
   throw e;
 }
 
+/** Whether the viewer may ask every one of `teams` to review here: one the Tenant leaves out can't open it. */
+async function canAsk(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+  teams: readonly number[],
+): Promise<boolean> {
+  const { TenantDomain } = await s.env();
+  const known = await s.withSeal((on) => {
+    s.budget.spend("tenant teams to ask");
+    return TenantClient.teamsWhich(
+      { TenantDomain, token: on ?? undefined },
+      { tenantId: repo.ownerId },
+      { ids: teams, opens: repo.repoId },
+    );
+  });
+  const can = new Set(known.teams.map((t) => t.teamId));
+  return teams.every((t) => can.has(t));
+}
+
+/** Refused the answer, somebody outside the organization can ask none. Anything else is a failure. */
+function notTheirs(e: unknown): false {
+  if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+    return false;
+  throw e;
+}
+
 /** Pull request `number`'s writes in `repo`, as the viewer. */
 export function repoPullWrites(
   s: Services,
-  repo: { readonly repoId: number; readonly full: string },
+  repo: {
+    readonly repoId: number;
+    /** Whose repository it is: its teams are the ones that can be asked. */
+    readonly ownerId: number;
+    readonly full: string;
+  },
   number: number,
 ): PullWrites {
   const { repoId, full } = repo;
@@ -137,6 +169,17 @@ export function repoPullWrites(
         });
       const adding = idsOf(add.people);
       const removing = idsOf(remove.people);
+      // A form can say any id, and each team asked tells its members. The Tenant answers on the viewer's own seal,
+      // so only somebody inside the organization asks one, and only one that can open this (1, as REST does).
+      if (
+        add.teams.length > 0 &&
+        !(await canAsk(s, repo, add.teams).catch(notTheirs))
+      )
+        throw refused(
+          add.teams.length === 1
+            ? "That team can't be asked to review here."
+            : "One of those teams can't be asked to review here.",
+        );
       // Asked first: repo refuses a request whole (the author, or past the most a pull request
       // takes), and by then nobody's request has been withdrawn, so someone is always still asked.
       if (adding.length > 0 || add.teams.length > 0)

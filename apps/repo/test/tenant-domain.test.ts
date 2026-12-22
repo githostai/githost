@@ -6280,7 +6280,7 @@ describe("who can be asked to review", () => {
       },
     );
 
-  it("whoever else has a role here, to somebody at triage or above alone, and only when asked for", async () => {
+  it("whoever else has a role here, as People shows them, and only when asked for", async () => {
     const o = tenantName("org");
     await give(A.stranger, "read");
     const owner = await ok(o, "GET", path + "&reviews=1", as("person"));
@@ -6297,7 +6297,7 @@ describe("who can be asked to review", () => {
       teams: [],
       more: false,
     });
-    // At triage they are, but not the organization's teams, which only somebody inside it sees.
+    // Outside at triage they are, but not the organization's teams, which only somebody inside it sees.
     await ok(o, "POST", "/reach/teams", as("person"), {
       slug: "core",
       name: "Core",
@@ -6359,6 +6359,24 @@ describe("who can be asked to review", () => {
     ];
     expect(await teams()).toEqual(both);
     expect(await named()).toEqual({ teams: both });
+    // By id, as the page's form sends them: the same, and nothing to somebody outside, whatever role they have.
+    const ids = { ids: [core, docs, 9_999], opens: REPOS.orgRepo };
+    expect(
+      await ok(o, "POST", "/reach/teams/which", as("person"), ids),
+    ).toEqual({ teams: both });
+    await give(A.stranger, "triage");
+    expect(
+      (await call(o, "POST", "/reach/teams/which", as("stranger"), ids)).status,
+    ).toBe(404);
+    const many = Array.from({ length: 16 }, (_, i) => i + 1);
+    expect(
+      (
+        await call(o, "POST", "/reach/teams/which", as("person"), {
+          ids: many,
+          opens: REPOS.orgRepo,
+        })
+      ).status,
+    ).toBe(422);
   });
 });
 

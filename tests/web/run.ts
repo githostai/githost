@@ -12675,10 +12675,49 @@ jobs:
         await b.post(gp, { action: "withdraw_team", team: teamId }),
         "withdraw the team's request",
       );
+      const teamsAsked = async (n: number): Promise<number> =>
+        (await api<{ requested_teams: unknown[] }>("GET", `${g}/pulls/${n}`))
+          .requested_teams.length;
+      expect((await teamsAsked(gn)) === 0, "the team is still asked");
+      // hale, outside the organization, opens one: the team's id, posted anyway, asks nobody.
+      await grant("guild/g-repo", hale, "push", ada);
+      const asHale = { auth: `Bearer ${hale.token}` };
+      await api("PUT", `${g}/contents/c.md`, {
+        ...asHale,
+        body: { message: "Three", content: btoa("three\n"), branch: "two" },
+      });
+      await api("POST", `${g}/git/refs`, {
+        ...asHale,
+        body: {
+          ref: "refs/heads/three",
+          sha: (
+            await api<{ object: { sha: string } }>(
+              "GET",
+              `${g}/git/ref/heads/two`,
+            )
+          ).object.sha,
+        },
+      });
+      const { number: hers } = await api<{ number: number }>(
+        "POST",
+        `${g}/pulls`,
+        { ...asHale, body: { title: "Three", head: "three", base: "main" } },
+      );
+      const hp = `/guild/g-repo/pull/${hers}`;
       expect(
-        (await api<{ requested_teams: unknown[] }>("GET", `${g}/pulls/${gn}`))
-          .requested_teams.length === 0,
-        "the team is still asked",
+        !(await hb.get(hp)).html.includes('name="team"'),
+        "somebody outside the organization is offered its teams",
+      );
+      const forged = await hb.post(hp, { action: "reviewers", team: teamId });
+      expect(
+        decodeURIComponent(forged.location ?? "").includes(
+          "can't be asked to review here",
+        ) || said(forged, "failed").includes("can't be asked to review here"),
+        `an outsider's request to a team: ${forged.status} ${forged.location}`,
+      );
+      expect(
+        (await teamsAsked(hers)) === 0,
+        "somebody outside the organization asked its team",
       );
       expect(
         (

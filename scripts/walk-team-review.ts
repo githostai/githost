@@ -231,6 +231,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   // 2. Asked: the team, and noor.
+  const gauge =
+    (await menu
+      .getByRole("checkbox", { name: "gauge" })
+      .getAttribute("value")) ?? "";
   await menu.getByRole("checkbox", { name: "gauge" }).check();
   await menu.locator('input[name="reviewer"][value="noor"]').check();
   await applies();
@@ -274,6 +278,32 @@ export default async function walk(w: Walk): Promise<void> {
   check("ruth is told a team was asked", seen.includes("a team"), seen);
   check("ruth isn't told its name", !(await page.content()).includes('gauge"'));
   await four("outside", "#side-reviewers");
+  // The team's id, posted by hand to a pull request that doesn't ask it: refused, and nobody hears.
+  await send(
+    "DELETE",
+    `/v3/repos/${REPO}/pulls/${String(pull.number)}/requested_reviewers`,
+    seed.token,
+    { team_reviewers: ["gauge"] },
+  );
+  await page.goto(base + at);
+  await menu.locator("summary").click();
+  await page.evaluate(
+    `document.querySelector('section[aria-labelledby="side-reviewers"] details.side-edit form').insertAdjacentHTML("beforeend", '<input type="hidden" name="team" value="${gauge}">')`,
+  );
+  await applies();
+  const refusal = (await page.locator("main").innerText()).replaceAll(
+    /\s+/g,
+    " ",
+  );
+  check(
+    "ruth can't ask a team",
+    refusal.includes("That team can't be asked to review here."),
+    refusal.slice(0, 600),
+  );
+  await as(maras.value);
+  await opens();
+  await menu.getByRole("checkbox", { name: "gauge" }).check();
+  await applies();
 
   // 5. Withdrawn, it's off her list; asked again, it's back.
   await as(maras.value);

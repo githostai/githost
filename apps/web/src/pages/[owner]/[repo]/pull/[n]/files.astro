@@ -104,7 +104,7 @@ const filesPage = (k: number) => withView(k > 1 ? `${path}?page=${k}` : path, dv
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   try {
-    const r = (await pullAction(repoPullWrites(s, { repoId: found.repoId, full: name }, num), form)) ?? (await issueAction(repoIssueWrites(s, { repoId: found.repoId, full: name }, num), form, "pull request"));
+    const r = (await pullAction(repoPullWrites(s, { ...place, ownerId: found.view.repo.ownerId }, num), form)) ?? (await issueAction(repoIssueWrites(s, { repoId: found.repoId, full: name }, num), form, "pull request"));
     return Astro.redirect(after(here, r === null ? { failed: "Unknown action." } : { ...r, done: formLeftOut(r.done, name, form) }), 303);
   } catch (e) {
     // Someone else changed the text this edits: a page with both versions. Its request is its own,

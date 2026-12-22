@@ -632,8 +632,8 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). With opens, a repository's id, only those that can open it, for a principal who can (404). 422 too-many-slugs, never truncated.",
-    // With opens, a grant for each team named: ≤15 for a review.
+      "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). With opens, a repository's id, at most 15 and only those that can open it, for a principal who can (404). 422 too-many-slugs, never truncated.",
+    // With opens, a grant for each team named (MAX_OPENS).
     rows: { read: 60, written: 0 },
   },
   {

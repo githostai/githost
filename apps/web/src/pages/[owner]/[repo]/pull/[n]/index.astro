@@ -78,7 +78,7 @@ const readAt = Date.now();
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
-const place = { repoId: found.repoId, full: name };
+const place = { repoId: found.repoId, ownerId: found.view.repo.ownerId, full: name };
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();

@@ -56,6 +56,7 @@ import {
   MAX_CHAIN,
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
+  MAX_OPENS,
   MAX_WHICH,
   MAX_OWNING_ORGS_ASKED,
   MAX_MENTION_TEAMS,
@@ -103,6 +104,7 @@ import {
   type RolesAnswer,
   type Team,
   type TeamRole,
+  type TeamsAsked,
   type TeamsWhichAnswer,
   type TeamsExpandAnswer,
   type WhichAnswer,
@@ -803,9 +805,7 @@ function made(
  */
 function teamsWhich(
   context: Tenant.Context,
-  asked:
-    | { readonly slugs: readonly string[] }
-    | { readonly ids: readonly number[] },
+  asked: TeamsAsked,
 ): TeamsWhichAnswer {
   const n = "slugs" in asked ? asked.slugs.length : asked.ids.length;
   if (n > MAX_WHICH)
@@ -3705,6 +3705,8 @@ function mergeGrants(
 const MAX_ASSIGNABLE_IDS = 500;
 /** Whom one held run tells at most: an event's tells are capped at as many (notify-record TELL_MAX). */
 const MAX_APPROVERS = 20;
+/** People who can't be assigned, and can be asked to review, one read answers at most: a menu's first page. */
+const MAX_ASKED_READERS = 100;
 /** Teams one read offers for a review at most. */
 const MAX_ASKED_TEAMS = 100;
 /** Candidates one read ranks at most, kept or not: an org's members who can't be assigned still cost. */
@@ -3746,10 +3748,10 @@ function membersOpen({ sql }: Tenant.Context, repoId: number): boolean {
   );
 }
 
-/** Of ≤ MAX_WHICH slugs, the org's teams that can open a repository, for a caller who can (404 for anyone else). */
+/** Of ≤ MAX_OPENS teams, the org's that can open a repository, for a caller who can (404 for anyone else). */
 function teamsThatOpen(
   access: Tenant.ContextAccess,
-  slugs: readonly string[],
+  asked: TeamsAsked,
   repoId: number,
 ): TeamsWhichAnswer {
   const { context } = access;
@@ -3762,7 +3764,13 @@ function teamsThatOpen(
     }) === 0
   )
     refuse(404, "not-found", "Not Found");
-  const { teams } = teamsWhich(context, { slugs });
+  if (("slugs" in asked ? asked.slugs : asked.ids).length > MAX_OPENS)
+    refuse(
+      422,
+      "too-many-slugs",
+      "At most " + String(MAX_OPENS) + " team slugs or ids for a repository",
+    );
+  const { teams } = teamsWhich(context, asked);
   return {
     teams: membersOpen(context, repoId)
       ? teams
@@ -3792,10 +3800,10 @@ function teamsHere(context: Tenant.Context, repoId: number): AskableTeam[] {
  * another) or where it may assign (triage or above): to anyone else it's empty, since it names the
  * org's members, and membership isn't public here.
  *
- * With `reviews`, a reader at triage or above also gets `readers`: whoever else has a role here, who can't be
- * assigned but can be asked to review. Nobody below triage does, since those are outside collaborators, whom
- * only the people running the repository see listed. The two lists share the bounds. And a reader inside the
- * org gets `teams`: those that can open the repository, at most MAX_ASKED_TEAMS.
+ * With `reviews`, there's also `readers`: whoever else has a role here, who can't be assigned but can be asked to
+ * review, at most MAX_ASKED_READERS, with `more` when there are others. They're outside collaborators, so they're
+ * for whoever People (peopleReader) shows those to: a reader at triage or above, or inside the org with a role
+ * here. And a reader inside the org gets `teams`: those that can open the repository, at most MAX_ASKED_TEAMS.
  */
 function assignable(
   access: Tenant.ContextAccess,
@@ -3817,19 +3825,28 @@ function assignable(
     return { ids: [], readers: [], teams: [], more: false };
   const ids: number[] = [];
   const readers: number[] = [];
-  const listsReaders = reviews && readerRank >= ReachSql.rankOf("triage");
-  const teams =
-    reviews && TenantAuth.isInside(access, reader)
-      ? teamsHere(context, repoId)
-      : [];
+  const inside = TenantAuth.isInside(access, reader);
+  const listsReaders =
+    reviews &&
+    (readerRank >= ReachSql.rankOf("triage") ||
+      (inside &&
+        TenantAuth.rankWithin(access, reader, repoId, {
+          public: false,
+          direct: true,
+        }) > 0));
+  const teams = reviews && inside ? teamsHere(context, repoId) : [];
   const write = ReachSql.rankOf("write");
   let cursor = 0;
+  // Somebody who can only be asked to review was found past the most of them listed.
+  let pastReaders = false;
   // Stopped at a bound: more only when a candidate is left past the last one ranked.
   const stopped = (): AssignableAnswer => ({
     ids,
     readers,
     teams,
-    more: ReachSql.candidates(context.sql, repoId, cursor, 1).length > 0,
+    more:
+      pastReaders ||
+      ReachSql.candidates(context.sql, repoId, cursor, 1).length > 0,
   });
   for (let scanned = 0; ; scanned += 100) {
     if (scanned >= MAX_ASSIGNABLE_SCANNED) return stopped();
@@ -3849,10 +3866,13 @@ function assignable(
         continue;
       const member = ReachSql.selectMember(context.sql, id) !== undefined;
       if (rank >= write || (member && rank > 0)) ids.push(id);
-      else if (listsReaders && rank > 0) readers.push(id);
-      if (ids.length + readers.length === MAX_ASSIGNABLE_IDS) return stopped();
+      else if (listsReaders && rank > 0) {
+        if (readers.length < MAX_ASKED_READERS) readers.push(id);
+        else pastReaders = true;
+      }
+      if (ids.length === MAX_ASSIGNABLE_IDS) return stopped();
     }
-    if (page.length < 100) return { ids, readers, teams, more: false };
+    if (page.length < 100) return { ids, readers, teams, more: pastReaders };
   }
 }
 
