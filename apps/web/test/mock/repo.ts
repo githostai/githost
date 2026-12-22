@@ -6475,6 +6475,7 @@ export class RunnerQueueDomain {
           id: "s1",
           agentId: SCOUT,
           state: "running",
+          held: false,
           nativeId: null,
           since: now - 2 * H,
           why: null,
@@ -6485,6 +6486,8 @@ export class RunnerQueueDomain {
                 id: "s2",
                 agentId: BUILDER,
                 state: "asleep",
+                // In harbor it was in the middle of something when ada stopped it.
+                held: this.name === "rr902",
                 nativeId: null,
                 since: now - 3 * H,
                 why: null,
