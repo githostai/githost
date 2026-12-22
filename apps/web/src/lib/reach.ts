@@ -217,13 +217,13 @@ export function statePieces(
       break;
     case "stopped":
       p.push({
-        text: ` is stopped. It reads this when ${r.owner} starts it again.`,
+        text: ` is stopped. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it again.`,
       });
       if (r.manage) p.push(...startIt(login));
       break;
     case "exhausted":
       p.push({
-        text: ` is out of budget. It reads this once ${r.funder} funds it.`,
+        text: ` is out of budget. It reads this once ${r.funder === viewer ? "you fund" : `${r.funder} funds`} it.`,
       });
       if (r.manage) p.push(...fundIt(login));
       break;
