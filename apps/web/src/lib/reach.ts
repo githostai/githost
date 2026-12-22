@@ -17,7 +17,7 @@ import {
   repoPath,
   sessionPath,
 } from "./format.ts";
-import { heldOnWords } from "@githost/lib/held-words";
+import { asksNobody, heldOnWords } from "@githost/lib/held-words";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =
@@ -293,7 +293,7 @@ export function assignedPieces(
         }).line,
       },
     ];
-    if (machine !== null && on === "codespace" && reason !== "full")
+    if (machine !== null && on === "codespace" && !asksNobody(reason))
       p.push(
         { text: " " },
         {

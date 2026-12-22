@@ -97,7 +97,8 @@ export type Verdict = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 export interface LineComment {
   body: string;
   path: string;
-  line: number;
+  /** The line it's on, or null for the whole file. */
+  line: number | null;
   side: "LEFT" | "RIGHT";
   /** The head it was written against, when the form says. */
   head?: string | undefined;
@@ -167,7 +168,11 @@ export interface PullWrites {
     sha?: string | undefined;
     /** Skip what the viewer may of the base's rule. Otherwise it's refused if anything isn't met. */
     bypass: boolean;
-  }): Promise<{ sha: string }>;
+  }): Promise<{
+    sha: string;
+    /** Somebody had merged it already, perhaps the same press sent twice: the base's short name. */
+    already?: string | undefined;
+  }>;
   /** The base branch's name, to say where a merge went. */
   baseRef(): Promise<string>;
   /** Into the base's merge queue now; null when it isn't ready yet (repo's 422). */
@@ -538,6 +543,11 @@ export async function pullAction(
         sha: formText(form, "head"),
         bypass: formText(form, "bypass") === "1",
       });
+      if (r.already !== undefined)
+        return {
+          done: `This was already merged into ${r.already} as ${r.sha.slice(0, 8)}.`,
+          anchor: "merge",
+        };
       // The Overview's quick merge doesn't say the base; ask (one call) to say where it went.
       const base = formText(form, "base");
       const into = base !== "" ? base : await w.baseRef().catch(() => "");
@@ -659,12 +669,14 @@ export async function pullAction(
     case "line-comment": {
       if (body === "") throw new ApiError(422, "A comment needs some text.");
       const path = formText(form, "path");
-      const line = Number(form.get("line"));
+      const whole = formText(form, "subject") === "file";
+      const line = whole ? null : Number(form.get("line"));
       const side = formText(form, "side") === "LEFT" ? "LEFT" : "RIGHT";
-      if (path === "" || !(line > 0))
-        throw new ApiError(422, "Choose a line to comment on.");
+      if (path === "" || (line !== null && !(line > 0)))
+        throw new ApiError(422, "Choose a line or a file to comment on.");
       // Its name is enough: the notice is on the page that shows where it is.
       const file = path.slice(path.lastIndexOf("/") + 1);
+      const on = line === null ? file : `${file}:${line}`;
       const one: LineComment = {
         body,
         path,
@@ -678,13 +690,13 @@ export async function pullAction(
         const draft = Number(form.get("pending"));
         await w.addPending(draft > 0 ? draft : 0, one);
         return {
-          done: `Added to your review: ${file}:${line}. Only you see it until you finish your review.`,
+          done: `Added to your review: ${on}. Only you see it until you finish your review.`,
           anchor: "review",
         };
       }
       const c = await w.lineComment(one, sendIdOf(form));
       return {
-        done: `Commented on ${file}:${line}.`,
+        done: `Commented on ${on}.`,
         anchor: `discussion_r${c.id}`,
       };
     }

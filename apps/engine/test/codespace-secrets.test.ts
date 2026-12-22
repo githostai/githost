@@ -114,6 +114,65 @@ afterEach(() => {
   console.error = originals.error;
 });
 
+void describe("CodespaceSecrets.oneSaved, a key given to an agent at work", () => {
+  const ASKED = { id: "a5.7", name: "SHIP_KEY" };
+  const one = async (
+    names: Readonly<Record<string, string>>,
+    answer: unknown,
+    status = 200,
+  ) => {
+    const { githost, asked } = githostWith(() =>
+      Response.json(answer, { status }),
+    );
+    const got = await CodespaceSecrets.oneSaved(
+      githost,
+      OWN,
+      "s-1",
+      ASKED,
+      { repoId: 12, names },
+      ELSEWHERE,
+    );
+    return { got, asked: asked.length };
+  };
+  const key = savedKey("a5.7", "SHIP_KEY", ["api.example.com"]);
+
+  void it("is set where it works, when githost says it's the agent's", async () => {
+    const { got } = await one({}, { key, kept: false });
+    assert.deepEqual(got, { ...key, repoId: 12 });
+    assert.equal((await one({}, { key: null, kept: false })).got, "not-given");
+    // Never another than the one it was asked about.
+    for (const other of [
+      { ...key, key: "a5.8" },
+      { ...key, name: "OTHER" },
+    ])
+      assert.equal(
+        (await one({}, { key: other, kept: false })).got,
+        "not-given",
+      );
+    const [taken] = ELSEWHERE;
+    assert.equal(
+      (await one({}, { key: { ...key, hosts: [taken] }, kept: false })).got,
+      "no-host",
+    );
+    await assert.rejects(one({}, {}, 503));
+  });
+
+  void it("takes the name only of a key that's no longer the agent's", async () => {
+    const had = { SHIP_KEY: "r12.3" };
+    assert.equal((await one(had, { key, kept: true })).got, "name-taken");
+    assert.notEqual((await one(had, { key, kept: false })).got, "name-taken");
+    // The one it has, asked for again: its stand-in is made again, as the answer that time may have been lost.
+    const same = await one({ SHIP_KEY: key.key }, { key, kept: false });
+    assert.deepEqual(same.got, { ...key, repoId: 12 });
+    // A plain secret, or one held back, keeps its name until the next start, and nobody is asked.
+    for (const set of ["", "a101:SHIP_KEY"])
+      assert.deepEqual(await one({ SHIP_KEY: set }, { key, kept: false }), {
+        got: "name-taken",
+        asked: 0,
+      });
+  });
+});
+
 void describe("CodespaceSecrets.forAgent", () => {
   const withLeft = (
     secrets: unknown[],
@@ -162,6 +221,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       ),
       {
         secrets: { API: "a-stand-in" },
+        standIns: [{ name: "API", hosts: ["api.example.com"] }],
         left: [
           { name: "NODE_OPTIONS", why: "unreadable" },
           { name: "NO_ROOM", why: "held-back" },
@@ -202,6 +262,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       {
         // The saved key has the name, and the secret's value goes nowhere.
         secrets: { NPM_TOKEN: "a-stand-in" },
+        standIns: [{ name: "NPM_TOKEN", hosts: ["registry.npmjs.org"] }],
         left: [
           { name: "CLAUDE", why: "no-host" },
           { name: "NO_ROOM", why: "too-many" },
@@ -239,6 +300,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       ),
       {
         secrets: { DB_URL: "postgres://v" },
+        standIns: [],
         left: [
           ...left,
           { name: "MOVED", why: "unreadable" },
@@ -623,6 +685,7 @@ void describe("a start with codespace secrets", () => {
         userOf: 101,
         held: [],
         left: [],
+        repoId: null,
       },
       { env: { API: "stand-in", SSL_CERT_FILE: "/ca" }, hosts: new Map() },
     );
