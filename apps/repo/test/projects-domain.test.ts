@@ -13,6 +13,7 @@ import {
 } from "@githost/directory/project-reads";
 import { reads } from "@githost/directory/d1";
 import type * as Audit from "@githost/lib/audit";
+import type * as Issues from "../src/issues/issues.ts";
 import * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -21,6 +22,7 @@ import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { anonymous, principal } from "@githost/lib/route-table";
+import * as ProjectsOps from "../src/projects/projects-ops.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -3523,6 +3525,176 @@ describe("its items follow their issues", () => {
         )
         .toArray(),
     );
+
+  it("takes a change told while the issue is being added, by one add, a batch or a draft converted, and answers 404 when the add fails (githost#753)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Being added");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const at = { repoId: repo.id, owner: "p4801", repo: repo.name };
+    const issues: Issues.Val[] = [];
+    for (const title of ["One", "Batch", "Draft", "Fails"]) {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title,
+          body: "",
+        }),
+      );
+      issues.push(
+        await ok(
+          call<Issues.Val>(R, owner, "GET", "/issues/" + String(number)),
+        ),
+      );
+    }
+    const [one, batch, drafted, fails] = issues;
+    if (
+      one === undefined ||
+      batch === undefined ||
+      drafted === undefined ||
+      fails === undefined
+    )
+      return expect.fail("issues");
+    const { item: draft } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Draft",
+        body: "",
+        assignees: [],
+      }),
+    );
+    const extras: Projects.ContentExtras = {
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
+      reviewers: [],
+    };
+    const joined = (issue: Issues.Val): Projects.JoinAnswer => ({
+      issue,
+      extras,
+      readAt: Date.now(),
+    });
+
+    /** `add`, stopped as it reads people's names; the issue's new title told then; the add let go on. */
+    const between = (
+      issue: Issues.Val,
+      add: (ctx: ProjectsOps.ProjectContext) => Promise<unknown>,
+      failing = false,
+    ) =>
+      runInDurableObject(P, async (o: ProjectDomain, state) => {
+        const reading = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const ports: Partial<ProjectsOps.ProjectPorts> = {
+          standing: () =>
+            Promise.resolve({
+              standing: "owner",
+              readable: [repo.id],
+              unasked: [],
+              teams: [],
+              cap: null,
+              membersOnly: null,
+            }),
+          open: () => Promise.resolve({ number: issue.number }),
+          join: () => Promise.resolve(joined(issue)),
+          joinMany: (_repoId, b) =>
+            Promise.resolve({
+              joined: b.items.map((i) => ({
+                ...joined(issue),
+                itemId: i.itemId,
+              })),
+              unreadable: [],
+            }),
+          people: async () => {
+            reading.resolve();
+            await go.promise;
+            if (failing) throw new Error("the directory is away");
+            return [{ id: OWNER, login: "p4801", type: "User" }];
+          },
+          indexCounts: () => Promise.resolve(),
+        };
+        const ctx = {
+          sql: o.sql,
+          storage: state.storage,
+          ports: ports as ProjectsOps.ProjectPorts,
+          caller: { id: OWNER, login: "p4801", type: "User" },
+          now: Date.now(),
+          zone: undefined,
+        } as ProjectsOps.ProjectContext;
+        const adding = add(ctx).then(
+          () => "added",
+          () => "failed",
+        );
+        await reading.promise;
+        const telling = ProjectsOps.contentChanged(ctx, {
+          repoId: repo.id,
+          repo: repo.name,
+          ownerId: OWNER,
+          issue: {
+            ...issue,
+            title: "Renamed",
+            updatedAt: issue.updatedAt + 1,
+          },
+          extras,
+          readAt: Date.now(),
+        }).then(
+          (a) => a.itemId,
+          (e: unknown) => Reflect.get(Object(e), "status") as unknown,
+        );
+        go.resolve();
+        const outcome = await adding;
+        const told = await telling;
+        const itemId = ProjectsSql.itemOfContent(o.sql, repo.id, issue.number);
+        const content =
+          itemId === undefined
+            ? undefined
+            : ProjectsSql.selectItem(o.sql, itemId)?.content;
+        return {
+          outcome,
+          told,
+          itemId,
+          title:
+            content === undefined
+              ? undefined
+              : Projects.contentFacts(content)?.title,
+        };
+      });
+
+    const ways = [
+      await between(one, (ctx) =>
+        ProjectsOps.addItem(ctx, { ...at, number: one.number }),
+      ),
+      await between(batch, (ctx) =>
+        ProjectsOps.addItems(ctx, {
+          ...at,
+          numbers: [batch.number],
+          values: [],
+          named: [],
+        }),
+      ),
+      await between(drafted, (ctx) =>
+        ProjectsOps.convertDraft(ctx, draft.itemId, at),
+      ),
+    ];
+    for (const w of ways) {
+      expect(w.itemId).toBeTypeOf("number");
+      expect(w).toEqual({
+        outcome: "added",
+        told: w.itemId,
+        itemId: w.itemId,
+        title: "Renamed",
+      });
+    }
+    expect(
+      await between(
+        fails,
+        (ctx) => ProjectsOps.addItem(ctx, { ...at, number: fails.number }),
+        true,
+      ),
+    ).toEqual({
+      outcome: "failed",
+      told: 404,
+      itemId: undefined,
+      title: undefined,
+    });
+  });
 
   it("costs what its routes declare to be told an issue closed, which sets its Status, and nothing written when told the same again", async () => {
     const owner = await sealOf(OWNER);

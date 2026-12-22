@@ -107,8 +107,10 @@ all.
   takes an earlier visit to be (`SinceLooked.astro`, by browser).
   It stops at the message's first list, unless the words lead into it (`gist`, `lib/feedrows.ts`).
 - **While it waits for you, the way on is your answer.** The header has **Answer**, which goes to the box, in place of
-  Wake, and opening the page doesn't wake it: without the answer that would only spend. A repository it's meant to work in
+  Wake: started without the answer, it would only spend. A repository it's meant to work in
   and has no role in is named there too, since that may be what stopped it.
+- **Opening its page starts nothing.** An agent that's asleep stays asleep while it's looked at: a start spends, and adds a
+  turn to its history that nobody asked for. A message, a comment that names it, or **Wake** starts it.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Its goal is what someone asked for,** in their words: "You asked for: …" to whoever set it, "ines asked for: …" to

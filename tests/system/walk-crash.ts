@@ -496,10 +496,6 @@ try {
       const html = await page(login);
       check(`its page says "${KEPT}"`, html.includes(KEPT));
       check("with Start it again", />\s*Start it again\s*</.test(html));
-      check(
-        "and opening the page doesn't wake it",
-        !/<form[^>]*data-wake-on-open/.test(html),
-      );
       const s = field(
         await rest("GET", `/users/${encodeURIComponent(login)}/sessions`),
         "sessions",

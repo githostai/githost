@@ -1057,10 +1057,10 @@ void describe("server rendering", () => {
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
     // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
     assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
-    // Its answer is the way on: a wake without one, by hand or as the page opens, would only spend.
+    // Its answer is the way on: a wake without one would only spend.
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
-    assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
+    assert.doesNotMatch(ledger, /value="wake"/);
     // It works in ada's codespace: its page opens its place there, and its session's page names it.
     assert.match(
       ledger,
@@ -6138,7 +6138,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       await removing("acceptance/scout"),
-      /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
+      /Remove acceptance\/scout from acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
     );
     // And the saved keys they gave, by repository, each to untick; what's unticked goes before they do (githost#422).
     const use = `7.2.${String(2 ** 40 + 1)}`;
@@ -6536,10 +6536,9 @@ void describe("server rendering", () => {
     // The goal as its title, the runner by name, renewed from s1, what it reported, and the
     // island tailing it through web's own routes.
     assert.match(live, /<h1 class="ss-title"[^>]*><a [^>]*>[^<]*atlas#3/);
-    // Under the agent's own header and tabs, as the rest of its pages; opening it wakes nothing.
+    // Under the agent's own header and tabs, as the rest of its pages.
     assert.match(live, /<h2 class="ah-name"[^>]*>Builder/);
     assert.match(live, /id="ah-state"/);
-    assert.doesNotMatch(live, /<form[^>]*data-wake-on-open/);
     assert.match(live, /href="\/settings\/runners\/r1"[^>]*>laptop</);
     assert.match(
       live,
