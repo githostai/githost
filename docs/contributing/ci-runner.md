@@ -111,7 +111,8 @@ end: `needs.<call>.result` is their worst, and its outputs are worked out from t
 - **A workflow on github.com is read by the engine** (`apps/engine/src/called-files.ts`) when the run is
   registered, without a sign-in: the commit from git's `ls-refs`, since GitHub's API allows 60 calls an hour
   that way, then the file at that commit. A redirect is refused, since it means the repository has another
-  name now and anyone may take the old one. If github.com doesn't answer, the dispatch is tried again.
+  name now and anyone may take the old one. If github.com doesn't answer, the dispatch is
+  tried again, and after five tries only the calling jobs fail, since the event's other runs wait with them.
 - **Whose name it is comes first** (`ci-called-ops.ts`). `acme` here and `acme` on github.com may be two
   people, and a workflow can be handed secrets. So a call that names this repository's owner, one it moved
   from (`repo_past_owners`, and the directory's redirects for moves before that table) or its fork parent's

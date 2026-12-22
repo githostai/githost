@@ -796,6 +796,7 @@ async function planOne(
             ? []
             : (CiRunsSql.selectRun(sql, repoId, d.body.rerun.runId)?.called ??
                 []),
+          d.tries,
         )
       : new Map<string, CiCalledOps.Read>();
   if (

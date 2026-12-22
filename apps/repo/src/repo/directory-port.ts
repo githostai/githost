@@ -22,7 +22,7 @@ interface DirectoryCodeOwners {
 interface DirectoryKin {
   readonly ids: ReadonlyMap<string, number>;
   readonly movedFrom: readonly number[];
-  readonly parentOwner: number | null;
+  readonly parentOwners: readonly number[];
 }
 
 /** What claiming a repository's wiki found (packages/directory claimWiki). */
@@ -108,7 +108,7 @@ interface DirectoryPort {
    * Whose the owner `names` are, for a workflow that calls another repository's (ci/ci-called-ops.ts), in
    * one D1 batch: ids by name lowercased, of `names` (an old one through its redirect) and of the
    * accounts `ids`, deleted ones too; whom `repoId` moved from, as far as its redirects still say; and
-   * the owner of the repository it's a fork of.
+   * the owner of the repository it's a fork of, with those that one's redirects name.
    */
   kin(
     repoId: number,

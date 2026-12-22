@@ -1,6 +1,7 @@
 // A job that calls a reusable workflow (githost#578): the called file's jobs run in its place, from
 // that file, with the call's inputs and the secrets it passes on.
 import { describe, expect, it } from "vitest";
+import * as CiCalledOps from "../src/ci/ci-called-ops.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
@@ -275,6 +276,7 @@ const at = (commit: string, w: FakeWorkflow) => ({
 const callingElsewhere = async (
   uses: string,
   set: (w: World) => void = () => undefined,
+  beside: World["files"] = [],
 ) => {
   const w = await world();
   await withSecrets(w);
@@ -285,7 +287,10 @@ const callingElsewhere = async (
     }),
   );
   set(w);
-  w.files = [workflow({ jobs: { d: { uses, pass: { K: "TOKEN" } } } })];
+  w.files = [
+    workflow({ jobs: { d: { uses, pass: { K: "TOKEN" } } } }),
+    ...(beside ?? []),
+  ];
   await pushed(w, "refs/heads/main", ZERO, A);
   await drive(w);
   return w;
@@ -367,8 +372,8 @@ describe("a call of a workflow on github.com", () => {
       ],
       [
         "whose repository it's a fork of",
-        (w) => void (w.kin = { ...kin(71), parentOwner: 71 }),
-        "a fork of one of docs's",
+        (w) => void (w.kin = { ...kin(71), parentOwners: [71] }),
+        "a fork of one that is or was docs's",
       ],
     ];
     for (const [who, set, why] of family) {
@@ -381,6 +386,23 @@ describe("a call of a workflow on github.com", () => {
     // An account here that has nothing to do with it: the name is github.com's.
     const w = await callingElsewhere(THEIRS, (x) => void (x.kin = kin(72)));
     expect(w.elsewhereReads).toEqual([[THEIRS]]);
+  });
+
+  it("reads nothing elsewhere once it has moved more often than it looks back", async () => {
+    const w = await callingElsewhere(THEIRS, () => undefined);
+    await end(w, "d / build");
+    await end(w, "d / ship");
+    await withAccess(w, (a) => {
+      for (let id = 1000; id < 1091; id++)
+        a.context.sql.exec(
+          "INSERT INTO repo_past_owners (owner_id) VALUES (?)",
+          id,
+        );
+    });
+    await rerun(w, { kind: "all" });
+    await drive(w);
+    expect(w.elsewhereReads).toHaveLength(1);
+    expect(await whyOf(w, "d")).toContain("moved between too many owners");
   });
 
   it("remembers whom it moved from when no redirect does", async () => {
@@ -397,6 +419,26 @@ describe("a call of a workflow on github.com", () => {
     expect(await whyOf(w, "d")).toContain("This repository was docs's");
   });
 
+  it("tries again while github.com doesn't answer, then fails only the calling job", async () => {
+    const w = await callingElsewhere(
+      THEIRS,
+      (x) => {
+        x.elsewhereDown = true;
+      },
+      [workflow({ jobs: { own: {} } }, ".github/workflows/own.yml")],
+    );
+    expect(w.started).toEqual([]);
+    const from = Date.now();
+    for (let n = 1; n <= CiCalledOps.READ_TRIES; n++)
+      await drive(w, from + n * 300_000);
+    expect(w.elsewhereReads).toHaveLength(CiCalledOps.READ_TRIES + 1);
+    expect(sent(w, "own")).not.toBeUndefined();
+    const why = await withAccess(w, (a) =>
+      JSON.stringify(a.context.sql.exec("SELECT * FROM ci_checks").toArray()),
+    );
+    expect(why).toContain("couldn't be read from github.com");
+  });
+
   it("asks nobody anything for a run that calls only its own", async () => {
     const w = await world();
     w.files = [workflow({})];
@@ -409,5 +451,5 @@ describe("a call of a workflow on github.com", () => {
 const kin = (docs: number) => ({
   ids: new Map([["docs", docs]]),
   movedFrom: [],
-  parentOwner: null,
+  parentOwners: [],
 });

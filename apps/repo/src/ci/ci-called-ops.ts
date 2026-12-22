@@ -8,11 +8,14 @@ import type * as Directory from "../repo/directory-port.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
+import { messageOf } from "./ci-retry.ts";
 
 /** Subrequests `read` makes at most: the directory's, then the engine's. */
 const READ_COST = 2;
-/** Past owners looked at; a repository that has moved more often keeps the rest unread. */
+/** Past owners looked at; a repository that has moved more often reads nothing elsewhere. */
 const PAST_OWNERS = 90;
+/** Tries after which a github.com that doesn't answer fails the calls, since the event's other runs wait too. */
+const READ_TRIES = 5;
 
 /** A called file at the commit it was read at, or why it can't be had: for the run to say. */
 type CiCalled =
@@ -45,9 +48,9 @@ function familyWhy(
       name +
       "'s other repositories here. Copy it into this repository and write ./.github/workflows/<file>"
     );
-  if (id === kin.parentOwner)
+  if (kin.parentOwners.includes(id))
     return (
-      "This repository is a fork of one of " +
+      "This repository is a fork of one that is or was " +
       name +
       "'s here, and that name on github.com may be somebody else's, so nothing was read from there. Write ./.github/workflows/<file> for this repository's own copy"
     );
@@ -65,13 +68,15 @@ function familyWhy(
 /**
  * The files of those of `calls` that are in other repositories, by `uses`, each at the commit its ref
  * names now; at the one `kept` has for it, when some of a run's jobs run again. At most READ_COST
- * subrequests, none when there's no such call. A throw is tried again later.
+ * subrequests, none when there's no such call. A throw is tried again later: `tries` is how often it
+ * has been, and after READ_TRIES each call says why instead.
  */
 async function read(
   context: Repo.Context,
   repo: string,
   calls: readonly string[],
   kept: readonly Ci.CalledFrom[],
+  tries: number,
 ): Promise<ReadonlyMap<string, CiCalled>> {
   const out = new Map<string, CiCalled>();
   const wanted = [...new Set(calls.filter(isElsewhere))];
@@ -84,7 +89,16 @@ async function read(
         " in other repositories, the most githost reads for one",
     });
   const { sql, ports, entity } = context;
-  const past = RepoSql.selectPastOwners(sql, PAST_OWNERS);
+  const past = RepoSql.selectPastOwners(sql, PAST_OWNERS + 1);
+  if (past.length > PAST_OWNERS)
+    return new Map(
+      wanted.map((uses) => [
+        uses,
+        {
+          why: "This repository has moved between too many owners for githost to tell whose name this is, so nothing was read from github.com. Write ./.github/workflows/<file> for a workflow of this repository's",
+        },
+      ]),
+    );
   const some = wanted.slice(0, MAX_CALLED);
   const kin = await ports.directory.kin(
     entity.repoId,
@@ -108,9 +122,24 @@ async function read(
       );
   }
   if (asked.size === 0) return out;
-  const { files } = await ports.planner.called({
-    uses: [...new Set(asked.values())],
-  });
+  let files: readonly Plan.CalledFile[];
+  try {
+    ({ files } = await ports.planner.called({
+      uses: [...new Set(asked.values())],
+    }));
+  } catch (error) {
+    if (tries < READ_TRIES) throw error;
+    for (const uses of asked.keys())
+      out.set(uses, {
+        why:
+          "It couldn't be read from github.com in " +
+          String(tries + 1) +
+          " tries (" +
+          messageOf(error) +
+          "). Run it again later",
+      });
+    return out;
+  }
   const got = new Map(files.map((f: Plan.CalledFile) => [f.uses, f]));
   for (const [uses, ask] of asked) {
     const f = got.get(ask);
@@ -126,4 +155,4 @@ async function read(
 }
 
 export type { CiCalled as Read };
-export { READ_COST, read };
+export { READ_COST, READ_TRIES, read };

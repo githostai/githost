@@ -149,7 +149,7 @@ async function withRepo<T>(
               Promise.resolve({
                 ids: new Map(),
                 movedFrom: [],
-                parentOwner: null,
+                parentOwners: [],
               }),
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),

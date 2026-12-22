@@ -113,7 +113,7 @@ void describe("a called workflow on github.com", () => {
     );
   });
 
-  void it("asks for nothing but workflow files, a bounded number of them", async () => {
+  void it("asks for nothing but workflow files, a bounded number of them, and one it can't ask for holds up no other", async () => {
     const { asked, one, send } = github();
     for (const uses of [
       "docs/shared/README.md@v1",
@@ -122,12 +122,25 @@ void describe("a called workflow on github.com", () => {
       USES + "@a/../b",
       USES + "@v1\nref-prefix refs/pull/",
       "docs/shared/.github/workflows/a%2f..yml@v1",
+      "docs/shared/.github/workflows/my build.yml@v1",
     ])
-      await assert.rejects(one(uses), { status: 400 });
+      assert.match(
+        String(Reflect.get(Object(await one(uses)), "why")),
+        /can't be read from github\.com/,
+        uses,
+      );
     await assert.rejects(
       readCalled({ uses: Array(MAX_CALLED + 1).fill(USES + "@v1") }, send),
       { status: 400 },
     );
     assert.deepEqual(asked, []);
+    const { files } = await readCalled(
+      { uses: ["docs/shared/.github/workflows/my build.yml@v1", USES + "@v1"] },
+      send,
+    );
+    assert.deepEqual(
+      files.map((f) => "commit" in f),
+      [false, true],
+    );
   });
 });

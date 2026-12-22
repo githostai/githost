@@ -201,7 +201,7 @@ void describe("repositories' writes", () => {
     const moved = await repoByName(w.reads, "acme", "cat");
     assert.equal(moved?.id, id);
     assert.equal((await repoByName(w.reads, "octo", "cat"))?.owner, "acme");
-    const [from] = await batch(w.reads, [movedFromQuery(id)]);
+    const [from] = await batch(w.reads, [movedFromQuery([id])]);
     assert.deepEqual(
       from.map((m) => m.ownerId),
       [octo],

@@ -461,7 +461,9 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       const [own, named, moved, parent] = await DirectoryRead.batch(r, [
         DirectoryRead.accountsByIdsQuery(ids),
         DirectoryRead.accountsByLoginsQuery(names),
-        DirectoryRead.movedFromQuery(repoId),
+        DirectoryRead.movedFromQuery(
+          parentId === null ? [repoId] : [repoId, parentId],
+        ),
         DirectoryRead.restorableReposByIdsQuery(
           parentId === null ? [] : [parentId],
         ),
@@ -471,8 +473,13 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       for (const a of named) out.set(a.asked, a.id);
       return {
         ids: out,
-        movedFrom: moved.map((m) => m.ownerId),
-        parentOwner: parent[0]?.owner_id ?? null,
+        movedFrom: moved
+          .filter((m) => m.repoId === repoId)
+          .map((m) => m.ownerId),
+        parentOwners: [
+          ...parent.map((p) => p.owner_id),
+          ...moved.filter((m) => m.repoId !== repoId).map((m) => m.ownerId),
+        ],
       };
     },
     async logins(ids) {

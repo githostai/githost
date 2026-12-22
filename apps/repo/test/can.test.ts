@@ -291,7 +291,7 @@ async function decideCounted(
             Promise.resolve({
               ids: new Map(),
               movedFrom: [],
-              parentOwner: null,
+              parentOwners: [],
             }),
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
@@ -1923,7 +1923,7 @@ describe("can: path grants", () => {
               Promise.resolve({
                 ids: new Map(),
                 movedFrom: [],
-                parentOwner: null,
+                parentOwners: [],
               }),
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),

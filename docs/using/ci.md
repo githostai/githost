@@ -347,10 +347,11 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
 - **The caller's `env` doesn't reach it,** as on GitHub. Pass what it needs as inputs, up to 16 KiB in all.
 - **`<owner>/<repository>/.github/workflows/<file>@<ref>` is read from github.com,** from a public
   repository, even when an account here has the same name. The ref is a tag, a branch or a full commit id,
-  and a commit id is the one that can't change under you. The run says which commit each file came from.
+  and a commit id is the one that can't change under you. Copy it from the repository's own page:
+  github.com also answers for commits that exist only in somebody's fork. The run says which commit each file came from.
   Re-running failed jobs, or one job, uses that commit again; re-running everything reads the ref again.
 - **A name that belongs here is never read there:** the repository's own owner, an owner it was moved from,
-  or the owner of the repository it's a fork of. On github.com that name may be somebody else's, so the
+  or an owner of the repository it's a fork of. On github.com that name may be somebody else's, so the
   calling job fails and says what to write.
 - **At most 20 workflows on github.com** are called by all that one event starts.
 - **Not supported yet,** and the calling job fails saying which: a workflow in another repository on this

@@ -64,6 +64,8 @@ interface World {
     { readonly commit: string; readonly content: string }
   >;
   readonly elsewhereReads: string[][];
+  /** github.com doesn't answer. */
+  elsewhereDown: boolean;
   /** Whose names the directory knows, and whom it says the repository moved from; and each ask of it. */
   kin: Directory.Kin;
   readonly kinReads: (readonly string[])[];
@@ -153,7 +155,8 @@ async function world(): Promise<World> {
     plannerDown: false,
     elsewhere: new Map(),
     elsewhereReads: [],
-    kin: { ids: new Map(), movedFrom: [], parentOwner: null },
+    elsewhereDown: false,
+    kin: { ids: new Map(), movedFrom: [], parentOwners: [] },
     kinReads: [],
     asks: [],
     places: 20,
@@ -387,6 +390,7 @@ async function world(): Promise<World> {
         down: () => w.plannerDown,
         elsewhere: w.elsewhere,
         reads: w.elsewhereReads,
+        elsewhereDown: () => w.elsewhereDown,
       }),
       jobs: {
         start: (job) => {

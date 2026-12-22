@@ -136,10 +136,13 @@ async function read(send: Send, uses: string): Promise<Plan.CalledFile> {
     ref === undefined ||
     [owner, name, ...ref.split("/")].some((s) => /^\.{0,2}$/.test(s))
   )
-    throw new HttpError({
-      status: 400,
-      message: "Not a called workflow: " + uses,
-    });
+    // Final: thrown, it would hold up every run its event starts, and be tried again for hours.
+    return {
+      uses,
+      why:
+        JSON.stringify(uses) +
+        " can't be read from github.com: write <owner>/<repository>/.github/workflows/<file>.yml@<ref>, with only letters, digits and . _ + - in the ref, and no space or any of ? # % in the file's name",
+    };
   const repo = owner + "/" + name;
   try {
     const commit = await commitOf(send, repo, ref);

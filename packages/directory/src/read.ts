@@ -529,11 +529,15 @@ export async function reposByIds(
   return new Map(rows.map((x) => [x.id, repo(x)]));
 }
 
-/** The owners whose old names for repository `repoId` still redirect to it: one query, by its index. */
-export function movedFromQuery(repoId: number): Query<{ ownerId: number }[]> {
+/** The owners whose old names for each of `repoIds` still redirect to it: one query, by its index. */
+export function movedFromQuery(
+  repoIds: readonly number[],
+): Query<{ repoId: number; ownerId: number }[]> {
   return {
-    sql: "SELECT DISTINCT owner_id AS ownerId FROM repo_redirects WHERE repo_id = ?",
-    params: [repoId],
+    sql:
+      "SELECT DISTINCT repo_id AS repoId, owner_id AS ownerId FROM repo_redirects " +
+      "WHERE repo_id IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(capped(repoIds))],
   };
 }
 

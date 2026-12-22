@@ -341,6 +341,7 @@ const fakePlanner = (log: {
     { readonly commit: string; readonly content: string }
   >;
   readonly reads: string[][];
+  readonly elsewhereDown: () => boolean;
 }): PlanPort.Port => {
   const answer = <I extends Plan.Start | Plan.Step, T>(
     i: I,
@@ -359,7 +360,8 @@ const fakePlanner = (log: {
     step: (i) => answer(i, step),
     called: ({ uses }) => {
       log.reads.push([...uses]);
-      if (log.down()) return Promise.reject(new Error("github.com is down"));
+      if (log.down() || log.elsewhereDown())
+        return Promise.reject(new Error("github.com is down"));
       return Promise.resolve({
         files: uses.map((u) => {
           const f = log.elsewhere.get(u);
