@@ -355,8 +355,11 @@ async function created(
       ProjectsClient.linkRepo(a, made.id, found.repoId, true),
     );
   } catch (err) {
-    if (!(err instanceof HttpError) || err.status >= 500) throw err;
-    const failed = `Made ${title} (#${made.number}), but it isn't linked here: ${failure(err)}`;
+    if (!(err instanceof HttpError)) throw err;
+    const failed =
+      err.status >= 500
+        ? `Made the project ${title} (#${made.number}), but we can't tell yet whether it's linked to this repository. If ${title} isn't in this list, link it. There's no need to make it again.`
+        : `Made ${title} (#${made.number}), but it isn't linked here: ${failure(err)}`;
     return Astro.redirect(
       `${projectsPath(name)}?${new URLSearchParams({ failed })}`,
       303,

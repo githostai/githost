@@ -42,8 +42,8 @@ void test("a changed name is marked whole, on both sides", () => {
     "[a-b] = 1;",
   ]);
   assert.deepEqual(marked(["it hasn't come"], ["it isn't come"]), [
-    "it [hasn]'t come",
-    "it [isn]'t come",
+    "it [hasn't] come",
+    "it [isn't] come",
   ]);
   assert.deepEqual(
     marked(

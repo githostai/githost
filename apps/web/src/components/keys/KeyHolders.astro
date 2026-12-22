@@ -68,12 +68,12 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
               </div>
               {asks && (
                 <Confirm id="take" neutral={h.passedTo.length === 0} title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                  {h.passedTo.length > 0 ? "The next use of this key fails for all of them." : "Its next use of this key fails."} You can give it back later{h.passedTo.length > 0 && `, to ${shown(h)} alone`}.
+                  The next use of the key by {shown(h)} fails{h.passedTo.length > 0 && `, and so does the next use by any agent it was passed on to`}. You can give the key back later{h.passedTo.length > 0 && `, to ${shown(h)} alone`}.
                   {(h.passedTo.length > 0 || h.instead.length > 0 || has.repositories.length > 0) && (
                     <Fragment slot="facts">
                       {h.passedTo.length > 0 && <li><strong>Lose it:</strong> {shown(h)}, and {passedText(h.passedTo)}, which got it from {shown(h)}.</li>}
                       {h.instead.map((k) => <li><strong>Not taken:</strong> {k.level === "repository" && k.of === undefined ? `the ${held.name} of a repository you can't open` : `${k.of ?? "another account"}'s ${held.name}`}, the nearer key {shown(h)} has been using.</li>)}
-                      {has.repositories.map((r) => <li><strong>Keeps this one:</strong> while it works in {place(r)}, if it can write there.</li>)}
+                      {has.repositories.map((r) => <li><strong>Can still use it:</strong> {shown(h)}, while working in {place(r)}, if it can write there.</li>)}
                     </Fragment>
                   )}
                   <Fragment slot="fields"><input type="hidden" name="agent" value={String(h.agentId)} /><input type="hidden" name="was" value={held.name} /></Fragment>

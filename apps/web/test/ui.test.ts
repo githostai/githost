@@ -1221,7 +1221,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       without,
-      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
+      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends once this budget is gone\.[\s\S]*value="unbudget"/,
     );
     // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
     const fundForm = async () =>
@@ -8009,14 +8009,23 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     // However many agents (lib/account/spoke.ts), and what a row asked her in a comment, 2
-    // (lib/account/asked-in.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 20);
+    // (lib/account/asked-in.ts), and what's asked of her in her Inbox, 3 (lib/home/ready.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 23);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
     assert.match(
       mine,
       /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[\s\S]*?Waiting for you</,
+    );
+    // One whose question only her Inbox has waits there too, with where it asked (githost#157).
+    const waiting = mine.slice(
+      mine.indexOf('id="day-asking"'),
+      mine.indexOf('id="day-0"'),
+    );
+    assert.match(
+      waiting,
+      /id="a-builder-1"[\s\S]*?class="sr-asks"[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
     );
     // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
     const asking = rowOf(mine, "/agents/ada/new-hand");

@@ -77,17 +77,25 @@ export function takingItAway(b: BudgetToTake): string {
     ...(b.next === null
       ? [
           b.maker === null
-            ? `Nothing limits what ${b.short} spends from then on.`
-            : `Nothing above ${b.short} has a budget, so nothing limits what it spends from then on.`,
-          ...(b.out ? ["It has run out now, so it goes on at once."] : []),
+            ? `Nothing limits what ${b.short} spends once this budget is gone.`
+            : `Nothing above ${b.short} has a budget, so nothing limits what ${b.short} spends once this one is gone.`,
+          ...(b.out
+            ? [
+                `${b.short}'s own budget has run out, so ${b.short} goes on at once.`,
+              ]
+            : []),
         ]
       : [
-          `${b.short} spends from ${b.next.whose}'s budget from then on, which has ${leftOf(b.next)} now.`,
+          `Once this budget is gone, ${b.short} spends from ${b.next.whose}'s, which has ${leftOf(b.next)} now.`,
           ...(b.out && b.next.left > b.over
-            ? ["It has run out now, so it goes on at once."]
+            ? [
+                `${b.short}'s own budget has run out, so ${b.short} goes on at once.`,
+              ]
             : []),
           ...(b.over > 0
-            ? [`The ${usd(b.over)} it's over by counts there.`]
+            ? [
+                `The ${usd(b.over)} ${b.short} has overspent counts against ${b.next.whose}'s budget.`,
+              ]
             : []),
         ]),
     ...(back === null ? [] : [back]),
