@@ -502,8 +502,8 @@ const RUN_STATUS = {
 
 /**
  * Whom it can't go on without, in one of two exact shapes: words it said (a message, or a mention in a
- * repository's `issue/12`), or a start held on its person, on their codespace or computer, with why and
- * which machine. Null: nobody, or a reader who isn't told why it waits.
+ * repository's `issue/12`), or a start held on its person, on their codespace or computer, or on its
+ * organization's computer, with why and which machine. Null: nobody, or a reader who isn't told why it waits.
  */
 export interface WaitingForWords {
   readonly id: number;
@@ -518,10 +518,16 @@ export interface WaitingForHeld {
   readonly id: number;
   readonly since: string | null;
   readonly on: "codespace" | "computer";
-  /** sandbox, runner or sign-in for a codespace; offline for a computer. */
-  readonly reason: string;
-  /** `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows. */
-  readonly machine: { readonly name: string; readonly display_name: string };
+  /** runner, sign-in or stopped for a codespace; offline for a computer. Null with `machine`. */
+  readonly reason: string | null;
+  /**
+   * `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows.
+   * Null to anyone but the person whose machine it is; an organization's computer is named to them all.
+   */
+  readonly machine: {
+    readonly name: string;
+    readonly display_name: string;
+  } | null;
 }
 
 function waitingForOf(
@@ -529,20 +535,19 @@ function waitingForOf(
 ): WaitingForWords | WaitingForHeld | null {
   if (asks === null) return null;
   const since = iso(asks.at);
-  if (
-    (asks.on === "codespace" || asks.on === "computer") &&
-    asks.thing !== null &&
-    asks.machine !== null
-  )
+  if (asks.on === "codespace" || asks.on === "computer")
     return {
       id: asks.account,
       since,
       on: asks.on,
       reason: asks.thing,
-      machine: {
-        name: asks.machine,
-        display_name: asks.machineName ?? asks.machine,
-      },
+      machine:
+        asks.machine === null
+          ? null
+          : {
+              name: asks.machine,
+              display_name: asks.machineName ?? asks.machine,
+            },
     };
   return {
     id: asks.account,

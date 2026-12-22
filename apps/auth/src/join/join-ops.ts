@@ -180,7 +180,7 @@ async function add(
   if (yes.others.length > 0)
     AccountOps.refuseNarrowPerson(
       access,
-      "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
+      "Letting someone else start agents on your computer takes you: do it from its page on githost.",
     );
   const asked = find(context, id, now);
   if (asked === undefined) throw noJoin();
