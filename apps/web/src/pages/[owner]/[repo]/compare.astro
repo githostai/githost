@@ -329,13 +329,13 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
       <section class="stack" aria-labelledby="files-h">
         <h2 id="files-h" class="sec-h">Changes <span class="sec-n">to one file · <a class="link" href={allChanges}>All changes</a></span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
-        <Diff split={dv.split} files={cmp.files} summary={false} />
+        <Diff split={dv.split} files={cmp.files} sides={{ before: cmp.mergeBase === null ? undefined : { repo: name, oid: cmp.mergeBase }, after: { repo: headName, oid: cmp.head } }} summary={false} />
       </section>
     ) : (
       <section class="stack" aria-labelledby="files-h">
         <h2 id="files-h" class="sec-h">Changes <span class="sec-n">from the merge base</span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
-        <Diff split={dv.split} files={cmp.files} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} />
+        <Diff split={dv.split} files={cmp.files} sides={{ before: cmp.mergeBase === null ? undefined : { repo: name, oid: cmp.mergeBase }, after: { repo: headName, oid: cmp.head } }} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} />
       </section>
     ))}
     {cmp && file && cmp.files?.length === 0 && <p class="muted">{file} isn't changed in this comparison. <a href={allChanges}>All changes</a></p>}

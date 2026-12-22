@@ -9,6 +9,7 @@ import * as Parse from "../issues/issues-parse.ts";
 import { can } from "../repo/can.ts";
 import { canOrProgram } from "../repo/program.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as PullsApplied from "../pulls/pulls-applied.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -118,6 +119,9 @@ function parseCommit(body: unknown, head: () => string): Commits.Request {
   return {
     ...(session !== undefined ? { session } : {}),
     ...(b["starts"] === true ? { starts: true } : {}),
+    ...(b["applies"] === undefined
+      ? {}
+      : { applies: PullsApplied.parseAppliesIn(b["applies"]) }),
     branch,
     expect: oidOrNull(b["expect"], "expect"),
     ...(from !== undefined ? { from } : {}),

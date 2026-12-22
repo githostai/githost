@@ -19,8 +19,8 @@ whichever of your agents each is for, and the repository's and its organization'
 set each time it starts, but for a saved Claude login: you sign in to Claude there yourself, and a saved one would
 be used in place of that.
 
-An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. One that's
-held back it can use and never see, there too. Those of a repository or an organization it can't use when the
+An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes, and
+the [keys](keys.md) it's been given, which it uses without seeing. The secrets of a repository or an organization it can't use when the
 codespace is on another owner's repository, and it's told their names. Secrets of a repository you own reach your
 agents in any codespace of yours.
 
@@ -159,7 +159,7 @@ after, and always within 30 days. Before it's done, the question names each code
 
 - **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
   stashes. githost looks as the codespace goes to sleep, and afresh when you ask to delete one that's awake. When it
-  hasn't been able to look, or not everywhere, it says there may be work there that's nowhere else.
+  hasn't been able to look, or not everywhere, it says there may be work there that's saved nowhere else.
   For one codespace, it offers to open it first so you can push.
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.

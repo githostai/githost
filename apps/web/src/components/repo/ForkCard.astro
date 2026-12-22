@@ -1,0 +1,83 @@
+---
+/**
+ * A fork's card: how its branch stands against its parent's, and Sync fork. While that's being worked out
+ * (`at.late`), a line that says so. What comes in its place says it `came`, and keeps the same room, so
+ * nothing under it moves.
+ *
+ * @example <ForkCard name={name} parent={parent} at={standing} sync={canSync} back={back} />
+ */
+import Button from "../Button.astro";
+import Coming from "../Coming.astro";
+import Icon from "../Icon.astro";
+import Ref from "../Ref.astro";
+import { comparePath, plural, repoPath, syncForkPath } from "../../lib/format";
+import { headSpec } from "../../lib/repo/compare-forks";
+import type { Standing, StandingLate } from "../../lib/repo/forks";
+
+interface Props {
+  /** owner/name of the fork, and of what it was forked from. */
+  name: string;
+  parent: string;
+  at: Standing | StandingLate;
+  /** The viewer may push here. */
+  sync: boolean;
+  /** This page, which a sync comes back to. */
+  back: string;
+  /** It took the place of one that was still being worked out (LateFork.astro). */
+  came?: boolean;
+  /** What a sync just did. */
+  note?: { kind: "ok" | "bad"; text: string } | null;
+}
+const { name, parent, at, sync, back, came = false, note = null } = Astro.props;
+/** Room for the words and the button on a narrow screen, before it's known whether they're needed. */
+const roomy = sync && (came || "late" in at);
+---
+<section class:list={["box fork-at", { "fork-roomy": roomy }]} aria-label="Against the repository this was forked from">
+  <Icon name="git-branch" class="fork-i" />
+  {"late" in at ? (
+    <div class="fork-t"><Coming what={`how ${at.branch} compares with ${parent}`} href={back}><p class="fork-c muted" role="status">Comparing <Ref name={at.branch} max={40} /> with <a href={repoPath(parent)}>{parent}</a>…</p></Coming></div>
+  ) : (
+    <p class="fork-t">
+      <Ref name={at.branch} max={40} />
+      {at.ahead === 0 && at.behind === 0 ? <> is up to date with </> : <>
+        {" is "}
+        {at.ahead > 0 && <strong><a class="link" href={comparePath(parent, at.branch, headSpec({ ref: at.branch, elsewhere: name }, parent))}>{plural(at.ahead, "commit")} ahead of</a></strong>}
+        {at.ahead > 0 && at.behind > 0 && " and "}
+        {at.behind > 0 && <strong><a class="link" href={comparePath(name, at.branch, headSpec({ ref: at.branch, elsewhere: parent }, name))}>{plural(at.behind, "commit")} behind</a></strong>}
+        {" "}
+      </>}
+      <a href={repoPath(parent)}>{parent}</a>.
+      {sync && at.behind > 0 && at.ahead > 0 && <span class="muted"> Syncing merges the two.</span>}
+    </p>
+  )}
+  {note !== null && <p class:list={["fork-note", note.kind === "bad" ? "fork-bad" : "fork-ok"]} role={note.kind === "bad" ? "alert" : "status"}>{note.text}</p>}
+  {!("late" in at) && sync && at.behind > 0 && (
+    <form method="post" action={syncForkPath(name)}>
+      <input type="hidden" name="branch" value={at.branch} />
+      <input type="hidden" name="back" value={back} />
+      <Button size="sm" type="submit" icon="sync">Sync fork</Button>
+    </form>
+  )}
+</section>
+<style>
+  .fork-at {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-inline) var(--space-parts);
+    padding: var(--space-inline) var(--pad-inline);
+    /* As tall as with its button, so the page stays where it is when the card comes late. */
+    min-block-size: calc(var(--control-sm) + 2 * var(--space-inline) + 2px);
+  }
+  @media (max-width: 40rem) {
+    /* Three lines, the most a sync is offered with, and the button on its own. */
+    .fork-roomy { align-content: center; min-block-size: calc(3lh + var(--control-sm) + 3 * var(--space-inline) + 2px); }
+  }
+  .fork-at > :global(.fork-i) { color: var(--fg-muted); flex: none; }
+  .fork-t { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .fork-c { margin: 0; }
+  .fork-t strong { font-weight: var(--fw-medium); }
+  .fork-note { flex: 1 0 100%; order: 3; margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .fork-bad { color: var(--fg-danger); }
+  .fork-ok { color: var(--fg-success); }
+</style>

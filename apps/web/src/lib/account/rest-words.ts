@@ -18,7 +18,7 @@ export interface RestWhat {
   readonly account: number | null;
   /** Where; null for a message, or none known. */
   readonly repoId: number | null;
-  /** `issue/12`, `pull/142`, `run/41` or `commit/<sha>`; null for none. */
+  /** `issue/12`, `pull/142`, `run/41`, `commit/<sha>`, or a key's ask, `key/r12.3` or `key/a5.3`; null for none. */
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks); absent: it didn't say. */
   readonly asks?: true | undefined;
@@ -54,6 +54,8 @@ export interface RestClause {
   readonly on: RestLink | null;
   readonly after: string;
   readonly at: number | null;
+  /** Where whoever it's from answers it, linked from the words for them alone; null where the page has nowhere. */
+  readonly answerAt: string | null;
 }
 
 export type RestShown =
@@ -81,6 +83,7 @@ const ORDER = [
   "review",
   "mention",
   "message",
+  "key",
   "check",
   "merge",
   "watch",
@@ -121,7 +124,13 @@ export function restWords(
         person === undefined ? null : { text: person.login, href: person.href };
       const name = w?.repoId == null ? undefined : repo(w.repoId);
       const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
-      return clauseOf(k, from, thing, rest.wakeAt);
+      const clause = clauseOf(k, from, thing, rest.wakeAt);
+      return k === "key"
+        ? {
+            ...clause,
+            answerAt: askPage(w?.thing ?? null, w?.account ?? null, who, name),
+          }
+        : clause;
     },
   );
   const writer =
@@ -144,6 +153,28 @@ export function restWords(
             : (who(asked.account)?.login ?? null),
         wroteBack,
       };
+}
+
+/** An ask of a repository's or an account's, in a rest's `thing`. */
+const KEY_ASK = /^key\/([ra])(\d+)\.(\d+)$/;
+
+/**
+ * The page an ask for a key is answered on: the repository's, the asked person's own, or their organization's. Null
+ * where the reader can't be told whose it is.
+ */
+function askPage(
+  thing: string | null,
+  asked: number | null,
+  who: (id: number) => { readonly login: string } | undefined,
+  repo: string | undefined,
+): string | null {
+  const [, kind, scope, id] = KEY_ASK.exec(thing ?? "") ?? [];
+  if (scope === undefined || id === undefined) return null;
+  const page = "/settings/keys/asks/" + id;
+  if (kind === "r") return repo === undefined ? null : repoPath(repo) + page;
+  if (Number(scope) === asked) return page;
+  const org = who(Number(scope))?.login;
+  return org === undefined ? null : "/orgs/" + encodeURIComponent(org) + page;
 }
 
 interface Thing {
@@ -202,6 +233,7 @@ function clauseOf(
     on: o.on,
     after: o.after ?? "",
     at: null,
+    answerAt: null,
   });
   switch (k) {
     case "call":
@@ -217,6 +249,8 @@ function clauseOf(
               ? "for an answer to a message"
               : "for an answer to a mention",
           );
+    case "key":
+      return c("for a key", from, { pre: " to use in ", on });
     case "remote_control":
       return c("for you in the Claude app", null, { pre: "", on: null });
     case "check":
@@ -241,7 +275,14 @@ function clauseOf(
 
 /** The accounts a rest names, for the page's one read of names. */
 export const restIds = (rest: RestRead | null): number[] =>
-  (rest?.what ?? []).flatMap((w) => (w.account === null ? [] : [w.account]));
+  (rest?.what ?? []).flatMap((w) => {
+    const [, kind, scope] = KEY_ASK.exec(w.thing ?? "") ?? [];
+    return [
+      ...(w.account === null ? [] : [w.account]),
+      // Whose key it asked for: an organization's ask is answered on the organization's page.
+      ...(kind === "a" ? [Number(scope)] : []),
+    ];
+  });
 
 /** The repositories a rest names, for the page's one read of names. */
 export const restRepos = (rest: RestRead | null): number[] =>

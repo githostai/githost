@@ -1,0 +1,224 @@
+// A changed picture in a diff (githost#832): added, removed, before beside after, moved, tall, transparent, and
+// one that isn't a picture at all, on Files changed, a commit's page and Compare, and from a fork.
+// Only made-up pictures and words.
+import type { Walk } from "./look.ts";
+import { png, tide } from "./made-pictures.ts";
+
+const REPO = "harbor/gauges";
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(20_000);
+  const send = async (
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    return text === "" ? undefined : (JSON.parse(text) as unknown);
+  };
+  const shaOf = async (repo: string, path: string, ref: string) =>
+    (
+      (await send("GET", `/repos/${repo}/contents/${path}?ref=${ref}`)) as {
+        readonly sha: string;
+      }
+    ).sha;
+  /** Writes a file; the commit's id. */
+  const put = async (
+    repo: string,
+    path: string,
+    content: string,
+    branch: string,
+    sha?: string,
+  ): Promise<string> =>
+    (
+      (await send("PUT", `/repos/${repo}/contents/${path}`, {
+        message: `Draw ${path}`,
+        content,
+        branch,
+        ...(sha === undefined ? {} : { sha }),
+      })) as { readonly commit: { readonly sha: string } }
+    ).commit.sha;
+  const remove = async (path: string, branch: string) =>
+    send("DELETE", `/repos/${REPO}/contents/${path}`, {
+      message: `Remove ${path}`,
+      branch,
+      sha: await shaOf(REPO, path, branch),
+    });
+  const section = (path: string) =>
+    page.locator("section.file").filter({
+      has: page.locator(".fd-path", { hasText: path }),
+    });
+  /** What the pictures under a file's head say, once each has been scrolled to and answered. */
+  const drawn = async (path: string): Promise<string> => {
+    const views = section(path).locator("figure");
+    const said: string[] = [];
+    for (let i = 0; i < (await views.count()); i++) {
+      const view = views.nth(i);
+      await view.scrollIntoViewIfNeeded();
+      await view
+        .locator("[data-size]:not(:empty)")
+        .waitFor({ state: "attached" })
+        .catch(() => undefined);
+      said.push(
+        (await view.locator("figcaption").innerText())
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
+    }
+    return said.join(" | ");
+  };
+  const says = async (where: string, path: string, want: string) => {
+    const got = await drawn(path);
+    check(`${where}: ${path} says "${want}"`, got === want, got);
+  };
+  const looks = async (name: string, path: string): Promise<void> => {
+    for (const [width, colorScheme] of [
+      [1440, "light"],
+      [1440, "dark"],
+      [390, "light"],
+      [390, "dark"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await drawn(path);
+      await section(path).evaluate("(e) => e.scrollIntoView()");
+      check(
+        `${name} fits ${String(width)}`,
+        await page.evaluate<boolean>(
+          "document.documentElement.scrollWidth <= document.documentElement.clientWidth",
+        ),
+      );
+      await shot(`${name}-${String(width)}-${colorScheme}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  const OLD = tide(720, 360, false);
+  const NEW = tide(960, 420, true);
+  const TALL = tide(390, 3200, false);
+  // A ring in dark ink and one in white, on nothing.
+  const CLEAR = png(320, 160, (x, y) => {
+    const ring = (cx: number) => Math.abs(Math.hypot(x - cx, y - 80) - 50) < 7;
+    return ring(80) ? [13, 17, 23] : ring(240) ? [255, 255, 255] : undefined;
+  });
+  await send("POST", "/orgs/harbor/repos", { name: "gauges", private: true });
+  await put(REPO, "art/tide.png", OLD, "main");
+  await put(REPO, "art/old-pier.png", tide(480, 270, true), "main");
+  await put(REPO, "lock.png", tide(300, 300, false), "main");
+  const main = (await send("GET", `/repos/${REPO}/git/ref/heads/main`)) as {
+    readonly object: { readonly sha: string };
+  };
+  await send("POST", `/repos/${REPO}/git/refs`, {
+    ref: "refs/heads/high-water",
+    sha: main.object.sha,
+  });
+  const changed = await put(
+    REPO,
+    "art/tide.png",
+    NEW,
+    "high-water",
+    await shaOf(REPO, "art/tide.png", "main"),
+  );
+  await put(REPO, "art/phone.png", TALL, "high-water");
+  await put(REPO, "art/mark.png", CLEAR, "high-water");
+  await put(REPO, "art/lock.png", tide(300, 300, false), "high-water");
+  await remove("lock.png", "high-water");
+  await remove("art/old-pier.png", "high-water");
+  await put(
+    REPO,
+    "art/not-one.png",
+    Buffer.from([0, 1, 2, 0, 255, 7]).toString("base64"),
+    "high-water",
+  );
+  const pull = (await send("POST", `/repos/${REPO}/pulls`, {
+    title: "Mark the high waters",
+    head: "high-water",
+    base: "main",
+  })) as { readonly number: number };
+
+  await page.goto(`${base}/${REPO}/pull/${String(pull.number)}/files`);
+  await says("files", "art/tide.png", "Before 720 × 360 | After 960 × 420");
+  await says("files", "art/phone.png", "Added 390 × 3200");
+  await says("files", "art/old-pier.png", "Deleted 480 × 270");
+  check(
+    "files: a picture that only moved isn't drawn twice",
+    (await section("art/lock.png").innerText()).includes("No content changes."),
+  );
+  await says("files", "art/not-one.png", "Added can't be shown as a picture");
+  await looks("changed", "art/tide.png");
+  await looks("added-tall", "art/phone.png");
+  await looks("transparent", "art/mark.png");
+  const tall = section("art/phone.png");
+  const height = async (): Promise<number> =>
+    (await tall.locator(".pd-view").boundingBox())?.height ?? 0;
+  await drawn("art/phone.png");
+  const cut = await height();
+  await tall.getByRole("button", { name: "Show the whole picture" }).click();
+  const whole = await height();
+  check("a tall picture shows its top", cut > 300 && cut < 700, cut);
+  check("and all of it when asked", whole >= 3200, whole);
+  check(
+    "the focus goes to what it opened",
+    await page.evaluate<boolean>(
+      'document.activeElement?.matches(".pd-view") === true',
+    ),
+  );
+  check(
+    "a short one offers nothing more",
+    !(await section("art/tide.png").locator("[data-whole]").isVisible()),
+  );
+  await looks("tall-opened", "art/phone.png");
+  await shot("tall-opened-page", true);
+  await looks("deleted", "art/old-pier.png");
+  await looks("not-a-picture", "art/not-one.png");
+
+  await page.goto(`${base}/${REPO}/commit/${changed}`);
+  await says("commit", "art/tide.png", "Before 720 × 360 | After 960 × 420");
+  await looks("commit", "art/tide.png");
+  await page.goto(`${base}/${REPO}/compare?base=main&head=high-water`);
+  await says("compare", "art/tide.png", "Before 720 × 360 | After 960 × 420");
+  await looks("compare", "art/tide.png");
+
+  // From a fork, whose commits are only here through the pull request.
+  const fork = (await send("POST", `/repos/${REPO}/forks`, {})) as {
+    readonly full_name: string;
+    readonly owner: { readonly login: string };
+  };
+  let sha = "";
+  for (let i = 0; i < 60 && sha === ""; i++) {
+    sha = await shaOf(fork.full_name, "art/tide.png", "main").catch(() => "");
+    if (sha === "") await page.waitForTimeout(1000);
+  }
+  const forked = await put(fork.full_name, "art/tide.png", NEW, "main", sha);
+  const from = (await send("POST", `/repos/${REPO}/pulls`, {
+    title: "Mark the high waters, from a fork",
+    head: `${fork.owner.login}:main`,
+    base: "main",
+  })) as { readonly number: number };
+  await page.goto(`${base}/${REPO}/pull/${String(from.number)}/files`);
+  await says(
+    "a fork's files",
+    "art/tide.png",
+    "Before 720 × 360 | After 960 × 420",
+  );
+  await looks("fork", "art/tide.png");
+  await page.goto(
+    `${base}/${REPO}/commit/${forked}?pull=${String(from.number)}`,
+  );
+  await says(
+    "a fork's commit",
+    "art/tide.png",
+    "Before 720 × 360 | After 960 × 420",
+  );
+}

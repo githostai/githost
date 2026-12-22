@@ -1755,13 +1755,15 @@ describe("RepoService /code", () => {
       (action, params) =>
         action === "compare"
           ? { ok: true, value: { commits: [engineCommit(FIX)] } }
-          : {
-              ok: true,
-              value: {
-                ...engineCommit(String(params.oid)),
-                tree: "9".repeat(40),
+          : action === "prefix"
+            ? { ok: true, value: { commits: {} } }
+            : {
+                ok: true,
+                value: {
+                  ...engineCommit(String(params.oid)),
+                  tree: "9".repeat(40),
+                },
               },
-            },
     );
     await runInDurableObject(
       stub(3187),
@@ -1820,6 +1822,42 @@ describe("RepoService /code", () => {
     expect(await read(SECRET, 1)).toEqual([asked, ["commit", [OWN]]]);
     // The pull's own (its commits are kept from the read above).
     expect(await read(FIX, 1)).toEqual([["commit", [OWN, FORK]]]);
+    /** The packs one file's bytes at a commit were streamed from; none when they'd been kept. */
+    const bytes = async (oid: string, pull?: number) => {
+      const streamed: CodeRequest[] = [];
+      const out = await codeClient.stream(
+        access(owner, serviceEngine(streamed)),
+        {
+          repo: { owner: "acme", name: "forked" },
+          action: "blob",
+          params: { ref: oid, path: "a.png" },
+          ...(pull === undefined ? {} : { pull }),
+        },
+      );
+      if (!("ok" in out) || !out.ok || out.body === null)
+        throw new Error("no bytes: " + JSON.stringify(out));
+      await textOf(out.body);
+      return streamed.map((c) => [...c.scope.keys]);
+    };
+    // A file's bytes the same way. One from the fork isn't kept, where a read without the pull would
+    // find it.
+    expect(await bytes(SECRET, 1)).toEqual([[OWN]]);
+    expect(await bytes(FIX, 1)).toEqual([[OWN, FORK]]);
+    expect(await bytes(FIX, 1)).toEqual([[OWN, FORK]]);
+    expect(await bytes(FIX)).toEqual([[OWN]]);
+    // Part of an id is looked up here alone, whoever names the pull.
+    const from = calls.length;
+    expect(
+      await codeClient.read(access(owner, serviceEngine([])), {
+        repo: { owner: "acme", name: "forked" },
+        action: "commit",
+        params: { oid: FIX.slice(0, 7) },
+        pull: 1,
+      }),
+    ).toMatchObject({ ok: false, status: 404 });
+    expect(
+      calls.slice(from).map((c) => [c.action, [...c.granted.scope.keys]]),
+    ).toEqual([["prefix", [OWN]]]);
     // A pull from this repository borrows nothing and asks nothing more.
     expect(await read(TAGGED, 2)).toEqual([["commit", [OWN]]]);
     // A fork that lends nothing: what this repository holds.

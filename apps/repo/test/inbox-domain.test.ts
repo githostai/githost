@@ -9518,6 +9518,57 @@ describe("what's ready (GET /ready)", () => {
     expect(await all()).toEqual([one]);
     await act(22, { comments: "3", answer: "" });
     expect(await all()).toEqual([]);
+    // Answered elsewhere (they called its goal done), read or not: only what that agent asked, and by then.
+    const calledDone = (from: number, at: number, done = true) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "auth", purpose: "deliver", for: "person" },
+        { repoId: REPOS.personRepo, number: 1, from, at, done },
+      );
+    const byMember = {
+      accountId: A.member,
+      kind: "User",
+      ownerId: null,
+    } as const;
+    await deliver(name, { ...comment(1, 24, true), actor: byMember });
+    await settle(name);
+    const asked = (await all())[0];
+    expect(asked).toEqual({ ...one, read: false });
+    await calledDone(A.stranger, Date.now() + fake.skew);
+    await calledDone(A.member, 1);
+    expect(await all()).toEqual([asked]);
+    // Not yet: they've read it, and it still waits on them.
+    await calledDone(A.member, Date.now() + fake.skew, false);
+    expect(await all()).toEqual([one]);
+    expect((await threadsOf(name, "person")).threads).toEqual([]);
+    await calledDone(A.member, Date.now() + fake.skew);
+    expect(await all()).toEqual([]);
+    // Words for them that ask nothing are read by either, and only that agent's.
+    await deliver(name, { ...comment(1, 25, false), actor: byMember });
+    await settle(name);
+    expect(await all()).toMatchObject([{ n: 1, read: false, asks: false }]);
+    await calledDone(A.stranger, Date.now() + fake.skew, false);
+    expect(await all()).toMatchObject([{ n: 1, read: false, asks: false }]);
+    await calledDone(A.member, Date.now() + fake.skew, false);
+    expect(await all()).toEqual([]);
+    expect((await threadsOf(name, "person")).threads).toEqual([]);
+    // Assigned by the same event, that still stands.
+    const both = comment(1, 26, true);
+    await deliver(name, {
+      ...both,
+      actor: byMember,
+      state: {
+        v: 26,
+        now: { ...both.state?.now, assigned: "1" },
+        was: { ...both.state?.was, assigned: "0" },
+      },
+    });
+    await calledDone(A.member, Date.now() + fake.skew);
+    expect((await ready(name)).groups[0]?.asks).toMatchObject([
+      { kind: "assigned", asks: false },
+    ]);
     // Asked again it stands again, until its author deletes it.
     await deliver(name, comment(1, 30, true));
     await readAll();

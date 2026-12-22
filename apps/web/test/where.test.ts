@@ -107,8 +107,8 @@ void describe("what a form offers", () => {
   void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
     const spend = (credential: NonNullable<ClaudeHere["credential"]>) =>
       offered([], claude(credential)).find((c) => c.value === "githost")?.spend;
-    const plan = `${STOPS} It runs on your Claude plan.`;
-    const billed = `${STOPS} Anthropic bills your Claude API key for what it uses.`;
+    const plan = `${STOPS} The agent runs on your Claude plan.`;
+    const billed = `${STOPS} Anthropic bills your Claude API key for what the agent uses.`;
     const by = (secret: string) => spend({ state: "kept", secret });
     assert.equal(by("CLAUDE_CODE_OAUTH_TOKEN"), plan);
     assert.equal(by("ANTHROPIC_API_KEY"), billed);
@@ -117,6 +117,20 @@ void describe("what a form offers", () => {
       plan,
     );
     assert.equal(spend({ state: "none" }), billed);
+    // Beside a computer, it's said of githost alone, and only where it's known.
+    const either = (secret?: string) =>
+      offered([laptop], claude({ state: "kept", secret })).find((c) =>
+        c.value.startsWith("computer-or-githost"),
+      )?.spend;
+    assert.equal(
+      either("CLAUDE_CODE_OAUTH_TOKEN"),
+      `${STOPS} On githost, the agent runs on your Claude plan.`,
+    );
+    assert.equal(
+      either("ANTHROPIC_API_KEY"),
+      `${STOPS} On githost, Anthropic bills your Claude API key for what the agent uses.`,
+    );
+    assert.equal(either(), STOPS);
     assert.equal(spend({ state: "kept" }), STOPS);
     assert.equal(spend({ state: "unsure" }), STOPS);
   });

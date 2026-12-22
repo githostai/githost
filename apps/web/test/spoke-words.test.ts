@@ -498,6 +498,17 @@ void test("a refused key says what brings the agent back, and claims neither whe
   );
 });
 
+void test("a sign-in saved for Remote Control reads as several agents' too", () => {
+  assert.equal(
+    causeOfMany("sign-in-refused", true),
+    "the Claude sign-in saved for their Remote Control isn't working: save a new one, and the agents go on by themselves",
+  );
+  assert.equal(
+    causeOfMany("sign-in-refused", false),
+    "the Claude sign-in saved for their Remote Control isn't working: save a new one, then start the agents again",
+  );
+});
+
 void test("a question open in its session waits for whoever may answer it, and a message is read after that (githost#760)", () => {
   const asks = {
     id: 1,

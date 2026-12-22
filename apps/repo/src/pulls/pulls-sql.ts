@@ -19,6 +19,7 @@ import migration0019 from "../../migrations/pulls/0019-commits.sql";
 import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
 import migration0021 from "../../migrations/pulls/0021-comment-acts.sql";
 import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql";
+import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
@@ -44,6 +45,7 @@ const pullsMigrations: readonly Migration[] = [
     name: "maintainer-can-modify",
     sql: migration0022,
   },
+  { aspect: "pulls", version: 23, name: "applied-as", sql: migration0023 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -123,12 +125,13 @@ type ReviewRow = {
   readonly submittedAt: number;
   readonly version: number;
   readonly reach: string | null;
+  readonly act: number;
 };
 
 const REVIEW_COLUMNS =
   "review_id AS reviewId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
-  "submitted_at AS submittedAt, version, reach";
+  "submitted_at AS submittedAt, version, reach, act";
 
 /**
  * What a comment on a whole file stores for its line, in review_comments (line, original_line) and
@@ -172,7 +175,9 @@ type ReviewCommentRow = {
   readonly deletedAt: number | null;
   readonly version: number;
   readonly reach: string | null;
+  readonly act: number | null;
   readonly threadResolved: number | null;
+  readonly appliedOid: string | null;
 };
 
 const COMMENT_COLUMNS =
@@ -181,7 +186,7 @@ const COMMENT_COLUMNS =
   "start_line AS startLine, start_side AS startSide, commit_oid AS commitOid, " +
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
-  "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, " +
+  "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, act, applied_oid AS appliedOid, " +
   "(SELECT t.resolved_at IS NOT NULL FROM review_threads t " +
   "WHERE t.root_id = COALESCE(review_comments.root_id, review_comments.comment_id)) AS threadResolved";
 
@@ -333,6 +338,7 @@ function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
     submittedAt: row.submittedAt,
     version: String(row.version),
     ...reachField(row.reach),
+    act: row.act,
   };
 }
 
@@ -378,6 +384,7 @@ function fromCommentRow(
     diffHunk: row.diffHunk,
     inReplyTo: row.inReplyTo,
     threadResolved: row.threadResolved === 1,
+    ...(row.appliedOid === null ? {} : { applied: row.appliedOid }),
     reactions: IssuesSql.selectReactionCounts(
       sql,
       "review-comment",
@@ -387,6 +394,7 @@ function fromCommentRow(
     updatedAt: row.updatedAt,
     version: String(row.version),
     ...reachField(row.reach),
+    ...(row.act === null ? {} : { act: row.act }),
   };
 }
 
@@ -473,26 +481,6 @@ function selectAct(sql: SqlStorage, number: number): Acts.Id {
       .toArray()[0]?.act ?? Acts.NOBODY
   );
 }
-
-/** The act each of the rows `ids` of `table` keeps, by its id: none for one from before they were kept. */
-const actsOf =
-  (table: "reviews" | "review_comments", key: "review_id" | "comment_id") =>
-  (sql: SqlStorage, ids: readonly number[]): ReadonlyMap<number, Acts.Id> =>
-    ids.length === 0
-      ? new Map()
-      : new Map(
-          sql
-            .exec<{ id: number; act: number }>(
-              `SELECT ${key} AS id, act FROM ${table} ` +
-                `WHERE ${key} IN (SELECT value FROM json_each(?)) AND act IS NOT NULL`,
-              JSON.stringify(ids),
-            )
-            .toArray()
-            .map((r) => [r.id, r.act]),
-        );
-
-const selectReviewActs = actsOf("reviews", "review_id");
-const selectReviewCommentActs = actsOf("review_comments", "comment_id");
 
 type PullRowKey = { readonly number: number };
 
@@ -1532,7 +1520,7 @@ function selectReviewerVerdicts(
       "SELECT " +
         "r.review_id AS reviewId, r.number, r.author_id AS authorId, r.author_owner_id AS authorOwnerId, " +
         "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
-        "r.submitted_at AS submittedAt, r.version, r.reach" +
+        "r.submitted_at AS submittedAt, r.version, r.reach, r.act" +
         " FROM review_verdicts v JOIN reviews r ON r.review_id = v.review_id " +
         "WHERE v.number = ? ORDER BY v.review_id DESC LIMIT ?",
       number,
@@ -2208,20 +2196,26 @@ function selectRepoReviewComments(
   return selectCommentPage(sql, repoId, "1 = 1", [], after, limit, skip);
 }
 
-/** `relation`, as updateReview's. */
+/**
+ * `relation`, as updateReview's. With another suggestion than it had (`resuggested`), it's no longer the
+ * one a commit applied.
+ */
 function updateReviewCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  resuggested: boolean,
   relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1, " +
+        "applied_oid = CASE WHEN ? THEN NULL ELSE applied_oid END WHERE comment_id = ? RETURNING comment_id",
       body,
       relation ?? null,
       now,
+      resuggested ? 1 : 0,
       commentId,
     )
     .toArray();
@@ -2324,6 +2318,40 @@ function outdateFileComments(
       number,
       WHOLE_FILE,
       JSON.stringify(paths),
+    )
+    .toArray();
+}
+
+/** The text of pull `number`'s comments among `ids`, those not deleted. */
+function selectCommentBodies(
+  sql: SqlStorage,
+  number: number,
+  ids: readonly number[],
+): readonly { readonly commentId: number; readonly body: string }[] {
+  return sql
+    .exec<{ commentId: number; body: string }>(
+      "SELECT comment_id AS commentId, body FROM review_comments " +
+        "WHERE comment_id IN (SELECT value FROM json_each(?)) AND number = ? AND deleted_at IS NULL",
+      JSON.stringify(ids),
+      number,
+    )
+    .toArray();
+}
+
+/** Comments `ids`' suggestions went in as `commit`; one that says so already isn't written. */
+function setApplied(
+  sql: SqlStorage,
+  ids: readonly number[],
+  commit: Repo.Oid,
+): void {
+  if (ids.length === 0) return;
+  sql
+    .exec(
+      "UPDATE review_comments SET applied_oid = ? WHERE comment_id IN (SELECT value FROM json_each(?)) " +
+        "AND applied_oid IS NOT ? RETURNING comment_id",
+      commit,
+      JSON.stringify(ids),
+      commit,
     )
     .toArray();
 }
@@ -3132,8 +3160,6 @@ function selectOpenAt(
 }
 
 export {
-  selectReviewActs,
-  selectReviewCommentActs,
   selectMergedHeads,
   selectOpenAt,
   keepVerdictsFrom,
@@ -3237,6 +3263,8 @@ export {
   hasFileComments,
   outdateFileComments,
   selectThreadRoot,
+  selectCommentBodies,
+  setApplied,
   selectThreadRow,
   updateThread,
   selectThreads,

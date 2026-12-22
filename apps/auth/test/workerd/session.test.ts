@@ -5222,6 +5222,60 @@ describe("a sign-in Claude turned away", () => {
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, again: false });
   });
+
+  it("is its person's to save again where it was saved, on Remote Control in githost's own container", async () => {
+    await world();
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+        await state.storage.put("down", false);
+      },
+    );
+    const id = await started({ runner: "githost", remoteControl: true });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: Login expired · Please run /login",
+        cause: "credential",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      stopCause: "sign-in-refused",
+    });
+    const said = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(said).toContain(
+      "the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
+    );
+    expect(said).toContain("/settings/codespaces");
+    const again = await start();
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false });
+  });
+
+  it("is signed in again on the computer itself, Remote Control or not", async () => {
+    await world();
+    const id = await started({ remoteControl: true });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: Login expired · Please run /login",
+        cause: "credential",
+      }),
+    );
+    expect(await newest()).toMatchObject({ stopCause: "credential" });
+    const said = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(said).toContain("can't use your Claude login");
+    expect(said).toContain("/settings/runners");
+    expect(said).not.toContain("/settings/codespaces");
+  });
 });
 
 describe("a turn githost refused for want of a Claude secret", () => {
@@ -5325,7 +5379,7 @@ describe("a Claude secret its person saved (githost#744)", () => {
     return id;
   };
 
-  it.each(["no-key", "key-refused", "credential"] as const)(
+  it.each(["no-key", "key-refused", "sign-in-refused", "credential"] as const)(
     "wakes the session asleep for %s, by whoever saved it, once however often it's told",
     async (cause) => {
       const id = await asleep(cause);
@@ -6098,6 +6152,36 @@ describe("a saved key the agent was given (githost#757)", () => {
     expect((await heard())[1]).toEqual([
       "state_change",
       expect.stringContaining("another key or secret of that name is"),
+    ]);
+  });
+
+  it("it won't get: hears who said no, and why when they said, once, and is woken by it", async () => {
+    await world();
+    const declined = (
+      ask: string,
+      because: string | null,
+      by: string | null = "mona",
+    ) =>
+      tell("/session/key-declined", {
+        kind: "key/declined",
+        ask,
+        by,
+        because,
+      });
+    await declined("a101.3", "Use the staging one");
+    await declined("a101.4", null);
+    // Nobody's answer: the ask ended with the repository.
+    await declined("r9.1", "the repository was deleted", null);
+    expect(await heard()).toEqual([
+      [
+        "delegated",
+        "You won't be given SHIP_KEY, which you asked for: mona said no: “Use the staging one”",
+      ],
+      ["delegated", expect.stringMatching(/: mona said no\. Go on without it/)],
+      [
+        "delegated",
+        "You won't be given SHIP_KEY, which you asked for: the repository was deleted",
+      ],
     ]);
   });
 
@@ -7126,14 +7210,15 @@ describe("a session's run, for its supervisors", () => {
     await answersTo(ACCOUNTS.stranger);
     expect(await opens()).toBe("/agents/mona/scout?tab=sessions&start=1");
     await answersTo(ACCOUNTS.person);
-    // Under Remote Control it's their own login, kept as their own secret.
+    // Remote Control changes nothing on a person's own computer: it runs on the sign-in there. The one saved for it is
+    // for githost's own container ("a sign-in Claude turned away", above).
     await inAccount(AGENT, (c) => {
       SessionSql.setRemoteControl(c.sql, AGENT, {
         by: ACCOUNTS.person,
         at: Date.now(),
       });
     });
-    expect(await opens()).toBe("/settings/codespaces");
+    expect(await opens()).toBe("/settings/runners");
   });
 
   it("is a stop, which whoever answers for it hears of only when nothing confirmed it ended", async () => {
@@ -8866,8 +8951,8 @@ describe("an agent whose session was canceled", () => {
     };
     const few = await reads(1);
     const many = await reads(150);
-    // 12 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
-    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(12);
+    // 14 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
+    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(14);
     expect([few[1], many[1]]).toEqual([0, 0]);
     // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
     expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);

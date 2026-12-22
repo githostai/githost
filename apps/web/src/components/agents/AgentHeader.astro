@@ -113,8 +113,10 @@ interface Props {
   outran?: Outran | null | undefined;
   /** What it used besides model calls (time-used.ts): said under its spend, which doesn't count it. */
   timeUsed?: TimeUsed | null | undefined;
+  /** An app it has running, or that stopped as it slept (app-line.ts), and the link to where that's seen or started. */
+  app?: { readonly line: string; readonly act: { readonly text: string; readonly href: string } | null } | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -139,11 +141,11 @@ const steer = canAct && !gone;
 // which may be stuck without saying.
 const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
 // The state says whose answer it waits for, with its words under it, and a goal that waits on them has its own line:
-// the rest says neither again.
+// the rest says neither again, except a key it asked for: no words of its own say that, or where it's answered.
 const waits: RestShown | null = (() => {
   if (resting === null || resting.kind !== "waiting") return resting;
   const { asking } = resting;
-  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking));
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking || c.answerAt !== null));
   return clauses.length === 0 ? null : { ...resting, clauses };
 })();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
@@ -253,6 +255,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
+      {app !== null && <p class="ah-need ink-links">{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
         {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
@@ -272,7 +275,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
           {timeUsed !== null && (
-            <p class="ah-time">{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && " · "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</p>
+            <p class="ah-time">{timeUsed.since !== null && <>Since <Time at={timeUsed.since} format="date" /></>}{timeUsed.below && (timeUsed.since !== null ? ", with the agents below it" : "With the agents below it")}{(timeUsed.since !== null || timeUsed.below) && ": "}{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}</p>
           )}
           {outran !== null && (() => {
             const spent = usd(outran.spent / 1_000_000);
@@ -318,7 +321,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
-              {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a></li>}
+              {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a><p class="ah-end-note">Ends this conversation and starts a fresh one, on the same goal and in the same folder.</p></li>}
               {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="moon" />End session</button>{inWindow && <input type="hidden" name="window" value="1" />}</form><p class="ah-end-note">{inWindow ? "githost can't close its Claude Code window. It finishes its turn, then gets nothing more from githost." : "What's in its repositories is kept. Writing to it starts it again."}</p></li>}
               {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
               {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="id-badge" />Its tokens…</a></li>}
@@ -404,6 +407,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
   .ah-spend p.ah-time { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); max-width: 18rem; margin-left: auto; }
   .ah-time a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; }
+  .ah-time::first-letter { text-transform: uppercase; }
   /* In ink, as the next: each is there only when there's something to know. */
   .ah-spend p.ah-low { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); }
   /* Said in ink, not muted: it's there only when the spend has outrun the work. */

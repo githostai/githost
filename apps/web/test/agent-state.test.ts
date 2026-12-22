@@ -470,6 +470,15 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard(st),
     "Not read yet. It's waking, and reads this as it starts.",
   );
+  // Held for its computer or codespace, nothing is waking: the header says what it waits for (githost#200).
+  assert.equal(
+    notHeard({ ...st, held: { didnt: false } }),
+    "Not read yet. It reads this once it starts.",
+  );
+  assert.equal(
+    notHeard({ ...st, held: { didnt: true } }),
+    "Not read yet. It reads this when it's started again.",
+  );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(
     notHeard({ ...st, why: "As many are running as may" }),
@@ -562,4 +571,6 @@ void test("a refused key is told from its other failures, asleep or ended, so it
   } as const;
   assert.equal(asleep(why).keyRefused, true);
   assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
+  const saved = asleep({ ...why, cause: "sign-in-refused" });
+  assert.deepEqual([saved.keyRefused, saved.signInRefused], [undefined, true]);
 });

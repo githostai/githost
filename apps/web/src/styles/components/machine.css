@@ -1310,11 +1310,14 @@ tr.ch-del {
   .mc-strip .fl-w {
     white-space: normal;
   }
-  /* That it waits for its person is read first, so it has the row to itself and the buttons go under it. */
-  .mc-strip > .fl:has(.fl-asks) {
+  /* That it waits for its person is read first, so it has the row to itself and the buttons go under it. So
+     does what it's doing beside two buttons, which leave it a column too narrow to read. */
+  .mc-strip > .fl:has(.fl-asks),
+  .mc-strip > .fl:has(.btn ~ .btn) {
     flex-wrap: wrap;
   }
-  .mc-strip > .fl .fl-w:has(.fl-asks) {
+  .mc-strip > .fl .fl-w:has(.fl-asks),
+  .mc-strip > .fl:has(.btn ~ .btn) .fl-w {
     flex: 1 0 100%;
   }
   .mc-strip .fl-why {

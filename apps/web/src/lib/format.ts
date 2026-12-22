@@ -340,6 +340,18 @@ export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
 export const sessionPath = (login: string, id: string) =>
   `${agentPath(login)}/sessions/${seg(id)}`;
+/** What a moment in a conversation is to whoever follows a link to it: said where it opens. */
+export type MomentOf = "status" | "message" | "left";
+/** A session's page opened at a moment (`?at=`), marked there with what it is. */
+export const sessionAtPath = (
+  login: string,
+  id: string,
+  at: number,
+  of: MomentOf,
+): string => `${sessionPath(login, id)}${momentQuery(at, of)}`;
+/** What follows a session's page to open it at a moment. The mark there is `#tx-here`. */
+export const momentQuery = (at: number, of: MomentOf): string =>
+  `?${new URLSearchParams({ at: String(at), of })}#tx-here`;
 /** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
@@ -955,9 +967,19 @@ export function archivePath(
 ): string {
   return `${repoPath(repo)}/archive/${ref.split("/").map(encodeURIComponent).join("/")}.${format}`;
 }
-/** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
-export function rawPath(repo: string, ref: string, path: string): string {
-  return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
+/**
+ * The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). `pull`:
+ * the pull request whose fork the commit may be in.
+ */
+export function rawPath(
+  repo: string,
+  ref: string,
+  path: string,
+  pull?: number,
+): string {
+  const q = fileQuery(ref, path);
+  if (pull !== undefined) q.set("pull", String(pull));
+  return `${repoPath(repo)}/raw?${q}`;
 }
 
 /** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */

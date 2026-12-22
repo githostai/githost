@@ -8,5 +8,5 @@ docs:
   href: "/docs/using/issues#split-it-up"
 ---
 
-Choose **Convert to sub-issue** beside a line of an issue's checklist, and it becomes an issue of its own under this
-one, so somebody can take it on.
+Choose **Convert to sub-issue** beside a line of an issue's checklist, and the line becomes an issue of its own, so
+somebody can take it on.

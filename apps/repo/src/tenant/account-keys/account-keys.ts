@@ -38,6 +38,11 @@ interface View extends Omit<Keys.View, "users" | "repositories"> {
   readonly repositories: readonly Repository[];
 }
 
+/** An ask for a key here, waiting or over (Keys.AskAnswer), with who has the key. */
+interface AskAnswer extends Omit<Keys.AskAnswer, "key"> {
+  readonly key: View | null;
+}
+
 interface Answer {
   readonly canSave: boolean;
   readonly keys: readonly Row[];
@@ -65,6 +70,7 @@ const MAX_COUNTED = 100;
 
 export type {
   Answer,
+  AskAnswer,
   NamesAnswer,
   NamesAsk,
   OtherKey,

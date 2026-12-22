@@ -37,6 +37,7 @@ import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsFiles from "./pulls-files.ts";
+import * as PullsApplied from "./pulls-applied.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -2483,6 +2484,7 @@ function editLineComment(
         context.sql,
         commentId,
         text,
+        PullsApplied.resuggested(row.body, text),
         IssuesOps.rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
@@ -2906,6 +2908,7 @@ function restoreVersion(
           sql,
           id,
           prior,
+          PullsApplied.resuggested(row.body, prior),
           IssuesOps.rewriting(acting, row.authorId),
           now,
         );

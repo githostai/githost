@@ -1,0 +1,17 @@
+---
+/** The day an agent's use of a key ends, on the form that answers its ask. */
+import { dateValue } from "../../lib/format";
+import KeyWhy from "./KeyWhy.astro";
+
+interface Props {
+  until: string;
+  why: string | undefined;
+}
+const { until, why } = Astro.props;
+---
+<div class="field">
+  <label for="key-until">Until</label>
+  <input id="key-until" name="until" type="date" class="input" min={dateValue(Date.now())} value={until} aria-describedby={why === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={why === undefined ? undefined : "true"} />
+  <KeyWhy id="key-until-why" why={why} />
+  <span class="hint" id="key-until-hint">Leave the date empty to let the agent use the key until you take the key away.</span>
+</div>

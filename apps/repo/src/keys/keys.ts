@@ -9,8 +9,10 @@ import type {
 import type * as KeyPlace from "@githost/lib/key-place";
 import type * as KnownKeys from "@githost/lib/known-keys";
 import type * as Audit from "@githost/lib/audit";
+import type * as Inbound from "@githost/lib/inbound";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type { Env } from "../cloudflare.ts";
+import type * as Inbox from "../inbox/inbox.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type { Shared } from "./shared.ts";
 
@@ -109,6 +111,8 @@ interface UserVal extends UserRef {
   /** When the use ends; null: when it's taken away. */
   readonly until: number | null;
   readonly mayPassOn: boolean;
+  /** As its view's. */
+  readonly there: KeyThere | null;
 }
 
 /** An agent that may use a key, as its page shows it. */
@@ -127,6 +131,15 @@ interface UserView {
    * USED_IN of them. `at` is to the hour, but for the last use of all.
    */
   readonly usedIn: readonly UsedIn[];
+  /** What became of it in the machine the agent was running in as it was given; null: nothing heard. */
+  readonly there: KeyThere | null;
+}
+
+/** Whether a key given to an agent at work is set in its machine, as the machine said at `at`. */
+interface KeyThere {
+  readonly at: number;
+  /** Null: it's set. */
+  readonly notSet: Inbound.KeyNotSet | null;
 }
 
 /** A repository an agent was working in as it used a key, and when. */
@@ -450,7 +463,7 @@ interface Told {
 
 /**
  * An agent's ask for a key it lacks: the name, where it would go, and why, in its words. `told`: the people its
- * Notifications line went to, at most MAX_TOLD.
+ * Notifications line went to, the latest first, at most MAX_LINES.
  */
 interface Ask {
   readonly id: number;
@@ -461,6 +474,36 @@ interface Ask {
   readonly why: string;
   readonly askedAt: number;
   readonly told: readonly Told[];
+  /** The repository it was working in as it asked, for a reader who may open it; null: none, or not known. */
+  readonly workRepoId: number | null;
+}
+
+/** Where an ask's line stands in the Inboxes of those told: a repository's ask in it, an account's in none. */
+interface AskLine {
+  readonly repo: Inbox.RepoRef | null;
+  /** Its subject's id and page. */
+  readonly id: string;
+  readonly url: string;
+}
+
+/** How an ask ended. */
+interface AskOver {
+  readonly at: number;
+  /** Null: nobody's answer, since the repository changed hands or went (KeysSql.closeAsks). Never on a page. */
+  readonly by: number | null;
+  readonly given: boolean;
+  /** A no's reason, in the words of whoever said it. */
+  readonly because: string | null;
+}
+
+/**
+ * GET /asks/:id: an ask, waiting or over, and the key of its name there is now, whose `users` say whether the agent has
+ * it and what became of it in its machine.
+ */
+interface AskAnswer {
+  readonly ask: AskView;
+  readonly over: AskOver | null;
+  readonly key: KeyView | null;
 }
 
 /**
@@ -471,17 +514,21 @@ interface Asked {
   readonly ask: Ask;
   readonly again: boolean;
   readonly saver: number | null;
+  /** Where its line stands, once anyone was looked for to tell (PUT /asks/:id/told); null before. */
+  readonly line: AskLine | null;
 }
 
-/** Repo's answer to an agent's ask: `reached` is the logins of those told who answer for the agent. */
-interface AskAnswer extends Omit<Ask, "told"> {
+/** What an agent hears of its ask: `reached` is the logins of those told who answer for the agent. */
+interface AskMade extends Omit<Ask, "told"> {
   readonly reached: readonly string[];
+  /** The page a person answers it on. */
+  readonly page: string;
 }
 
-/** PUT /asks/:id's answer: the key as given, and the ask it answered, gone now. */
-interface Answered {
-  readonly key: KeyView;
-  readonly ask: Ask;
+/** PUT /asks/:id/told: who an ask was told, and where its line stands with them. */
+interface ToldBody {
+  readonly told: readonly Told[];
+  readonly line: AskLine;
 }
 
 /** POST /asks, from Repo for the agent its claim is for. */
@@ -490,6 +537,12 @@ interface AskBody {
   readonly name: string;
   readonly where: KeyPlace.Place;
   readonly why: string;
+  readonly workRepoId: number | null;
+}
+
+/** DELETE /asks/:id, from Repo or an account's Tenant for a person: the agent isn't given it, and hears why when they say. */
+interface DeclineBody {
+  readonly because: string | null;
 }
 
 /**
@@ -529,8 +582,16 @@ interface AsksAnswer {
 const MAX_ASKS = 20;
 /** Most one agent may have open in a repository, so one can't crowd out the rest. */
 const MAX_AGENT_ASKS = 3;
-/** Most people an ask's line goes to: a fixed number of calls, whatever the chain (key-asks.md). */
-const MAX_TOLD = 2;
+/** Most a no says of why, in characters. */
+const MAX_BECAUSE = 200;
+/** Most asks that are over an object keeps, the latest. */
+const MAX_ASKS_OVER = 50;
+/** Most people the agent answers to that an ask's line goes to: a fixed number of calls, whatever the chain (key-asks.md). */
+const MAX_NEAR = 2;
+/** Most people told of an ask: those, and whoever saved a key of the name. */
+const MAX_TOLD = MAX_NEAR + 1;
+/** Most people an ask's end is told to: those told, and those told when it was asked before. */
+const MAX_LINES = 2 * MAX_TOLD;
 
 /** Who asked to use a key: an agent, a CI job by its id, or the repository's mirror by the repository's. */
 interface UsedBy {
@@ -756,15 +817,20 @@ export type {
   MirrorUseBody,
   MirrorView,
   AnswerBody,
-  Answered,
   Ask,
   AskAnswer,
+  AskLine,
+  AskMade,
+  AskOver,
+  KeyThere as There,
   AskBody,
   Asked,
   AsksAnswer,
   AskView,
   Told,
+  ToldBody,
   ChangeBody,
+  DeclineBody,
   GiveBody,
   TakeBody,
   UseBy,
@@ -810,6 +876,10 @@ export {
   CLAUDE_HOST,
   MAX_AGENT_ASKS,
   MAX_ASKS,
+  MAX_ASKS_OVER,
+  MAX_BECAUSE,
+  MAX_NEAR,
+  MAX_LINES,
   MAX_TOLD,
   KEEP_USED_MS,
   USED_IN,

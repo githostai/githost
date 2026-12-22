@@ -625,11 +625,71 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
   answered(seen, now);
+  keepLook(sql, row, seen, now, t);
+}
+
+/** Keep what a look left of the slot; with nothing newer pending, it's closed and its thread read. */
+function keepLook(
+  sql: Ctx.Context["sql"],
+  row: SlotsSql.SlotRow,
+  seen: Held,
+  now: Held,
+  t: number,
+): void {
+  const { key } = row;
   const open = differing(seen, now).length > 0;
   SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
+}
+
+/**
+ * The principal called the goal `by.from` works on here, at `by.at`. What it had written to them by then is
+ * read, with the mention that came with it. Called done, what it had asked is answered too; called not yet, a
+ * question stands. An issue opened with both words for them and an assignment still assigns them, until they
+ * read it. A question is compared by when it was asked, since whoever says this knows no event of the
+ * repository's.
+ */
+function judgedElsewhere(
+  context: Ctx.Context,
+  key: string,
+  by: { readonly from: number; readonly at: number; readonly done: boolean },
+  t: number,
+): void {
+  const row = SlotsSql.select(context.sql, key);
+  if (row === undefined) return;
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  /** The versions at which it wrote to them. */
+  const wrote = new Set(
+    Object.entries(now).flatMap(([k, [value, version]]) => {
+      const said = k.startsWith(WROTE) ? wroteOf(k, value) : undefined;
+      return said !== undefined && said.by === by.from && said.at <= by.at
+        ? [version]
+        : [];
+    }),
+  );
+  let moved = false;
+  const question = now[Asks.ANSWER];
+  if (
+    by.done &&
+    question?.[3] === by.from &&
+    Asks.awaited(now) !== undefined &&
+    // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
+    (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
+  ) {
+    now[Asks.ANSWER] = ["", question[1], question[2]];
+    wrote.add(question[1]);
+    moved = true;
+  }
+  for (const [k, [value, version]] of Object.entries(now)) {
+    if (!wrote.has(version) || k === "assigned" || seen[k]?.[0] === value)
+      continue;
+    seen[k] = [value, version, "r"];
+    moved = true;
+  }
+  if (moved) keepLook(context.sql, row, seen, now, t);
 }
 
 /**
@@ -2511,6 +2571,7 @@ function messageState(
 }
 
 export {
+  judgedElsewhere,
   acknowledged,
   giveAgain,
   carryOn,

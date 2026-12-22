@@ -18,6 +18,7 @@ import * as CoverOps from "../packs/cover-ops.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
+import * as PullsApplied from "../pulls/pulls-applied.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { pusherOf } from "../repo/acting.ts";
@@ -296,6 +297,7 @@ function applyRefs(
         branch,
         { before: c.old, after: c.new, forced: c.forced !== false },
         write.act,
+        write.applies,
       );
       if (c.new !== ZERO_OID)
         MergeQueueOps.pushedHead(
@@ -312,6 +314,14 @@ function applyRefs(
             workflows: c.workflows,
           },
           now,
+        );
+      const { repoId } = access.context.entity;
+      if (c.new !== ZERO_OID && write.applies?.repoId === repoId)
+        PullsApplied.mark(
+          access.context.sql,
+          { repoId, ref: branch },
+          write.applies,
+          c.new,
         );
     }
   }

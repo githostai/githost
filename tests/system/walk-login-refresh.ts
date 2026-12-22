@@ -11,6 +11,7 @@
 //   second   starts from what was kept: still the person's own. A refresh to the same account's next login is
 //            written; then its agent is stopped.
 //   third    starts from that next login.
+//   fourth   starts from a login Claude turns away: it sleeps, its person is told, and saving another wakes it.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -38,6 +39,21 @@ const claude = join(scratch, "claude");
 const fake = readFileSync(
   join(ROOT, "crates/githostd/tests/fake-claude.ts"),
 ).toString("base64");
+/** The account whose login Claude turns away, and how a turn on it ends. */
+const TURNED_AWAY = "cut";
+const turnedAway = JSON.stringify({
+  stayAlive: true,
+  answer: {
+    isApiErrorMessage: true,
+    apiErrorStatus: 401,
+    message: {
+      model: "<synthetic>",
+      content: [
+        { type: "text", text: "API Error: 401 OAuth token has been revoked" },
+      ],
+    },
+  },
+});
 // One file, since one is mounted: it unpacks the fake beside the container's own files and runs it, and
 // tells each session to stay alive and idle once its turn is over. The fake keeps everything in one folder,
 // where Claude Code, and so githostd, keeps its trusted folders beside it in ~/.claude.json.
@@ -49,7 +65,10 @@ mkdir -p "$CLAUDE_CONFIG_DIR"
 [ -e "$CLAUDE_CONFIG_DIR/.claude.json" ] || ln -s "$HOME/.claude.json" "$CLAUDE_CONFIG_DIR/.claude.json"
 f=/tmp/fake-claude.ts
 if [ ! -s "$f" ]; then echo ${fake} | base64 -d > "$f.$$" && mv "$f.$$" "$f"; fi
-case " $* " in *" --bg "*) [ -e .fake-claude.json ] || echo '{"stayAlive": true}' > .fake-claude.json ;; esac
+case " $* " in *" --bg "*|*" --resume "*|*" respawn "*)
+  if grep -q "stand-in-${TURNED_AWAY}-" "$HOME/.claude/.credentials.json"; then echo '${turnedAway}'
+  else echo '{"stayAlive": true}'; fi > .fake-claude.json ;;
+esac
 exec node "$f" "$@"
 `,
   { mode: 0o755 },
@@ -228,8 +247,11 @@ function refresh(id: string, to: string): void {
   if (r.status !== 0) throw new Error(`couldn't write the login: ${r.stderr}`);
 }
 
-/** Make an agent under Remote Control and start it: its container, once its turn is over. */
-async function up(name: string): Promise<{ login: string; id: string }> {
+/** Make an agent under Remote Control and start it: its container, once its turn is over (or at once, where it won't end well). */
+async function up(
+  name: string,
+  { turnEnds = true }: { readonly turnEnds?: boolean } = {},
+): Promise<{ login: string; id: string }> {
   console.log(`\n## ${name}`);
   const login = String(
     field(
@@ -248,6 +270,7 @@ async function up(name: string): Promise<{ login: string; id: string }> {
   const came = await until(UP_SECS, () => containers(false).length > 0);
   if (came === null) throw new Error(`${name}: no container started`);
   const id = containers(false)[0] ?? "";
+  if (!turnEnds) return { login, id };
   const idle = await until(UP_SECS, () => {
     const r = spawnSync("docker", ["exec", id, "claude", "agents", "--json"], {
       encoding: "utf8",
@@ -266,22 +289,46 @@ async function down(login: string): Promise<void> {
     throw new Error(`${login}: its container didn't go`);
 }
 
-/** Long enough for githostd to hand a refresh back: a few of its ticks. */
-const HANDED_SECS = 20;
-
-try {
-  ({ token } = await claimFirstAdminSession(BASE, code, PERSON));
-  await keepModelSecret(rest);
-  await rest("POST", "/user/repos", { name: "shop", auto_init: true });
+/** As its person saves a login in their settings: `gh secret set`'s own two calls. */
+async function save(login: string): Promise<void> {
   const key = await rest("GET", "/user/codespaces/secrets/public-key");
   await rest(
     "PUT",
     "/user/codespaces/secrets/REMOTE_CONTROL_CREDENTIALS_JSON",
     {
       key_id: field(key, "key_id"),
-      encrypted_value: await seal(pair("ann", 1, 1), String(field(key, "key"))),
+      encrypted_value: await seal(login, String(field(key, "key"))),
     },
   );
+}
+
+/** An agent's newest session, as its person reads it. */
+async function newest(login: string): Promise<unknown> {
+  const path = `/users/${encodeURIComponent(login)}/sessions`;
+  return field(await rest("GET", path), "sessions", 0);
+}
+
+/** The words of a page, as the agents' person reads it. */
+async function words(path: string, session: string): Promise<string> {
+  const res = await fetch(BASE + path, {
+    headers: { cookie: `githost_session=${session}` },
+  });
+  return (await res.text())
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replaceAll("&#39;", "'")
+    .replace(/\s+/g, " ");
+}
+
+/** Long enough for githostd to hand a refresh back: a few of its ticks. */
+const HANDED_SECS = 20;
+
+try {
+  const claimed = await claimFirstAdminSession(BASE, code, PERSON);
+  ({ token } = claimed);
+  await keepModelSecret(rest);
+  await rest("POST", "/user/repos", { name: "shop", auto_init: true });
+  await save(pair("ann", 1, 1));
 
   const first = await up("first");
   check(
@@ -310,6 +357,77 @@ try {
     loginIn(third.id),
   );
   await down(third.login);
+
+  await save(pair(TURNED_AWAY, 1, 4));
+  const fourth = await up("fourth", { turnEnds: false });
+  let was: unknown;
+  for (let i = 0; i < GONE_SECS / 5; i++) {
+    was = await newest(fourth.login);
+    if (field(was, "state") === "asleep") break;
+    await sleep(5_000);
+  }
+  check(
+    "an agent whose login Claude turned away sleeps",
+    field(was, "state") === "asleep",
+    JSON.stringify({
+      state: field(was, "state"),
+      ending: field(was, "ending"),
+    }),
+  );
+  const page = await words(`/agents/${fourth.login}`, claimed.session);
+  const says =
+    /the Claude sign-in saved for its Remote Control isn't working: save a new one, and the agent goes on by itself/i;
+  check(
+    "its page says which sign-in stopped working, and links to where it's saved",
+    says.test(page) && page.includes("Save a new sign-in"),
+    String(says.exec(page)?.[0]),
+  );
+  const list = await words("/agents", claimed.session);
+  const home = await words("/", claimed.session);
+  check(
+    "so do the list and Home",
+    says.test(list) &&
+      list.includes("Save a new sign-in") &&
+      home.includes("can't use the Claude sign-in saved for Remote Control") &&
+      home.includes("Save a new sign-in"),
+    `the list: ${String(says.exec(list)?.[0])}; Home: ${home.slice(0, 1_200)}`,
+  );
+  console.log(
+    `its page: ${page.slice(0, 2_500)}\n\nthe list: ${list.slice(0, 1_500)}\n`,
+  );
+  const notices = JSON.stringify(await rest("GET", "/user/notices?all=true"));
+  check(
+    "its person has a notice of it",
+    notices.includes("the Claude sign-in you saved for Remote Control"),
+    notices.slice(0, 1_500),
+  );
+  await until(GONE_SECS, () => containers(false).length === 0);
+  const from = Date.now();
+  await save(pair("ann", 3, 5));
+  const woke = await until(UP_SECS, () => containers(false).length > 0);
+  check(
+    "saving another login wakes it, with nobody writing to it",
+    woke !== null,
+    woke === null
+      ? "no container"
+      : `its container ran ${String(Math.round((Date.now() - from) / 1000))} s later`,
+  );
+  if (woke !== null) {
+    const id = containers(false)[0] ?? "";
+    await until(UP_SECS, () => loginIn(id) !== "none");
+    check(
+      "it goes on with the login just saved",
+      loginIn(id) === "ann-3",
+      loginIn(id),
+    );
+    const now = await newest(fourth.login);
+    check(
+      "in the session it had",
+      field(now, "id") === field(was, "id"),
+      String(field(now, "state")),
+    );
+    await down(fourth.login);
+  }
 } catch (e) {
   failures.push("the walk itself");
   console.error(e);

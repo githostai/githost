@@ -2,6 +2,7 @@
 // its owner's list; a restore brings it back with a new token, that agent only; a person revoked by
 // an administrator takes their agents with them through the cascade, and the directory says so; a
 // retirement frees the name, moves the children up and hands the repositories to the owner.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
 import {
   env,
@@ -10,6 +11,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as LeftSql from "../../src/left/left-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -730,13 +732,17 @@ describe("a token of an agent that ended", () => {
     );
   });
 
-  /** Mona's agent, retired with nothing left, by `by`: what her Inbox was told of it. */
-  const retiredBy = async (by: {
-    readonly id: number;
-    readonly owner: number | null;
-  }): Promise<string[]> => {
+  /** Mona's agent, retired with nothing left to hand over, by `by`: what her Inbox was told of it. */
+  const retiredBy = async (
+    by: { readonly id: number; readonly owner: number | null },
+    /** Before it's retired, at the agent's own object. */
+    first: (sql: SqlStorage, id: number) => void = () => undefined,
+  ): Promise<string[]> => {
     await makeWorld(AGENTS_FIXTURES.create);
     const one = await makeAgent("one");
+    await runInDurableObject(agentStub(one.id), (_i, state) => {
+      first(state.storage.sql, one.id);
+    });
     // The first to retire it is who did, whoever makes this call.
     await runInDurableObject(agentStub(one.id), (_i, state) => {
       TreeSql.setRetiredBy(state.storage.sql, { login: "someone", ...by });
@@ -749,6 +755,65 @@ describe("a token of an agent that ended", () => {
       .map((sent) => JSON.stringify(sent.body))
       .filter((body) => body.includes("was retired"));
   };
+
+  const loose = {
+    folder: "/files",
+    runner: "r1",
+    repository: null,
+    why: "in no repository",
+    download: { name: "left-files.zip", bytes: 483, files: 3 },
+    tries: 0,
+  };
+  const other = { id: ACCOUNTS.stranger, owner: null };
+
+  it("says in that line how many files it left in no repository, and opens them", async () => {
+    const told = await retiredBy(other, (sql) => {
+      LeftSql.put(sql, loose);
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      '"title":"mona/one was retired, and left 3 files in no repository"',
+    );
+    expect(told[0]).toContain('"url":"/agents/mona/one#left"');
+    expect(told[0]).toContain('"reason":"state_change"');
+  });
+
+  it("leaves them to the line about its unsaved work where there's one", async () => {
+    const told = await retiredBy(other, (sql) => {
+      LeftSql.put(sql, loose);
+      LeftSql.put(sql, { ...loose, folder: "site", repository: "mona/r501" });
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"title":"mona/one was retired"');
+  });
+
+  it("waits for githost's machine to say what it kept, and then tells it once", async () => {
+    let one = 0;
+    const told = await retiredBy(other, (sql, id) => {
+      one = id;
+      makePast(sql, id);
+      sql.exec(
+        "UPDATE Session SET retiredWork = 'later', place = 'githost' WHERE accountId = ? AND id = (SELECT max(id) FROM Session)",
+        id,
+      );
+    });
+    expect(told).toEqual([]);
+    await runInDurableObject(agentStub(one), async (_i, state) => {
+      const { sql } = state.storage;
+      LeftSql.put(sql, loose);
+      sql.exec("UPDATE Session SET retiredWork = NULL");
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'tree/notice'",
+      );
+      await state.storage.setAlarm(Date.now());
+    });
+    await runDurableObjectAlarm(agentStub(one));
+    const after = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+    expect(after).toHaveLength(1);
+    expect(after[0]).toContain("left 3 files in no repository");
+  });
 
   it("is information to its creator when somebody else retired it and it left them nothing", async () => {
     const told = await retiredBy({ id: ACCOUNTS.stranger, owner: null });
@@ -1851,5 +1916,113 @@ describe("an organization's agent's rate caps", () => {
     const set = await call(agentStub(id), "person", "PUT", "/rate", caps);
     expect(set.status).toBe(200);
     expect(field(set.body, "caps", "core")).toBe(1000);
+  });
+});
+
+// Last here: it leaves the stranger notices that a test above counts.
+describe("an adopted agent's Remote Control", () => {
+  it("runs on its old person's Claude sign-in no more once another adopts it, nor do those below it", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const account of ["org", "stranger"] as const)
+      expect((await construct(account)).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+    const make = async (name: string): Promise<number> => {
+      const made = await call(stubOf("org"), "stranger", "POST", "/agents", {
+        name,
+        displayName: null,
+        budget: null,
+        given: null,
+      });
+      const id = field(made.body, "agent", "accountId");
+      if (typeof id !== "number") throw new Error("no agent");
+      return id;
+    };
+    /** Remote Control on by the stranger, and a session of its own in `state`. */
+    const under = async (
+      id: number,
+      place: "githost" | "computer",
+      state: "running" | "asleep",
+    ) => {
+      await runInDurableObject(agentStub(id), (_i, s) => {
+        const { sql } = s.storage;
+        const now = Date.now();
+        SessionSql.setRemoteControl(sql, id, {
+          by: ACCOUNTS.stranger,
+          at: now,
+        });
+        SessionSql.insert(
+          sql,
+          {
+            accountId: id,
+            id: "s-1",
+            runner: "r1",
+            runnerOwnerId: ACCOUNTS.org,
+            startedBy: ACCOUNTS.stranger,
+            goal: null,
+            message: null,
+            renews: null,
+            resumes: null,
+            metered: false,
+            place,
+          },
+          now,
+        );
+        SessionSql.move(sql, { accountId: id, id: "s-1" }, state, now, {});
+      });
+    };
+    const now = async (id: number) =>
+      await runInDurableObject(agentStub(id), (_i, s) => [
+        SessionSql.selectRemoteControlBy(s.storage.sql, id),
+        SessionSql.selectOpen(s.storage.sql, id)?.state,
+      ]);
+    const adopt = async (id: number, as: "person" | "stranger") => {
+      const adopted = await call(agentStub(id), as, "PUT", "/creator", {
+        creatorId: ACCOUNTS[as],
+      });
+      expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    };
+    const running = await make("running");
+    await under(running, "githost", "running");
+    // Its person again: nothing of theirs changes hands.
+    await adopt(running, "stranger");
+    expect(await now(running)).toEqual([ACCOUNTS.stranger, "running"]);
+    await adopt(running, "person");
+    expect(await now(running)).toEqual([undefined, "stopping"]);
+    // Asleep, no sign-in is in use. On a computer, it's the one signed in there, not theirs saved here.
+    const asleep = await make("asleep");
+    await under(asleep, "githost", "asleep");
+    await adopt(asleep, "person");
+    expect(await now(asleep)).toEqual([undefined, "asleep"]);
+    const elsewhere = await make("elsewhere");
+    await under(elsewhere, "computer", "running");
+    await adopt(elsewhere, "person");
+    expect(await now(elsewhere)).toEqual([undefined, "running"]);
+
+    // One below an adopted one hears by its new chain (tree/rechain).
+    const below = await make("below");
+    await under(below, "githost", "running");
+    const moved = await agentStub(below).fetch("https://auth/tree/rechain", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await serviceSeal("auth", "tree", { for: ACCOUNTS.stranger })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        to: ACCOUNTS.person,
+        chain: [ACCOUNTS.person],
+      }),
+    });
+    await moved.body?.cancel();
+    expect(moved.status).toBeLessThan(300);
+    expect(await now(below)).toEqual([undefined, "stopping"]);
+    // By the new person, so a message starts it again (goesOnAfter).
+    expect(
+      await runInDurableObject(
+        agentStub(below),
+        (_i, st) => SessionSql.selectOpen(st.storage.sql, below)?.endedBy,
+      ),
+    ).toBe(ACCOUNTS.person);
   });
 });

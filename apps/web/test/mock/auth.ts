@@ -672,7 +672,20 @@ export class AccountDomain {
     // builder-1 ran on ada's laptop, whose transcripts she sends to githost; her choice for builder-1
     // alone is kept here for the next read, as auth keeps it.
     if (this.name === `a${2 ** 40 + 1}` && path === "/machine-choices")
-      return json(JSON.stringify({ machines: [builderOnLaptop()] }));
+      return json(
+        JSON.stringify({
+          machines: [
+            builderOnLaptop(),
+            // One she has removed since: it isn't among her `GET /machines`.
+            {
+              ...builderOnLaptop(),
+              machineId: "laptop-0000",
+              name: "Ada's old laptop",
+              choice: "githost",
+            },
+          ],
+        }),
+      );
     if (
       this.name === `a${2 ** 40 + 1}` &&
       request.method === "PUT" &&
@@ -780,6 +793,18 @@ export class AccountDomain {
           sessions,
           budget,
           machines,
+          // builder-1's app runs on ada's laptop, and ledger-bot's stopped as it went to sleep in her codespace.
+          apps: {
+            value:
+              this.name === `a${2 ** 40 + 1}` || this.name === `a${2 ** 40 + 5}`
+                ? {
+                    session: this.name === `a${2 ** 40 + 1}` ? "s2" : "s14",
+                    running: this.name === `a${2 ** 40 + 1}`,
+                    apps: [{ port: 5173, program: "node vite" }],
+                    at: Date.now() - 600_000,
+                  }
+                : null,
+          },
           tokens,
           // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
@@ -1120,6 +1145,12 @@ async function runnerRoutes(
   };
   if (at.name === "a101" && method === "GET" && path === "/machines")
     return json(JSON.stringify({ machines: [laptop, desktop, studio] }));
+  if (
+    at.name === "a101" &&
+    method === "DELETE" &&
+    path === "/machines/laptop-0001"
+  )
+    return new Response(null, { status: 204 });
   if (
     at.name === "a101" &&
     method === "PUT" &&
@@ -2144,6 +2175,35 @@ async function sessionRoutes(
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
           before: 5_000_000,
+          final: false,
+          pluginOld: false,
+        }),
+      );
+    // From a line a little before the moment asked for: 09:42 AM and 09:55 AM in Los Angeles.
+    if (id === "s3" && new URL(request.url).searchParams.has("at"))
+      return json(
+        JSON.stringify({
+          from: 3_000_000,
+          text: ["2026-12-17T17:42:00.000Z", "2026-12-17T17:55:00.000Z"]
+            .map(
+              (timestamp, i) =>
+                JSON.stringify({
+                  type: "assistant",
+                  timestamp,
+                  message: {
+                    role: "assistant",
+                    content: [
+                      {
+                        type: "text",
+                        text: i === 0 ? "Just before." : "Just after.",
+                      },
+                    ],
+                  },
+                }) + "\n",
+            )
+            .join(""),
+          next: null,
+          before: 3_000_000,
           final: false,
           pluginOld: false,
         }),

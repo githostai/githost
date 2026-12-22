@@ -26,6 +26,8 @@ import type { CheckAnnotation } from "../../lib/api";
 import type { ReachHere } from "../../lib/reach";
 import LineForm from "./LineForm.astro";
 import Path from "../Path.astro";
+import PictureDiff from "../PictureDiff.astro";
+import { picturesOf, svgOf, type Sides } from "../../lib/picture-diff";
 interface Props {
   /** The file, its patch left out (`held`) when the page's inline budget doesn't draw it. */
   file: BudgetedFile;
@@ -52,10 +54,12 @@ interface Props {
   load?: string | undefined;
   /** Where a thread cut short is read whole (this page with `?replies=1`); absent, it's read whole here. */
   moreOf?: ((t: Thread) => string) | undefined;
+  /** The commits compared: where a changed picture is read from. */
+  sides: Sides;
   /** Old beside new (DiffOptions' Split). */
   split?: boolean;
 }
-const { file: f, index, threads, here, can, head, author, open, annotations = [], pending = null, change, owners, load, moreOf, reach, split = false } = Astro.props;
+const { file: f, index, threads, here, can, head, author, open, annotations = [], pending = null, change, owners, load, moreOf, reach, sides, split = false } = Astro.props;
 const lines = f.patch ? parsePatch(f.patch) : [];
 // Highlighting (the Files tab asks for hl=1): per line, plain text when absent or not matching.
 const tok = tokenLookup(lines, f.hl);
@@ -73,6 +77,10 @@ const tokensAt = (side: "LEFT" | "RIGHT", line: number, text: string): Tokens | 
 const sep = here.includes("?") ? "&" : "?";
 const link = (side: "LEFT" | "RIGHT", line: number) => `${here}${sep}line=${index}:${side}:${line}#f${index}-${side}${line}`;
 const status = { added: "added", removed: "deleted", modified: "modified", renamed: "renamed", copied: "copied", changed: "changed", unchanged: "unchanged" }[f.status];
+const changed = { path: f.filename, from: f.previous_filename, status: f.status, omitted: f.omitted };
+const pictures = f.patch ? undefined : picturesOf(changed, sides);
+/** An SVG with lines changed in it: drawn beside them when asked. */
+const svg = f.changes > 0 ? svgOf(changed, sides) : undefined;
 /** Why there's no patch to draw, as a commit's page says it (Diff.astro). A side too large to read counts no lines. */
 const undrawn =
   f.omitted === "whitespace" ? WHITESPACE_ONLY
@@ -133,10 +141,11 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
       {elsewhere.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context={!t.file || t.path !== f.filename} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
     </div>
   )}
+  {svg !== undefined && <PictureDiff path={f.filename} pictures={svg} asked />}
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
     {f.held !== undefined ? (
       <p class="panel-pad muted">{f.held === "large" ? "A large diff isn't drawn with the page." : "This page has drawn as much diff as it draws at once."}{load !== undefined && <> <a href={load}>Load diff</a></>}</p>
-    ) : !f.patch ? <p class="panel-pad muted">{undrawn}</p> : (
+    ) : pictures !== undefined ? <PictureDiff path={f.filename} pictures={pictures} /> : !f.patch ? <p class="panel-pad muted">{undrawn}</p> : (
       <table class:list={["code", f.hl && "hl", split ? "split" : f.status === "added" && "only-new"]}>
         <caption class="sr-only">Changes to {f.filename}{split && ", old beside new"}</caption>
         {split && <colgroup><col class="ln" /><col class="mk" /><col /><col class="ln" /><col class="mk" /><col /></colgroup>}

@@ -38,6 +38,8 @@ export interface AgentState {
   readonly keptFailing?: true;
   /** Claude refused the key it runs on: a person saves a new one, and where is the page's to say (githost#470). */
   readonly keyRefused?: true;
+  /** Claude refused the sign-in its person saved for its Remote Control: they save another, in their own settings. */
+  readonly signInRefused?: true;
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */
   readonly waiting?: true;
   /**
@@ -59,6 +61,11 @@ export interface AgentState {
    * and a message from someone who may start it does that (githost#813).
    */
   readonly unbegun?: true;
+  /**
+   * Its start waits on its computer or codespace, or gave up waiting (`didnt`): nothing is waking, and its
+   * header says what it waits for (AgentHead's `held`).
+   */
+  readonly held?: { readonly didnt: boolean };
   /**
    * Its session, ended since, was a Claude Code window on a person's own computer. No runner can go on from one, so a
    * message starts nothing: it waits until somebody types there or starts the agent (githost#818).
@@ -299,6 +306,10 @@ export function notHeard(st: AgentState): string {
     return "Not read yet. It reads this when it carries on.";
   if (st.state === "running")
     return "Not read yet. It reads this after the step it's on.";
+  if (st.held !== undefined)
+    return st.held.didnt
+      ? "Not read yet. It reads this when it's started again."
+      : "Not read yet. It reads this once it starts.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
@@ -528,6 +539,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         ...(against.cause === "key-refused"
           ? { keyRefused: true as const }
           : {}),
+        ...(against.cause === "sign-in-refused"
+          ? { signInRefused: true as const }
+          : {}),
       };
     const closed =
       !out &&
@@ -627,6 +641,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     session: newest.id,
     next: e.next,
     ...(e.cause === "key-refused" ? { keyRefused: true as const } : {}),
+    ...(e.cause === "sign-in-refused" ? { signInRefused: true as const } : {}),
   };
 }
 

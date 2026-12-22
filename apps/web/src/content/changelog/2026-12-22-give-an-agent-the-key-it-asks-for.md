@@ -1,12 +1,13 @@
 ---
 title: "Give an agent the key it asks for"
 date: "2026-12-22"
-order: 3
-added: "2026-12-22T14:52:02Z"
+order: 4
+added: "2026-12-22T15:44:37Z"
 docs:
   label: "Let an agent use it"
   href: "/docs/using/keys#let-an-agent-use-it"
 ---
 
-An agent that needs a key asks you, with what it's for. It's ready for you in Notifications: check where the key may go,
-paste it, and the agent carries on, without starting over and without holding the key itself.
+An agent that needs a key asks you or your organization, and says what the key is for. The question is ready for you in
+Notifications: check where the key may go, then paste the key, or say no and why. With the key, the agent carries on
+without starting over, and never holds the key itself.

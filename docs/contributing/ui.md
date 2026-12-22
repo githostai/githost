@@ -82,7 +82,8 @@ the page's other primary and merge buttons as default ones until it's answered, 
 loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
-what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". What's only taken out of something says
+what it leaves: "Remove from Crew", since "Remove books" sounds like the repository itself going. Where an act changes several kinds of
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
@@ -92,10 +93,31 @@ sessions first", which pushes their work, with Remove still there. The confirmat
 first act, the act that can't be undone is the red outline, and once there's nothing for the first act to do, it's
 filled red again.
 
-Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
-agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
-an agent with the agents it made, and deleting a repository stay red. A deleted repository can be restored for 90 days,
-but everybody loses it at once, and nothing brings it back after that.
+Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one agent,
+archiving, and taking a key or a team away are `neutral`, with a quiet head and the default button. These are red, and why:
+
+- **Every Delete,** even where a branch, a label or a repository can be brought back for 90 days: after that nothing does,
+  and everybody loses it at once.
+- **What giving back doesn't restore:** signing out everywhere, revoking or renewing a token (its old value stops at once),
+  revoking an agent with the agents it made, and taking a repository or a key from an agent that passed it on.
+- **What somebody else has to undo:** leaving, removing yourself, and removing a person from a repository, who'd have to
+  accept again.
+- **What happens meanwhile and stays after it's taken back:** showing everyone what was written for a few, or running a
+  repository's workflows on somebody's computer. Letting workflows use a key isn't, since taking it back ends its use.
+
+### Work that would be lost
+
+Work that's on one machine alone is "saved nowhere else", on every page: "3 files found that are saved nowhere else".
+"Never pushed" is for commits and changes in a repository, since that's what somebody would do about them. A sentence that
+finds nothing says "Nothing found that's only here", because "nothing that's saved nowhere else" has to be read twice.
+
+### Why something isn't working
+
+Say what's so, what's safe, what brings it back and when, in that order, then the one button that helps, if one does. A
+limit's words come from `limitWords` (`lib/limit-words.ts`) wherever they're shown. Where they stand differs with the
+page: a page of settings or a list says it once in a `Flash` above what it holds up; an agent's header says it in the line
+under its state, because there it's the agent's state; and a machine's page says it in a strip over the files (`.mc-note`),
+so that what's open stays open.
 
 ### Slots that may be empty
 
@@ -127,6 +149,9 @@ Plain labels beat clever ones.
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
 - **A button says what it does.**
+- **Say the noun again where "it", "its" or "they" could mean two things,** or where the noun is a sentence or more back: the
+  reader stops to work out which is meant. A pronoun is fine right beside its noun. A sentence with two agents and a key in
+  it names all three.
 - **An empty list says what would be there,** and offers the one act that starts it to somebody who can, there and not at the
   top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
   (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
@@ -146,14 +171,15 @@ Plain labels beat clever ones.
 
 API errors follow the same voice.
 
-| Not                                                           | But                                                    |
-| ------------------------------------------------------------- | ------------------------------------------------------ |
-| Waiting on builder-7, the author: required checks are failing | Required checks are failing                            |
-| Ready for you to merge (on a pull request)                    | Ready to merge                                         |
-| The author needs to rebase onto main and push                 | Has conflicts with main in x                           |
-| You're all caught up                                          | No unread notifications                                |
-| It's yours. builder-7 is on it in #12                         | Assigned to you. Linked pull request: #12 by builder-7 |
-| Nothing at this address                                       | Page not found                                         |
+| Not                                                                 | But                                                                                             |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Waiting on builder-7, the author: required checks are failing       | Required checks are failing                                                                     |
+| Ready for you to merge (on a pull request)                          | Ready to merge                                                                                  |
+| The author needs to rebase onto main and push                       | Has conflicts with main in x                                                                    |
+| You're all caught up                                                | No unread notifications                                                                         |
+| It's yours. builder-7 is on it in #12                               | Assigned to you. Linked pull request: #12 by builder-7                                          |
+| Nothing at this address                                             | Page not found                                                                                  |
+| It asked for only this request there, and githost refuses any other | harbor/lead asked to make only this request at api.tides.example, and githost refuses any other |
 
 ### Names
 
@@ -217,8 +243,9 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   with no name.
 
 - **A part that can be slow on its own** needn't hold up the page. A README is nearly always a few tenths of a second, and now
-  and then several seconds, so the Overview and Code give it one (`lib/repo/front.ts`), then go out saying it's being read, and an
-  island puts it in its place (`LateFront.astro`). Signed out they wait, since an island answers nobody signed out.
+  and then several seconds, so the Overview and Code give it 0.3 (`lib/repo/front.ts`), then go out saying it's being read, and an
+  island puts it in its place (`LateFront.astro`). How a fork stands beside its parent comes the same way (`LateFork.astro`). Signed out they wait, since an island answers nobody signed out.
+  What stands there meanwhile goes in `Coming.astro`, which says it couldn't be read if nothing ever comes.
   Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
@@ -277,6 +304,11 @@ have to reload to learn what became of it, or meet a page still saying what was 
   one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
+- **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
+  its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
+  comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
+  it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".

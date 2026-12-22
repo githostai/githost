@@ -1,6 +1,6 @@
 ---
 /**
- * Settings › Keys, a person's or an organization's: the list, the form that saves a key, or one key's own page, as
+ * Settings › Keys, a person's or an organization's: the list, the form that saves a key, an agent's ask for one, or one key's own page, as
  * lib/account/keys-page.ts found it.
  *
  * @example <KeysView place={{ kind: "user", id: 7, login: "ada" }} view={view} />
@@ -11,6 +11,8 @@ import PageHeader from "../PageHeader.astro";
 import AccountKeys from "./AccountKeys.astro";
 import AccountKeyView from "./AccountKeyView.astro";
 import ClaudeKept from "./ClaudeKept.astro";
+import KeyAsks from "./KeyAsks.astro";
+import KeyAskView from "./KeyAskView.astro";
 import KeyGive from "./KeyGive.astro";
 import KeyNew from "./KeyNew.astro";
 import KeyStyles from "./KeyStyles.astro";
@@ -23,6 +25,7 @@ const whose = place.kind === "user" ? "your" : `${place.login}'s`;
 ---
 {view.mode === "list" ? (
   <AccountKeys here={list} keys={view.keys} canSave={view.canSave} whose={whose} did={view.did}>
+    <KeyAsks slot="asks" list={list} asks={view.asks} />
     <ClaudeKept slot="claude" whose={whose} kept={view.claude.kept} add={view.claude.add} />
   </AccountKeys>
 ) : view.mode === "new" ? (
@@ -33,6 +36,8 @@ const whose = place.kind === "user" ? "your" : `${place.login}'s`;
     </KeyNew>
     <KeyStyles />
   </>
+) : view.mode === "ask" ? (
+  <><KeyAskView view={view} reach="wherever it works" /><KeyStyles /></>
 ) : (
   <AccountKeyView list={list} held={view.key} uses={view.uses} open={view.open} asking={view.asking} typed={view.typed} about={view.about} problems={view.problems} did={view.did} stale={view.stale}>
     {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={view.give.agents} more={view.give.more} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} problems={view.problems} steers={view.give.steers} />}

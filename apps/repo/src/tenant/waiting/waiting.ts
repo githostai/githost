@@ -2,7 +2,7 @@
 // check its plugin makes at each turn's end (docs/contributing/agents.md#the-goal).
 
 /** What an agent waits on. */
-type WaitingOn = "review" | "check" | "merge" | "mention" | "message";
+type WaitingOn = "review" | "check" | "merge" | "mention" | "message" | "key";
 
 /** Who or what an agent waits on, by id, for whoever reads it to name as they may. */
 interface WaitingTarget {
@@ -10,7 +10,7 @@ interface WaitingTarget {
   readonly account: number | null;
   /** Where; null for a message. */
   readonly repoId: number | null;
-  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`. */
+  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`; for a key, its ask, `key/r12.3` or `key/a5.3`. */
   readonly thing: string | null;
 }
 
@@ -34,6 +34,28 @@ interface WaitingLapsed {
   readonly on: "mention" | "message";
   readonly account: number;
   readonly at: number;
+}
+
+/**
+ * What an agent may know of whom its ask reached: the first who answers for it. That somebody else was told says a key
+ * of the name is there and who saved it (Keys.Told), so that's as if nobody was.
+ */
+const keyWaitsFor = (
+  told: readonly { readonly id: number; readonly chain: boolean }[],
+): number | null => told.find((t) => t.chain)?.id ?? null;
+
+/** A key an agent asked for, as its home hears of it (`PUT /waiting/key`, for the agent its seal is for); `on` null: the ask is over. */
+interface WaitingKey {
+  readonly agentId: number;
+  /** The ask's whole id: `r12.3`, `a5.3`. */
+  readonly ask: string;
+  readonly on: {
+    /** The first person told who answers for the agent; null: none did. */
+    readonly account: number | null;
+    /** The repository asked; null for a key of whoever the agent belongs to. */
+    readonly repoId: number | null;
+    readonly at: number;
+  } | null;
 }
 
 /** `GET /waiting`: one fact of each kind at most; none when nothing is pending. */
@@ -71,10 +93,11 @@ function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
   return [...byKind.values()];
 }
 
-export { MAX_ELSEWHERE, oneOfEach };
+export { MAX_ELSEWHERE, keyWaitsFor, oneOfEach };
 export type {
   Waiting,
   WaitingFact as Fact,
+  WaitingKey as Key,
   WaitingLapsed as Lapsed,
   WaitingOn as On,
   WaitingTarget as Target,
