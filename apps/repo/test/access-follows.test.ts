@@ -130,7 +130,7 @@ const standing = (
   state: "live" | "ended" | "unreadable",
   given: Given | null = null,
   stopped: Reach.AgentStop | null = null,
-): object => ({
+): Ingest.AccountStandingEvent => ({
   type: "account/standing",
   seq,
   at: 0,
@@ -549,11 +549,12 @@ describe("an organization's agent whose account is recovered", () => {
       );
     await deliver({ kind: "account", id: MAKER }, [
       { type: "account/retired", seq: 4, at: 5, accountId: MAKER },
+      standing(MAKER, 5, "ended"),
     ]);
     expect(
       await rows("SELECT 1 FROM actor_queue WHERE type = 'reach/retired'"),
     ).toHaveLength(1);
-    await startOver(MAKER, 5);
+    await startOver(MAKER, 6);
     await give(MAKER, R1, "write");
     const before = await reached(MAKER);
     expect(before).toContainEqual({ repoId: R1, role: "write" });
@@ -571,6 +572,7 @@ describe("an organization's agent whose account is recovered", () => {
       );
     await deliver({ kind: "account", id: MAKER }, [
       { type: "account/retired", seq: 4, at: 5, accountId: MAKER },
+      standing(MAKER, 5, "ended"),
     ]);
     expect(await reached(MAKER)).not.toEqual([]);
     await put(`DELETE FROM accounts WHERE account_id = ${String(MAKER)}`);
