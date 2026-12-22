@@ -213,13 +213,14 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   Notifications do this.
 - **Never say that something isn't answering to somebody who may not know it's there.** A private repository's address
   reads "Not found" on any other day, so it does then too, unless the directory or its owner's Tenant says this reader may
-  read it (`lib/unanswered-reader.ts`).
+  read it (`lib/unanswered-reader.ts`). When the Tenant is silent too, somebody signed in reads that the page isn't answering,
+  with no name.
 
 - **A part that can be slow on its own** needn't hold up the page. A README is nearly always a few tenths of a second, and now
   and then several seconds, so the Overview and Code give it one (`lib/repo/front.ts`), then go out saying it's being read, and an
   island puts it in its place (`LateFront.astro`). Signed out they wait, since an island answers nobody signed out.
   Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
-  then the commit in the same answer when it comes, signed out too. Its status and title have gone by then, so what fails
+  then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
 
 A form's post is never cut short, because what it asked for may have been done.
