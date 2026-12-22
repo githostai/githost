@@ -151,7 +151,7 @@ export type JoinPage =
 
 /**
  * A join's page, its presses and its poll: `?poll=1` answers `{state}` for the page's script, POST
- * `action=add` (with the words it showed or its person typed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`, 404.
+ * `action=add` (with the words it showed or its person typed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`: 404, or 200 to a press.
  */
 export async function joinPage(
   s: Services,
@@ -215,6 +215,8 @@ export async function joinPage(
         return { view: null, said: e.message, status: e.status };
       throw e;
     }
-    return { view: null, said, status: said === null ? 404 : 200 };
+    // A press the code didn't outlive is answered by this page, 200: it says the code is done. As a 404 it would be taken
+    // for a save that was lost, and offered to be sent again (lib/kept-words.ts).
+    return { view: null, said, status: request.method === "POST" ? 200 : 404 };
   }
 }

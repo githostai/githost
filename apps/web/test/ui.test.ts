@@ -5229,7 +5229,11 @@ void describe("server rendering", () => {
       action: "add",
       words: "other words here",
     });
-    assert.equal(wrong.status, 404);
+    assert.equal(wrong.status, 200);
+    assert.match(
+      await wrong.text(),
+      /This code no longer works<[\s\S]*?or was given the wrong words\./,
+    );
     const added = await post(joinPath, {
       action: "add",
       words: "apple river stone",
