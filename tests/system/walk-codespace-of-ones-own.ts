@@ -1,7 +1,8 @@
 // A walk, not a test: a codespace of one's own (program#474), made and run by githost. rhea makes one through
 // GitHub's Codespaces API, starts an agent there before anything else, signs in to Claude in it (a made-up
 // sign-in answered by a made-up model), and types githost-runner. The agent put there earlier waits, then runs
-// on that sign-in with nothing more typed. It rests, a message wakes it, and Ctrl-C puts it to sleep. Then rhea
+// on that sign-in with nothing more typed. It rests, a message wakes it, and Ctrl-C puts it to sleep. Its machine is
+// killed just after a message was answered, and it has that message once: kept, or given again (#742). Then rhea
 // stops the codespace in the middle of the agent's turn: opening it starts nothing, and writing to the agent does.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:main . &&
