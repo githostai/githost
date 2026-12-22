@@ -3,6 +3,7 @@
 // asks less and less often (paceMs), and often again once something does or its reader does something there.
 import {
   LIVE_MS,
+  movedOn,
   notLive,
   paceMs,
   REFUSED_MS,
@@ -30,7 +31,10 @@ export function keepAsking(saying: (state: string) => string): void {
   let until = 0;
   /** The line that says what's shown may be old, while it's there. */
   let off: HTMLElement | null = null;
-  const sayNotLive = (words: string | undefined): void => {
+  const sayNotLive = (
+    words: string | undefined,
+    before: Element | null = page.firstElementChild,
+  ): void => {
     if (words === undefined) {
       off?.remove();
       off = null;
@@ -40,7 +44,8 @@ export function keepAsking(saying: (state: string) => string): void {
       off = document.createElement("div");
       off.className = "flash flash-attention live-off";
       off.setAttribute("role", "status");
-      page.prepend(off);
+      if (before === null) page.prepend(off);
+      else before.before(off);
     }
     if (off.textContent !== words) off.textContent = words;
   };
@@ -61,12 +66,18 @@ export function keepAsking(saying: (state: string) => string): void {
       const was = state();
       const stood = standing(page);
       const held = document.activeElement;
-      const moving = res.ok
-        ? update(
-            document,
-            new DOMParser().parseFromString(await res.text(), "text/html"),
-          )
+      const read = res.ok
+        ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
+      const gone = read === null ? undefined : movedOn(document, read);
+      if (gone !== undefined) {
+        sayNotLive(undefined);
+        sayNotLive(gone.getAttribute("data-live-gone") ?? "", gone);
+        page.removeAttribute("data-live");
+        delete page.dataset["asking"];
+        return;
+      }
+      const moving = read === null ? null : update(document, read);
       if (moving === null) {
         wait = refusedMs(res.headers.get("retry-after"));
         if (res.status === 429) until = Date.now() + wait;

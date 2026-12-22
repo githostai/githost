@@ -20,6 +20,7 @@ const VIEW = {
   revokedAt: null,
   revokedBy: null,
   claudeSignedIn: null,
+  cannotStart: null,
   conditions: [],
 };
 

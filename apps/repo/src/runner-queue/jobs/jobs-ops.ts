@@ -12,7 +12,7 @@ import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as BootSql from "../boot/boot-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
-import { isHeld, isLocked } from "../codespace/standing-by.ts";
+import { cannotStart, isHeld, isLocked } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
@@ -333,10 +333,12 @@ const WAITS: ReadonlySet<RunnerQueue.JobKind> = new Set([
 
 /**
  * Whether only what ends something is handed: a codespace that isn't standing by, or where nobody is signed
- * in, or a container nothing else has been let start in (boot-actor.ts receiveAsk).
+ * in, or a container nothing else has been let start in (boot-actor.ts receiveAsk), or a computer where no
+ * agent can start now, whose starts wait here rather than fail there (githost#639).
  */
 const endsOnly = (context: Ctx.Context): boolean =>
   isHeld(context) ||
+  cannotStart(context) !== null ||
   (RunnerQueue.isCloud(context.entity.kind) && BootSql.isEndsOnly(context.sql));
 
 /** How long a job waits for a container of its size before the one running takes it anyway. */
