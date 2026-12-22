@@ -9001,8 +9001,13 @@ jobs:
 
       // Where main's rule doesn't mind, it's offered once the repository always suggests it, and holds nothing.
       const strictly = (strict: boolean) =>
-        api("PATCH", `${U}/branches/main/protection/required_status_checks`, {
-          body: { strict, contexts: ["ci"] },
+        api("PUT", `${U}/branches/main/protection`, {
+          body: {
+            required_status_checks: { strict, contexts: ["ci"] },
+            required_pull_request_reviews: null,
+            enforce_admins: true,
+            restrictions: null,
+          },
         });
       await strictly(false);
       page = await b.get(path);
