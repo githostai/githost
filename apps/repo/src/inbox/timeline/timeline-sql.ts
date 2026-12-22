@@ -35,7 +35,7 @@ function insertOut(sql: SqlStorage, homeId: number, out: Out): void {
 /** A heard row's body as hear() wrote it. */
 function heardOf(v: unknown): Timeline.Heard | undefined {
   if (!isObject(v)) return undefined;
-  const { id, accountId, at, session } = v;
+  const { id, accountId, at, session, again } = v;
   if (
     typeof id !== "string" ||
     !isInt(accountId) ||
@@ -43,7 +43,13 @@ function heardOf(v: unknown): Timeline.Heard | undefined {
     (session !== null && typeof session !== "string")
   )
     return undefined;
-  return { id, accountId, at, session };
+  return {
+    id,
+    accountId,
+    at,
+    session,
+    ...(again === true ? { again } : {}),
+  };
 }
 
 /** A row's body; undefined for one that isn't either, which send() deletes unsent. */
