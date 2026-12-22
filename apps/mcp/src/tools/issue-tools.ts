@@ -60,6 +60,7 @@ import {
   loginOf,
   mentionLogins,
   retiredIn,
+  stoppedIn,
   pageOf,
   positive,
   repoName,
@@ -264,6 +265,9 @@ function mentionedView(
       {
         login,
         heard_at: m.heard === null ? null : iso(m.heard.at),
+        ...(m.heard === null && named.agents.get(m.accountId)?.stopped === true
+          ? { stopped: true }
+          : {}),
         ...(m.heard === null || m.heard.session === null
           ? {}
           : { heard_in: m.heard.session }),
@@ -758,7 +762,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -1123,6 +1127,7 @@ const openIssue: Tool = {
     );
     const url = pageOf(ctx, names, opened.number, false);
     const gone = retiredIn(names, body, full);
+    const waiting = stoppedIn(names, body, full);
     // Its parent, once it's open: a refusal is said beside the issue, which stands.
     let parentRefused: string | undefined;
     if (parent !== undefined)
@@ -1221,6 +1226,7 @@ const openIssue: Tool = {
             }
           : { similar: like }),
         ...gone.fields,
+        ...waiting.fields,
       },
       "opened #" +
         String(opened.number) +
@@ -1265,7 +1271,8 @@ const openIssue: Tool = {
             like
               .map((i) => "#" + String(i.number) + " " + i.title)
               .join(", ")) +
-        gone.words,
+        gone.words +
+        waiting.words,
     );
   },
 };
@@ -1693,6 +1700,7 @@ const comment: Tool = {
       }),
     );
     const gone = retiredIn(names, body, full);
+    const waiting = stoppedIn(names, body, full);
     return toolResult(
       false,
       {
@@ -1700,8 +1708,9 @@ const comment: Tool = {
         number,
         created_at: iso(made.createdAt),
         ...gone.fields,
+        ...waiting.fields,
       },
-      "commented" + gone.words,
+      "commented" + gone.words + waiting.words,
     );
   },
 };

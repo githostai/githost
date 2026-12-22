@@ -498,6 +498,22 @@ interface ReviewPeopleEvent extends StreamEventBase {
 const MAX_PEOPLE = 50;
 
 /**
+ * What happened, by GitHub's names, for the organization's webhooks (org-hooks): never the content, which the
+ * repository gives when a delivery is built. A person's Tenant drops it.
+ */
+interface RepoHooksEvent extends StreamEventBase {
+  readonly type: "repo/hooks";
+  readonly repoId: number;
+  /** The event's place in the repository's own log, which builds a delivery's body from it. */
+  readonly eventSeq: number;
+  /** GitHub's events it is: `issues` `labeled`. */
+  readonly events: readonly {
+    readonly event: string;
+    readonly action: string | null;
+  }[];
+}
+
+/**
  * How a repository's issues stand among their dependencies, where another issue's change moved them:
  * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
  */
@@ -532,6 +548,7 @@ type RepoEvent =
   | ReviewUpsertEvent
   | ReviewPeopleEvent
   | ReviewBlocksEvent
+  | RepoHooksEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;
@@ -581,6 +598,7 @@ type DeliverAnswer =
   | { readonly resendFrom: number };
 
 export type {
+  RepoHooksEvent,
   StreamKind,
   StreamRef,
   StreamEvent,

@@ -13,6 +13,7 @@ import projectStatus from "../../../packages/directory/migrations/directory/0021
 import formerIds from "../../../packages/directory/migrations/directory/0022-former-ids.sql";
 import projectTeams from "../../../packages/directory/migrations/directory/0023-project-teams.sql";
 import orgDeleted from "../../../packages/directory/migrations/directory/0024-org-deleted.sql";
+import agentStopped from "../../../packages/directory/migrations/directory/0025-agent-stopped.sql";
 
 /** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
 const facts = [factsTables, factsTopics, factsEpoch, wikiPages].join("\n");
@@ -24,6 +25,7 @@ const schema = [
   formerIds,
   projectTeams,
   orgDeleted,
+  agentStopped,
 ].join("\n");
 
 let applied: Promise<void> | undefined;
