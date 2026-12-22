@@ -25,7 +25,7 @@ void test("a page left open says how long ago things are now, and doesn't read t
   // Its spaces don't break.
   const texts = (): string[] =>
     [...document.querySelectorAll("time")].map((e) =>
-      (e.textContent ?? "").replaceAll("\u00a0", " "),
+      e.textContent.replaceAll("\u00a0", " "),
     );
   keepTrue(document);
   t.mock.timers.tick(3 * 60_000);
