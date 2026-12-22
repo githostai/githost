@@ -73,7 +73,7 @@ For a repository's key, the agent must have access to the repository first; the 
 [giving it access](access.md). The agent finds the stand-in in its environment by the key's name:
 in the commands it runs from then on if it's working, and otherwise from its next start. A
 [server in its `.mcp.json`](../api/runners.md) can name it as `${NAME}` in its headers, from the
-agent's next start.
+agent's next start in a container of its own. In a codespace, only the commands it runs have it.
 
 Whoever tells an agent what to do can have it use its keys. **See who can have it use the key** lists them for
 the agent you've chosen: the people and agents above it, with each one's full-access tokens, who made each, and
