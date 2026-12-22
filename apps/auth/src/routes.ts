@@ -3306,7 +3306,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
       "/settings/sign-in",
     ],
     summary:
-      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity and their others in signin (1), the account's session (1), after the account of an administrator whose link added it (1), where it may be paused. Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with what the browser came from (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
+      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity and their others in signin (1), the account's session (1; where a join stopped before the account, its row in the directory, 1, the account, 1, and the session again, 1), after the account of an administrator whose link added it (1), where it may be paused. Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with what the browser came from (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
   },
   {
     method: "POST",
@@ -3619,9 +3619,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/service/accounts",
     accepts: [service(["web", "api", "mcp"], "create")],
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. A stand-in (`standIn`, a person nobody signs in as) has its row in signin first (D1, 1). An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
+      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. A stand-in (`standIn`, a person nobody signs in as) has its row in signin first (D1, 1). An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations. A login its creator claimed before is read (D1, 1) and its account made, where that try stopped before it.",
   },
   {
     aspect: "oauth",

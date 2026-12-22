@@ -2,6 +2,9 @@
 // first owner, from a front acting `on` the person's seal as well as `for` them; and an
 // administrator, and nobody else, creates a person.
 import { SELF, env, runInDurableObject } from "cloudflare:test";
+import { createAccount } from "@githost/directory/accounts";
+import { reads } from "@githost/directory/d1";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as Account from "../../src/account/account.ts";
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -60,6 +63,32 @@ describe("creating an account", () => {
       name: "",
     });
     expect(again.status).toBe(422);
+  });
+
+  it("finishes an organization whose first try stopped after its login was claimed (githost#858)", async () => {
+    await makeWorld(SERVICE_FIXTURES.createOrg);
+    const claimed = await createAccount(
+      { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
+      {
+        login: "half-made",
+        type: "Organization",
+        creatorId: ACCOUNTS.person,
+      },
+    );
+    const body = { login: "half-made", type: "Organization", name: "Half" };
+    const other = await serviceSeal("web", "create", { for: ACCOUNTS.admin });
+    expect((await create(other, body)).status).toBe(422);
+    const on = await serviceSeal("web", "create", { for: ACCOUNTS.person });
+    const made = await create(on, body);
+    expect(made.status).toBe(201);
+    expect(idOf(made.body)).toBe(claimed.id);
+    expect(
+      (await sentTo(env.TenantDomain, "t" + String(claimed.id)))[0]?.body,
+    ).toMatchObject({ firstOwner: ACCOUNTS.person });
+    expect(await create(on, body)).toMatchObject({
+      status: 422,
+      body: { message: "You already made an organization with this login" },
+    });
   });
 
   it("makes a person only for an administrator", async () => {
