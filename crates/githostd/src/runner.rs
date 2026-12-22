@@ -1095,7 +1095,7 @@ pub struct Runner {
     given: Mutex<BTreeMap<String, Vec<(String, String)>>>,
     /// The names of every secret any agent has had here since githostd started. A shell opened in the machine has
     /// them, and a daemon that a `claude` run there started would give them to each session after, so a session
-    /// has those it isn't given set empty (`write_secrets`).
+    /// has those it isn't given set to what the machine has for them itself, or else empty (`write_secrets`).
     had: Mutex<BTreeSet<String>>,
     /// The machine door, in a container whose start set its key (machine_door.rs).
     machine_door: Mutex<Option<Arc<crate::machine_door::Door>>>,
@@ -1459,6 +1459,17 @@ pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
         .filter(|k| *k != crate::machine_door::KEY_ENV)
         .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
         .collect()
+}
+
+/// In a session's `env`, each secret's name an agent has `had` here that isn't set: as the machine itself has it
+/// (`base`), or else empty.
+fn not_given(env: &mut serde_json::Value, had: &BTreeSet<String>, base: &[(String, String)]) {
+    for k in had {
+        if env.get(k).is_none() {
+            let own = base.iter().find(|(name, _)| name == k);
+            env[k] = own.map_or("", |(_, v)| v.as_str()).into();
+        }
+    }
 }
 
 /// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
@@ -4018,12 +4029,9 @@ impl Runner {
         // never changes.
         let now = self.write_sourced(s, dir)?;
         written(dir.join("secrets.sh"), sourcing(&now).as_bytes())?;
+        let base = self.base_env();
         let mut had = self.had.lock().unwrap_or_else(PoisonError::into_inner);
-        for k in had.iter() {
-            if settings["env"].get(k).is_none() {
-                settings["env"][k] = "".into();
-            }
-        }
+        not_given(&mut settings["env"], &had, &base);
         for (k, v) in given {
             if !CLAUDE_SIGN_IN.contains(&k.as_str()) {
                 had.insert(k.clone());
@@ -12223,6 +12231,14 @@ mod tests {
             let text = std::fs::read_to_string(f).unwrap();
             assert!(text.contains("LATER") && !text.contains("s3cret"), "{text}");
         }
+        // A name it had is empty, unless the machine's image sets that name itself: then it's the image's again.
+        let mut env = json!({ "SET": "githostd's" });
+        let had = ["DB_URL", "NODE_ENV", "SET"].map(String::from).into();
+        not_given(&mut env, &had, &[("NODE_ENV".into(), "production".into())]);
+        assert_eq!(
+            env,
+            json!({ "SET": "githostd's", "DB_URL": "", "NODE_ENV": "production" })
+        );
         // In a person's codespace the machine's own shell has nothing of the agent's.
         let value = |env: &[(String, String)], name: &str| {
             let found = env.iter().find(|(k, _)| k == name);
