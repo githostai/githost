@@ -134,6 +134,9 @@ A table also works from the keyboard, like a spreadsheet:
 
 **Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
 
+If someone else changes a field while you're editing it in the table, your value isn't saved over theirs. The page
+shows both, and **Save yours** puts yours in place.
+
 Every Project has Status. To add a field of your own, choose the **+** at the end of a table's headings, then
 **New field**. Give it a name and a kind: text, number, date, a list of options an item holds
 one of (**Single select**) or any of (**Multi-select**), or iterations, such as two-week sprints.

@@ -72,6 +72,10 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
       const folded = ticked.slice(shown.length);
       const first = g.agents.filter((a) => !ticked.includes(a));
       const head = `ending-${g.endsAt}`;
+      // What to do first, as the boxes start: with none ticked, there's nothing to untick.
+      const ask = ticked.length === 0
+        ? (n === 1 ? "Tick it only if you know it." : "Look through them first, and tick only the ones you know.")
+        : (n === 1 ? "Untick it if you don't know it." : "Look through them first, and untick any you don't know.");
       // One agent is named: by its name where it's the viewer's own, else by its whole login.
       const one = g.agents[0]?.login ?? "";
       const only = ownerOf(one) === me.name ? one.slice(one.indexOf("/") + 1) : one;
@@ -103,7 +107,7 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
           <h2 id={head}>{n === 1 ? `${only}'s token` : `The tokens of ${n} agents`} {g.ended ? "ended" : n === 1 ? "ends" : "end"} on {endDay(g.endsAt)}</h2>
           <form method="post" action={here} class="set-sheet" data-ending data-until={endDay(g.until)} data-left={g.ended ? "paused" : endDay(g.endsAt)}>
             <div class="set-body">
-              <p class="ending-ask">{n === 1 ? "Untick it if you don't know it." : "Look through them first, and untick any you don't know."}</p>
+              {free > 0 && <p class="ending-ask">{ask}</p>}
               <p class="ending-note">{n === 1 ? "It keeps the token it has" : "They keep the tokens they have"}, so there's nothing to copy.</p>
             </div>
             <input type="hidden" name="ends" value={String(g.endsAt)} />

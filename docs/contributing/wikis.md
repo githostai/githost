@@ -111,6 +111,9 @@ public pages, and the reader's own Tenants for the rest.
   same at 6,000 (`reads-wikis.test.ts`). Wikis that don't match cost nothing. It's a route of its own, `GET /feed/wikis`,
   so it's held to that figure, apart from the other lists' `/feed/pull`. An older match past them isn't found. The answer doesn't say so, since that would tell someone that pages they
   can't read matched. Who may read is part of the Tenant's query, so those pages never use up the reader's 100.
+- **A page's first 64,000 characters are searched** (`WIKI_PAGE_TEXT`), where a wiki's own search reads the whole page, or only its title
+  past 256 KiB. Pages travel five at a time, so a step stays under D1's 2 MB a value in any script. A reader's 100 best private
+  pages are weighed from their text in the Tenant: about 0.4 seconds of its time if all 100 were that long, measured on a laptop.
 - **`has_wiki` starts at 0,** so a repository whose Tenant hasn't been told has no pages to show.
 - **Words match as typed here,** as in a search for repositories, and in any form in one wiki's own search.
 
