@@ -599,3 +599,36 @@ describe("since on the comment lists (githost#840)", () => {
     }
   });
 });
+
+describe("sort and direction on the comment lists (githost#840)", () => {
+  it("go to the repository, direction only beside a sort, and are refused when they aren't GitHub's", async () => {
+    for (const path of [
+      "/issues/comments",
+      "/pulls/5/comments",
+      "/pulls/comments",
+    ]) {
+      const w = fakeWorld();
+      const get = (q: string) =>
+        call(w, "GET", "/api/v3/repos/acceptance/pin" + path + "?" + q, {
+          auth: "Bearer " + w.accounts.person.token,
+        });
+      const order = async (q: string): Promise<(string | null)[]> => {
+        const from = w.sent.length;
+        const r = await get(q);
+        expect(r.status, path + JSON.stringify(r.body)).toBe(200);
+        const sent = w.sent
+          .slice(from)
+          .find((s) => s.to === "repo" && s.path.split("?")[0] === path);
+        const asked = new URLSearchParams(sent?.path.split("?")[1]);
+        return [asked.get("sort"), asked.get("direction")];
+      };
+      expect(await order("sort=updated&direction=desc")).toEqual([
+        "updated",
+        "desc",
+      ]);
+      expect(await order("direction=desc")).toEqual([null, null]);
+      expect((await get("sort=length")).status, path).toBe(422);
+      expect((await get("sort=created&direction=up")).status, path).toBe(422);
+    }
+  });
+});

@@ -4046,7 +4046,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of line comments, oldest first, `since` keeping those changed at or after it: rest listReviewComments (≤3). Link rel=next.",
+      "A page of line comments, oldest first unless `sort` and `direction` say otherwise, `since` keeping those changed at or after it: rest listReviewComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4973,7 +4973,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of the repository's comments, oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
+      "A page of the repository's comments, oldest first unless `sort` and `direction` say otherwise, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",

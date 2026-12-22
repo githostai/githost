@@ -24,6 +24,8 @@ const DOOR_PORT = 7703;
 const DOOR_HEADER = "x-githost-door";
 /** Who a machine call is by: the person auth let in, carried by repo beside its seal for the agent. */
 const BY_HEADER = "x-githost-by";
+/** The time zone their terminals keep time by, in a codespace of theirs; absent: not known. */
+const ZONE_HEADER = "x-githost-zone";
 
 /**
  * Whether a call sealed for `acting`, asked by `by` (BY_HEADER), is for whose container this is: an agent's by
@@ -323,6 +325,8 @@ async function relay(
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.
   const by = request.headers.get(BY_HEADER);
   if (by !== null) headers.set(BY_HEADER, by);
+  const zone = request.headers.get(ZONE_HEADER);
+  if (zone !== null) headers.set(ZONE_HEADER, zone);
   if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     const res = await askDoor(port, url, { headers }, op);

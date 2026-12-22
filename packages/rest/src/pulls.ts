@@ -64,6 +64,8 @@ import {
   text,
   timeAsked,
   type Body,
+  commentOrder,
+  type CommentsAsked,
 } from "./body.ts";
 import { teamsSeen } from "./teams.ts";
 import {
@@ -931,18 +933,19 @@ export async function listReviewComments(
   name: string,
   number: number,
   q: PageQuery,
-  /** GitHub's `since`: only comments changed at or after it (ISO 8601). */
-  sinceAsked: string | null = null,
+  asked: CommentsAsked = { since: null, sort: null, direction: null },
 ): Promise<Page<ReturnType<typeof reviewCommentShape>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
-  const since = timeAsked(sinceAsked, "since");
+  const order = commentOrder(asked);
+  const since = timeAsked(asked.since, "since");
   const d = await repoNamed(deps, owner, name);
   const page = await listLineComments(deps.collab, d.id, number, {
     cursor,
     limit,
     skip,
     since,
+    ...order,
   });
   const names = await namesOf(
     deps,
@@ -1096,18 +1099,19 @@ export async function listRepoReviewComments(
   owner: string,
   name: string,
   q: PageQuery,
-  /** GitHub's `since`: only comments changed at or after it (ISO 8601). */
-  sinceAsked: string | null = null,
+  asked: CommentsAsked = { since: null, sort: null, direction: null },
 ): Promise<Page<ReturnType<typeof reviewCommentShape>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
-  const since = timeAsked(sinceAsked, "since");
+  const order = commentOrder(asked);
+  const since = timeAsked(asked.since, "since");
   const d = await repoNamed(deps, owner, name);
   const page = await listRepoLineComments(deps.collab, d.id, {
     cursor,
     limit,
     skip,
     since,
+    ...order,
   });
   return await commentPage(deps, d, page);
 }

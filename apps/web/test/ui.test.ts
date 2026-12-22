@@ -2281,7 +2281,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       notice,
-      /is made\.[\s\S]*?Its base permissions are still Read; change them in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
+      /is made\.[\s\S]*?The base permissions you chose may not be set, and may still be Read\. Look in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
     );
   });
 
@@ -7312,7 +7312,7 @@ void describe("server rendering", () => {
     const gone = await post(P, { action: "remove-member", login: "grace" });
     await done(
       gone,
-      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
+      /grace is no longer a member.*grace, and any agents grace owns, have lost every role they had here\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
     );
     // The owner who removed her is the one who can take those over, so the page leads to them.
     const led = await fetch(`${base}${gone.headers.get("location") ?? ""}`, {
@@ -8884,7 +8884,7 @@ void describe("server rendering", () => {
       // One sentence: the row lays out its children in a column, so its link would be a line of its own.
       assert.match(
         through,
-        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*<a [^>]*>your place in acceptance<\/a>, so it ends there\.<\/p>/,
+        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*To give it up, <a [^>]*>leave acceptance<\/a>\.<\/p>/,
       );
     } finally {
       await yours([{ kind: "org", owns: true, role: "admin" }]);
