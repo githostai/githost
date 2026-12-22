@@ -736,7 +736,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
-  {person !== null && blockThem !== undefined && <p slot="aside" class="pf-block"><a href={blockThem}>Block {login}…</a></p>}
+  {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
@@ -1358,8 +1358,7 @@ const haltRunner = live === undefined ? null : (() => {
     font-size: var(--text-meta);
     color: var(--fg-subtle);
   }
-  .pf-block { margin: 0; font-size: var(--text-sm); }
-  .pf-block a { color: var(--fg-muted); }
+  .pf-block { margin: 0; }
   :global(.profile-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   /* Its gap to the card under it is the page's gap between cards, not a flash's. */
   :global(.profile-flash.spent-at) { margin-bottom: 0; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */

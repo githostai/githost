@@ -12330,7 +12330,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([
       ["status"],
       ["And then the retries.", null],
-      ["Move the carriers first.", { at: now - 25 * 60_000, session: "s-1" }],
+      [
+        "Move the carriers first.",
+        { at: now - 25 * 60_000, session: "s-1", again: null },
+      ],
     ]);
     expect(first.unheard).toBe(1);
     // Its newest status comes with one agent's whole read, however far back the page reaches.
@@ -12355,6 +12358,26 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(after.unheard).toBe(0);
     expect(after.events[1]).toMatchObject({
       heard: { at: now - 5 * 60_000, session: "s-2" },
+    });
+    // Given again, as its conversation had lost it: said beside when it first heard it (githost#742).
+    await ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
+      messages: [],
+      heard: [
+        {
+          id: "n3",
+          accountId: A.agent,
+          at: now - 1 * 60_000,
+          session: "s-2",
+          again: true,
+        },
+      ],
+    });
+    expect((await stream()).events[1]).toMatchObject({
+      heard: {
+        at: now - 5 * 60_000,
+        session: "s-2",
+        again: now - 1 * 60_000,
+      },
     });
     // A set of agents has no count: it's one agent's.
     const set = (await ok(
