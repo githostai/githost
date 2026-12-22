@@ -9,11 +9,10 @@ case "$0" in
     # Agents their Stop holds go on only when they say so, and somebody who works only here never sees the page
     # that says it (standing_by.rs).
     githost-runner held 2>/dev/null
-    # Their shell is the machine's, and this only shows it, so it outlives the connection (ssh_shell.rs). This one
-    # goes on by itself only where that can't be: 75.
-    githost-runner ssh-shell 2>/dev/null
-    __githost_ended=$?
-    [ "$__githost_ended" = 75 ] || exit "$__githost_ended"
+    # Their shell is the machine's, and this only shows it, so it outlives the connection (ssh_shell.rs). It says how
+    # that one ended. Nothing said, it never opened, and this one goes on by itself.
+    __githost_ended=$(githost-runner ssh-shell 3>&1 >/dev/tty 2>/dev/null)
+    [ -z "$__githost_ended" ] || exit "$__githost_ended"
     unset __githost_ended
   fi
   ;;

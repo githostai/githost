@@ -9,6 +9,8 @@
 //!   printed waits for it, as over ssh alone. So scrolling, keys and colors are theirs.
 //! - **What's asked, and when:** a shell whose connection dropped with something still running is offered.
 //!   One that dropped at its prompt is ended, as ssh ends it anywhere. One open elsewhere is left alone.
+//! - **A laptop off its network closes nothing,** so its connection stands until its keepalives have gone two
+//!   minutes without an answer (tunnel.rs). One nothing has come over for `QUIET` is offered back already.
 //! - **Only a person's own login shell comes here.** A command, `cp`, an editor's connection and a shell opened
 //!   inside this one don't. Where this can't be done, the login shell goes on by itself.
 //!
@@ -18,20 +20,24 @@
 use crate::machine_door::{frame, login_shell, read_frame};
 use crate::terminals::{Left, OverSsh, Setup, Terminals, Which, ask};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// Who is connected, in the environment of a session's login shell (machine_door.rs).
 pub const BY_ENV: &str = "GITHOST_SSH_BY";
+/// Which connection it is (`Connection`), beside that.
+const CONNECTION_ENV: &str = "GITHOST_SSH_CONNECTION";
 /// The session's PATH, which a login shell's own profile would replace (ssh-env.sh).
 const PATH_ENV: &str = "GITHOST_SSH_PATH";
 /// The connection's own, or the login shell's: not the new shell's.
 const NOT_ITS_OWN: &[&str] = &[
     BY_ENV,
+    CONNECTION_ENV,
     PATH_ENV,
     "GITHOST_SSH_ENV",
     "BASH_ENV",
@@ -41,10 +47,57 @@ const NOT_ITS_OWN: &[&str] = &[
     "_",
 ];
 const AGENT_ENV: &str = "SSH_AUTH_SOCK";
-/// How the program ends when it opened nothing: the login shell then goes on by itself (ssh-env.sh).
-pub const NOT_OPENED: i32 = 75;
+/// Where the program says how the shell ended, to the login shell that started it (ssh-env.sh). Anything else that
+/// becomes of it, its own failure included, leaves that shell to go on by itself: a person can always get in.
+const ENDED_FD: i32 = 3;
+/// A connection nothing has come over for this long was cut: its keepalives go out every five seconds.
+const QUIET: Duration = Duration::from_secs(8);
 /// How long githostd may take to answer before the login shell goes on by itself.
 const ANSWERS: Duration = Duration::from_secs(5);
+
+/// When each open connection was last heard from.
+static HEARD: Mutex<BTreeMap<u64, Instant>> = Mutex::new(BTreeMap::new());
+
+fn heard() -> MutexGuard<'static, BTreeMap<u64, Instant>> {
+    HEARD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One connection of a person's, from its start to its end.
+pub struct Connection(u64);
+
+impl Connection {
+    pub fn open() -> Connection {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let c = Connection(NEXT.fetch_add(1, Ordering::Relaxed));
+        c.heard();
+        c
+    }
+
+    /// Something came over it.
+    pub fn heard(&self) {
+        heard().insert(self.0, Instant::now());
+    }
+
+    /// What tells a session's login shell which one it's on.
+    pub fn env(&self) -> (String, String) {
+        (CONNECTION_ENV.into(), self.0.to_string())
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        heard().remove(&self.0);
+    }
+}
+
+/// How long nothing has come over connection `id`, once that's long enough to say it was cut. One that has ended
+/// was cut just now: what it held is about to go.
+pub fn quiet(id: u64) -> Option<Duration> {
+    match heard().get(&id) {
+        Some(at) => Some(at.elapsed()).filter(|q| *q >= QUIET),
+        None => Some(Duration::ZERO),
+    }
+}
 
 fn socket(home: &Path) -> PathBuf {
     home.join("ssh-shell.sock")
@@ -69,6 +122,7 @@ struct Lefts {
 #[derive(Serialize, Deserialize)]
 struct Open {
     back_to: Option<String>,
+    connection: Option<u64>,
     env: Vec<(String, String)>,
     folder: PathBuf,
     cols: u16,
@@ -138,7 +192,7 @@ fn answer(terminals: &Arc<Terminals>, home: &Path, s: UnixStream) -> std::io::Re
         let asked: Open = hear(&mut r)?;
         if let Some(id) = &asked.back_to {
             // Named, so nothing is ever set up here.
-            let there = terminals.back_to(&by, id);
+            let there = terminals.back_to(&by, id, asked.connection);
             let Some((t, window, frames)) = there else {
                 say(&w, &Opened::Gone)?;
                 continue;
@@ -155,6 +209,7 @@ fn answer(terminals: &Arc<Terminals>, home: &Path, s: UnixStream) -> std::io::Re
                 .iter()
                 .any(|(k, _)| k == AGENT_ENV)
                 .then(|| agents(home).join(format!("{:08x}", rand::random::<u32>()))),
+            asked.connection,
         );
         let mut env = asked.env;
         if let Some(link) = &ssh.agent {
@@ -252,7 +307,9 @@ fn question(left: &[Left]) -> String {
 fn chosen(left: &[Left], line: &str) -> Option<Option<usize>> {
     match line.trim() {
         "" => Some(Some(0)),
+        // Ctrl-C (`Asking`) is no to what's asked, and they came for a shell.
         "n" | "N" => Some(None),
+        _ if line.contains('\x03') => Some(None),
         n => n
             .parse::<usize>()
             .ok()
@@ -265,6 +322,10 @@ fn choose(left: &[Left]) -> std::io::Result<Option<String>> {
     if left.is_empty() {
         return Ok(None);
     }
+    let _asking = Terminal::new(|t| {
+        t.c_lflag &= !libc::ISIG;
+        t.c_cc[libc::VEOL] = 3;
+    })?;
     loop {
         print!("{}", question(left));
         std::io::stdout().flush()?;
@@ -310,28 +371,28 @@ fn from_githostd(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
     Ok((h[0] & 0x0f, payload))
 }
 
-/// The person's terminal passing on each key as it's pressed, until this is dropped.
-struct Raw(libc::termios);
+/// The person's terminal set another way, until this is dropped.
+struct Terminal(libc::termios);
 
-impl Raw {
-    fn new() -> std::io::Result<Raw> {
+impl Terminal {
+    fn new(set: impl FnOnce(&mut libc::termios)) -> std::io::Result<Terminal> {
         // SAFETY: a termios is plain numbers, and tcgetattr fills it in.
         unsafe {
             let mut was: libc::termios = std::mem::zeroed();
             if libc::tcgetattr(0, &mut was) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            let mut raw = was;
-            libc::cfmakeraw(&mut raw);
-            if libc::tcsetattr(0, libc::TCSANOW, &raw) != 0 {
+            let mut now = was;
+            set(&mut now);
+            if libc::tcsetattr(0, libc::TCSANOW, &now) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(Raw(was))
+            Ok(Terminal(was))
         }
     }
 }
 
-impl Drop for Raw {
+impl Drop for Terminal {
     fn drop(&mut self) {
         // SAFETY: the settings tcgetattr gave.
         unsafe { libc::tcsetattr(0, libc::TCSADRAIN, &self.0) };
@@ -360,9 +421,13 @@ extern "C" fn on_resize(_: libc::c_int) {
     unsafe { libc::write(fd, [0u8].as_ptr().cast(), 1) };
 }
 
-/// Show one of the machine's shells in the terminal this runs in: how it ended, or `NOT_OPENED`.
-pub fn show(home: &Path) -> i32 {
-    open(home).unwrap_or(NOT_OPENED)
+/// Show one of the machine's shells in the terminal this runs in, and say how it ended to who started this.
+pub fn show(home: &Path) -> std::io::Result<()> {
+    use std::os::fd::FromRawFd;
+    let code = open(home)?;
+    // SAFETY: the descriptor the login shell opened for this and nothing here uses; when there's none, writing fails.
+    let mut to = unsafe { std::fs::File::from_raw_fd(ENDED_FD) };
+    writeln!(to, "{code}")
 }
 
 fn open(home: &Path) -> std::io::Result<i32> {
@@ -382,9 +447,13 @@ fn open(home: &Path) -> std::io::Result<i32> {
     }
     let folder = std::env::current_dir()?;
     let (cols, rows) = window_size();
+    let connection = std::env::var(CONNECTION_ENV)
+        .ok()
+        .and_then(|c| c.parse().ok());
     loop {
         let asked = Open {
             back_to: back_to.clone(),
+            connection,
             env: env.clone(),
             folder: folder.clone(),
             cols,
@@ -401,7 +470,9 @@ fn open(home: &Path) -> std::io::Result<i32> {
         }
     }
     s.set_read_timeout(None)?;
-    let raw = Raw::new()?;
+    // Each key passed on as it's pressed.
+    // SAFETY: cfmakeraw only changes the termios it's given.
+    let raw = Terminal::new(|t| unsafe { libc::cfmakeraw(t) })?;
     if back_to.is_some() {
         // Its screen is drawn over this one: what's here goes up into what can be scrolled back to.
         let mut out = std::io::stdout();
@@ -550,6 +621,7 @@ mod tests {
         assert_eq!(chosen(&two, "3\n"), None);
         assert_eq!(chosen(&two, "0\n"), None);
         assert_eq!(chosen(&two, "what\n"), None);
+        assert_eq!(chosen(&two, "\x03"), Some(None));
     }
 
     #[test]

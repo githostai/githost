@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_githost-runner");
+/// How the login shell here ends when it was left to go on by itself.
+const BY_ITSELF: i32 = 99;
 
 /// A person's terminal, connected.
 struct Ssh {
@@ -32,8 +34,13 @@ impl Ssh {
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
         env.push(("BASH_SILENCE_DEPRECATION_WARNING".into(), "1".into()));
-        let args = ["ssh-shell", "--home", home.to_str().unwrap()].map(String::from);
-        let pty = Pty::spawn(BIN, &args, home, &env, 90, 30).unwrap();
+        // As ssh-env.sh runs it.
+        let login = format!(
+            "ended=$({BIN} ssh-shell --home {} 3>&1 >/dev/tty 2>/dev/null); exit ${{ended:-{BY_ITSELF}}}",
+            home.display()
+        );
+        let args = ["-c".to_string(), login];
+        let pty = Pty::spawn("/bin/bash", &args, home, &env, 90, 30).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let (mut from, to) = (pty.master.try_clone().unwrap(), seen.clone());
         std::thread::spawn(move || {
@@ -67,6 +74,7 @@ impl Ssh {
 
     /// The connection drops: sshd hangs up on what it started.
     fn drops(self) {
+        // As a terminal that's gone does it: everything in its session hears.
         self.pty.signal(libc::SIGHUP);
         self.pty.wait();
         self.pty.reap();
@@ -173,6 +181,49 @@ fn its_persons_terminal_answers_and_gets_everything_printed() {
 }
 
 #[test]
+fn one_whose_laptop_lost_its_network_is_offered_back_and_never_stops_meanwhile() {
+    let (home, _terminals) = machine("quiet");
+    // Nobody closes it, and nothing comes over it again.
+    let lost = githostd::ssh_shell::Connection::open();
+    let (name, id) = lost.env();
+    let ssh = Ssh::connect(&home, "7", &[(&name, &id)]);
+    ssh.until("ready> ");
+    ssh.types("sleep 600\r");
+    std::thread::sleep(Duration::from_millis(500));
+    // At once, it may still be there.
+    let soon = Ssh::connect(&home, "7", &[]);
+    soon.until("ready> ");
+    assert!(!soon.text().contains("connection dropped"));
+    std::thread::sleep(Duration::from_secs(9));
+    let back = Ssh::connect(&home, "7", &[]);
+    back.until("Your connection dropped");
+    back.until("new shell: ");
+    back.types("\r");
+    back.until("ready> ");
+    // It's theirs here now, and the old window is let go.
+    ssh.ends();
+    back.types("\x03exit 4\r");
+    assert_eq!(back.ends(), 4);
+}
+
+#[test]
+fn ctrl_c_at_the_question_is_a_new_shell() {
+    let (home, _terminals) = machine("no");
+    let ssh = Ssh::connect(&home, "7", &[]);
+    ssh.until("ready> ");
+    ssh.types("sleep 600\r");
+    std::thread::sleep(Duration::from_millis(500));
+    ssh.drops();
+    std::thread::sleep(Duration::from_millis(300));
+    let next = Ssh::connect(&home, "7", &[]);
+    next.until("new shell: ");
+    next.types("\x03");
+    next.until("ready> ");
+    next.types("exit 5\r");
+    assert_eq!(next.ends(), 5);
+}
+
+#[test]
 fn a_forwarded_agent_is_the_new_connections() {
     let (home, _terminals) = machine("agent");
     let one = home.join("one");
@@ -196,5 +247,5 @@ fn with_no_githostd_the_login_shell_goes_on() {
     let home = std::env::temp_dir().join(format!("gs-none-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     let ssh = Ssh::connect(&home, "7", &[]);
-    assert_eq!(ssh.ends(), githostd::ssh_shell::NOT_OPENED);
+    assert_eq!(ssh.ends(), BY_ITSELF);
 }

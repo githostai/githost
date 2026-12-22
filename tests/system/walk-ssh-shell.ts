@@ -21,7 +21,7 @@ interface Terminal {
   readonly ended: Promise<number | null>;
 }
 
-await machineWalk(async ({ codespace, env, inside, step, fail }) => {
+await machineWalk(async ({ codespace, env, inside, ran, step, fail }) => {
   const gh = `${ghPath()} codespace ssh -c ${codespace}`;
   const open = (): Terminal => {
     // util-linux's script gives it a terminal, 80 by 24 as none is said.
@@ -76,6 +76,18 @@ await machineWalk(async ({ codespace, env, inside, step, fail }) => {
     "what ran goes on after the cut, and a command asks nothing",
     Number(later.out) > at && !later.out.includes("dropped"),
     `${String(at)}, then ${later.out}`,
+  );
+
+  // Nobody is there to answer a script's shell.
+  const piped = await ran(
+    ghPath(),
+    ["codespace", "ssh", "-c", codespace],
+    "echo piped-$((6*7))\nexit\n",
+  );
+  check(
+    "a script piped in gets a shell and no question",
+    piped.out.includes("piped-42") && !piped.out.includes("dropped"),
+    piped.out,
   );
 
   const second = open();
