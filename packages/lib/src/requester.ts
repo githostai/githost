@@ -1,9 +1,13 @@
 // Who sent a request, as Cloudflare says: shown to a person deciding whether to let a device or a computer in.
 
-/** Where a request came from, as Cloudflare says: its address, rough place and user-agent. */
+/**
+ * Where a request came from, as Cloudflare says: its address, rough place and user-agent. `near` is
+ * the place at its roughest, the city and the country's code, for what's kept a while.
+ */
 function requester(request: Request): {
   ip: string;
   place: string;
+  near: string;
   agent: string;
 } {
   const cf: unknown = Reflect.get(request, "cf");
@@ -12,12 +16,15 @@ function requester(request: Request): {
       typeof cf === "object" && cf !== null ? Reflect.get(cf, name) : undefined;
     return typeof v === "string" ? v : "";
   };
-  const place = [field("city"), field("region"), field("country")]
-    .filter((p) => p !== "")
-    .join(", ");
+  const joined = (...names: string[]): string =>
+    names
+      .map(field)
+      .filter((p) => p !== "")
+      .join(", ");
   return {
     ip: request.headers.get("CF-Connecting-IP") ?? "",
-    place,
+    place: joined("city", "region", "country"),
+    near: joined("city", "country"),
     agent: (request.headers.get("User-Agent") ?? "").slice(0, 256),
   };
 }

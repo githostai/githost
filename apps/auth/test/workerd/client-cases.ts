@@ -263,6 +263,19 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  aPersonListsTheirBrowsers: {
+    f: CredentialF.aPersonListsTheirBrowsers,
+    call: (sent) =>
+      CALLS["GET /web-sessions"](CredentialF.aPersonListsTheirBrowsers, sent),
+  },
+  anAgentCanTSignItsPersonSBrowserOut: {
+    f: CredentialF.anAgentCanTSignItsPersonSBrowserOut,
+    call: (sent) =>
+      CALLS["DELETE /web-sessions/:id"](
+        CredentialF.anAgentCanTSignItsPersonSBrowserOut,
+        sent,
+      ),
+  },
   theAccountListsItsTokens: {
     f: CredentialF.theAccountListsItsTokens,
     call: (sent) =>
