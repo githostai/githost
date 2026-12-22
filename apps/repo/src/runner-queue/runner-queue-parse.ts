@@ -1,6 +1,7 @@
 // Request bodies into the RunnerQueue contract's types, checked without casts: a body that doesn't
 // fit is a 400 `contract`, and a report past its caps a 413. The runner's own wire (specs, results,
 // reports) is checked field by field, since crates/runner and githost's callers both send it.
+import { isCodespaceShut } from "@githost/lib/codespace-shut";
 import * as Inbound from "@githost/lib/inbound";
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { machineSetupOf } from "@githost/lib/machine-setup";
@@ -141,6 +142,8 @@ function parseCodespace(body: Json): CodespaceBody {
     return contract("idleMinutes must be whole minutes, 1 or more");
   if (typeof body.start !== "boolean") return contract("start must be said");
   if (typeof body.locked !== "boolean") return contract("locked must be said");
+  if (body.shut !== undefined && !(body.locked && isCodespaceShut(body.shut)))
+    return contract("shut must be why it's locked, or left out");
   return {
     runnerId: body.runnerId,
     ownerId: body.ownerId,
@@ -153,6 +156,7 @@ function parseCodespace(body: Json): CodespaceBody {
     start: body.start,
     letGo: optBool(body.letGo, "letGo"),
     locked: body.locked,
+    ...(body.shut === undefined ? {} : { shut: body.shut }),
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };

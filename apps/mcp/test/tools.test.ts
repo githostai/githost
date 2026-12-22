@@ -6008,6 +6008,14 @@ describe("the supervisor tools", () => {
     expect(stopped.text).toContain(
       "You stopped codespace garden, so what it was to do there waits. Starting the codespace leaves it waiting: it goes on when you let it from the codespaces page, or write to it.",
     );
+    // Shut: why, and what opens it, or that nothing they press does (githost#851).
+    const shut = { person: 101, on: "codespace", machine, since } as const;
+    expect((await said({ ...shut, reason: "access-ended" })).text).toMatch(
+      /can't start in codespace garden: your access to that codespace's repository ended/,
+    );
+    expect((await said({ ...shut, reason: "locked" })).text).toMatch(
+      /waiting for you to put codespace garden back.+\/codespaces/,
+    );
     // Someone else's codespace: whose, and not which.
     const theirs = await said({
       person: 102,

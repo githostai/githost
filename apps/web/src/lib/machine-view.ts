@@ -105,6 +105,8 @@ const WAITS_ON: Readonly<Record<Waits, readonly Session.MachineHeld["on"][]>> =
     setup: ["codespace"],
     limit: ["codespace"],
     stopped: ["codespace"],
+    "access-ended": ["codespace"],
+    locked: ["codespace"],
     offline: ["computer"],
     full: ["codespace", "computer"],
   };
