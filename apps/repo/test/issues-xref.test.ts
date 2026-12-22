@@ -2,6 +2,7 @@
 // other repositories, what a write enqueues, the resolve step's one directory batch and its
 // per-target sends (a private repository's without its words), and the target's record of each
 // source, once.
+import noSourceTitles from "../migrations/issues/0031-no-source-titles.sql";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { describe, expect, it } from "vitest";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -551,7 +552,7 @@ describe("cross-references: within the repository", () => {
 });
 
 describe("cross-references: into the target", () => {
-  it("records each source once, with its title and none of its words, and refuses an issue that isn't here", async () => {
+  it("records each source once, with none of its words or its title, and refuses an issue that isn't here", async () => {
     await withCollab((access) => {
       const issue = IssuesOps.openIssue(
         access,
@@ -584,14 +585,14 @@ describe("cross-references: into the target", () => {
           {
             repoId: 900,
             number: 7,
-            title: "Wire it up",
+            title: null,
             isPull: true,
             author: null,
             state: null,
             draft: null,
             mergedAt: null,
             closedAt: null,
-            // Its sentence is the other repository's, read there: no copy to outlive an edit.
+            // Its words are the other repository's, read there: no copy to outlive an edit or a delete.
             sentence: null,
           },
         ],
@@ -601,6 +602,24 @@ describe("cross-references: into the target", () => {
         ...context.sql.exec("SELECT payload AS kept FROM repo_events"),
       ];
       expect(JSON.stringify(kept)).not.toContain("Needs acme");
+      expect(JSON.stringify(kept)).not.toContain("Wire it up");
+
+      // One recorded with its title loses it, and nothing else; with none left, no row is written.
+      const { sql } = context;
+      const data = () =>
+        sql
+          .exec<{ data: string }>(
+            "SELECT data FROM issue_events WHERE event = 'cross-referenced'",
+          )
+          .toArray();
+      const now = data();
+      sql.exec(
+        "UPDATE issue_events SET data = json_set(data, '$.sourceTitle', 'Wire it up') WHERE event = 'cross-referenced'",
+      );
+      expect(data()).not.toEqual(now);
+      sql.exec(noSourceTitles);
+      expect(data()).toEqual(now);
+      expect(sql.exec(noSourceTitles).rowsWritten).toBe(0);
     });
   });
 });

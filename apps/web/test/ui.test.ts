@@ -1033,6 +1033,8 @@ void describe("server rendering", () => {
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
+    assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
     // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
     // page opens, would only spend.
     assert.match(
@@ -6925,7 +6927,7 @@ void describe("server rendering", () => {
     assert.equal(done.status, 303);
     assert.equal(
       done.headers.get("location"),
-      "/agents?answered=ada%2Fbuilder-1#a-builder-1",
+      "/agents?answered=ada%2Fbuilder-1&verdict=done#a-builder-1",
     );
     const bareDone = await answer({
       agent: String(2 ** 40 + 1),
@@ -6935,7 +6937,7 @@ void describe("server rendering", () => {
     assert.equal(bareDone.status, 200);
     assert.match(
       await bareDone.text(),
-      /<details class="gf-open" open[\s\S]*Say what shows it/,
+      /<details class="gf-open" open[\s\S]*<textarea[^>]* data-focus-on-load[\s\S]*Say what shows it/,
     );
     const bare = await answer({
       agent: String(2 ** 40 + 1),

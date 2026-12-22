@@ -1578,6 +1578,23 @@ describe("the merged reads", () => {
         state: "closed",
       },
     ];
+    // By their repositories' ids too, as a mention from one is kept.
+    const byId = await service(
+      "POST",
+      "/reads/named",
+      await readsClaim("member"),
+      {
+        refs: [
+          { repoId: REPOS.personRepo, number: 2 },
+          { repoId: 987_654, number: 1 },
+          { owner: "mona", name: "kiosk", number: 3 },
+        ] satisfies Reads.NamedRef[],
+      },
+    );
+    expect(await byId.json<Reads.NamedAnswer>()).toEqual({
+      found: open.map((o, i) => ({ ...o, ref: i * 2 })),
+      unread: [],
+    });
     expect(await asked(await readsClaim("member"))).toEqual({
       found: [
         {

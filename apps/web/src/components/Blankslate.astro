@@ -10,6 +10,7 @@
  */
 import type { IconName } from "./icons";
 import Icon from "./Icon.astro";
+import { filled } from "../lib/slots";
 interface Props {
   title: string;
   icon?: IconName;
@@ -19,11 +20,12 @@ interface Props {
   bare?: boolean;
 }
 const { title, icon, level = 3, bare = false } = Astro.props;
+const [words, action] = [await filled(Astro.slots), await filled(Astro.slots, "action")];
 const H = `h${level}` as "h2" | "h3" | "h4";
 ---
 <div class:list={["blankslate", { bare }]}>
   {icon && <Icon name={icon} size={24} />}
   <H class="blankslate-title">{title}</H>
-  {Astro.slots.has("default") && <p><slot /></p>}
-  {Astro.slots.has("action") && <div class="blankslate-action"><slot name="action" /></div>}
+  {words !== "" && <p set:html={words} />}
+  {action !== "" && <div class="blankslate-action" set:html={action} />}
 </div>
