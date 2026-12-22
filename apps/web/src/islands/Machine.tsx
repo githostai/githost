@@ -1279,7 +1279,7 @@ function Open({
             It can open again when the month turns, or when the limit is raised.
           </p>
         )}
-        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+        {limit === null && up.kind === "up" && limited !== undefined && (
           <LimitNote
             words={limitWords(limited, { as: "running", sleepsAt: null })}
           />
