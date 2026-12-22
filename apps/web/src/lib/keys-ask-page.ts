@@ -2,12 +2,13 @@
 // organization's alike: what the ask is, the POST that gives the key or says no, and, once it's over, how it was
 // answered and whether the agent has the key now. The route files say whose keys these are (AskAt).
 //
-// Calls: the ask and its names (AskAt.read), who can direct the agent while the ask waits (3), and one more for an
+// Calls: the ask and its names (AskAt.read), while the ask waits, who can direct the agent (3) and what it's working on (3), and one more for an
 // answer or a no.
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import type * as KeyPlace from "@githost/lib/key-place";
 import { whoDirects } from "./account/who-steers";
+import { workingOn, type WorkingOn } from "./account/working-on";
 import { formText } from "./form";
 import { directedToo, type AskedKey } from "./keys-asked";
 import {
@@ -60,6 +61,8 @@ export interface AskView extends AskedKey {
   readonly looksElsewhere: string | undefined;
   /** Who else can have the agent use the key, in a sentence; undefined when nobody else can, or it isn't asked now. */
   readonly directed: string | undefined;
+  /** What the agent is working on, as far as the viewer may read it; null for nothing to say. */
+  readonly working: WorkingOn | null;
   /** Asking for the reason before saying no. */
   readonly declining: boolean;
 }
@@ -98,15 +101,22 @@ export async function askPage(
     elsewhere,
     looksElsewhere: undefined,
     directed: undefined,
+    working: null,
     declining: Astro.url.searchParams.get("no") === "1",
   };
   // Over already, whoever pressed: the page says how, and nothing is sent twice.
-  const directed = async () =>
-    asked.over !== null || ask.agent === undefined
-      ? undefined
-      : directedToo(agent, await whoDirects(Astro.locals.services, ask.agent));
+  const about = async (): Promise<Pick<AskView, "directed" | "working">> => {
+    if (asked.over !== null || ask.agent === undefined)
+      return { directed: undefined, working: null };
+    const { services } = Astro.locals;
+    const [by, working] = await Promise.all([
+      whoDirects(services, ask.agent),
+      workingOn(services, ask.agent),
+    ]);
+    return { directed: directedToo(agent, by), working };
+  };
   if (Astro.request.method !== "POST")
-    return view.declining ? view : { ...view, directed: await directed() };
+    return view.declining ? view : { ...view, ...(await about()) };
   if (asked.over !== null) return Astro.redirect(here, 303);
 
   const form = await Astro.request.formData();
@@ -170,7 +180,7 @@ export async function askPage(
     until,
     problems,
     looksElsewhere,
-    directed: await directed(),
+    ...(await about()),
     declining: false,
   };
 }
