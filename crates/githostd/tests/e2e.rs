@@ -3789,12 +3789,17 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
         (&json!(true), &json!(native)),
         "{a}"
     );
-    let after = std::fs::read_to_string(&talk).unwrap();
-    assert!(after.starts_with(&before), "{after}");
-    assert!(
-        after[before.len()..].contains("isn't in your files unless you pushed it"),
-        "{after}"
-    );
+    // What it's told is written once it's running, which is after the answer.
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let after = std::fs::read_to_string(&talk).unwrap();
+        assert!(after.starts_with(&before), "{after}");
+        if after[before.len()..].contains("isn't in your files unless you pushed it") {
+            break;
+        }
+        assert!(Instant::now() < until, "not told: {after}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     assert!(!own.exists(), "a person's own conversation was kept");
 }
 
