@@ -8352,8 +8352,18 @@ describe("the owner's list", () => {
       asksOn: "session",
       asksThing: "question",
     });
+    // Whoever writes to it meanwhile hears that it waits behind the question (githost#200).
+    expect((await waitsTold()).at(-1)).toBe("question-open");
     await move(moveOf(id, 2, "running", { asking: null }));
     expect(await lastRun()).toMatchObject({ asks: null, asksOn: null });
+    expect((await waitsTold()).at(-1)).toBeNull();
+    // One it fell asleep on is over: a message wakes it, and it reads that first.
+    await move(moveOf(id, 3, "running", { asking: open }));
+    await lastRun();
+    expect((await waitsTold()).at(-1)).toBe("question-open");
+    await move(moveOf(id, 4, "asleep"));
+    await lastRun();
+    expect((await waitsTold()).at(-1)).toBeNull();
   });
 
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {

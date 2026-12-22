@@ -26,6 +26,7 @@ import {
   causeRow,
   isCause,
   type Cause,
+  QUESTION_OPEN,
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
@@ -664,7 +665,7 @@ function recompact(
   tellWaitsIfChanged(
     context,
     row,
-    waitsOf(context, stopped, marked, standing(ask, open)),
+    waitsOf(context, stopped, marked, standing(ask, open), open),
     marked,
     always === "copies",
   );
@@ -715,7 +716,7 @@ function recompact(
  * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
  * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
  * spent budget, its provider's limit, a lost machine...), or else its start held on a person, on their
- * machine (`held`). `why` is null while what's sent to it is taken
+ * machine (`held`), or a question open in it (`live`; one it slept on is over, githost#760). `why` is null while what's sent to it is taken
  * up, and for a retired agent, whose messages go to who stands in for it.
  */
 function waitsOf(
@@ -723,6 +724,7 @@ function waitsOf(
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
   held: Session.MachineAsk | null,
+  live: Session.Val | undefined,
 ): Waits {
   const { entity } = context;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
@@ -733,14 +735,24 @@ function waitsOf(
     !(isCause(cause) && causeRow(cause).messageWakes === true)
   )
     return { why: cause };
-  if (held === null) return { why: null };
+  if (held === null) {
+    const person = loginPersonOf(context);
+    return live?.state === "running" &&
+      live.asking !== null &&
+      person !== undefined
+      ? {
+          why: QUESTION_OPEN,
+          on: { machine: live.asking.for, personId: person },
+        }
+      : { why: null };
+  }
   return {
     why: HELD_WHY[held.reason],
     on: { machine: held.runner.displayName, personId: held.account },
   };
 }
 
-/** Why a message to an agent would wait, and the person's machine that holds it, where one does. */
+/** Why a message to an agent would wait, and what only the person it waits for is told: which machine of theirs, or what kind of question. */
 interface Waits {
   readonly why: string | null;
   readonly on?: { readonly machine: string; readonly personId: number };
