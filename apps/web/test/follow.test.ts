@@ -104,6 +104,9 @@ void test("words are said, a pause says since when, and what it doesn't know is 
     by: "agent",
     text: "Hm.",
     at: 9,
+    pictures: [],
+    session: undefined,
+    untold: false,
   });
   const thinking = { now: { turn_since: 1, thinking_since: 4, running: [] } };
   assert.deepEqual(f.hear(thinking).now, {
@@ -154,4 +157,50 @@ void test("what somebody wrote to it shows as they wrote it, and githost's own r
     told("githost: you've done work and haven't said what you're on."),
     undefined,
   );
+});
+
+void test("a picture it looked at comes with the words that follow, by the session it's kept with", () => {
+  const hear = (more: object) =>
+    new Follower().hear({
+      step: "s",
+      kind: "said",
+      whole: true,
+      at: 1,
+      text: "The picture above is it.",
+      ...more,
+    }).said;
+  const picture = "a".repeat(64);
+  const named = { type: "image", picture, width: 390, height: 844 };
+  const said = hear({ session: "s1", pictures: [named, { type: "image" }] });
+  assert.equal(said?.session, "s1");
+  assert.deepEqual(said.pictures, [
+    { id: picture, size: { width: 390, height: 844 } },
+    { id: null, size: null },
+  ]);
+  // From a machine that doesn't say, as one not started since the deploy.
+  assert.deepEqual(hear({})?.pictures, []);
+  assert.deepEqual(hear({ pictures: "x" })?.pictures, []);
+});
+
+void test("a machine that doesn't say which picture leaves it known that there was one, once", () => {
+  const f = new Follower();
+  const read = (path: string, more = {}) =>
+    f.hear({ step: "r", kind: "read", whole: true, path, at: 1, ...more });
+  const said = (kind = "said", more = {}) =>
+    f.hear({ step: "s", kind, whole: true, at: 2, text: "Here.", ...more }).said
+      ?.untold;
+  read("app/phone.PNG");
+  assert.equal(said(), true);
+  assert.equal(said(), false);
+  read("app/index.ts");
+  assert.equal(said(), false);
+  read("gone.png", { failed: true });
+  assert.equal(said(), false);
+  // Said by the machine after all, or told something else first.
+  read("a.webp");
+  const picture = "b".repeat(64);
+  assert.equal(said("said", { pictures: [{ type: "image", picture }] }), false);
+  read("a.webp");
+  said("told");
+  assert.equal(said(), false);
 });

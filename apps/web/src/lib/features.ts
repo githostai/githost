@@ -148,6 +148,10 @@ export const FEATURES: readonly Section[] = [
         "using/agents#budgets",
       ],
       [
+        "Add to a spent budget, and the agent goes on from where it stopped",
+        "using/agents#budgets",
+      ],
+      [
         "Choose which agents can start others, within the access you gave them",
         "using/agents#agents-that-start-agents",
       ],
