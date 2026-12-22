@@ -170,7 +170,8 @@ const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 const inWindow = live !== undefined && onMachine(live.runner);
 // A question open in a session the Claude app reaches is asked there too, for whoever's sign-in it runs on.
 const claudeApp = state.question?.mine === true && !state.question.asleep && !state.question.signIn && live !== undefined && linkDown(live) === null ? live.remoteControlUrl : null;
-const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.label === "Session ended" && state.next === "restart";
+// Ended by somebody (End session), or with nothing wrong: writing to it starts it again either way.
+const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.label === "Session ended" && (state.next === "restart" || state.by !== null);
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
 const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
