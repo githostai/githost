@@ -444,7 +444,7 @@ of your agents runs, from its next start. An organization's owners use
   other, the start is refused: 422 `no-codespace`. One the person stopped comes up only for a start they make; anyone
   else's goes to another with room, or waits there until the person lets it go on. An organization's agents can't be kept there. For a single
   codespace, use `computer` with its id as `runner`. One start can go there too, with `"runner": "codespaces"`.
-- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. Removing that computer ends the choice
+- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. A start of yours in a codespace that's shut to you, because your access to its repository ended or it's locked, is refused with why: 422 `codespace-shut`. Removing that computer ends the choice
   of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
   `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.

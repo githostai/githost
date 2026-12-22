@@ -4,6 +4,7 @@
 // that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
 // and it speaks the same protocol, signed for by the engine Worker.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
@@ -519,6 +520,13 @@ type RunnerPick =
       readonly picked: false;
       readonly why: "no-computer";
       readonly chosen: boolean;
+    }
+  | {
+      readonly picked: false;
+      /** Their own codespace, named or chosen, which is shut to them: said to them alone. */
+      readonly why: "shut";
+      readonly name: string;
+      readonly shut: CodespaceShut;
     }
   | {
       /** It runs in its owner's codespaces, and agents may work in none of them, or there are none. */

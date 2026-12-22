@@ -18,6 +18,7 @@
 // Interleaving: the awaits are the Tenant's answer, a credential's hash and the seal's signing. After
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
@@ -1389,7 +1390,7 @@ function decide(
     ran,
   } = nextPlace(context, body.agentId, body.ran ?? null);
   const container = credential?.has === true;
-  const { every, loads } = startLoads(context);
+  const { every, loads, shut } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
     every.find((load) => load.runner.id === id);
   // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
@@ -1474,6 +1475,11 @@ function decide(
     return pickCodespace(context, body, every, now);
   if (runner === null && to === Place.NO_COMPUTER)
     return { picked: false, why: "no-computer", chosen: holds !== null };
+  const chosenShut =
+    runner === null && chosen === undefined && holds !== null
+      ? shutOf(shut, body, ({ runner: r }) => r.id === holds.runner)
+      : undefined;
+  if (chosenShut !== undefined) return chosenShut;
   // The one chosen can't be used now, as a codespace whose repository its person lost can't: never another.
   if (
     runner === null &&
@@ -1538,6 +1544,16 @@ function decide(
     // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
     if (named === undefined && other !== undefined)
       return notAllowed(context, other.runner);
+    if (named === undefined) {
+      const byName = new Set(
+        namedIn(
+          shut.map(({ load }) => load),
+          runner,
+        ),
+      );
+      const named = shutOf(shut, body, (load) => byName.has(load));
+      if (named !== undefined) return named;
+    }
     if (named === undefined)
       return {
         picked: false,
@@ -1856,11 +1872,12 @@ function nextPlace(
  * computer of theirs (program#474): `every` has each, for a start that names one, or the conversation or
  * choice it holds, which goes there and waits for it to stand by. `loads` leaves out those its person
  * hasn't offered (not standing by), for a start that names none, so it never waits somewhere they didn't
- * say agents may work.
+ * say agents may work. `shut` has the codespaces that are no place now, for a start that names one to say why.
  */
 function startLoads(context: Account.Context): {
   readonly every: readonly Runner.Load[];
   readonly loads: readonly Runner.Load[];
+  readonly shut: readonly ShutLoad[];
 } {
   const { sql, entity } = context;
   // One whose person's access to its repository has ended, or that's locked, isn't a place: it doesn't open, and
@@ -1881,7 +1898,33 @@ function startLoads(context: Account.Context): {
   return {
     every: [...computers, ...codespaces],
     loads: [...computers, ...offered],
+    shut: [...records].flatMap(([load, c]) => {
+      const why = c === undefined ? undefined : Codespace.shutBy(c);
+      return c === undefined || why === undefined
+        ? []
+        : [{ load: { ...load, shown: c.displayName }, why }];
+    }),
   };
+}
+
+/** A codespace that's shut to its person, and why. */
+interface ShutLoad {
+  readonly load: Runner.Load;
+  readonly why: CodespaceShut;
+}
+
+/** The refusal of a start where `is` finds a codespace that's shut, said to its person alone (githost#851). */
+function shutOf(
+  shut: readonly ShutLoad[],
+  { by }: Pick<Runner.PickBody, "by">,
+  is: (load: Runner.Load) => boolean,
+): Runner.Placed | undefined {
+  const found = shut.find(
+    ({ load }) => load.runner.createdBy === by && is(load),
+  );
+  return found === undefined
+    ? undefined
+    : { picked: false, why: "shut", name: found.load.shown, shut: found.why };
 }
 
 /**

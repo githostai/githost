@@ -779,6 +779,8 @@ const HELD_WHY: Readonly<
   "sign-in": "codespace-sign-in",
   limit: "codespace-limit",
   setup: "codespace-setup",
+  locked: "codespace-locked",
+  "access-ended": "codespace-access-ended",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",
@@ -6836,7 +6838,8 @@ function heldOf(
   return {
     person: ask.account,
     on: ask.on,
-    reason: ask.reason,
+    // That their access ended is theirs to know.
+    reason: !theirs && ask.reason === "access-ended" ? "locked" : ask.reason,
     machine:
       theirs || shared
         ? { name: ask.runner.name, displayName: ask.runner.displayName }
