@@ -2535,6 +2535,7 @@ async function fakeTenant(
             mayCall: false,
             creatorLeft: false,
             asks: null,
+            wroteBack: null,
           },
         ],
         next: null,
@@ -3708,6 +3709,7 @@ function checkRun(headOid: string, name: string): Ci.CheckVal {
     cause: null,
     waitsFor: null,
     ranOn: null,
+    environment: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -3913,6 +3915,7 @@ function fakeCi(s: Sent): Answer | undefined {
         cause: null,
         waitsFor: null,
         ranOn: null,
+        environment: null,
         createdAt: 1000,
         updatedAt: 1000,
       } satisfies Ci.CheckVal,

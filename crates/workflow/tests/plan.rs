@@ -603,3 +603,12 @@ fn a_called_jobs_matrix_comes_from_its_inputs_and_says_when_it_cant() {
     assert_eq!(ended(&o), [("c / build", "failure")]);
     assert!(o.end[0].error.as_ref().unwrap().contains("fromJSON: invalid JSON \"nope\""), "{o:?}");
 }
+
+#[test]
+fn a_jobs_environment_is_worked_out_as_its_turn_comes() {
+    let mut r = Run::new("  a: {runs-on: ubuntu-latest, steps: [{run: x}]}\n  b:\n    needs: a\n    strategy: {matrix: {at: [eu, us]}}\n    environment: {name: '${{ needs.a.outputs.to }}-${{ matrix.at }}', url: 'https://${{ steps.x.outputs.h }}'}\n    runs-on: ubuntu-latest\n    steps: [{run: x}]\n  c: {environment: \"${{ inputs.none }}\", runs-on: ubuntu-latest, steps: [{run: x}]}\n  d: {environment: {name: p, deployment: false}, runs-on: ubuntu-latest, steps: [{run: x}]}\n");
+    let at = |o: &StepOut| o.ready.iter().map(|r| r.environment.as_ref().map(|e| (e.name.clone(), e.deployment))).collect::<Vec<_>>();
+    assert_eq!(at(&r.step()), [None, None, Some(("p".into(), false))]);
+    let o = r.done("a", "success", json!({"to": "prod"}));
+    assert_eq!(at(&o), [Some(("prod-eu".into(), true)), Some(("prod-us".into(), true))]);
+}

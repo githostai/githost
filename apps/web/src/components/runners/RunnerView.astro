@@ -8,7 +8,6 @@
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
-import SignInFirst from "../SignInFirst.astro";
 import Follow from "../Follow.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
@@ -35,10 +34,8 @@ interface Props {
   confirm: string | null;
   /** Who's reading, so their own acts read as "you". */
   viewer: string | null;
-  /** Signed in with a sign-in method, not a token: letting someone in takes that (githost#677). */
-  signedIn: boolean;
 }
-const { r, here, confirm, viewer, signedIn } = Astro.props;
+const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
 const running = r.sessions.filter((s) => s.state === "running").length;
 const full = running >= r.capacity;
@@ -129,8 +126,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
           })}
         </ul>
       )}
-      {r.mayAllow && !signedIn && <SignInFirst what="Letting someone else start agents on a computer" here={here} />}
-      {r.mayAllow && signedIn && (
+      {r.mayAllow && (
         <form method="post" action={here} class="set-add">
           <input type="hidden" name="id" value={r.id} />
           <div class="field rv-allow-who">

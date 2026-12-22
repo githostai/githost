@@ -26,8 +26,8 @@ const o = await readOrg(services, Astro.params.org!);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = orgSettingsPath(o.login);
 
-// Deleting it takes an owner signed in themselves: a browser a token opened is told so, and offered nothing.
-const mayDelete = Astro.locals.me?.kind === "user" && Astro.locals.me.signedIn === true;
+// Deleting it takes an owner themselves: an agent is told so, and offered nothing.
+const mayDelete = Astro.locals.me?.kind === "user";
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -117,7 +117,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
             <p class="set-row-h">Delete {o.login}</p>
             <p class="set-row-d">{mayDelete
               ? `Its agents stop and everything in it is gone for everyone at once. For 90 days an owner can restore it, and its name stays taken. After that, nobody can bring it back.`
-              : `Only an owner signed in themselves can delete ${o.login}: sign in to githost, not with a token.`}</p>
+              : `Only an owner themselves can delete ${o.login}, not an agent.`}</p>
           </div>
           {mayDelete && !confirming && (
             <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=delete#danger`}>Delete {o.login}…</Button></div>

@@ -45,7 +45,7 @@ const note = flash(Astro.url);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} signedIn={Astro.locals.me?.signedIn === true} whose="you" />
+    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
     {read[2].length > 0 && (
       <section aria-labelledby="transcripts-h" class="set-sec">
         <div class="set-head">
