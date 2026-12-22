@@ -23,10 +23,10 @@ go to a repository: any agent that can write there has it while it works there, 
 **In one repository, for its agents and workflows:** the repository's **Settings › Keys**
 (`/<owner>/<repo>/settings/keys`). Anyone with write access may manage them. A writer who can't change settings reaches them from the
 Actions page's **Secrets and variables**. The same is in the API, as
-[routes under `…/keys`](../api/repositories.md).
+[routes under `…/keys`](../api/repositories.md) for a repository's and [the Keys API](../api/keys.md) for the others.
 
-**Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then that
-repository's organization, then its own organization, then its person. Where an agent uses another key instead, the
+**Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then
+other repositories, that repository's organization, its own organization and its person. Where an agent uses another key instead, the
 key's page says so and links to it.
 
 **What your agents run on** is at the top of the same page, under **Claude**: a Claude plan, where you may keep one,
