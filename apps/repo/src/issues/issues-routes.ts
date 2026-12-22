@@ -254,8 +254,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     summary:
       "Delete an issue (a repository admin, githost#551): hidden at once, 410 from then on, restorable until the repository's restore window ends, then purged by the issues sweep. 422 for a pull request. 200 {number, deletedAt, deletedBy, restorableUntil, purged}.",
     // One issue's row moved and its audit entry and event written: a fixed number of rows, however
-    // large the issue, since its comments and the rest wait for the sweep's pages.
-    rows: { read: 120, written: 40 },
+    // large the issue, since its comments and the rest wait for the sweep's pages. Written 42 where its
+    // Projects, blocked issues and Inboxes are each told (tests/system/deleted-issue.test.ts).
+    rows: { read: 130, written: 50 },
   },
   {
     aspect: "issues",
@@ -275,7 +276,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Restore a deleted issue as it was (a repository admin), while its window lasts: 200 with the issue. 410 once it's purged or being purged; 404 for one that isn't deleted.",
-    rows: { read: 150, written: 40 },
+    rows: { read: 150, written: 50 },
   },
   {
     aspect: "issues",

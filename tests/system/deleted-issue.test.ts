@@ -23,6 +23,7 @@ import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -63,6 +64,9 @@ const wordsIn = (text: string): string[] => {
     low.includes(w) ? [place] : [],
   );
 };
+
+/** What workerd keeps here of its own requests, this test's searches for the words among them. */
+const TRACES = "miniflare-wobs-trace-store";
 
 interface Reader {
   readonly login: string;
@@ -169,9 +173,21 @@ void describe("an issue deleted, brought back, and deleted for good", () => {
       path: string,
       headers: Record<string, string>,
     ): Promise<void> => {
-      const res = await fetch(base + path, { headers, redirect: "manual" });
+      const get = () => fetch(base + path, { headers, redirect: "manual" });
+      let res = await get();
+      // A refusal for asking too often shows none of the words: it isn't an answer.
+      for (let i = 0; res.status === 429 && i < 5; i++) {
+        await res.body?.cancel();
+        const wait = Number(res.headers.get("retry-after") ?? "10");
+        console.log(`limited: ${who.login} ${path}, ${String(wait)} s`);
+        await sleep(1000 * wait);
+        res = await get();
+      }
       const text = await res.text();
-      ok(res.status < 500, `${path}: ${String(res.status)} ${text}`);
+      ok(
+        res.status < 500 && res.status !== 429,
+        `${path}: ${String(res.status)} ${text}`,
+      );
       // A search says back what was looked for.
       const asked = /[?&]q=(\w+)/.exec(path)?.[1];
       const hit =
@@ -182,6 +198,16 @@ void describe("an issue deleted, brought back, and deleted for good", () => {
             );
       if (hit.length > 0) seen[`${who.login} ${path}`] = hit;
     };
+    // The Project's page fetches its items once it's open: here they're read as its API answers them.
+    const held = wordsIn(
+      JSON.stringify(
+        await graphql(
+          "query($o: String!, $n: Int!) { user(login: $o) { projectV2(number: $n) { items(first: 10) { nodes { content { ... on Issue { title body } } } } } } }",
+          { o: OWNER, n: project },
+        ),
+      ),
+    );
+    if (held.length > 0) seen["the Project's items"] = held;
     for (const who of [ada, bob, sam]) {
       for (const path of pages)
         await read(who, path, { cookie: "githost_session=" + who.session });
@@ -200,7 +226,7 @@ void describe("an issue deleted, brought back, and deleted for good", () => {
       recursive: true,
       encoding: "utf8",
     })) {
-      if (!name.endsWith(".sqlite")) continue;
+      if (!name.endsWith(".sqlite") || name.includes(TRACES)) continue;
       // Read from a copy, with what its log holds: the live file is workerd's.
       const copy = join(at, "one.sqlite");
       for (const part of ["", "-wal"]) {
@@ -254,7 +280,7 @@ void describe("an issue deleted, brought back, and deleted for good", () => {
       const now = await read();
       if (JSON.stringify(now) === JSON.stringify(want) || Date.now() > end)
         return now;
-      await new Promise((r) => setTimeout(r, 1_000));
+      await sleep(1_000);
     }
   }
 
@@ -437,7 +463,7 @@ void describe("an issue deleted, brought back, and deleted for good", () => {
     // Until three readings five seconds apart agree: every copy has arrived, the runs' too.
     let same = 0;
     for (let last = "", n = 0; same < 2 && n < 24; n++) {
-      await new Promise((r) => setTimeout(r, 5_000));
+      await sleep(5_000);
       await alarmsQuiet(base);
       const now = JSON.stringify(await look());
       same = now === last ? same + 1 : 0;

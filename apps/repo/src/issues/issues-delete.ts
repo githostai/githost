@@ -13,6 +13,7 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as NotifyStands from "../notify/notify-stands.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Issues from "./issues.ts";
 import type { UnblockedMessage } from "./issues-deps.ts";
@@ -242,6 +243,8 @@ function restoreIssue(
       {},
       now,
     );
+    // After the event, whose entry they're added to: search by who's in it finds it again.
+    ReplicationOps.retellPeople(access.context, number);
     AuditSql.entry(sql, {
       what: "issue",
       who: null,
