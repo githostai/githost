@@ -303,6 +303,8 @@ page. Either way the choice is kept:
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
 Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've

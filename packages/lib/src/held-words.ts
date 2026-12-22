@@ -1,0 +1,163 @@
+// Why an agent's start waits, or can't go where it was sent, in the words every page and every chat says it with. Each
+// speaks to the person whose agent it is; a chat's tool adds what Claude should do about it.
+
+/**
+ * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
+ * that's waking, can't start Claude Code's sandbox (with the sandbox's own reason: nothing typed there fixes it, so
+ * it's said first), isn't standing by (nobody has typed `githost-runner` there, or pressed for it), or has nobody
+ * signed in to Claude. `name` is the place's name, or
+ * "its computer" where the page doesn't know it; `running` and `capacity` say how full, where known.
+ */
+export type Held =
+  | {
+      readonly on: "computer";
+      readonly name: string;
+      readonly waits: "offline" | "full";
+      /** The viewer's own computer: offline, it waits for them, said as "Waiting for you…". */
+      readonly mine?: boolean | undefined;
+      readonly running?: number | undefined;
+      readonly capacity?: number | undefined;
+    }
+  | {
+      readonly on: "codespace";
+      readonly name: string;
+      readonly waking: boolean;
+      readonly standingBy: boolean;
+      readonly signedIn: boolean;
+      /** It runs as many as it may; only said of one that's ready otherwise. */
+      readonly full: boolean;
+      /** They stopped it, and what this agent had under way waits until they let it go on. */
+      readonly stopped?: boolean | undefined;
+    };
+
+/** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
+ * for the sentence beside it, with what to do where the person can do something, and that it starts by itself. */
+export interface HeldWords {
+  readonly head: string;
+  readonly line: string;
+}
+
+/**
+ * A held start that gave up, for the page that said it was waiting: a start on a computer that never took it ends
+ * after 15 minutes out of touch (repo's runner queue, `never-taken`). It didn't run, so it says so and what to do,
+ * never what the computer "said": the computer said nothing.
+ */
+export function didntStartWords(name: string, mine: boolean): HeldWords {
+  return {
+    head: "Didn't start",
+    line: `It didn't start: ${name} wasn't on within 15 minutes. Start it again once ${mine ? `you've turned ${name} on` : `${name} is back`}.`,
+  };
+}
+
+/** Whether a never-started session's detail is repo's "no runner took it", the end of a held start. */
+export const neverTaken = (detail: string | null): boolean =>
+  detail !== null && /^never started: no runner took it/i.test(detail);
+
+export function heldWords(h: Held): HeldWords {
+  const n = h.name;
+  if (h.on === "computer" && h.waits === "offline" && h.mine === true)
+    return {
+      head: `Waiting for you to start ${n}`,
+      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
+    };
+  if (h.on === "computer")
+    return h.waits === "offline"
+      ? {
+          head: `Waiting for ${n}`,
+          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
+        }
+      : {
+          head: `Waiting for room on ${n}`,
+          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
+        };
+  if (h.stopped === true)
+    return {
+      head: `Waiting for you to let it go on in ${n}`,
+      line: `${n} was put to sleep, so it waits for you there. Let it go on from Your codespaces, or write to it.`,
+    };
+  if (h.waking)
+    return {
+      head: `Waking ${n}`,
+      line: `Waking ${n}. It starts by itself then.`,
+    };
+  if (!h.standingBy)
+    return {
+      head: `Waiting for you to run githost-runner in ${n}`,
+      line: `Waiting for you to run githost-runner in ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
+    };
+  if (!h.signedIn)
+    return {
+      head: `Waiting for you to sign in to Claude in ${n}`,
+      line: `Waiting for you to sign in to Claude in ${n}. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.`,
+    };
+  if (h.full)
+    return {
+      head: `Waiting for room in ${n}`,
+      line: `Waiting for room in ${n}. It starts by itself when an agent there finishes.`,
+    };
+  return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
+}
+
+/** The choice of any of a person's own codespaces, as a form and a chat name it (githost/program#474). */
+export const IN_CODESPACES_LABEL = "In your codespaces";
+
+/** A codespace, by its address and by what its person calls it. */
+export interface CodespaceNamed {
+  readonly name: string;
+  readonly displayName: string;
+}
+
+/**
+ * How a start in a person's own codespaces stands now (auth's in-codespaces.ts): it goes to `at` (`wakes`: asleep, so
+ * it's woken first), waits there, or can't go to any.
+ */
+export type InCodespaces = (
+  | {
+      readonly state: "ready";
+      readonly wakes: boolean;
+      readonly at: CodespaceNamed;
+    }
+  | {
+      readonly state: "full" | "sign-in" | "not-standing-by";
+      readonly at: CodespaceNamed;
+    }
+  | { readonly state: "none" }
+) & {
+  /** It goes back to `at`, where its last conversation is. */
+  readonly back: boolean;
+  /** Its last conversation is in this one, where its person has stopped agents, so a start of theirs leaves it. */
+  readonly left: CodespaceNamed | null;
+};
+
+/** What a start there does now. One with room isn't named, unless it goes back there: another start may take its place first. */
+export function inCodespacesWords(now: InCodespaces): string {
+  if (now.state === "none") return noCodespaceWords(null);
+  const n = now.at.displayName;
+  // The form links the one to let them work in, beside this.
+  if (now.state === "not-standing-by")
+    return "Agents can't work in any of them now.";
+  const waking =
+    now.state === "ready" && now.wakes ? ", and wakes it first" : "";
+  if (now.back) {
+    const back = `It goes back to ${n}, where its last conversation is`;
+    if (now.state === "full") return `${back}, and waits for room there.`;
+    if (now.state === "sign-in")
+      return `${back}, and waits for you to sign in to Claude from its terminal.`;
+    return `${back}${waking}.`;
+  }
+  const left =
+    now.left === null
+      ? ""
+      : `Its last conversation is in ${now.left.displayName}, where you've stopped agents. It'll start a new one in another codespace. `;
+  if (now.state === "full")
+    return `${left}All of them are full now, so a start waits for room in ${n}.`;
+  if (now.state === "sign-in")
+    return `${left}Nobody is signed in to Claude there, so a start waits for you to sign in from ${n}'s terminal.`;
+  return `${left}A start goes to one with room${waking}.`;
+}
+
+/** Why a start can't go to any of them (auth's `no-codespace`): `name` is one agents could work in; null: there are none. */
+export const noCodespaceWords = (name: string | null): string =>
+  name === null
+    ? "You have no codespaces it could start in. Make one first."
+    : `Agents can't work in any of them now: press Let agents work here on ${name}'s page first.`;

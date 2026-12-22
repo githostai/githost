@@ -27,8 +27,9 @@ import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
+import { didntStartWords, heldWords, neverTaken } from "@githost/lib/held-words";
 import { placeInCodespace } from "../../../../lib/machine-view";
-import { didntStartWords, heldWords, neverTaken, overflowWords } from "../../../../lib/where";
+import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
@@ -94,11 +95,11 @@ const runner = read.runners.find((r) => r.id === s.runner)?.name ?? null;
 // The Claude app's way to it, while that's down.
 const linkIsDown = linkDown(s);
 // Just started, and waiting on its computer (the start's redirect says which): said with the computer's name, and how
-// full it is, while it hasn't begun.
+// full it is, while it hasn't begun. In a codespace of the viewer's, the header names it and says what to do there.
 const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
-  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended"
+  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended" && read.codespace === undefined
     ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
     : null;
 const isLive = s.state !== "ended";

@@ -306,7 +306,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   );
   assert.equal(
     heldAsk(held("codespace", "stopped"))?.head,
-    "Held since you stopped garden",
+    "Waiting for you to let it go on in garden",
   );
   // The sandbox doesn't hold a start: where it can't start, agents run without it, as on a laptop.
   assert.equal(heldAsk(held("codespace", "sandbox")), null);
