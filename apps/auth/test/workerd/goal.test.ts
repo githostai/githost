@@ -398,6 +398,129 @@ describe("an agent's goal", () => {
     ).toMatchObject({ told: [{ reason: "goal" }], woken: true });
   });
 
+  describe("called not yet, its agent hears that and why (#828)", () => {
+    const endLive = () =>
+      inAgent((c) => {
+        c.sql
+          .exec(
+            "UPDATE Session SET state = 'ended', endedAt = since RETURNING id",
+          )
+          .toArray();
+      });
+    const WITH_BRIEF =
+      "Not yet: Because.\n\nThe goal's brief, from when it was set:\n\n" +
+      WORDS.body;
+
+    it("its live session is told the reason, and not its brief again", async () => {
+      await start(null);
+      await set();
+      for (const state of ["running", "asleep"] as const) {
+        await moveTo(state);
+        const before = (await live())?.goalVersion ?? 0;
+        await claim();
+        expect((await judge("not_yet")).status).toBe(201);
+        expect(await live()).toMatchObject({
+          goal: { text: WORDS.sentence },
+          message: "Not yet: Because.",
+          goalSetBy: ACCOUNTS.person,
+          goalVersion: before + 1,
+        });
+      }
+    });
+
+    it("called with no session, or begun anew, it has the brief after the reason, from whoever called it", async () => {
+      await set();
+      await claim();
+      await judge("not_yet");
+      for (const _ of ["with none before", "anew after one that heard it"]) {
+        await start(null);
+        expect(await live()).toMatchObject({
+          goal: { text: WORDS.sentence },
+          message: WITH_BRIEF,
+          goalSetBy: ACCOUNTS.person,
+          goalVersion: 1,
+        });
+        await endLive();
+      }
+    });
+
+    it("a conversation that goes on is told once: only where it hadn't heard", async () => {
+      await set();
+      await start(null);
+      await judge("not_yet");
+      const resumed = async (turnAfter: number): Promise<unknown> => {
+        await inAgent((c) => {
+          c.sql
+            .exec(
+              "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', activity = 'idle', " +
+                "activityAt = ?1, activitySince = ?1 WHERE endedAt IS NULL RETURNING id",
+              (GoalSql.select(c.sql, AGENT)?.lastCall?.at ?? 0) + turnAfter,
+            )
+            .toArray();
+        });
+        const answer = await call("person", "POST", "/session", {
+          runner: null,
+          goal: null,
+          message: null,
+          fresh: false,
+          resume: true,
+        });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+        const now = await live();
+        expect(now?.resumes).not.toBeNull();
+        return [now?.message, now?.goalVersion];
+      };
+      expect(await resumed(-1)).toEqual(["Not yet: Because.", 1]);
+      expect(await resumed(1)).toEqual([null, 0]);
+    });
+
+    it("moved to another computer after it answered that, it has the brief, and no old Not yet", async () => {
+      const moved = async (): Promise<unknown> => {
+        await inAgent((c) => {
+          c.sql
+            .exec(
+              "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', " +
+                "runner = 'elsewhere' WHERE endedAt IS NULL RETURNING id",
+            )
+            .toArray();
+        });
+        const answer = await call("person", "POST", "/session", {
+          runner: null,
+          goal: null,
+          message: null,
+          fresh: false,
+          resume: true,
+        });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+        const now = await live();
+        expect(now?.resumes).toBeNull();
+        return [now?.message, now?.goalVersion];
+      };
+      await start(null);
+      await set();
+      await judge("not_yet");
+      expect(await live()).toMatchObject({ message: "Not yet: Because." });
+      await claim();
+      expect(await moved()).toEqual([WORDS.body, 0]);
+      // While it stands, it's said once, with the brief after it.
+      await judge("not_yet");
+      expect(await moved()).toEqual([WITH_BRIEF, 1]);
+    });
+
+    it("a start after it says it's done, or is given another goal, says no old Not yet", async () => {
+      await set();
+      await judge("not_yet");
+      await claim();
+      await start(null);
+      expect(await live()).toMatchObject({ message: null, goalVersion: 0 });
+      await endLive();
+      await judge("not_yet");
+      await set({ ...WORDS, sentence: "Cut the rows" });
+      await start(null);
+      expect(await live()).toMatchObject({ message: null, goalVersion: 0 });
+    });
+  });
+
   it("cleared, says no call made on a goal set before it", async () => {
     await set();
     await judge("done");
@@ -450,6 +573,33 @@ describe("an agent's goal", () => {
     expect((await judge("done", "lead")).status).toBe(201);
     await set();
     expect((await judge("done", "lead")).status).toBe(403);
+  });
+
+  it("called done, tells the Inbox of whoever called it that what the agent asked on its issue is answered", async () => {
+    const issue = { repository: "mona/done-here", number: 7 };
+    await env.directory
+      .prepare(
+        "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (?, ?, 'done-here', 'done-here', 1, 'ready', 1) ON CONFLICT DO NOTHING",
+      )
+      .bind(90_793, ACCOUNTS.person)
+      .run();
+    const told = async () => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      ).filter((s) => s.path.endsWith("/subjects/answered"));
+    };
+    await set({ ...WORDS, issue });
+    expect((await judge("not_yet")).status).toBe(201);
+    expect(await told()).toEqual([]);
+    expect((await judge("done")).status).toBe(201);
+    const [one, ...more] = await told();
+    expect(more).toEqual([]);
+    expect(one?.body).toMatchObject({ repoId: 90_793, number: 7, from: AGENT });
+    // One with no issue asked nothing on one.
+    await set();
+    await judge("done");
+    expect(await told()).toHaveLength(1);
   });
 
   it("ranks who may call by the chain: a setter gone from it holds nobody back", () => {

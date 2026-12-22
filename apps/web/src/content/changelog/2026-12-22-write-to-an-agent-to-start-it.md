@@ -2,7 +2,7 @@
 title: "Write to an agent to start it"
 date: "2026-12-22"
 order: 1
-added: "2026-12-22T14:52:02Z"
+added: "2026-12-22T15:44:37Z"
 docs:
   label: "Give it work"
   href: "/docs/using/agents#give-it-work"

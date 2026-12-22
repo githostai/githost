@@ -298,16 +298,19 @@ const said = (html: string): string =>
       .join(" | "),
   );
 
+type Open = Awaited<
+  ReturnType<Awaited<ReturnType<typeof chromium.connectOverCDP>>["newPage"]>
+>;
+
 /** The page at `path` left open in a browser while `act` runs: it says each of `says` by itself, with nothing pressed. */
 const watched = async (
   path: string,
-  act: () => Promise<void>,
-  says: readonly string[],
+  act: (open: Open) => Promise<void>,
+  says: readonly (string | RegExp)[],
 ): Promise<void> => {
   const endpoint = process.env.PROGRAM_BROWSER;
   if (endpoint === undefined) {
-    say(`  not watched in a browser: ${says.join("; ")}`);
-    return act();
+    throw new Error("PROGRAM_BROWSER: this part is watched in a browser");
   }
   const browser = await chromium.connectOverCDP(endpoint);
   try {
@@ -319,7 +322,7 @@ const watched = async (
     ]);
     const p = await context.newPage();
     await p.goto(BASE + path, { waitUntil: "load" });
-    await act();
+    await act(p);
     for (const words of says)
       await p.getByText(words).first().waitFor({ timeout: 90_000 });
     say(`  said by itself: ${says.join("; ")}`);
@@ -587,7 +590,7 @@ try {
         201,
       );
     };
-    await stands(/is resting|is waiting/);
+    await stands(/is resting|is waiting|Sent to your lead/);
     const me = get((await rest("GET", "/api/v3/user", token)).body, "id");
     await comment(
       `@${PERSON} Should a street that changed its name twice show both, or only the newest?`,
@@ -602,6 +605,15 @@ try {
     await stands(/needs your answer/);
     ok((await page(started)).html.includes("Your answer"), "its box says so");
     await shoot("5-asks", started);
+    // Answered there: the page opens on that, and follows the lead from then on with nothing pressed.
+    await watched(
+      started,
+      async (open) => {
+        await open.fill("#fm-body", "Both, the newest first.");
+        await open.getByRole("button", { name: "Tell your lead" }).click();
+      },
+      ["Sent to your lead", /Your lead is (working|resting|waiting)/],
+    );
     const made = `${BASE}/${PERSON}/lisbon-streets/blob/main/AGENTS.md`;
     await comment(
       "Ten old names are on a page you can open. Type one and it shows the street today.",
@@ -640,7 +652,7 @@ try {
     ok(silent.html.includes("Say what shows it"), "a Done with no why says so");
     const notYet = await answer("not_yet", "Names since 1900 are missing.");
     strictEqual(notYet.status, 303, said(notYet.html));
-    await stands(/is (working|resting|waiting)/);
+    await stands(/is (working|resting|waiting)|Sent to your lead/);
     const twice = await rest("POST", `${goal}/claim`, asLead, {
       evidence: [{ kind: "deployment", ref: made.replace("http:", "https:") }],
     });

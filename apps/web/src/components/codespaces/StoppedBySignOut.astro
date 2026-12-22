@@ -5,7 +5,7 @@
  * One press puts them all back: up only if it was, with agents let in only where they were. Each has its own too, and Delete;
  * its page is where one that was asleep is started.
  *
- * @example <StoppedBySignOut of={stopped} action={codespacesPath()} asking={(name) => deleteUrl(name)} />
+ * @example <StoppedBySignOut of={stopped} action={codespacesPath()} asking={(name) => deleteUrl(name)} limited={false} />
  */
 import Button from "../Button.astro";
 import CodespaceFactsLine from "./CodespaceFactsLine.astro";
@@ -17,23 +17,27 @@ interface Props {
   action: string;
   /** Where deleting one, by name, is asked about. */
   asking: (name: string) => string;
+  /** A limit for the month holds, so none starts: the page says so above, and until when. */
+  limited: boolean;
 }
-const { of, action, asking } = Astro.props;
+const { of, action, asking, limited } = Astro.props;
 const n = of.length;
 const up = of.filter((c) => c.locked?.wasUp === true).length;
 /** What putting them back does, where there are several: which start, and who may work there. */
-const does = `${up === 0 ? "They stay asleep" : up === n ? "They start" : `The ${up === 1 ? "one" : String(up)} that ${up === 1 ? "was" : "were"} running ${up === 1 ? "starts" : "start"}, and the rest stay asleep`}, with agents let in where they were before.`;
+const does = limited
+  ? "They come back asleep, with agents let in where they were before, and can start once this month's limit lifts."
+  : `${up === 0 ? "They stay asleep" : up === n ? "They start" : `The ${up === 1 ? "one" : String(up)} that ${up === 1 ? "was" : "were"} running ${up === 1 ? "starts" : "start"}, and the rest stay asleep`}, with agents let in where they were before.`;
 ---
 <section aria-labelledby="cs-out-h" class="set-sec">
   <h2 id="cs-out-h">Stopped when you were signed out everywhere</h2>
   <div class="set-sheet">
     <div class="set-row">
       <div class="set-row-main cs-out-first">
-        <p class="cs-out-say">{n === 1 ? "Its files are as they were, and nothing runs there until you put it back." : `Their files are as they were, and nothing runs there until you put them back. ${does}`} If someone else got into your account, first delete any you didn't make.</p>
+        <p class="cs-out-say">{n === 1 ? `Its files are as they were, and nothing runs there until you put it back.${limited ? " It comes back asleep, and can start once this month's limit lifts." : ""}` : `Their files are as they were, and nothing runs there until you put them back. ${does}`} If someone else got into your account, first delete any you didn't make.</p>
         {n > 1 && (
           <form method="post" action={action}>
             {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
-            <Button type="submit" variant="primary" name="action" value="put-back">Put them back as they were</Button>
+            <Button type="submit" variant="primary" name="action" value="put-back">{limited ? "Put them back" : "Put them back as they were"}</Button>
           </form>
         )}
       </div>
@@ -50,7 +54,7 @@ const does = `${up === 0 ? "They stay asleep" : up === n ? "They start" : `The $
               <input type="hidden" name="name" value={c.name} />
               <input type="hidden" name="said" value={c.displayName} />
               {c.locked?.wasUp === true && <input type="hidden" name="up" value="1" />}
-              <Button type="submit" size="sm" variant={n === 1 ? "primary" : "default"} name="action" value="put-back" aria-label={`Put ${c.displayName} back as it was`}>Put back</Button>
+              <Button type="submit" size="sm" variant={n === 1 ? "primary" : "default"} name="action" value="put-back" aria-label={`Put ${c.displayName} back${limited ? "" : " as it was"}`}>Put back</Button>
             </form>
             <Button href={asking(c.name)} size="sm" variant="outline-danger" aria-label={`Delete ${c.displayName}…`}>Delete…</Button>
           </div>

@@ -251,6 +251,36 @@ function leadOf(reason: string): string {
     : line.slice(0, MAX_LEAD - 1).trimEnd() + "…";
 }
 
+/** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
+function briefOf(body: string): string | null {
+  if (body.trim() === "") return null;
+  if (body.length <= Session.MAX_MESSAGE) return body;
+  const rest = "\n\n(Cut here: your goal's body has the rest.)";
+  return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
+}
+
+/** The Not yet it still has to answer: its last call, where it hasn't said it's done or been given another since. */
+function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
+  const { lastCall, state, version } = goal;
+  return isHeld(state) &&
+    state !== "says_done" &&
+    lastCall?.verdict === "not_yet" &&
+    lastCall.version === version
+    ? lastCall
+    : undefined;
+}
+
+/**
+ * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
+ * knows nothing of the goal has its brief after them, so what's wrong with the work is read first.
+ */
+function notYetWords(reason: string, brief: string | null): string {
+  const said = "Not yet: " + reason;
+  return brief === null
+    ? said
+    : said + "\n\nThe goal's brief, from when it was set:\n\n" + brief;
+}
+
 export type {
   GoalAct as Act,
   GoalActSaid as ActSaid,
@@ -286,8 +316,11 @@ export {
   MAX_REASON,
   MAX_SENTENCE,
   STATES,
+  briefOf,
   isHeld,
   leadOf,
+  notYetWords,
   ofSession,
+  standingNotYet,
   toSession,
 };
