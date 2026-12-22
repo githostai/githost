@@ -8,7 +8,6 @@
 // Each call to the Container may start it first and ask /health until it answers: HEALTH_TRIES
 // times at most, waiting longer after each (HEALTH_WAITS_MS), so a slow start costs time, never
 // subrequests.
-import { MAX_CALLED } from "./plan.ts";
 import {
   maxSubrequests,
   packs,
@@ -51,6 +50,12 @@ const SEND = 1 + 3 + HEALTH_TRIES;
 
 /** A forwarded call (engine-domain.ts forward): the packs to forget, when any, then the call. */
 const FORWARD = 2 * SEND;
+
+/**
+ * Most reusable workflows in other repositories the runs of one event may call together: what one POST
+ * /plan/called reads, two requests each.
+ */
+const MAX_CALLED = 20;
 
 const SERVICE_ROUTES: readonly Route[] = [
   {
@@ -518,6 +523,7 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 };
 
 export {
+  MAX_CALLED,
   DOMAIN_ROUTES,
   EGRESS_ROUTES,
   ENGINE_ROUTES,

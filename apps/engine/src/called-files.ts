@@ -5,7 +5,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import { bytesWithin, type JsonBody } from "./json-within.ts";
 import type * as Plan from "./plan.ts";
-import { MAX_CALLED } from "./plan.ts";
+import { MAX_CALLED } from "./routes.ts";
 
 /** Most bytes of a workflow file, as for the commit's own. */
 const MAX_FILE = 512 * 1024;

@@ -3,7 +3,7 @@
 // same name here may be two people, so a call that means a repository of this one's family (its owner's,
 // a past owner's, the one it's a fork of) is never read there: it's refused, saying what to write.
 import type * as Plan from "@githost/engine/plan";
-import { MAX_CALLED } from "@githost/engine/plan";
+import { MAX_CALLED } from "@githost/engine/routes";
 import type * as Directory from "../repo/directory-port.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
