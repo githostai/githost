@@ -10,6 +10,7 @@ import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
+import type { SessionAsking } from "@githost/lib/session-asking";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -613,6 +614,8 @@ interface Report {
     readonly remote_control_link?: RemoteControlLink | undefined;
     /** What its newest answer really ran on, once a turn has said. */
     readonly ran?: RanOn | undefined;
+    /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
+    readonly asking?: SessionAsking | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */

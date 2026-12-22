@@ -6,6 +6,7 @@ import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
+import { sessionAskingOf } from "@githost/lib/session-asking";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
@@ -662,6 +663,7 @@ function parseReport(body: Json): Report {
         remote_control_url: linkOf(s.remote_control_url),
         remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
+        asking: sessionAskingOf(s.asking),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,

@@ -310,6 +310,42 @@ describe("the runner protocol's calls", () => {
     );
   });
 
+  it("passes on the question Claude Code has open in a session, and no word of one that can't be read", async () => {
+    const asking = { for: "permission prompt", since: 1_700_000_000_000 };
+    for (const [said, heard] of [
+      [asking, asking],
+      [{ for: "", since: "now" }, undefined],
+    ]) {
+      const w = fakeWorld({
+        account: account(),
+        runnerQueue: (s) =>
+          s.path === "/report"
+            ? { status: 200, body: { stop: [], unknown: [] } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/report", {
+        auth: AUTH,
+        body: {
+          sessions: [
+            {
+              session: "s1",
+              agent: "ann/scout",
+              state: "running",
+              asking: said,
+            },
+          ],
+          folders: [],
+        },
+      });
+      expect(r.status).toBe(200);
+      const sent = w.sent.find((s) => s.path === "/report")?.body;
+      expect(sent).toMatchObject({ sessions: [{ session: "s1" }] });
+      expect(
+        Reflect.get(Object(Reflect.get(Object(sent), "sessions")[0]), "asking"),
+      ).toEqual(heard);
+    }
+  });
+
   it("passes on what a codespace never pushed, and that nothing is known of it once it's up", async () => {
     const unpushed = {
       at: 1_700_000_000_000,

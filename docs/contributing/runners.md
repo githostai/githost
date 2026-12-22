@@ -98,6 +98,10 @@ A session sleeps once it has been idle for its timeout, and its container shuts 
 
 **Sleep early only if something will wake it.** A usage limit with a reset time has its wake scheduled, and funding wakes a spent budget. An outage has no such moment, so the session keeps its ordinary timeout. A failed turn counts only if it came after the last wake, or a wake with nothing to say would put the session straight back to sleep.
 
+**An open question holds sleep off, since stopping the session loses it.** While Claude Code asks somebody something in a session, such as whether it may run a command, `claude agents --json` says `waiting` and what for. githostd reports that as the session's `asking`, once when it opens and once when it's answered (`Runner::note_asking`). The session stays up 12 hours for it on a person's own computer, and half an hour anywhere the machine costs somebody (`Row::may_sleep`). After that it sleeps, and `asking` stands until it's woken: nobody answered.
+
+**So does an app the agent left listening,** for half an hour from the end of the turn that left it, once for each app (`Runner::stays_up`), so that somebody told of it can look. Then the session sleeps and the app stops with it. githost hears how long it stayed up for that as it falls asleep (`kept_up`), and logs it. An MCP server or anything else listening for the session counts too, since they can't be told apart by what holds the port.
+
 **A session acts only while githostd runs.** Its Claude Code doesn't stop when githostd is killed, so every session githostd starts has a hook before each tool (`alive`, in its own settings): one connect to githostd's helper, and when nothing answers for ten seconds, the tool is refused and the agent told why and to end its turn. It's measured at about 20 ms a call on a debug build. It's a layer, not the boundary: what holds when a hook doesn't run is githost's, which refuses deliveries to a session it has asleep and leaves a moved session's token able only to save its work (#229).
 
 In a container, the agent's home is saved to storage outside it (`memory.rs`):

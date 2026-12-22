@@ -81,6 +81,7 @@ import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
+import { sessionAskingOf } from "@githost/lib/session-asking";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
@@ -691,6 +692,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         remote_control_url: linkOf(o["remote_control_url"]),
         remote_control_link: remoteControlLinkOf(o["remote_control_link"]),
         ran: ranOnOf(o["ran"]),
+        asking: sessionAskingOf(o["asking"]),
         why: str(o["why"], 500),
         cause: causeOf(o["cause"]),
       };
@@ -1052,6 +1054,7 @@ async function state(
   const to = b["state"];
   if (to !== "running" && to !== "asleep")
     throw refuse(422, 'state must be "running" or "asleep"');
+  if (to === "asleep") logKeptUp(session, b["kept_up"]);
   try {
     await RunnerQueueClient.state(
       queueAccess(call, who),
@@ -1084,6 +1087,20 @@ async function state(
     throw error;
   }
   return answer({ session });
+}
+
+/**
+ * A session that stayed up for an app its agent left listening says which and for how long as it falls asleep.
+ * Logged, to see how often that is and what it comes to (githost/program#474), and kept nowhere.
+ */
+function logKeptUp(session: string, said: unknown): void {
+  const port: unknown = Reflect.get(Object(said), "port");
+  const seconds: unknown = Reflect.get(Object(said), "seconds");
+  if (typeof port === "number" && typeof seconds === "number")
+    console.log("session " + session + ": kept up for an app", {
+      port,
+      seconds,
+    });
 }
 
 /**

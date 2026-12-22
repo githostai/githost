@@ -41,6 +41,43 @@ pub struct Stood {
     pub len: u64,
 }
 
+/// A question Claude Code has open in a session, as githost hears it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Asking {
+    /// Claude Code's own word for the kind (`Row::asks`).
+    #[serde(rename = "for")]
+    pub kind: String,
+    /// When it was first seen, in milliseconds.
+    pub since: i64,
+}
+
+/// An app an agent left listening when its turn ended, for somebody to look at.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LeftUp {
+    pub port: u16,
+    pub program: Option<String>,
+    /// When the turn ended that left it there: it's kept up for `WAITING_SECS` from then, once.
+    pub since: i64,
+}
+
+/// The apps listening now, the turn that left them having ended at `ended`: one that was there before keeps its
+/// time, so a later turn never starts it again.
+fn left_up(before: &[LeftUp], now: Vec<crate::ports::Listening>, ended: i64) -> Vec<LeftUp> {
+    now.into_iter()
+        .map(|l| {
+            before
+                .iter()
+                .find(|b| b.port == l.port && b.program == l.program)
+                .cloned()
+                .unwrap_or(LeftUp {
+                    port: l.port,
+                    program: l.program,
+                    since: ended,
+                })
+        })
+        .collect()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Session {
     /// githost's session id.
@@ -60,6 +97,13 @@ pub struct Session {
     /// Until a wake tells it.
     #[serde(default)]
     pub crashed: bool,
+    /// What Claude Code last asked somebody in it, from when the question opened until it's answered. Kept
+    /// while it's asleep, where that ended with nobody having answered: until it's woken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asking: Option<Asking>,
+    /// The apps its agent left listening, as last looked at before it would sleep. Until it sleeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<LeftUp>,
     /// A turn ended since it was last launched, so a crash now begins a new row of them (githost#240):
     /// the transcript's size when it was launched, and whether a turn has ended past it.
     #[serde(default)]
@@ -908,6 +952,12 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// Per session: when what it left listening was last looked at (`app_left_up`).
+    apps_looked: Mutex<HashMap<String, i64>>,
+    /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
+    up_since: Mutex<HashMap<String, i64>>,
+    /// Per sleeping session: the app it stayed up for before that, until it's woken.
+    stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
@@ -2171,6 +2221,9 @@ impl Runner {
             links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            apps_looked: Mutex::default(),
+            up_since: Mutex::default(),
+            stayed_up: Mutex::default(),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
             held: Mutex::default(),
@@ -2410,6 +2463,12 @@ impl Runner {
                 (None, None) => None,
             }
         });
+        report.kept_up = self
+            .stayed_up
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(session)
+            .cloned();
         // Before githost hears it's asleep: a codespace's queue then holds its wake until somebody signs in.
         if self.cfg.codespace() && report.cause == Some(Cause::Credential) {
             let _ = self.report();
@@ -4545,6 +4604,11 @@ impl Runner {
         };
         // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
         // person can allow it only if they hear which one.
+        p += &format!(
+            "\nAn app you leave running stops when you go to sleep, about {} minutes after the turn that \
+             started it ends. Say so to anybody you tell about it, and stop one that nobody needs.",
+            crate::harness::WAITING_SECS / 60
+        );
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \
               for, then carry on without it where you can: the person who can allow it reads that.";
         // In a container only the home is kept across sleeps, and Claude Code's own guidance sends
@@ -4783,6 +4847,99 @@ impl Runner {
         *s = Some(self.exe.clone());
     }
 
+    /// Whether the session, quiet for `quiet` seconds, stays up for an app its agent left listening, so that
+    /// somebody told of it can look: `WAITING_SECS` from the end of the turn that left it, once for each app.
+    /// Asked only when it would sleep otherwise, and looked at once a minute, as a look asks every process.
+    fn stays_up(&self, s: &Session, quiet: i64) -> bool {
+        let up = self.app_left_up(s, quiet);
+        if up {
+            self.up_since
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(s.session.clone())
+                .or_insert_with(now);
+        }
+        up
+    }
+
+    fn app_left_up(&self, s: &Session, quiet: i64) -> bool {
+        let up = |apps: &[LeftUp]| {
+            apps.iter()
+                .any(|a| now() - a.since < crate::harness::WAITING_SECS)
+        };
+        let last = self
+            .apps_looked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(s.session.clone(), now());
+        if let Some(at) = last
+            && now() - at < 60
+        {
+            self.apps_looked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(s.session.clone(), at);
+            return up(&s.apps);
+        }
+        let there = crate::ports::of_session(&s.nonce, &s.workdir);
+        let apps = left_up(&s.apps, there, now() - quiet);
+        let up = up(&apps);
+        if apps != s.apps {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.apps = apps;
+                }
+            });
+        }
+        up
+    }
+
+    /// The session is asleep: which app it stayed up for, if one, for githost to hear with that.
+    fn note_stayed_up(&self, s: &Session) {
+        let since = self
+            .up_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&s.session);
+        self.apps_looked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&s.session);
+        // The one that was left last is what it was up for at the end.
+        if let Some(since) = since
+            && let Some(app) = s.apps.iter().max_by_key(|a| a.since)
+        {
+            self.stayed_up
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(
+                    s.session.clone(),
+                    crate::cause::KeptUp {
+                        port: app.port,
+                        program: app.program.clone(),
+                        seconds: now() - since,
+                    },
+                );
+        }
+    }
+
+    /// What Claude Code asks somebody in a running session, or that it asks nothing any more: githost hears each
+    /// once, since a report goes when what it says has changed.
+    fn note_asking(&self, s: &Session, asks: Option<&str>) {
+        if s.asking.as_ref().map(|a| a.kind.as_str()) == asks {
+            return;
+        }
+        let asking = asks.map(|kind| Asking {
+            kind: kind.into(),
+            since: now() * 1000,
+        });
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.asking = asking;
+            }
+        });
+    }
+
     /// A running session whose process is gone, put to sleep or dead: what's left of it swept, what
     /// its plugin couldn't report settled, its transcript uploaded, and githost told it's asleep.
     /// Called with the agent's lock held.
@@ -4793,6 +4950,7 @@ impl Runner {
             self.settle_uncounted(s, &t.token);
         }
         self.nothing_now(s);
+        self.note_stayed_up(s);
         self.upload_transcript(s, false);
         self.note_ran(s);
         // Before its state changes: the container ends when nothing runs and githost has been told so.
@@ -4801,6 +4959,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.state = "asleep".into();
                 x.crashed |= crashed;
+                x.apps.clear();
             }
         });
         self.tell_asleep(&s.session);
@@ -5090,6 +5249,8 @@ impl Runner {
             state: "running".into(),
             cut: false,
             crashed: false,
+            asking: None,
+            apps: Vec::new(),
             stopped_here: false,
             launched_size: 0,
             turned: false,
@@ -5993,6 +6154,8 @@ impl Runner {
             state: "running".into(),
             cut: false,
             crashed: false,
+            asking: None,
+            apps: Vec::new(),
             stopped_here: false,
             launched_size: 0,
             turned: false,
@@ -6215,6 +6378,10 @@ impl Runner {
         };
         self.leave_behind(&session, behind);
         self.untold.lock().unwrap().remove(&session);
+        self.stayed_up
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session);
         self.with_state(|st| {
             if native.session_id != s.native.session_id {
                 st.copied_from
@@ -6223,6 +6390,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.asking = None;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -7001,6 +7169,18 @@ impl Runner {
                     }
                     (alive, gave_up) = (false, true);
                 }
+                if s.state == "running"
+                    && alive
+                    && let Some(r) = row
+                {
+                    self.note_asking(&s, r.asks());
+                    if in_turn {
+                        self.up_since
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .remove(&s.session);
+                    }
+                }
                 // Its last turn ended without an answer on something githost brings it back from (a
                 // limit that says when it resets, its budget): nothing it does gets through until
                 // then, and no hook of the harness's says so. Asleep once its file has settled,
@@ -7032,7 +7212,12 @@ impl Runner {
                             } else {
                                 idle_after.max(crate::harness::WAITING_SECS)
                             };
-                            r.may_sleep(quiet, after)
+                            let asked = if self.cfg.persons() && !self.cfg.codespace() {
+                                crate::harness::ASKING_SECS
+                            } else {
+                                crate::harness::WAITING_SECS
+                            };
+                            r.may_sleep(quiet, after, asked) && !self.stays_up(&s, quiet)
                         })
                         .unwrap_or(false)
                 {
@@ -7347,6 +7532,9 @@ impl Runner {
                 }
                 if let Some(r) = &s.ran {
                     v["ran"] = json!(r);
+                }
+                if let Some(a) = &s.asking {
+                    v["asking"] = json!(a);
                 }
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
@@ -8142,6 +8330,8 @@ impl Runner {
                 },
                 cut: false,
                 crashed: false,
+                asking: None,
+                apps: Vec::new(),
                 stopped_here: false,
                 launched_size: 0,
                 turned: false,
@@ -10766,6 +10956,70 @@ mod tests {
         assert!(!clone_may_pass(
             "fatal: unable to access 'https://githost.ai/x/y.git/': The requested URL returned error: 403"
         ));
+    }
+
+    #[test]
+    fn githost_hears_how_long_a_session_stayed_up_for_an_app() {
+        let h = holding("stayed-up", "http://127.0.0.1:9", json!({}), "");
+        h.r.with_state(|st| {
+            st.sessions.get_mut("s1").unwrap().apps = vec![LeftUp {
+                port: 5199,
+                program: Some("python".into()),
+                since: now() - 1500,
+            }];
+        });
+        // Looked at a moment ago, so what's recorded stands.
+        let looked = |h: &Holding| h.r.apps_looked.lock().unwrap().insert("s1".into(), now());
+        looked(&h);
+        assert!(h.r.stays_up(&h.session(), 1500));
+        *h.r.up_since.lock().unwrap().get_mut("s1").unwrap() -= 1200;
+        h.r.note_stayed_up(&h.session());
+        let kept = h.r.stayed_up.lock().unwrap().get("s1").cloned().unwrap();
+        assert_eq!((kept.port, kept.seconds / 60), (5199, 20));
+        // Its time over, it holds nothing up.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 1800);
+        looked(&h);
+        assert!(!h.r.stays_up(&h.session(), 3600));
+    }
+
+    #[test]
+    fn an_app_left_listening_has_its_wait_once() {
+        let listening = |port: u16, program: &str| crate::ports::Listening {
+            port,
+            program: Some(program.into()),
+            since: None,
+        };
+        let first = left_up(&[], vec![listening(5199, "python")], 100);
+        assert_eq!(first[0].since, 100);
+        // After a later turn it keeps its time, and one that turn left has its own.
+        let there = vec![listening(5199, "python"), listening(3000, "node")];
+        let later = left_up(&first, there, 900);
+        assert_eq!(
+            later.iter().map(|a| (a.port, a.since)).collect::<Vec<_>>(),
+            [(5199, 100), (3000, 900)]
+        );
+        // Stopped, it holds nothing up. Another program on its port is another app.
+        assert_eq!(left_up(&later, vec![], 1000), []);
+        let other = left_up(&later, vec![listening(5199, "node")], 1000);
+        assert_eq!(other[0].since, 1000);
+    }
+
+    #[test]
+    fn githost_hears_a_question_while_its_open_and_after_a_sleep_that_lost_it() {
+        let h = holding("asking", "http://127.0.0.1:9", json!({}), "");
+        let said = || h.r.said()["sessions"][0]["asking"].clone();
+        assert_eq!(said(), json!(null));
+        h.r.note_asking(&h.session(), Some("permission prompt"));
+        let open = said();
+        assert_eq!(open["for"], "permission prompt");
+        assert!(open["since"].as_i64().unwrap() > 1_700_000_000_000);
+        // Still open at the next look: nothing new to say.
+        h.r.note_asking(&h.session(), Some("permission prompt"));
+        assert_eq!(said(), open);
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), open);
+        h.r.note_asking(&h.session(), None);
+        assert_eq!(said(), json!(null));
     }
 
     #[test]
