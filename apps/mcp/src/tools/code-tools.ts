@@ -626,12 +626,17 @@ const compare: Tool = {
   name: "compare",
   title: "Compare",
   description:
-    "What `head` has that `base` doesn't: its commits (oldest first) and the changed files, `files_per_page` files at a time from `files_page` (long patches are cut). Every file has its counts; a file without a patch says why. With `path`, that one changed file. Use it to read a branch's changes: base = the default branch, head = the branch. A fork's branch is a head too: `owner:branch`, or `owner:repo:branch` where the fork has another name.",
+    "What `head` has that `base` doesn't: its commits (oldest first) and the changed files, `files_per_page` files at a time from `files_page` (long patches are cut). Every file has its counts; a file without a patch says why. With `path`, that one changed file. Use it to read a branch's changes: base = the default branch, head = the branch. A fork's branch is a head too: `owner:branch`, or `owner:repo:branch` where the fork has another name. To see what changed in a pull request since you read it, base = the head you read, head = its head now, and `onto` = the branch it goes into: rebased or not, you get its own changes, without what that branch gained. `since` says what became of it, and is null for a plain push.",
   inputSchema: object(
     {
       repo: S.repo,
       base: P.ref,
       head: P.ref,
+      onto: {
+        ...P.ref,
+        description:
+          "The branch a pull request goes into, where base and head are two heads it has had.",
+      },
       page: { type: "integer", minimum: 1, maximum: 1000 },
       per_page: {
         type: "integer",
@@ -672,6 +677,7 @@ const compare: Tool = {
     if (typeof fp === "string") return badArguments(fp);
     const fper = int(a, "files_per_page", 1, 100);
     if (typeof fper === "string") return badArguments(fper);
+    const onto = str(a, "onto");
     const from = headIn(head, r);
     const c = await readCode(
       ctx,
@@ -680,6 +686,7 @@ const compare: Tool = {
       {
         base,
         head: from.ref,
+        ...(onto === undefined ? {} : { onto }),
         page: page ?? 1,
         perPage: per ?? 30,
         files: true,

@@ -192,6 +192,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again only once the agent takes the goal up and goes idle anew, so a
   person who has answered isn't told twice. An agent with no goal is never said to have stopped.
+  /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.

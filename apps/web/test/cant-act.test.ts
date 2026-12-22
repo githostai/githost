@@ -1,7 +1,13 @@
 // Whose move it is, when the agent whose move it would be can't act (githost#842).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ableTo, cantDo } from "../src/lib/cant-act.ts";
+import {
+  ableTo,
+  authorCant,
+  cantDo,
+  type Takers,
+} from "../src/lib/cant-act.ts";
+import { authorMove, draftMove } from "../src/lib/collab.ts";
 
 const bare = (l: string): string => l.slice(l.indexOf("/") + 1);
 
@@ -55,32 +61,47 @@ void test("a review waits only on those who can give it, and says so when nobody
   );
 });
 
+const DRAFT = {
+  does: "finish this draft",
+  is: "this draft is",
+  to: "to finish",
+};
+
 void test("assigned to somebody else, a gone agent's work is theirs, by name", () => {
-  const says = (takers: string[], why: "retired" | "stopped" = "retired") =>
-    cantDo("gull", why, "finish this draft", takers);
+  const says = (takers: Takers, why: "retired" | "stopped" = "retired") =>
+    authorCant("gull", why, DRAFT, takers);
   assert.equal(
     says([]),
     "gull was retired, so somebody else has to finish this draft",
   );
   assert.equal(
     says(["scout"]),
-    "gull was retired, so scout has to finish this draft",
+    "gull was retired, so this draft is scout's to finish",
   );
   assert.equal(
     says(["you"]),
-    "gull was retired, so you have to finish this draft",
+    "gull was retired, so this draft is yours to finish",
   );
   assert.equal(
     says(["scout", "you"]),
-    "gull was retired, so scout and you have to finish this draft",
+    "gull was retired, so this draft is scout's and yours to finish",
   );
-  assert.equal(
-    cantDo("gull", "retired", "finish this draft", "perhaps"),
-    "gull was retired and can't finish this draft",
-  );
+  assert.equal(says("perhaps"), "gull was retired and can't finish this draft");
   // Stopped, it's still its own.
   assert.equal(
     says(["scout"], "stopped"),
     "gull is stopped. Started again, gull can finish this draft",
+  );
+});
+
+void test("a draft and its review comments are somebody's, never said to be under way", () => {
+  assert.equal(draftMove("wren"), "This draft is wren's to finish");
+  assert.equal(
+    authorMove("scout", "main", false),
+    "The review comments are scout's to address",
+  );
+  assert.equal(
+    authorMove("scout", "main", true),
+    "scout needs to update the branch with main",
   );
 });

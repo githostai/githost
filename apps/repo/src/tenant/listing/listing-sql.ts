@@ -501,7 +501,7 @@ type GoalSaid = {
   readonly version: number | null;
 };
 
-function goalOf(r: Row): Listing.Goal | null {
+function goalOf(r: Row): Listing.HeldGoal | null {
   const { goalState: state, goalSetBy: setBy, goalSetAt: setAt } = r;
   if (state === null || setBy === null || setAt === null) return null;
   const said: unknown = JSON.parse(r.goalSaid ?? "{}");
@@ -517,6 +517,7 @@ function goalOf(r: Row): Listing.Goal | null {
         : { at: r.claimedAt, evidence: ListingGoal.evidenceOf(claimed) ?? [] },
     lastCall: ListingGoal.callOf(call) ?? null,
     version: typeof version === "number" ? version : null,
+    idleSince: r.needs === "idle" ? r.goalIdleSince : null,
   };
 }
 

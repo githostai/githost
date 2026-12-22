@@ -4589,6 +4589,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       claim: { at: now - H, evidence: [] },
       lastCall: null,
       version: 3,
+      idleSince: null,
     },
     run: {
       state: "running",
@@ -4624,6 +4625,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         evidence: [],
       },
       version: 2,
+      idleSince: null,
     },
 
     creatorId: BUILDER,
@@ -4742,6 +4744,49 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 96 * H,
     },
   }),
+  // Asleep with their goals not done and nothing in their way (githost#834): one ada's to answer, one its lead's.
+  ...(
+    [
+      [
+        44,
+        "lamp-keeper",
+        ADA,
+        "Every lamp on the quay has its hours listed",
+        5,
+      ],
+      [45, "bell-ringer", BUILDER, "The bells' history has a page", 6],
+    ] as const
+  ).map(([n, login, setBy, sentence, hours]) =>
+    teamRow(2 ** 40 + n, login, 0, {
+      saidAt: now - 97 * H,
+      creatorId: setBy,
+      goal: null,
+      held: {
+        state: "idle",
+        sentence,
+        setBy,
+        setAt: now - 98 * H,
+        claim: null,
+        lastCall: null,
+        version: 1,
+        idleSince: now - hours * H,
+      },
+      run: {
+        state: "asleep",
+        since: now - hours * H,
+        session: `s${String(n)}`,
+        resting: null,
+        cause: null,
+        last: null,
+      },
+      status: {
+        id: n + 100,
+        text: "The first half is on its page. The rest needs a longer look.",
+        issue: null,
+        at: now - 97 * H,
+      },
+    }),
+  ),
 ];
 
 /**
@@ -5827,6 +5872,7 @@ const TENANTS: Record<
         claim: null,
         lastCall: null,
         version: 1,
+        idleSince: null,
       };
       return json({
         said: {

@@ -971,6 +971,11 @@ export interface CodeActions {
       /** Both absent with the body's `pull`: Repo reads the pull's own sides. */
       base?: string;
       head?: string;
+      /**
+       * The branch a pull request goes into, `base` and `head` being its older and newer heads: rebased,
+       * amended or brought up to date between them, `files` are what changed in it, without what this branch gained (`since`).
+       */
+      onto?: string | undefined;
       page?: number;
       perPage?: number;
       files?: boolean;
@@ -996,6 +1001,16 @@ export interface CodeActions {
       headRef: string;
       mergeBase: string | null;
       status: "identical" | "ahead" | "behind" | "diverged";
+      /**
+       * With `onto`: null where the pull request was only pushed to. `rewritten`: `head` doesn't have `base` in its
+       * history. `moved`: it leaves `onto` at another place, by a rebase or by merging it in. `carried`: `files` start
+       * from the older change put there; else from `base` as it was, with what `onto` gained among them. `commits` are
+       * the ones neither `base` nor `onto` has.
+       */
+      since?:
+        | { rewritten: boolean; moved: boolean; carried: boolean }
+        | null
+        | undefined;
       aheadBy: number;
       behindBy: number;
       countsCapped: boolean;

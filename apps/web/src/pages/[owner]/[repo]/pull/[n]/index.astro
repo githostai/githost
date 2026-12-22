@@ -319,9 +319,11 @@ for (const r of [...verdictReviews].sort((a, b) => ms(a.submitted_at) - ms(b.sub
   else if (r.state === "DISMISSED" && latest.get(r.user.login)?.id === r.id) latest.delete(r.user.login);
 // The viewer's own: a standing approval of this head folds the review sheet to one row.
 const mine = me !== null ? latest.get(me.name) : undefined;
+// What it goes into, for a comparison of two of its heads: once merged, the branch has it, so the commit it was at.
+const into = { number: pull.number, onto: pull.state === "open" ? pull.base.ref : (pull.base.sha ?? pull.base.ref) };
 // Theirs of an earlier head: which, what's come since, and where to see it.
 const mineSince = mine === undefined ? undefined : pushedSince({ commit: mine.commit_id, revision: mine.revision }, { head: pull.head.sha, revision: pull.revision });
-const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha) };
+const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha, into) };
 const standing = [...latest.values()].filter((r) => r.state === "CHANGES_REQUESTED" || r.revision === pull.revision);
 const NOT_COUNTED = "Doesn't count toward merging: only reviews from those with write access do.";
 // Whose verdict the gate leaves out: only reviews from people with write access decide a merge. Said only
@@ -454,7 +456,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
+              ) : <EventRow repo={name} e={it.e} into={into} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
             )(x.it, x.chunk))}
           </ol>
         </section>

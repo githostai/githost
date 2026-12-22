@@ -316,7 +316,9 @@ have to reload to learn what became of it, or meet a page still saying what was 
   pushes, the page stops there and `data-live-gone` says why. A form further down says it again beside its button, in a line
   that's hidden until then (`data-live-gone-too`), with a link to what came since (`data-live-from`) and Reload. That link goes on
   following what's pushed next. What they wrote is kept with the commit they began on, so when they open the page again, by
-  Back or Reload, the form says it's of a newer commit now (`data-keep-on`, `data-keep-moved`). The box then reads as past (`data-live-past`) with its buttons
+  Back or Reload, the form says it's of a newer commit now (`data-keep-on`, `data-keep-moved`). What's new is
+  what changed in the pull request, without what `main` gained, so after a rebase that changed nothing it says so
+  (`comparePath`'s `onto`, `lib/pull-since.ts`). The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
 
 ### Fields most people leave alone
