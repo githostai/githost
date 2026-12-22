@@ -988,6 +988,54 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("an agent whose person left its organization is taken over from its page, and starts afresh once pressed (githost#835)", async () => {
+    const get = (path: string) =>
+      fetch(`${base}${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const at = "/agents/acceptance/tidy";
+    const page = await (await get(at)).text();
+    assert.match(
+      page,
+      /hopper is no longer in acceptance, so tidy can do nothing there\./,
+    );
+    assert.match(page, /href="\/agents\/acceptance\/tidy\?confirm=take#take"/);
+    // Nothing starts it until it answers to somebody.
+    assert.doesNotMatch(page, /Start it again…/);
+    assert.match(
+      page,
+      /tidy reads this once somebody has taken tidy over and started it\./,
+    );
+    const asked = await (await get(`${at}?confirm=take`)).text();
+    assert.match(asked, /Take over tidy\?/);
+    assert.match(
+      asked,
+      /You can(?:'|&#39;)t open tidy(?:'|&#39;)s earlier conversations on githost, but tidy can still look them up/,
+    );
+    const took = await fetch(`${base}${at}`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "take" }),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(took.status, 303);
+    assert.match(
+      new URL(took.headers.get("location")!, base).searchParams.get("done")!,
+      /^tidy answers to you now\. /,
+    );
+    const mine = await (await get(at)).text();
+    assert.doesNotMatch(mine, /no longer in acceptance/);
+    assert.match(mine, /Start it again…/);
+    assert.match(
+      mine,
+      /tidy begins a fresh conversation, on the same goal and in the same folder\./,
+    );
+  });
+
   void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async () => {
     const as = (session: string) => ({ cookie: `githost_session=${session}` });
     const get = (path: string, session = SESSION) =>
@@ -1868,7 +1916,7 @@ void describe("server rendering", () => {
     assert.equal(lifted.status, 303);
     assert.match(
       new URL(lifted.headers.get("location")!, base).searchParams.get("done")!,
-      /builder-1 is starting again, from where it was\./,
+      /builder-1 is starting again\./,
     );
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
   });

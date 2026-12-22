@@ -495,6 +495,19 @@ function sessions(
       },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
+    // tidy's, stopped as its person left the organization.
+    [`a${String(AGENT + 41)}`]: {
+      byId: {
+        s41: waiting("s41", {
+          state: "ended",
+          endedAt: at - 3 * 3_600_000,
+          endedWhy: "stopped",
+          stopCause: "stopped",
+          endedBy: 1,
+        }),
+      },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
     // scout's one session waits for budget: its $5 spent.
     [`a${String(AGENT + 2)}`]: {
       byId: { s5 },

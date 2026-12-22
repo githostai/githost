@@ -13,5 +13,8 @@
 /* A line of facts that wraps keeps its lines 24px apart, so a link on one stays clear of a link on
    the next. */
 .facts-line {
-  row-gap: max(0px, calc(24px - 1lh)); /* spacing: the target size less the line's own height */
+  row-gap: max(
+    0px,
+    calc(24px - 1lh)
+  ); /* spacing: the target size less the line's own height */
 }
