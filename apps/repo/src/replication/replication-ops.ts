@@ -518,7 +518,7 @@ function startOver(context: Recording, now: number): void {
   if (repo === undefined) return;
   const { repoId, visibility } = repo;
   const items: readonly Outgoing[] = [
-    // It may have been deleted, and the recovery brought it back.
+    // A restore just before the recovery may not have reached the Tenant: its word went with the epoch before.
     created(repo, true),
     { type: "repo/visibility", repoId, visibility },
     facts(sql, repo),

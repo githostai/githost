@@ -4799,6 +4799,29 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     },
   );
 
+  it.each([
+    ["stopped", "deleted"],
+    ["deleted", "stopped"],
+  ] as const)(
+    "asleep, kept from waking by the deletion and then stopped with everyone, goes on after the last lift: %s, then %s",
+    async (first, last) => {
+      const id = await atWork();
+      await move(moveOf(id, 2, "asleep", { until: Date.now() + 1_500 }));
+      await holds.deleted();
+      await new Promise((done) => setTimeout(done, 1_700));
+      await settle();
+      await holds.stopped();
+      await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+      await settle();
+      await lifts[first]();
+      await settle();
+      expect(await newest()).toMatchObject({ id, state: "ended" });
+      await lifts[last]();
+      await settle();
+      expect(await newest()).toMatchObject({ resumes: id, state: "starting" });
+    },
+  );
+
   it("stays ended when someone stopped the agent, and only lifts that after", async () => {
     const id = await atWork();
     await word(true, 100);
