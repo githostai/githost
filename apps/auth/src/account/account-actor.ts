@@ -15,6 +15,7 @@ import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
 import * as DeletionActor from "../deletion/deletion-actor.ts";
 import * as ProposalActor from "../proposal/proposal-actor.ts";
+import * as RelayActor from "../session/relay-actor.ts";
 import * as RemovalActor from "../removal/removal-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
@@ -40,6 +41,7 @@ type AccountMessage =
   | CredentialActor.Message
   | DeletionActor.Message
   | ProposalActor.Message
+  | RelayActor.Message
   | RemovalActor.Message
   | RepoStandsActor.Message
   | SessionActor.Message
@@ -64,6 +66,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...CredentialActor.policies,
   ...DeletionActor.policies,
   ...ProposalActor.policies,
+  ...RelayActor.policies,
   ...RemovalActor.policies,
   ...RepoStandsActor.policies,
   ...SessionActor.policies,
@@ -138,6 +141,8 @@ async function receiveAccountMessage(
       return await DeletionActor.receive(access, message);
     case "proposal/step":
       return await ProposalActor.receive(access, message);
+    case "relay/ask":
+      return await RelayActor.receive(access, message);
     case "removal/step":
       return await RemovalActor.receive(access, message);
     case "session/resting":

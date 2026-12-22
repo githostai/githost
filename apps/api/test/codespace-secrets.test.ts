@@ -932,6 +932,8 @@ describe("an agent's saved keys at its start (githost#757)", () => {
     readonly repo?: string | null;
     readonly repoIds?: readonly number[];
     readonly accountIds?: readonly number[];
+    /** By key: the nearer its last start said. A key left out says nothing of it. */
+    readonly nearer?: Record<string, string | null>;
     /** The names of the keys each object says it has. */
     readonly held?: Readonly<Record<string, readonly string[]>>;
     readonly left?: Readonly<
@@ -1010,6 +1012,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
               name,
               shape: SHAPE,
               hosts: ["api.example.com"],
+              nearer: g.nearer?.[s.name + "." + String(i + 1)],
             })),
             more: false,
             left: g.left?.[s.name] ?? [],
@@ -1074,6 +1077,37 @@ describe("an agent's saved keys at its start (githost#757)", () => {
         purpose: "key",
         acting: "for",
       });
+  });
+
+  it("tell an account which of its keys a nearer one replaced, only when that changed", async () => {
+    const r = await start({
+      repo: "acceptance/pin",
+      accountIds: [101, OWNER],
+      held: { a1: ["A", "B"], a9: ["C"], a101: ["A", "B", "C", "D"] },
+      // As their last start said: A already, B nothing, C nothing, and D another that's gone.
+      nearer: {
+        "a9.1": null,
+        "a101.1": "a1.1",
+        "a101.2": null,
+        "a101.4": "a1.9",
+      },
+    });
+    expect(
+      r.w.sent
+        .filter((s) => s.path === "/nearer")
+        .map((s) => [s.name, s.method, s.body]),
+    ).toEqual([
+      [
+        "a101",
+        "PUT",
+        {
+          keys: [
+            { number: 2, nearer: "a1.2" },
+            { number: 4, nearer: null },
+          ],
+        },
+      ],
+    ]);
   });
 
   it("with several repositories and no goal, name an organization's key for one of them, and where a goal brings it", async () => {

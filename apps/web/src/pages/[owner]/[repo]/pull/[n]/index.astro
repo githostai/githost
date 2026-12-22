@@ -426,7 +426,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -482,7 +482,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {!me && <Locked locked={pull.locked} reason={pull.active_lock_reason} />}
         {!me && composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} />}
       </div>
-      <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} pull>
+      <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} assigning={Astro.url.searchParams.get("assign") === "1"} pull>
         {pull.additions != null && pull.deletions != null && (
           <section class="side-sec diffstat" aria-labelledby="side-diff">
             <h2 id="side-diff" class="sr-only">Changes</h2>
@@ -519,13 +519,13 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <StateLabel state="pending" label="review requested" size="sm" />
                     {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="request_review" /><input type="hidden" name="reviewer" value={u.login} /><input type="hidden" name="mode" value="withdraw" /><button type="submit" class="rv-btn" title={`Withdraw the request from ${u.login}`} aria-label={`Withdraw the request from ${u.login}`}><Icon name="x" /></button></form>}
                   </span>
-                  {reviewLineOf(u.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={name} number={pull.number} pull review />)}
+                  {reviewLineOf(u.login).length > 0 || u.waits !== undefined ? <Assigned agent={u.login} at={reviewLineOf(u.login)[0]?.event?.at} repo={name} number={pull.number} pull review cant={u.waits?.why} /> : null}
                 </li>
               ))}
             </ul>
           )}
           {mayRequest && reviewerChoices.length > 0 && (
-            <details class="side-edit" data-live-key="request">
+            <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" ? true : undefined}>
               <summary>Request<span class="sr-only"> reviews</span></summary>
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />

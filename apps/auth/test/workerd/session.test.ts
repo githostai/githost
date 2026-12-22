@@ -61,6 +61,7 @@ import * as LeftSql from "../../src/left/left-sql.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
+import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -937,6 +938,40 @@ describe("an agent with nothing left of its budget", () => {
   });
 });
 
+/** r1 gone a day and its queue saying offline; desk, r3, on now when `desk`. */
+const laptopGone = async (desk: boolean): Promise<void> => {
+  await inAccount(ACCOUNTS.person, (context) => {
+    const { person } = ACCOUNTS;
+    RunnerSql.touch(
+      context.sql,
+      { accountId: person, id: "r1" },
+      Date.now() - 24 * 3600_000,
+    );
+    if (!desk) return;
+    RunnerSql.insert(context.sql, {
+      accountId: person,
+      id: "r3",
+      name: "desk",
+      kind: "local",
+      capacity: 4,
+      hash: "hash-r3",
+      agentId: null,
+      createdBy: person,
+    });
+    RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
+  });
+  await runInDurableObject(
+    env.RunnerQueueDomain.getByName("rr1"),
+    async (_i, state) => {
+      await state.storage.put("placement", {
+        online: false,
+        room: 2,
+        cannotStart: null,
+      });
+    },
+  );
+};
+
 describe("starting", () => {
   it("takes a goal in words, alone or with an issue, and passes them to the runner", async () => {
     await world();
@@ -1703,40 +1738,6 @@ describe("starting", () => {
       guide: { role: "lead", program: "mona/program" },
     });
   });
-
-  /** r1 gone a day and its queue saying offline; desk, r3, on now when `desk`. */
-  const laptopGone = async (desk: boolean): Promise<void> => {
-    await inAccount(ACCOUNTS.person, (context) => {
-      const { person } = ACCOUNTS;
-      RunnerSql.touch(
-        context.sql,
-        { accountId: person, id: "r1" },
-        Date.now() - 24 * 3600_000,
-      );
-      if (!desk) return;
-      RunnerSql.insert(context.sql, {
-        accountId: person,
-        id: "r3",
-        name: "desk",
-        kind: "local",
-        capacity: 4,
-        hash: "hash-r3",
-        agentId: null,
-        createdBy: person,
-      });
-      RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
-    });
-    await runInDurableObject(
-      env.RunnerQueueDomain.getByName("rr1"),
-      async (_i, state) => {
-        await state.storage.put("placement", {
-          online: false,
-          room: 2,
-          cannotStart: null,
-        });
-      },
-    );
-  };
 
   /** As if its computer had been found offline `ms` earlier. */
   const offlineFor = async (id: string, ms: number): Promise<void> => {
@@ -5186,6 +5187,224 @@ describe("an agent whose Claude Code kept crashing (githost#240)", () => {
     await move(moveOf(id, 2, "asleep"));
     const again = await start({ message: "Carry on." });
     expect(again.status, JSON.stringify(again.body)).toBe(409);
+  });
+});
+
+describe("an agent something stopped, started again by hand (githost#821)", () => {
+  /** Asleep on `cause`, as its runner says it. */
+  async function stoppedOn(cause: string): Promise<string> {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: API Error: 400 refused",
+        cause,
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep", stopCause: cause });
+    return id;
+  }
+
+  // As every caller sends it: resume.
+  const AGAIN = { resume: true };
+
+  it.each(["turn-refused", "provider-away", "disk-full"])(
+    "on %s, wakes the same session, as its notice's Start it again says",
+    async (cause) => {
+      const id = await stoppedOn(cause);
+      const queued = (await jobs()).length;
+      const again = await start(AGAIN);
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+      expect((await jobs()).slice(queued)).toMatchObject([
+        { spec: { kind: "wake", session: id } },
+      ]);
+    },
+  );
+
+  it("hears what the start says, and keeps the goal it has", async () => {
+    const id = await stoppedOn("turn-refused");
+    const before = await newest();
+    const again = await start({ ...AGAIN, message: "Try the smaller file." });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    const after = await newest();
+    expect(after).toMatchObject({
+      id,
+      message: "Try the smaller file.",
+      goal: field(before, "goal"),
+    });
+    expect(num(after, "goalVersion")).toBe(num(before, "goalVersion") + 1);
+  });
+
+  it("takes a new goal the start gives", async () => {
+    const id = await stoppedOn("turn-refused");
+    const again = await start({ ...AGAIN, goal: { text: "The docs build." } });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(await newest()).toMatchObject({
+      id,
+      goal: { text: "The docs build." },
+    });
+  });
+
+  it("is told to stop its session where the start asks for another model, and stopped, takes it with its conversation", async () => {
+    const id = await stoppedOn("turn-refused");
+    const queued = (await jobs()).length;
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id });
+    expect((await jobs()).length).toBe(queued);
+    const stop = await call(
+      AGENT,
+      await seal("person"),
+      "DELETE",
+      "/session",
+      null,
+    );
+    expect(stop.status).toBe(204);
+    await runDurableObjectAlarm(stubOf("agent"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    const then = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(then.status, JSON.stringify(then.body)).toBe(202);
+    expect(then.body).toMatchObject({ resumes: id, runner: "r1" });
+    expect(await newest()).toMatchObject({ model: "claude-haiku-5-5" });
+  });
+
+  it.each(["turn-refused", "budget", "credential"])(
+    "on %s, isn't woken where it is by a start that names another place, nor once one is chosen for it, as the Start form chooses it",
+    async (cause) => {
+      const id = await stoppedOn("turn-refused");
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET stopCause = ? WHERE id = ?", cause, id);
+      });
+      const queued = (await jobs()).length;
+      const refused = async (runner: string | null): Promise<void> => {
+        const again = await start({ ...AGAIN, runner });
+        expect(again.status, JSON.stringify(again.body)).toBe(409);
+        expect(JSON.stringify(again.body)).toContain("stop its session first");
+      };
+      await refused("githost");
+      await chosenGithost();
+      await refused(null);
+      expect(await newest()).toMatchObject({ id, wokenBy: null });
+      expect((await jobs()).length).toBe(queued);
+      // Named, where it is goes for this one start.
+      const there = await start({ ...AGAIN, runner: "r1" });
+      expect(there.status, JSON.stringify(there.body)).toBe(202);
+      expect(there.body).toMatchObject({ id, wokenBy: 101 });
+    },
+  );
+
+  /** Its owner chose githost's machine for it, and keeps a secret it can use there. */
+  const chosenGithost = (): Promise<void> =>
+    chosen({ place: "githost", runner: null });
+  const chosen = async (choice: Place.Choice): Promise<void> => {
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+        await state.storage.put("down", false);
+      },
+    );
+    await inAccount(ACCOUNTS.person, (c) => {
+      PlaceSql.set(c.sql, AGENT, choice, {
+        id: ACCOUNTS.person,
+        at: Date.now(),
+      });
+    });
+  };
+
+  it("on githost's machine since its computer was off, is woken there though that computer is on again", async () => {
+    await world();
+    await chosen({ place: "computer-or-githost", runner: null });
+    const id = await started({ runner: "githost" });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: API Error: 400 refused",
+        cause: "turn-refused",
+      }),
+    );
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, wokenBy: 101 });
+  });
+
+  it("isn't woken where it is once another computer is chosen, though that one is off and githost would do", async () => {
+    const id = await stoppedOn("turn-refused");
+    await laptopGone(true);
+    await inAccount(ACCOUNTS.person, (c) => {
+      RunnerSql.touch(
+        c.sql,
+        { accountId: ACCOUNTS.person, id: "r3" },
+        Date.now() - 24 * 3600_000,
+      );
+    });
+    await chosen({ place: "computer-or-githost", runner: "r3" });
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+  });
+
+  it("its computer offline since and another on, waits for its own", async () => {
+    const id = await stoppedOn("turn-refused");
+    await laptopGone(true);
+    const queued = (await jobs()).length;
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, wokenBy: 101 });
+    expect((await jobs()).slice(queued)).toMatchObject([
+      { spec: { kind: "wake", session: id } },
+    ]);
+  });
+
+  it("in a codespace its person stopped since, leaves it for the computer the start names", async () => {
+    const id = await stoppedOn("turn-refused");
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      CodespaceSql.insert(
+        sql,
+        {
+          id: "c1",
+          number: Codespace.newNumber(),
+          name: "harbor-" + "a".repeat(16),
+          displayName: "harbor",
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy: true,
+          key: null,
+          madeWith: "signed-in",
+          madeWithId: null,
+        },
+        1000,
+      );
+      sql.exec(
+        "UPDATE Codespace SET state = 'Shutdown', wantedAt = NULL WHERE id = 'c1'",
+      );
+    });
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE Session SET place = 'codespace', runner = 'c1' WHERE id = ?",
+        id,
+      );
+    });
+    const again = await start({ ...AGAIN, runner: "r1" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ runner: "r1" });
+    expect(field(again.body, "id")).not.toBe(id);
+  });
+
+  it("whose model isn't there, starts afresh on the one the start names", async () => {
+    const id = await stoppedOn("no-model");
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ renews: id });
   });
 });
 

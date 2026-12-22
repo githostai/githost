@@ -1216,6 +1216,10 @@ async function main() {
         // Paging back, two at a time, to the newest four. A page leaves out what GitHub has no event
         // for after it's read, so it can be short or empty while older goes on.
         const back: string[] = [];
+        // An event that came after `all` was read is newer than its newest, and isn't what's compared.
+        const newest = all.events.at(-1)?.id;
+        const upTo = (): string[] =>
+          back.slice(0, back.findIndex((id) => id === newest) + 1);
         for (let at: string | null | undefined, n = 0; n < 50; n++) {
           const page: SysFeed = await feed(
             `${q}&limit=2${at == null ? "" : `&before=${enc(at)}`}`,
@@ -1224,10 +1228,10 @@ async function main() {
           expect(page.events.length <= 2, "a page holds at most its limit");
           back.unshift(...page.events.map((e) => e.id));
           at = page.older;
-          if (back.length >= 4 || at == null) break;
+          if (upTo().length >= 4 || at == null) break;
         }
         eq(
-          back.slice(-4),
+          upTo().slice(-4),
           all.events.slice(-4).map((e) => e.id),
           "paged back",
         );

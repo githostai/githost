@@ -2845,9 +2845,12 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(message.status, 200);
+    const words = await message.text();
+    assert.match(words, /Quoted fields with commas split in two\./);
+    // Its Markdown is drawn, as on the agent's own page, and HTML in it stays words.
     assert.match(
-      await message.text(),
-      /Quoted fields with commas split in two\./,
+      words,
+      /<li>\s*<strong>North pier<\/strong> &lt;b&gt;first&lt;\/b&gt;/,
     );
     const pull = await fetch(`${base}/notifications/41`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -5177,7 +5180,7 @@ void describe("server rendering", () => {
         ?.slice(0, 300) ?? "";
     assert.match(
       row(open, "Stream large files"),
-      /builder-1 is still working on it/,
+      /This draft is builder-1(?:'|&#39;)s to finish/,
     );
     assert.match(row(open, "Trim trailing commas"), /Ready for review/);
     // The agent itself, signed in: its draft is its own, and it isn't asked to review its own pull.
@@ -7986,7 +7989,10 @@ void describe("server rendering", () => {
       /Ran out of budget: <a[^>]*href="#a-ledger-bot"[^>]*>ledger-bot<\/a> and <a[^>]*>1 more<\/a>\./,
     );
     assert.doesNotMatch(mine.slice(0, order[0]), /builder-1/);
-    assert.match(part("ledger-bot"), /Stopped by itself/);
+    assert.match(
+      part("ledger-bot"),
+      /<strong[^>]*>Stopped <time[^>]*>[^<]*<\/time>: ran out of budget\.<\/strong>/,
+    );
     assert.match(
       part("ledger-bot"),
       /builder-1<[\s\S]*I asked for more budget for ledger-bot\./,
@@ -7995,7 +8001,7 @@ void describe("server rendering", () => {
     // A refused key: a new one wakes it, so the row says where that goes and never offers a restart (githost#470).
     assert.match(
       part("tide-reader"),
-      /save a new one, and it goes on by itself[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
+      /: Claude refused its key or sign-in\.<\/strong> Save a new one, and tide-reader goes on\.[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
     );
     assert.doesNotMatch(part("tide-reader"), /Restart…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
@@ -8191,7 +8197,7 @@ void describe("server rendering", () => {
       part("quiet"),
       /Stopped by you[\s\S]*the ledger moved to books/,
     );
-    assert.doesNotMatch(part("quiet"), /Stopped by itself|Restart…/);
+    assert.doesNotMatch(part("quiet"), /Stopped <time|Restart…/);
     // No list of what's ready for her.
     assert.doesNotMatch(mine, /Ready for you|Needs you/);
     // Signed out, both pages send you to sign in and back.
@@ -8235,6 +8241,22 @@ void describe("server rendering", () => {
     // person by login, with how many repositories each person owns.
     const own = await getAs("/agents", SESSION);
     assert.match(own, /href="\/agents\?everyone=1"[\s\S]{0,200}?Everyone here/);
+    // Stopped with its goal not done (githost#834): with those waiting for ada where the goal is hers, with a way to
+    // write to it; said on its row alone where it's its lead's.
+    const lamp = own.slice(own.indexOf('data-agent="ada/lamp-keeper"'));
+    assert.ok(own.indexOf('id="day-asking"') < own.indexOf(lamp));
+    // After those that can't go on without her answer, however long it has been stopped.
+    assert.ok(own.indexOf('data-agent="ada/scribe"') < own.indexOf(lamp));
+    assert.ok(own.indexOf('data-agent="ada/builder-1"') < own.indexOf(lamp));
+    assert.match(
+      lamp.slice(0, lamp.indexOf("</li>")),
+      /Stopped <time[\s\S]*?goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
+    );
+    const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
+    assert.match(
+      bell.slice(0, bell.indexOf("</li>")),
+      /class="sr-chosen"[^>]*>Stopped <time[\s\S]*?goal not done\.</,
+    );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));
     const agentsList = admin.slice(0, admin.indexOf('id="people-h"'));
@@ -11442,13 +11464,13 @@ void describe("docs", () => {
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,
     );
-    // A page's file name: 301 to the page, still calling nothing.
+    // A page's file name: 301 to the page, which, as every signed-out redirect, says nothing of how it was answered.
     const file = await fetch(`${base}/docs/using/mods.md`, {
       redirect: "manual",
     });
     assert.equal(file.status, 301);
     assert.equal(file.headers.get("location"), "/docs/using/mods");
-    assert.equal(file.headers.get("x-githost-web-subrequests"), "0");
+    assert.equal(file.headers.get("x-githost-web-subrequests"), null);
   });
 
   void test("every docs page has its h1, and every /docs link and #anchor in it resolves", () => {

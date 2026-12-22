@@ -149,7 +149,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   Its `cause` is `no-place` while it waits for a place (as many of its owner's agents are running as may at once),
   an asleep one's refused wake's cause, or `null`.
   Each such row also has `held_goal`, the goal it was set, or `null`:
-  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
+  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version", "idle_since"}`.
   - `set_by` and `last_call.by` are logins.
   - `claim` is `{"at", "evidence"}`, the agent's word that it's done.
   - `last_call` is `{"verdict", "by", "at", "reason"}`.
@@ -158,6 +158,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses.
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
+  - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
+    once whoever set the goal, or the person the agent answers to, writes to it.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "repositories"?, "role"?, "budget_usd"?, "models"?, "max_effort"?, "may_start"?, "secrets"?, "token"?}`
   → `201 Agent` with its first `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is

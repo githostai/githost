@@ -36,7 +36,7 @@ export interface Incident {
 /** A part of the page that failed to read. */
 export type Failed = null;
 
-const KINDS = ["wrong", "unheard", "waits"] as const;
+const KINDS = ["wrong", "idle", "unheard", "waits"] as const;
 
 /** One thing that went wrong: one cause, however many agents it stopped. */
 export interface Trouble {
@@ -45,13 +45,16 @@ export interface Trouble {
   readonly title: string;
   /** Why, or what happens next by itself; null where the title says it all. */
   readonly detail: string | null;
-  /** Theirs to put right, then not getting messages, which may still be at work, then going on by itself: the entries' order. */
+  /** Theirs to put right, then stopped with a goal not done, which nothing is wrong with, then not getting messages, which may still be at work, then going on by itself: the entries' order. */
   readonly kind: (typeof KINDS)[number];
   /** The one agent it happened to, by login, where the incident is about one; else null. */
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
-    | { readonly kind: "fund" | "restart" | "renew"; readonly agent: string }
+    | {
+        readonly kind: "fund" | "restart" | "renew" | "write";
+        readonly agent: string;
+      }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
     | { readonly kind: "key"; readonly org: string | null }
     /** Where the reader's own sign-in for Remote Control is saved. */
@@ -93,6 +96,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
   "no-key": [
     "stopped: there's no Claude secret for it to use",
     "stopped: there's no Claude secret for them to use",
+  ],
+  "not-theirs": [
+    "can't start: its machine isn't one you can start agents on",
+    "can't start: their machines aren't ones you can start agents on",
   ],
   "wake-refused": [
     "stopped, and couldn't be woken",
@@ -294,6 +301,23 @@ function incidentOf(
   };
 }
 
+/** Theirs to put right, or to answer: what the opening line counts as wrong. */
+const isWrong = (t: Trouble): boolean =>
+  t.kind === "wrong" || t.kind === "idle";
+
+/** The most agents an entry about several names. */
+const SOME = 3;
+/** Who several agents are, the longest first: "tide-lead, scout and 13 more. "; "" where the read names none. */
+function someOf(named: Needs["agents"], n: number): string {
+  const names = named
+    .flatMap((a) => (a.agent.login === null ? [] : [shortOf(a.agent.login)]))
+    .slice(0, SOME);
+  if (names.length === 0) return "";
+  const more = n - names.length;
+  const last = more > 0 ? `${String(more)} more` : names.pop();
+  return `${names.length === 0 ? "" : `${names.join(", ")} and `}${last ?? ""}. `;
+}
+
 /** What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. */
 function noMessages(n: number, login: string | null): string {
   if (n > 1)
@@ -322,7 +346,7 @@ function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
     readonly need: string;
     readonly lead: { readonly login: string | null } | null;
   }): string | null =>
-    from.need === "stuck" || from.need === "asks"
+    from.need === "stuck" || from.need === "asks" || from.need === "idle"
       ? (from.lead?.login ?? null)
       : null;
   const above = new Map(
@@ -396,19 +420,40 @@ export function troublesOf(
     return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
   };
   const troubles = needs.groups.flatMap((g): Trouble[] => {
-    if (g.need === "asks" || (g.need === "stuck" && g.lead?.login != null))
+    if (
+      g.need === "asks" ||
+      ((g.need === "stuck" || g.need === "idle") && g.lead?.login != null)
+    )
       return [];
     // Those that wait for a lead are on its line, and so is a lead that others wait for.
     const named = needs.agents.filter(
       (a) =>
         a.need === g.need &&
         causeOf(a.why) === g.why &&
-        (a.need !== "stuck" || a.lead?.id === g.lead?.id) &&
+        ((a.need !== "stuck" && a.need !== "idle") ||
+          a.lead?.id === g.lead?.id) &&
         !under.has(a.agent.login ?? ""),
     );
     const n = whole ? named.length : g.agents_count;
     if (n === 0) return [];
     const one = n === 1 && named.length === 1 ? named[0] : undefined;
+    if (g.need === "idle") {
+      const agent = one?.agent.login ?? null;
+      const who = agent === null ? agents(n) : shortOf(agent);
+      return [
+        {
+          incident: incidentOf(g, n, agent, viewer),
+          kind: "idle",
+          title: `${who} stopped with ${n === 1 ? "its goal" : "their goals"} not done`,
+          detail:
+            agent === null
+              ? `${someOf(named, n)}githost sees nothing in their way. Write to each of them, or change their goals.`
+              : `githost sees nothing in the way. Write to ${who}, or change the goal.`,
+          agent,
+          act: agent === null ? { kind: "agents" } : { kind: "write", agent },
+        },
+      ];
+    }
     if (g.need === "unheard") {
       const agent = one?.agent.login ?? null;
       const who = agent === null ? agents(n) : shortOf(agent);
@@ -487,7 +532,7 @@ export function troublesOf(
 
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
 export function moreWords(more: readonly Trouble[]): string {
-  const wrong = more.filter((t) => t.kind === "wrong").length;
+  const wrong = more.filter(isWrong).length;
   const parts = (
     [
       [more.filter((t) => t.kind === "unheard"), "not getting messages"],
@@ -656,7 +701,7 @@ export function answerOf(i: {
     .join(" ");
   const news = [waits, unheard, goesOn].filter((x) => x !== "");
   const failing = i.failing ?? [];
-  const stuck = troubles.filter((t) => t.kind === "wrong");
+  const stuck = troubles.filter(isWrong);
   if (stuck.length > 0 || failing.length > 0) {
     // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
     // One clause for them all, so what stopped agents still has its place in the line.

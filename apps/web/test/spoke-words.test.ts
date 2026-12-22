@@ -1,12 +1,18 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany, causeWords } from "@githost/auth/cause-words";
+import {
+  causeAndRemedy,
+  causeOfMany,
+  causeWords,
+} from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,
   needsYou,
   heldAsk,
+  idleForYou,
+  idleSince,
   waitsOnYou,
   byDay,
   mentionOf,
@@ -511,6 +517,7 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
       setAt: 3,
       version: 1,
       claimedAt: state === "says_done" ? 9 : null,
+      idleSince: null,
       lastCall: null,
       mayCall,
     },
@@ -521,6 +528,34 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
   assert.equal(waitsOnYou(goal("working", true), 7), null);
   assert.equal(
     waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
+    null,
+  );
+});
+
+void test("idleForYou: stopped with a goal the viewer set not done, for as long as nothing else says why (githost#834)", () => {
+  const a: Spoke = {
+    ...spoke(1, "harbor/maps", 1, "On it."),
+    goal: {
+      state: "idle",
+      sentence: "Ship the maps",
+      setBy: "Mara",
+      setAt: 3,
+      version: 1,
+      claimedAt: null,
+      idleSince: 8,
+      lastCall: null,
+      mayCall: true,
+    },
+  };
+  assert.equal(idleForYou(a, "mara"), 8);
+  // Somebody else's goal: it's still stopped, and the first word is theirs.
+  assert.equal(idleForYou(a, "ada"), null);
+  assert.equal(idleForYou(a, null), null);
+  assert.equal(idleSince(a), 8);
+  assert.equal(idleSince({ ...a, working: true }), null);
+  assert.equal(idleSince({ ...a, retired: true }), null);
+  assert.equal(
+    idleSince({ ...a, trouble: { kind: "unheard", since: 5 } }),
     null,
   );
 });
@@ -546,6 +581,21 @@ void test("a refused key says what brings the agent back, and claims neither whe
     causeOfMany("key-refused", false),
     "Claude refused their key: save a new one, then start them again",
   );
+});
+
+void test("on a row about one agent, what stopped it and what puts that right are two sentences, and name it", () => {
+  assert.deepEqual(causeAndRemedy("key-refused", null, true, "helper"), {
+    why: "Claude refused its key or sign-in",
+    remedy: "Save a new one, and helper goes on",
+  });
+  assert.deepEqual(causeAndRemedy("no-key", null, false, "helper"), {
+    why: "there's no Claude secret for it to use",
+    remedy: "Give helper one, then start helper again",
+  });
+  assert.deepEqual(causeAndRemedy("disk-full", null, true, "helper"), {
+    why: "its machine's disk is full",
+    remedy: null,
+  });
 });
 
 void test("a sign-in saved for Remote Control reads as several agents' too", () => {

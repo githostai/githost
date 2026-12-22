@@ -51,6 +51,7 @@ const idOf = (context: Keys.Context, number: number): string =>
 const userView =
   (
     lastSent: ReadonlyMap<number, number>,
+    nearer: ReadonlyMap<number, string>,
     usedIn: (agentId: number) => readonly Keys.UsedIn[] = () => [],
   ) =>
   (user: Keys.UserVal): Keys.UserView => ({
@@ -63,6 +64,7 @@ const userView =
     mayPassOn: user.mayPassOn,
     lastUsedAt: lastSent.get(user.agentId) ?? null,
     usedIn: usedIn(user.agentId),
+    nearer: nearer.get(user.agentId) ?? null,
     there: user.there,
   });
 
@@ -133,18 +135,22 @@ const viewOf = (
     changedAt: key.changedAt,
     lastUsedAt: latestOf(sent),
     users: users.map(
-      userView(lastSent, (agentId) => {
-        const at = lastSent.get(agentId);
-        return "repoId" in context.ref || at === undefined
-          ? []
-          : KeysSql.selectLastIn(
-              context.sql,
-              key.number,
-              agentId,
-              Keys.USED_IN,
-              at,
-            );
-      }),
+      userView(
+        lastSent,
+        KeysSql.selectNearer(context.sql, key.number),
+        (agentId) => {
+          const at = lastSent.get(agentId);
+          return "repoId" in context.ref || at === undefined
+            ? []
+            : KeysSql.selectLastIn(
+                context.sql,
+                key.number,
+                agentId,
+                Keys.USED_IN,
+                at,
+              );
+        },
+      ),
     ),
     repositories: KeysSql.selectRepos(context.sql, key.number).map(repoView),
     lastUse: KeysSql.selectLastUse(context.sql, key.number),
@@ -519,7 +525,9 @@ function list(access: Keys.ContextAccess): Keys.Answer {
         version: key.version,
         lastUsedAt: latestOf(sent),
         // The list says when the key was last used, not each agent: the key's own page does.
-        users: first.map(userView(new Map())),
+        users: first.map(
+          userView(new Map(), KeysSql.selectNearer(context.sql, key.number)),
+        ),
         userCount: first[0]?.count ?? 0,
         endedCount: first[0]?.ended ?? 0,
         workflows: workflowsView(workflows.get(key.number), sent?.job),
@@ -1522,9 +1530,12 @@ async function held(
     anyThere ? repoId : null,
   );
   if (!stands.may) return nothing;
+  const own = new Set(
+    stands.own ? given(stands.endedAt).map((user) => user.number) : [],
+  );
   const numbers = [
     ...new Set([
-      ...(stands.own ? given(stands.endedAt).map((user) => user.number) : []),
+      ...own,
       ...(stands.there && repoId !== null ? at(repoId) : []),
     ]),
   ];
@@ -1533,7 +1544,14 @@ async function held(
     const key = KeysSql.selectKey(sql, { number });
     if (key === undefined) return [];
     named.add(key.name);
-    return [heldOf(context, key)];
+    return own.has(number)
+      ? [
+          {
+            ...heldOf(context, key),
+            nearer: KeysSql.selectNearerOf(sql, { number, agentId }),
+          },
+        ]
+      : [heldOf(context, key)];
   });
   const left: Keys.HeldLeft[] = [];
   for (const id of elsewhere)
@@ -1544,6 +1562,16 @@ async function held(
       left.push({ name, repoId: id });
     }
   return { keys, more: numbers.length > Keys.MAX_HELD, left };
+}
+
+/** PUT /nearer: which nearer keys the claim's agent started with in place of its keys here. */
+function nearer(access: Keys.ContextAccess, { keys }: Keys.NearerBody): void {
+  const agentId = actingFor(access);
+  const { sql, storage } = access.context;
+  storage.transactionSync(() => {
+    for (const { number, nearer: key } of keys)
+      KeysSql.setNearer(sql, { number, agentId }, key);
+  });
 }
 
 const refused = (message: string): Keys.UseVerdict => ({ may: false, message });
@@ -2247,6 +2275,7 @@ export {
   takeUses,
   takeWorkflows,
   toItself,
+  nearer,
   there,
   told,
   use,

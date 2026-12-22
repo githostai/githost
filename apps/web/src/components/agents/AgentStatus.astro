@@ -14,8 +14,8 @@
  *
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
-import { causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -89,6 +89,8 @@ const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : tr
 const keyRefused = trouble?.kind === "fault" && trouble.cause === "key-refused";
 // The same of a sign-in saved for Remote Control, which is its person's own: whose isn't known here for an organization's agent, so its page says it.
 const signInRefused = trouble?.kind === "fault" && trouble.cause === "sign-in-refused";
+/** Nobody's choice, and not a month's limit it waits out: what stopped it, and what puts that right. */
+const fault = trouble?.kind === "fault" ? causeAndRemedy(trouble.cause, trouble.until, trouble.asleep, shown) : null;
 const readersOwn = owner.toLowerCase() === viewer?.toLowerCase();
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
@@ -110,6 +112,10 @@ const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").
 const asksOther = a.asks !== null && a.asks.id !== selfId && held === null;
 const heldOther = held !== null && !asksMe;
 const by = trouble?.kind === "chosen" ? trouble : null;
+// Stopped with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
+// set the goal. They've just written to it: that's the word.
+const idle = steer?.sent === true ? null : idleSince(a);
+const idleMine = idle !== null && idleForYou(a, viewer) !== null;
 ---
 <li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
   <div class="sr-who">
@@ -163,7 +169,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           {trouble.kind === "unheard" ? (
             <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
-            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+            <p>{MONTHLY.has(trouble.cause)
+              ? <><strong>Waiting: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</>
+              : <><strong>Stopped{trouble.since !== null && <> <Time at={trouble.since} format="words" /></>}: {fault?.why}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
@@ -181,6 +189,15 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
+    {idle !== null && (idleMine ? (
+      <div class="sr-fault sr-wait">
+        <Icon name="alert" />
+        <div class="sr-why"><p><strong>Stopped <Time at={idle} format="words" />, goal not done.</strong> githost sees nothing in the way. Write to {shown}, or change its goal.</p></div>
+        {box === null && (writable
+          ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
+          : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
+      </div>
+    ) : <p class="sr-chosen">Stopped <Time at={idle} format="words" />, goal not done.</p>)}
     {a.wroteBack !== null && <p class="sr-back">{a.wroteBack.id === selfId ? "You" : "Somebody"} wrote back <Time at={a.wroteBack.at} format="words" />.</p>}
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">

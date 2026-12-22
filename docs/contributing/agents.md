@@ -178,16 +178,21 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
-**Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So Home says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
+**Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
 **Whether an agent needs somebody is told to its person, wherever it is** (githost/githost#157). A person's agents can
 be in any number of organizations, and a page can't ask each one. So each owner's Tenant tells the person's own Tenant
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
 - The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when
+  somebody acts, `asks` for somebody's word, `idle` when it stopped with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
   it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
   may well be at work. Nothing for an agent somebody stopped.
+- **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
+  the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
+  does answering or changing the goal. It's said again only once the agent takes the goal up and goes idle anew, so a
+  person who has answered isn't told twice. An agent with no goal is never said to have stopped.
+  /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.

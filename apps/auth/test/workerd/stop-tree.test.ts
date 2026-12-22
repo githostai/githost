@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as Session from "../../src/session/session.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
@@ -989,25 +991,129 @@ describe("stopping an agent with everyone under it", () => {
     expect(spec).not.toHaveProperty("stopped_on");
   });
 
-  it("taken over while it sleeps, is started afresh by a press of Start, with what that says (#835)", async () => {
-    const { id, session, move, open, take } = await heldByAnother();
+  it.each([
+    ["asleep", null],
+    [
+      "asleep on a turn Claude refused",
+      "failed: its last turn failed: API Error: 400 refused",
+    ],
+  ])(
+    "taken over while it's %s, is started afresh by a press of Start, with what that says (#835, #821)",
+    async (_how, why) => {
+      const { id, session, move, open, take } = await heldByAnother();
+      await move(2, "asleep", why);
+      await take();
+      const started = await as("stranger", id, "POST", "/session", {
+        runner: null,
+        goal: null,
+        message: "start with the harbor's table",
+        fresh: false,
+        resume: true,
+      });
+      expect(started.status, JSON.stringify(started.body)).toBe(202);
+      expect(await open()).toMatchObject({
+        state: "starting",
+        renews: session,
+        resumes: null,
+        startedBy: ACCOUNTS.stranger,
+        message: "start with the harbor's table",
+      });
+    },
+  );
+
+  it("taken over by someone who can't start agents on its machine, stays asleep saying so, tells them, and goes on once they can (#835)", async () => {
+    const { id, session, move, wake, open, take } = await heldByAnother();
     await move(2, "asleep");
+    const allowed = await within(ACCOUNTS.org, (c) =>
+      c.sql
+        .exec<{ addedBy: number; addedAt: number }>(
+          "DELETE FROM RunnerAllowed WHERE accountId = ? AND allowedId = ? RETURNING addedBy, addedAt",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+        )
+        .toArray(),
+    );
+    expect(allowed).toHaveLength(1);
     await take();
-    const started = await as("stranger", id, "POST", "/session", {
-      runner: null,
-      goal: null,
-      message: "start with the harbor's table",
-      fresh: false,
-      resume: true,
+    expect(await wake(ACCOUNTS.org)).toEqual({
+      wake: false,
+      why: "no-session",
     });
-    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    expect(await open()).toMatchObject({
+      id: session,
+      state: "asleep",
+      stopCause: "not-theirs",
+    });
+    const told = await within(id, (c) =>
+      Session.owedOf(SessionSql.selectState(c.sql, id)?.owed ?? null),
+    );
+    expect(told).toMatchObject([
+      { to: ACCOUNTS.stranger, as: "person", kind: "wake-refused" },
+    ]);
+    expect(told[0]?.title).toContain(
+      "you can't start agents on the machine it was on",
+    );
+    await within(ACCOUNTS.org, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    expect(await wake(ACCOUNTS.org)).toEqual({ wake: false, why: "started" });
     expect(await open()).toMatchObject({
       state: "starting",
       renews: session,
-      resumes: null,
       startedBy: ACCOUNTS.stranger,
-      message: "start with the harbor's table",
     });
+  });
+
+  it("taken over while it sleeps, and started with another place named or chosen, says to stop its session first; a message still brings it back (#835)", async () => {
+    const { id, session, move, wake, open, take } = await heldByAnother();
+    await move(2, "asleep");
+    await take();
+    await within(ACCOUNTS.org, (c) => {
+      RunnerSql.insert(c.sql, {
+        accountId: ACCOUNTS.org,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: ACCOUNTS.stranger,
+      });
+      RunnerSql.touch(c.sql, { accountId: ACCOUNTS.org, id: "r3" }, Date.now());
+    });
+    const start = (runner: string | null) =>
+      as("stranger", id, "POST", "/session", {
+        runner,
+        goal: null,
+        message: null,
+        fresh: false,
+        resume: true,
+      });
+    const named = await start("r3");
+    expect(named.status, JSON.stringify(named.body)).toBe(409);
+    expect(JSON.stringify(named.body)).toContain("stop its session first");
+    await within(ACCOUNTS.org, (c) => {
+      PlaceSql.set(
+        c.sql,
+        id,
+        { place: "computer", runner: "r3" },
+        { id: ACCOUNTS.stranger, at: Date.now() },
+      );
+    });
+    const chosen = await start(null);
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(409);
+    expect(JSON.stringify(chosen.body)).toContain("stop its session first");
+    expect(await open()).toMatchObject({ id: session, state: "asleep" });
+    await wake(ACCOUNTS.stranger, true);
+    expect(await open()).toMatchObject({ renews: session, runner: "r1" });
   });
 
   it("taken over after a cancel, starts as whoever it answers to now, though whoever started it is still there (#835)", async () => {

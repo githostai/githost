@@ -142,6 +142,51 @@ const isPlace = (v: unknown): v is Place => PLACES.some((place) => place === v);
 const placeNoun = (place: Place | null): string =>
   place === "githost" ? "container" : (place ?? "machine");
 
+/** The causes that are what an agent calls Claude with, which its person saves or gives. */
+const LACKS = ["key-refused", "sign-in-refused", "no-key"] as const;
+type Lack = (typeof LACKS)[number];
+
+const isLack = (cause: string): cause is Lack =>
+  LACKS.some((lack) => lack === cause);
+
+/**
+ * What it lacks to call Claude, and what puts that right: `asleep` as in `sentence`. `who`: the agent by name, for
+ * a line that says the two as sentences of their own.
+ */
+function lacks(
+  cause: Lack,
+  asleep?: boolean,
+  who?: string,
+): { readonly why: string; readonly remedy: string } {
+  const it = who ?? (cause === "sign-in-refused" ? "the agent" : "it");
+  const then =
+    asleep === true
+      ? `, and ${it} goes on${who === undefined ? " by itself" : ""}`
+      : asleep === false
+        ? `, then start ${it} again`
+        : "";
+  switch (cause) {
+    case "key-refused":
+      return {
+        why:
+          asleep === false
+            ? "Claude refused its key"
+            : "Claude refused its key or sign-in",
+        remedy: "save a new one" + then,
+      };
+    case "sign-in-refused":
+      return {
+        why: "the Claude sign-in saved for its Remote Control isn't working",
+        remedy: "save a new one" + then,
+      };
+    case "no-key":
+      return {
+        why: "there's no Claude secret for it to use",
+        remedy: `give ${who ?? "it"} one` + then,
+      };
+  }
+}
+
 /**
  * The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. `asleep`:
  * its session is kept, so what it lacked wakes it once it's there (githost#744), where an ended one is started
@@ -207,20 +252,12 @@ function sentence(
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
-      // Asleep, it had run on it: an API key, or a saved sign-in, which its start doesn't check.
-      return asleep === false
-        ? "Claude refused its key: save a new one, then start it again"
-        : "Claude refused its key or sign-in: save a new one" +
-            (asleep === true ? ", and it goes on by itself" : "");
+    // Asleep, it had run on it: an API key, or a saved sign-in, which its start doesn't check.
     case "sign-in-refused":
-      return (
-        "the Claude sign-in saved for its Remote Control isn't working: save a new one" +
-        (asleep === true
-          ? ", and the agent goes on by itself"
-          : asleep === false
-            ? ", then start the agent again"
-            : "")
-      );
+    case "no-key": {
+      const { why, remedy } = lacks(cause, asleep);
+      return why + ": " + remedy;
+    }
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
@@ -237,15 +274,6 @@ function sentence(
       return "didn't answer after its last start";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
-    case "no-key":
-      return (
-        "there's no Claude secret for it to use: give it one" +
-        (asleep === true
-          ? ", and it goes on by itself"
-          : asleep === false
-            ? ", then start it again"
-            : "")
-      );
     case "provider-away":
       return "its model provider wasn't answering";
     case "goal-unasked":
@@ -258,6 +286,8 @@ function sentence(
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
         : "Claude Code kept crashing in the middle of its turn";
+    case "not-theirs":
+      return "whoever answers for it now can't start agents on the machine it was on";
     case "wake-refused":
       return its + " wouldn't wake it";
     case "start-failed":
@@ -410,6 +440,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "harness-failed": {
     words: "stopped: Claude Code kept crashing in the middle of its turn",
     act: "start",
+  },
+  "not-theirs": {
+    words:
+      "couldn't start: you can't start agents on the machine it was on. Stop its session, then start it somewhere else",
+    act: "look",
   },
   "wake-refused": { words: null, act: "start" },
   "start-failed": { words: null, act: "start" },
@@ -685,7 +720,9 @@ export {
   triesAgainAt,
   folds,
   isCause,
+  isLack,
   isPlace,
+  lacks,
   nextOf,
   placeNoun,
   sentence,

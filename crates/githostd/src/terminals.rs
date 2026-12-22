@@ -791,6 +791,37 @@ impl Terminals {
         Some((t, window, frames))
     }
 
+    /// githost ends the ssh connection `connection`, for `why` (githost/githost#845). Each window on it goes at once,
+    /// so it shows nothing more of its shell, and is told why. The shell goes on. Whether there was one.
+    pub fn end_ssh(&self, connection: u64, why: &str) -> bool {
+        let mut any = false;
+        for t in &hold(&self.all).clone() {
+            let mut state = hold(&t.state);
+            let State {
+                screen, windows, ..
+            } = &mut *state;
+            let had = windows.len();
+            windows.retain_mut(|w| {
+                if w.ssh.as_ref().and_then(|s| s.connection) != Some(connection) {
+                    return true;
+                }
+                w.draw(&quietly(|| screen.let_go()).unwrap_or_default());
+                w.say(&serde_json::json!({ "ending": why }));
+                false
+            });
+            if windows.len() == had {
+                continue;
+            }
+            any = true;
+            if windows.is_empty() {
+                state.left = Some(Instant::now());
+            }
+            drop(state);
+            t.drawn.notify_all();
+        }
+        any
+    }
+
     /// Send what someone typed: false once the terminal has ended.
     pub fn typed(&self, t: &Terminal, bytes: Vec<u8>) -> bool {
         (self.used)(Use::Act);

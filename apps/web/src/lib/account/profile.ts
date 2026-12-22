@@ -88,7 +88,7 @@ import type * as SessionApps from "@githost/auth/session-apps";
 import type { Listing } from "@githost/repo/tenant";
 
 import { outranOf, workSeen, type Outran } from "./spend-since";
-import { needsYou, type Spoke } from "./spoke-words";
+import { idleForYou, needsYou, type Spoke } from "./spoke-words";
 import {
   leftByRevoked,
   leftElsewhere,
@@ -1080,7 +1080,7 @@ async function profileOf(
       }),
     ),
     wantsFeed ? feedOf(feedAt) : Promise.resolve(null),
-    // Those below it, in tree order: the overview's "What needs you below it", and from those it made
+    // Those below it, in tree order: the overview's "Ready for you, below", and from those it made
     // itself, "Agents it started", its Revoke confirm and a stop's. One read of the whole subtree.
     tab === "overview"
       ? unlessRefused(
@@ -1217,9 +1217,12 @@ async function profileOf(
         ? ("Organization" as const)
         : ("User" as const),
   };
-  const needing = below.filter((m) =>
-    needsYou(spokeOfListed(owner, m, String), s.viewerId),
-  );
+  // One that stopped with a goal of the viewer's not done waits for their word too, as on /agents (githost#834).
+  const me = s.viewerId === null ? null : String(s.viewerId);
+  const needing = below.filter((m) => {
+    const spoke = spokeOfListed(owner, m, String);
+    return needsYou(spoke, s.viewerId) || idleForYou(spoke, me) !== null;
+  });
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
     ...needing.flatMap((m) => (m.status === null ? [] : [m.status])),
