@@ -330,12 +330,12 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
           <KeyGive here={here} name={key.name} any={where.calls === null} agents={choices} more={may.more} agent={agent} until={until} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
-      <p class="key-meta">Agents can use keys only while they run on githost.</p>
+      <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.</p>
     </section>
 
     <KeyUses here={here} lastUsedAt={key.lastUsedAt} uses={uses} repo={repo} />
     <KeyWhere here={here} name={key.name} version={key.version} where={where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
-    <KeyItself here={here} held={key} open={open === "key"} removing={removing} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} uses it now. Its` : `${String(users.length)} agents use it now. Their`} next use will fail.`}</KeyItself>
+    <KeyItself here={here} held={key} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} uses it now. Its` : `${String(users.length)} agents use it now. Their`} next use will fail.`}</KeyItself>
   </div>
 </KeysFrame>
 <style>

@@ -373,10 +373,17 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
   authReadsWhatATokenCameFrom: {
     f: CredentialF.authReadsWhatATokenCameFrom,
     call: (sent) =>
-      CALLS["GET /tokens/:tokenId/line"](
-        CredentialF.authReadsWhatATokenCameFrom,
-        sent,
-      ),
+      CALLS["GET /line"](CredentialF.authReadsWhatATokenCameFrom, sent),
+  },
+  aBrowserSaysWhatItCameFrom: {
+    f: CredentialF.aBrowserSaysWhatItCameFrom,
+    call: (sent) =>
+      CALLS["POST /session/line"](CredentialF.aBrowserSaysWhatItCameFrom, sent),
+  },
+  authAsksWhatLeaked: {
+    f: CredentialF.authAsksWhatLeaked,
+    call: (sent) =>
+      CALLS["POST /leaked/asked"](CredentialF.authAsksWhatLeaked, sent),
   },
   authAsksWhetherASignInLinkStands: {
     f: CredentialF.authAsksWhetherASignInLinkStands,
@@ -624,6 +631,14 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     f: ServiceF.identities,
     call: (sent) =>
       CALLS["GET /service/signin/identities"](ServiceF.identities, sent),
+  },
+  keepUnknown: {
+    f: ServiceF.keepUnknown,
+    call: (sent) =>
+      CALLS["POST /service/signin/identities/:provider/:subject/keep"](
+        ServiceF.keepUnknown,
+        sent,
+      ),
   },
   unlinkLast: {
     f: ServiceF.unlinkLast,
