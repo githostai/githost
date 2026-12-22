@@ -68,6 +68,10 @@ Under **Review**, you have three equal answers:
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
+Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
+the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
+and the page says so when nothing in the pull request itself changed.
+
 ![Weighing in on a pull request](../shots/review-open.webp)
 
 On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
