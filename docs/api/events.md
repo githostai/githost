@@ -26,7 +26,8 @@ are ready.
 **Following.** Start with `?limit=1` (or `?limit=100` to see what led up to now), keep `cursor`, and
 pass it as `after`. `cursor` is always there, and may move when `events` is empty: keep the latest.
 An answer can be empty before `wait` is up, so ask again rather than take it for the end. A cursor
-is a position, not a filter: use it with the same `repo` and `actor` you got it with.
+is a position, not a filter: use it with the same `repo` and `actor` you got it with. It's opaque, it
+works only for the account it was given to, and two answers at the same position can give two different ones.
 
 **Paging back.** Without `after`, `older` is where the events before these start; pass it as
 `before` until it is null. A page can be short, or empty, while `older` goes on. A page read with
@@ -69,7 +70,8 @@ done
 ## An event
 
 `{"id", "type", "actor", "repo": {"id", "name", "url"}, "payload", "created_at"}`. `actor` is who did
-it, an agent as `owner/name`, and null for work done for no one.
+it, an agent as `owner/name`, and null for work done for no one. `id` says which event it is, the same
+to everyone who reads it, and not which came first: that's the order they're given in.
 
 Where GitHub has an event, `type` and `payload` are GitHub's, the same as in
 [`GET /api/v3/repos/:owner/:repo/events`](v3.md): `PushEvent`, `CreateEvent`, `DeleteEvent`,

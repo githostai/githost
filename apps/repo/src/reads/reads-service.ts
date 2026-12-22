@@ -50,6 +50,7 @@ import * as RankClient from "../rank/rank-client.ts";
 import type { FactStores } from "../fact-stores.ts";
 import * as ReadsClient from "./reads-client.ts";
 import * as Merge from "./reads-merge.ts";
+import * as Position from "./reads-position.ts";
 import * as Wikis from "./reads-wikis.ts";
 import type * as Reads from "./reads.ts";
 import {
@@ -860,6 +861,49 @@ async function follow(
       };
     await scheduler.wait(step);
   }
+}
+
+/** The events `q` asks for, with the merge's own cursors and numbers: reads-position.ts makes them the reader's. */
+async function eventsAnswer(
+  env: Env,
+  directory: DirectoryRead.Reads,
+  ports: ReadsPorts,
+  reader: Reader | null,
+  q: Reads.EventsQuery,
+): Promise<Reads.EventsAnswer> {
+  const { after, repoId } = q;
+  if (repoId !== null)
+    return after === null
+      ? repoEventsPage(env, directory, reader, { ...q, repoId })
+      : repoTailRead(env, directory, reader, { ...q, after, repoId });
+  if (reader === null) return notFound();
+  if (after !== null)
+    return tailRead(env, ports, reader, { ...q, after, repoId });
+  const page = await mergedPage(
+    env,
+    ports,
+    reader,
+    {
+      kind: "events",
+      cursor: q.cursor,
+      limit: q.limit,
+      filter: null,
+      state: null,
+      q: null,
+      reviewKind: null,
+      repoId: null,
+      actorId: q.actorId,
+      narrow: null,
+    },
+    EVENTS_KIND,
+  );
+  return {
+    events: page.items,
+    cursor: page.cursor,
+    tail: page.tail,
+    ...omittedOf(page.omitted),
+    ...page.withheld,
+  };
 }
 
 // ---- the assignee picker ----
@@ -1992,76 +2036,37 @@ async function routeReadsService(
       );
     }
     case "events": {
-      const after = url.searchParams.get("after");
       const inRepo = optionalId(url, "repoId");
       // One repository's: read where it lives, for whoever reads it (a stranger too).
-      if (inRepo !== null && after !== null && after !== "")
-        return json(
-          await repoTailRead(
-            env,
-            directory,
-            readerOrStranger(opened, FRONTS, "reads"),
-            {
-              after,
-              limit: limitOf(url),
-              wait: waitOf(url),
-              repoId: inRepo,
-              actorId: optionalId(url, "actorId"),
-            },
-          ),
+      const reader =
+        inRepo === null
+          ? readerOf(opened, FRONTS, "reads")
+          : readerOrStranger(opened, FRONTS, "reads");
+      const position = (name: string): Promise<string | null> => {
+        const v = url.searchParams.get(name);
+        return Position.open(
+          env.DATA_KEYS,
+          reader?.id ?? null,
+          v === "" ? null : v,
         );
-      if (inRepo !== null)
-        return json(
-          await repoEventsPage(
-            env,
-            directory,
-            readerOrStranger(opened, FRONTS, "reads"),
-            {
-              cursor: url.searchParams.get("cursor"),
-              limit: limitOf(url),
-              repoId: inRepo,
-              actorId: optionalId(url, "actorId"),
-            },
-          ),
-        );
-      const reader = readerOf(opened, FRONTS, "reads");
-      if (after !== null && after !== "")
-        return json(
-          await tailRead(env, ports, reader, {
-            after,
-            limit: limitOf(url),
-            wait: waitOf(url),
-            repoId: null,
-            actorId: optionalId(url, "actorId"),
-          }),
-        );
-      const page = await mergedPage(
-        env,
-        ports,
-        reader,
-        {
-          kind: "events",
-          cursor: url.searchParams.get("cursor"),
-          // A merged page reads deeper than others: Home's way back to its marker (EVENTS_PAGE_DEEP).
-          limit: limitOf(url, Feed.EVENTS_PAGE_DEEP),
-          filter: null,
-          state: null,
-          q: null,
-          reviewKind: null,
-          repoId: null,
-          actorId: optionalId(url, "actorId"),
-          narrow: null,
-        },
-        EVENTS_KIND,
-      );
-      const answer: Reads.EventsAnswer = {
-        events: page.items,
-        cursor: page.cursor,
-        tail: page.tail,
-        ...omittedOf(page.omitted),
-        ...page.withheld,
       };
-      return json(answer);
+      const after = await position("after");
+      const actorId = optionalId(url, "actorId");
+      const answer = await eventsAnswer(env, directory, ports, reader, {
+        after,
+        cursor: after === null ? await position("cursor") : null,
+        // A merged page reads deeper than others: Home's way back to its marker (EVENTS_PAGE_DEEP).
+        limit:
+          after === null && inRepo === null
+            ? limitOf(url, Feed.EVENTS_PAGE_DEEP)
+            : limitOf(url),
+        wait: after === null ? 0 : waitOf(url),
+        repoId: inRepo,
+        actorId,
+      });
+      return json(
+        await Position.given(env.DATA_KEYS, reader?.id ?? null, answer),
+      );
     }
     default:
       return notFound();
