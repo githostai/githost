@@ -1,6 +1,6 @@
 // Issues and pull requests in GitHub's v3 shapes (docs/api/pulls.md, "Issues and pull requests"), as
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
-import type { ReachMark } from "./reach";
+import type { ReachMark } from "./reach.ts";
 import type { AgentWaits } from "@githost/lib/causes";
 import {
   authorCant,
@@ -9,8 +9,8 @@ import {
   type Takers,
   type Todo,
 } from "./cant-act.ts";
-import type { Kind, Me, RepoDetail } from "./api";
-import { agentNamed } from "./format";
+import type { Kind, Me, RepoDetail } from "./api.ts";
+import { agentNamed } from "./format.ts";
 import type * as Issues from "@githost/repo/issues";
 
 export interface User {
