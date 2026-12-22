@@ -1924,6 +1924,12 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
      you'd started in the background. What you had already pushed or posted did happen. Check where \
      things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
+/// What a session is told, once, that was between turns when its codespace's machine died: nothing of it was cut
+/// off, but the disk it wakes on may be older than what it did last.
+const WENT_BACK: &str = "The codespace you work in stopped without warning since your last turn, and its disk came \
+     back as it was last saved, which can be up to half an hour before that. If you changed files or made \
+     commits shortly before it stopped and didn't push them, check that they're still there.";
+
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
@@ -3002,7 +3008,7 @@ impl Runner {
     /// isn't given there.
     fn agents_secrets(&self, s: &Session) -> Res<Vec<crate::secrets::Left>> {
         if !self.cfg.codespace() {
-            return Ok(Vec::new());
+            return Ok(crate::secrets::left());
         }
         let answer = self.api.agents_secrets(&s.session)?;
         let given = answer.secrets.into_iter().collect();
@@ -6727,9 +6733,11 @@ impl Runner {
             s.transcript_file = s.native.session_id.clone();
         }
         let mut told = String::new();
-        if s.crashed && !s.cut {
+        let crashed = s.crashed && !s.cut;
+        let cut = !crashed && (s.cut || job.cut.as_deref().is_some_and(|how| how != GOAL_UNASKED));
+        if crashed {
             told = CRASHED.to_string();
-        } else if s.cut || job.cut.as_deref().is_some_and(|how| how != GOAL_UNASKED) {
+        } else if cut {
             told = cut_off(
                 job.cut.as_deref(),
                 self.cfg.container.is_some(),
@@ -6739,8 +6747,12 @@ impl Runner {
         } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
             told = words;
         }
+        // `cut_off` says it itself.
+        if s.went_back && !cut {
+            told = format!("{told}\n\n{WENT_BACK}").trim_start().to_string();
+        }
         match self.unheard(&s).filter(|w| {
-            ![CUT_OFF, CRASHED, SIGNED_IN, HELD]
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK]
                 .iter()
                 .any(|t| w.text.starts_with(t))
         }) {
@@ -6780,6 +6792,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.went_back = false;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -6984,7 +6997,7 @@ impl Runner {
             }
         });
         // Its session ended here before this job, and not all its work was saved then.
-        if !f.kept && self.cfg.codespace() && v["kept"].is_null() {
+        if !f.kept && (self.cfg.codespace() || !self.cfg.persons()) && v["kept"].is_null() {
             let Some((after, kept, work)) = self.save_again(job, &f) else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
@@ -6993,6 +7006,10 @@ impl Runner {
             v["work"] = json!(work);
         } else if f.kept {
             v["work"] = json!("saved");
+            // Ended here first, as its container came up for this: the answer still names where its work is.
+            if v["kept"].is_null() && !f.saved.is_empty() {
+                v["kept"] = json!(f.saved);
+            }
         }
         if !f.kept {
             v["ok"] = json!(false);
@@ -7340,7 +7357,7 @@ impl Runner {
             .collect()
     }
 
-    /// A retired agent's folder in a codespace whose last try didn't save all its work: tried again, with what
+    /// A retired agent's folder on a machine githost runs, whose last try didn't save all its work: tried again, with what
     /// githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
     /// off by the codespace's stop, so it's left to the next start.
     fn save_again(
@@ -7361,7 +7378,14 @@ impl Runner {
                 &job.agent,
                 &folder.workdir,
                 &t,
-                &format!("Saved from the codespace {login} worked in, once it was retired."),
+                &format!(
+                    "Saved from the {} {login} worked in, once it was retired.",
+                    if self.cfg.codespace() {
+                        "codespace"
+                    } else {
+                        "machine"
+                    }
+                ),
                 false,
                 &done,
             ),
@@ -9878,6 +9902,7 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
 
 /// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
 /// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
+/// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
@@ -9889,6 +9914,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
         p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
               at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
     }
+    p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
+          its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
+          can load nothing from elsewhere; `localStorage` works, kept in each reader's own browser.";
     p
 }
 
