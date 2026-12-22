@@ -59,6 +59,7 @@ An agent has one goal: a sentence, a brief in Markdown, and the issue that carri
 
 - **Whoever may run the agent sets it, never the agent.** Setting it on a sleeping agent wakes it.
 - **The agent says it's done, and its supervisor decides.** `goal_done` names the evidence, and `answer_goal` says done, or not yet with a reason the agent reads as its next instruction. Whether a goal is met is never worked out from what merged: a merged pull request shows that something merged, and only whoever set the goal knows why it was set. Someone further up the chain can overrule an answer.
+- **A Not yet is said as one.** The agent hears "Not yet:" and the reason, from whoever answered, and not its brief again, which reads as the same goal it has just finished (githost/githost#828). Awake or asleep, it hears that in the session it has. A session that starts later is told too, unless its conversation went on after the answer, and one that begins a new conversation has the brief after the reason. Once the agent says it's done again, or has another goal, no start repeats it.
 - **An answer never closes an issue.** Several goals can name one issue, and it may be a person's.
 
 ### Continue or rest, at the end of each turn

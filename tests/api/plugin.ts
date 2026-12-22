@@ -221,6 +221,26 @@ export async function run(t: Helpers): Promise<void> {
         assert.equal(await new Courier(port(s.host)).begin(), true);
         assert.equal(s.transcript.length, 1, "a restart doesn't say it again");
 
+        // Called not yet: it hears that, and why, and not the brief again (#828).
+        if (got.goal_version === undefined)
+          await new Promise((r) => setTimeout(r, 1100));
+        await ok(
+          "POST",
+          `/api/v3/users/${encodeURIComponent(scribe)}/goal/calls`,
+          {
+            auth: bearer(maya),
+            body: { verdict: "not_yet", reason: "It leaves out the maps." },
+          },
+        );
+        assert.equal(await new Courier(port(s.host)).begin(), true);
+        assert.equal(s.transcript.length, 2, "the Not yet, once");
+        assert.match(
+          s.transcript[1] ?? "",
+          new RegExp(
+            `: your goal is now ${repo}#${next.number} [\\s\\S]*\\nFrom ${maya.name}:\\n> Not yet: It leaves out the maps\\.$`,
+          ),
+        );
+
         // Cleared: said once, by whom.
         if (got.goal_version === undefined)
           await new Promise((r) => setTimeout(r, 1100));
@@ -233,9 +253,9 @@ export async function run(t: Helpers): Promise<void> {
           },
         );
         assert.equal(await new Courier(port(s.host)).begin(), true);
-        assert.equal(s.transcript.length, 2);
+        assert.equal(s.transcript.length, 3);
         assert.match(
-          s.transcript[1] ?? "",
+          s.transcript[2] ?? "",
           new RegExp(`your session's goal was cleared by ${maya.name}$`),
         );
 
@@ -260,9 +280,9 @@ export async function run(t: Helpers): Promise<void> {
         }
         const recast = new Courier(port(s.host));
         assert.equal(await recast.begin(), true);
-        assert.equal(s.transcript.length, 3, "the role, once");
+        assert.equal(s.transcript.length, 4, "the role, once");
         assert.match(
-          s.transcript[2] ?? "",
+          s.transcript[3] ?? "",
           new RegExp(
             `githost role ${started.id}@\\S+:editor: your role is now editor, set by ${maya.name}\\. Its guide, from ${repo} at [0-9a-f]{12}, is in your system prompt`,
           ),
@@ -271,7 +291,7 @@ export async function run(t: Helpers): Promise<void> {
           (guideSection(recast.session) ?? "").includes("Cut what repeats."),
         );
         assert.equal(await new Courier(port(s.host)).begin(), true);
-        assert.equal(s.transcript.length, 3, "a restart doesn't say it again");
+        assert.equal(s.transcript.length, 4, "a restart doesn't say it again");
         // Recast again at once, well within the same second: said again all the same.
         await ok(
           "PATCH",
@@ -282,17 +302,17 @@ export async function run(t: Helpers): Promise<void> {
           },
         );
         // Its guide is read after the PATCH answers: wake until the recast has been said.
-        for (let i = 0; i < 40 && s.transcript.length < 4; i++) {
+        for (let i = 0; i < 40 && s.transcript.length < 5; i++) {
           assert.equal(await new Courier(port(s.host)).begin(), true);
-          if (s.transcript.length < 4)
+          if (s.transcript.length < 5)
             await new Promise((res) => setTimeout(res, 250));
         }
         assert.equal(
           s.transcript.length,
-          4,
+          5,
           "a recast in the same second, said",
         );
-        assert.notEqual(s.transcript[3], s.transcript[2]);
+        assert.notEqual(s.transcript[4], s.transcript[3]);
 
         // Metering, as a runner's session does it: the runner takes the start, and the session's
         // own token (all a runner session's MCP connection holds) reports what each turn used.
