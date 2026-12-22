@@ -5,6 +5,7 @@
 // is answered exactly as one that doesn't exist.
 import { isAgentImage, type AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import * as Inbound from "@githost/lib/inbound";
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isCodespaceName } from "@githost/lib/app-address";
@@ -15,6 +16,7 @@ import {
   type JobDevcontainer,
 } from "@githost/lib/devcontainer";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
+import { machineCrashOf, type MachineCrash } from "@githost/lib/machine-crash";
 import {
   machineUnpushedOf,
   type MachineUnpushed,
@@ -306,6 +308,10 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
+  readonly held: Inbound.CodespaceHeldBy | null;
+  /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
+  readonly crashes: readonly MachineCrash[];
 }
 
 /**
@@ -333,6 +339,8 @@ interface CodespaceMake {
 interface CodespaceChange extends Partial<CodespaceSettings> {
   /** Said once they were told that keeping it for less time deletes it now. */
   readonly evenIfDue: boolean;
+  /** They've been told of its crashes up to this one's `at`, which go. */
+  readonly crashesSeen?: number | undefined;
 }
 
 /**
@@ -450,6 +458,8 @@ interface CodespaceOpened {
 interface CodespaceAsk {
   readonly up: boolean | null;
   readonly standing: boolean | null;
+  /** What their Stop held there goes on too; false, it stays held. */
+  readonly letGo: boolean;
   readonly asks: number;
 }
 
@@ -536,6 +546,8 @@ type CodespaceRow = {
   readonly orgSecrets: string;
   readonly setup: string | null;
   readonly unpushed: string | null;
+  readonly held: string | null;
+  readonly crashes: string;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -622,6 +634,13 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
       row.unpushed === null
         ? null
         : (machineUnpushedOf(JSON.parse(row.unpushed)) ?? null),
+    held:
+      row.held === null
+        ? null
+        : (Inbound.codespaceHeldByOf(JSON.parse(row.held)) ?? null),
+    crashes: (JSON.parse(row.crashes) as unknown[])
+      .map(machineCrashOf)
+      .filter((c) => c !== undefined),
   };
 }
 

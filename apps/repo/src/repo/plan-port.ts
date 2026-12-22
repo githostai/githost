@@ -8,6 +8,8 @@ interface PlanPort {
   start(input: Plan.Start): Promise<Plan.Planned<Plan.Started>>;
   /** What a run does next. */
   step(input: Plan.Step): Promise<Plan.Planned<Plan.Stepped>>;
+  /** The workflows a run calls in repositories on github.com, each at the commit its ref names now. */
+  called(input: Plan.CallsAsked): Promise<Plan.Called>;
 }
 
 export type { PlanPort as Port };

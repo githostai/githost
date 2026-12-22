@@ -728,6 +728,11 @@ try {
   }).catch((e: Error) =>
     console.log(`INFO ada's rate limit not lifted: ${e.message}`),
   );
+  // She makes every organization the checks use, more than the 10 one person may by default.
+  await api("PUT", "/api/admin/accounts/ada/caps", {
+    auth: `Bearer ${ada.token}`,
+    body: { organizations: 50, reason: "the web suite's organizations" },
+  });
   const builder = await api<Principal>("POST", "/acceptance/agents", {
     body: { name: "builder" },
   });
@@ -5019,7 +5024,9 @@ jobs:
       const mods = `export function register(on) {
   // Each day, whoever watches the tables hears what's late.
   on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
-  on("issues.opened", function whichTable($, e) { throw new Error("no table named"); });
+  on("issues.opened", function whichTable($, e) {
+    if (e.issue.title.includes("wrong")) throw new Error("no table named");
+  });
   on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
 }
 `;
@@ -5065,6 +5072,25 @@ jobs:
       expect(
         told.includes("last failed") && !told.includes("no table named"),
         "a reader is told more than that it failed",
+      );
+      // One that goes well after it doesn't hide it.
+      await api("POST", `${V}/issues`, {
+        auth: `Bearer ${builder.token}`,
+        body: { title: "Thank you" },
+      });
+      for (let i = 0; i < 40 && !seen.includes("last ran"); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await w.get(`${M}/mods`)).html;
+      }
+      expect(
+        seen.includes("last ran") &&
+          seen.includes("no table named") &&
+          seen.includes("Its runs since went well"),
+        "a later run hides the failure",
+      );
+      expect(
+        !(await c.get(`${M}/mods`)).html.includes("no table named"),
+        "a reader is told why an earlier run failed",
       );
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
@@ -5330,7 +5356,7 @@ jobs:
       );
       const after = await b.get(at);
       expect(
-        text(after.html).includes("every event") &&
+        text(after.html).includes("Every event") &&
           text(after.html).includes("application/x-www-form-urlencoded"),
         "the change isn't shown",
       );
@@ -5378,6 +5404,97 @@ jobs:
       expect(
         gone.status === 303 && (gone.location ?? "").includes("did=gone"),
         `a hook that isn't there: ${String(gone.status)}`,
+      );
+    },
+  );
+
+  await check(
+    "webhooks: an organization's owner adds one that hears a repository made after it, and each delivery names its repository; nobody else finds the page; axe-clean",
+    async () => {
+      const asAda = `Bearer ${ada.token}`;
+      const text = (html: string) =>
+        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "hookworks" },
+      });
+      const list = "/orgs/hookworks/settings/hooks";
+      const empty = await b.get(list);
+      expect(
+        empty.status === 200 &&
+          empty.html.includes("No webhooks yet") &&
+          empty.html.includes(`href="${list}/new"`),
+        `${list} with none: ${String(empty.status)}`,
+      );
+      const form = await b.get(`${list}/new`);
+      const added = await b.post(`${list}/new`, {
+        action: "add",
+        url: "https://org.hooked.invalid/in",
+        content_type: "json",
+        which: "pick",
+        events: "issues",
+        ssl: "on",
+        active: "1",
+      });
+      expect(
+        added.status === 303 && (added.location ?? "").includes("did=added"),
+        `adding: ${String(added.status)} ${text(added.html).slice(0, 300)}`,
+      );
+      const page = (added.location ?? "").split("?")[0] ?? "";
+      await api("POST", "/api/v3/orgs/hookworks/repos", {
+        auth: asAda,
+        body: { name: "later", private: true, auto_init: true },
+      });
+      await api("POST", "/api/v3/repos/hookworks/later/issues", {
+        auth: asAda,
+        body: { title: "Heard by the organization" },
+      });
+      let seen = "";
+      for (let i = 0; i < 60 && !text(seen).includes("hookworks/later"); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await b.get(page)).html;
+      }
+      expect(
+        text(seen).includes("issues.opened") &&
+          text(seen).includes("hookworks/later"),
+        `${page}: the later repository's issue isn't listed`,
+      );
+      const delivery =
+        /id="delivery-(\d+)"(?:(?!id="delivery-)[\s\S])*?issues\.opened/.exec(
+          seen,
+        )?.[1] ?? "";
+      const opened = await b.get(`${page}?delivery=${delivery}`);
+      expect(
+        opened.status === 200 &&
+          opened.html.includes("Heard by the organization"),
+        `${page}?delivery=${delivery}: ${String(opened.status)}`,
+      );
+      const edit = await b.get(`${page}/edit`);
+      for (const [where, html] of [
+        [list, (await b.get(list)).html],
+        [`${list}/new`, form.html],
+        [`${page}/edit`, edit.html],
+        [`${page}?delivery=${delivery}`, opened.html],
+      ] as const) {
+        const v = await audit(where, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      const c = browser();
+      await c.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const at of [list, `${list}/new`, page, `${page}/edit`]) {
+        const r = await c.get(at);
+        expect(
+          r.status === 404 && !r.html.includes("hooked.invalid"),
+          `someone else at ${at}: ${String(r.status)}`,
+        );
+      }
+      const deleted = await b.post(page, { action: "delete" });
+      expect(
+        deleted.status === 303 &&
+          (deleted.location ?? "").includes("did=deleted"),
+        `deleting: ${String(deleted.status)}`,
       );
     },
   );
@@ -13764,14 +13881,20 @@ jobs:
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
       // Among those that have stopped, it comes first, says who stopped it and why, and is one press from
       // running again (#675).
-      const listed = await b.get("/agents/stopped?mine=1");
-      const top = /<li class="item-row roomy st-row[\s\S]*?<\/li>/.exec(
-        listed.html,
-      )?.[0];
+      const first = (page: { html: string }): string | undefined =>
+        /<li class="item-row roomy st-row[\s\S]*?<\/li>/.exec(page.html)?.[0];
+      // The stop reaches the list from the agent's own home, after the press answers.
+      const listed = await until(
+        () => b.get("/agents/stopped?mine=1"),
+        (page) => first(page)?.includes("Stopped by you: a web check") === true,
+        "/agents/stopped: the agent just stopped, first",
+      );
+      const top = first(listed);
       expect(
         top !== undefined &&
           top.includes(`href="${home}"`) &&
           /Stopped by you: a web check/.test(top) &&
+          top.includes('name="agent" value="ada/ada-runs"') &&
           top.includes('name="stopped" value="1"') &&
           top.includes('value="restart"'),
         `an agent just stopped isn't first among those that have: ${String(top)}`,
@@ -14698,7 +14821,7 @@ jobs:
         shows(clash.html, "Someone changed this meanwhile.") &&
           shows(
             clash.html,
-            "“Sketch the onboarding” wasn&#39;t moved. Its Status is Todo now.",
+            "“Sketch the onboarding” wasn&#39;t moved. Status is now Todo.",
           ) &&
           columnOf(clash.html, "Sketch the onboarding") === "Todo",
         "a stale expect wasn't a conflict that left the item as it is",

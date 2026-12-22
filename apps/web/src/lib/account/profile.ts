@@ -1521,7 +1521,7 @@ async function profileOf(
               current === undefined
                 ? null
                 : sessionFrom(current, agent.login, loginOf).usage,
-            budget: budget === null ? null : budgetFrom(budget.state),
+            budget: budget === null ? null : budgetFrom(budget.state, budget),
             ledger: ledger.map((e) => ledgerOf(e, loginOf)),
             goals: spentOn === null ? null : goalsOf(spentOn),
             funded:
@@ -2048,7 +2048,8 @@ export async function agentAct(
 }
 
 /**
- * Restore revoked agent `login`, that agent only, with a new token answered once: auth decides who
+ * Restore revoked agent `login`, that agent only, with a new token answered once, or none to a site
+ * administrator who isn't its person or an owner of its organization: auth decides who
  * may (its person, an owner of its organization or a site administrator; only an administrator where
  * one revoked it), and its refusal throws (HttpError) for the page's flash. Bounds, in subrequests: 2
  * (the directory's login, then the restore).

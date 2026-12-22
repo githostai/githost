@@ -402,6 +402,17 @@ async function routeIssues(
         ),
       );
     }
+    case "GET /issues/:number(\\d+)/assigned/:id(\\d+)": {
+      await can(access, issueAction("issues:read", "pulls:read"));
+      return json({
+        assigned:
+          IssuesSql.selectAssignedHeard(
+            sql,
+            number(),
+            Parse.numberParam(params, "id"),
+          ) ?? null,
+      });
+    }
     case "GET /issues/:number(\\d+)/lists": {
       await can(access, issueAction("issues:read", "pulls:read"));
       return json(

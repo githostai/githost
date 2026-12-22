@@ -82,6 +82,8 @@ export type Held =
       readonly waking: boolean;
       readonly standingBy: boolean;
       readonly signedIn: boolean;
+      /** They stopped it, and what this agent had under way waits until they let it go on. */
+      readonly stopped?: boolean | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -124,6 +126,11 @@ export function heldWords(h: Held): HeldWords {
           head: `Waiting for room on ${n}`,
           line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
         };
+  if (h.stopped === true)
+    return {
+      head: `Held since you stopped ${n}`,
+      line: `Held since you stopped ${n}. It goes on when you start ${n} again, or write to it.`,
+    };
   if (h.waking)
     return {
       head: `Waking ${n}`,
@@ -140,6 +147,34 @@ export function heldWords(h: Held): HeldWords {
       line: `Waiting for you to sign in to Claude in ${n}. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
+}
+
+/**
+ * A start held on the agent's person: their codespace not ready for it, or their computer off. To that person
+ * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
+ * the machine and why are theirs.
+ */
+export function heldOnWords(h: {
+  readonly on: "codespace" | "computer";
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  readonly name: string | null;
+  readonly person: string | null;
+}): HeldWords {
+  if (h.name === null)
+    return {
+      head: "Waiting",
+      line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
+    };
+  return h.on === "computer"
+    ? heldWords({ on: "computer", name: h.name, waits: "offline", mine: true })
+    : heldWords({
+        on: "codespace",
+        name: h.name,
+        waking: false,
+        standingBy: h.reason !== "runner",
+        signedIn: h.reason !== "sign-in",
+        stopped: h.reason === "stopped",
+      });
 }
 
 /** A form's value as the choice it makes; null for nothing a form offers. */

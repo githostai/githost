@@ -118,6 +118,8 @@ export interface Line {
   reach: "now" | "send" | undefined;
   /** The retired agent it was meant for: this one is its nearest active ancestor. */
   meantFor: string | undefined;
+  /** When it was written, where it was passed on from a retired agent later than that. */
+  writtenAt: number | undefined;
   /** How soon the agent hears it (githost's `tier`, or the plugin's own from the reason). */
   tier: Tier;
   /** What was written, oldest first (githost's `said`); empty when nothing was. */
@@ -294,6 +296,9 @@ function parseLine(x: unknown): Line | undefined {
     reach: x.reach === "now" || x.reach === "send" ? x.reach : undefined,
     meantFor: isObj(x.retired_mention)
       ? str(x.retired_mention, "login")
+      : undefined,
+    writtenAt: isObj(x.retired_mention)
+      ? timeOf(x.retired_mention, "at")
       : undefined,
     tier: tierOf(x, reason),
     said: parseSaid(x.said),
@@ -535,7 +540,13 @@ export function renderLine(l: Line, now = Date.now()): string {
 }
 
 function lineOf(l: Line, now: number): string {
-  const when = l.at === undefined ? "" : dated(l.at, now);
+  // Passed on later than it was written: when it was written comes first, as that's how old it is.
+  const when =
+    l.at === undefined
+      ? ""
+      : l.writtenAt === undefined
+        ? dated(l.at, now)
+        : `${dated(l.writtenAt, now)}, passed on ${ago(l.at, now)}`;
   if (l.message !== undefined)
     return renderMessage(l.message, l.meantFor, when);
   // A watch's answer carries the agent's own reason, which it may have forgotten: kept whole.
@@ -556,8 +567,9 @@ function lineOf(l: Line, now: number): string {
   const meant = l.meantFor === undefined ? "" : ` ${forRetired(l.meantFor)}`;
   const at = readAt(l);
   const head = `- ${subjectRef(l.subject)}: ${said}${meant}${when === "" ? "" : `, ${when}`}.${at === "" ? "" : ` Read: ${at}`}`;
-  // The line's time is its latest; a quote from another time says its own.
-  const told = l.at === undefined ? "" : ago(l.at, now);
+  // The line's time is its latest, or when it was written; a quote from another time says its own.
+  const shown = l.writtenAt ?? l.at;
+  const told = shown === undefined ? "" : ago(shown, now);
   const quoteTime = (t: number): string =>
     ago(t, now) === told ? "" : ago(t, now);
   return [
@@ -2349,6 +2361,11 @@ export interface Port {
   recheck(lost?: readonly string[]): Promise<unknown>;
   /** The conversation's file, read from its end; undefined where there's none to read. */
   file(): Promise<ConversationFile | undefined>;
+  /**
+   * The conversation as Claude Code holds it, each message the model was sent, whole: only what came since
+   * it was last summarized. Undefined where it holds none, or can't say.
+   */
+  held(): Promise<readonly string[] | undefined>;
   log(text: string): void;
 }
 
@@ -2478,6 +2495,47 @@ export async function lostLines(
   return [...new Set(lost.map((a) => a.line))];
 }
 
+/** What Claude Code begins a summarized conversation with. */
+const SUMMARIZED =
+  "This session is being continued from a previous conversation";
+
+/**
+ * The lines to ask for again, or undefined while nobody can tell. Claude Code may go on in a copy of the
+ * conversation, as it does at each wake in a codespace, and a copy has no file until its first turn: that
+ * says nothing about what was lost. So a line counts as lost only when what Claude Code holds doesn't
+ * have it either. An id the agent only read in a tool's result counts as there too: giving a message
+ * twice is worse than leaving one out.
+ */
+export async function lostNow(
+  port: Pick<Port, "file" | "held">,
+  acked: readonly AckedLine[],
+  shown: ReadonlySet<string>,
+  started: number,
+): Promise<string[] | undefined> {
+  const file = await port.file();
+  if (
+    file !== undefined &&
+    (await lostLines(acked, file, shown, started)).length === 0
+  )
+    return [];
+  const held = await port.held().catch(() => undefined);
+  const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
+  const lost = await lostLines(acked, file, known, started);
+  if (lost.length === 0) return lost;
+  // A file from before this session started has the earlier conversation. One begun since may have only
+  // the first turn of a copy, and says no more than none.
+  const began = file === undefined ? undefined : await beganAt(file);
+  if (began !== undefined && began < started - ACK_ORDER_MS) return lost;
+  if (held === undefined) return undefined;
+  // Summarized, with none of them since: they may be in what the summary replaced, which only a file has.
+  if (
+    lost.length === new Set(acked.map((a) => a.line)).size &&
+    held.some((m) => m.includes(SUMMARIZED))
+  )
+    return undefined;
+  return lost;
+}
+
 /** `recheck_deliveries`' lines; undefined when it isn't in a shape known here. */
 function ackedOf(x: unknown): AckedLine[] | undefined {
   if (!isObj(x) || !Array.isArray(x.lines)) return undefined;
@@ -2562,7 +2620,7 @@ export function leftText(name: string, where?: string): string {
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
 }
 
-/** Where come_back's `held` says the agent is held, in words: "a session in a codespace, asleep, since 3 hours ago". */
+/** Where come_back's `held` says the agent is held, in words: "a session in a codespace (asleep for 3 hours)". */
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
@@ -2571,16 +2629,32 @@ export function heldWhere(held: unknown, now: number): string | undefined {
       : held.place === "computer"
         ? "another window on a computer"
         : "another session";
-  const state = typeof held.state === "string" ? `, ${held.state}` : "";
-  const since =
-    typeof held.since === "number" ? `, since ${ago(held.since, now)}` : "";
-  return `${where}${state}${since}`;
+  if (typeof held.state !== "string") return where;
+  if (typeof held.since !== "number") return `${where} (${held.state})`;
+  const said = ago(held.since, now);
+  const how =
+    said === "just now" ? "less than a minute" : said.replace(/ ago$/, "");
+  return `${where} (${held.state} for ${how})`;
 }
 
 /** What the model hears, once, when this window holds its run again. */
 export function backText(name: string): string {
   return `githost: ${name}'s live session is this window again: messages, deliveries and goal changes for you come here once more.`;
 }
+
+/** How long nothing can be taken before the session says so: longer than a deploy or a nap cuts it off. */
+export const DEAF_MS = 5 * 60_000;
+/** Tries at finding what the conversation lost, each beside a take that worked, before it's let be. */
+const RECHECK_TRIES = 3;
+
+/** What the person sees above their prompt while nothing can be taken, whatever the reason (githost#758). */
+export const DEAF_LINE =
+  "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
+/** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
+export const DEAF_TEXT =
+  "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
+/** Once it works again, where the model heard that it didn't. */
+export const HEARS_TEXT = "githost: messages reach this session again.";
 
 /** take_delivery's answer when the agent has gone on in another window. */
 export function isMoved(x: unknown): boolean {
@@ -2656,6 +2730,18 @@ export class Courier {
   private notice: string | undefined;
   /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
   private leftUnheard = false;
+  /** When the takes began to fail, with none working since. */
+  private failingSince: number | undefined;
+  /** Nothing has been taken for DEAF_MS, and it's been said. */
+  private deaf = false;
+  /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
+  private hearing: string | undefined;
+  /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
+  onDeaf: ((line: string | undefined) => void) | undefined;
+  /** What githost said this session had acknowledged when it started. */
+  private acked: readonly AckedLine[] | undefined;
+  /** Rechecks that failed though the take after them worked. */
+  private recheckMisses = 0;
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2689,9 +2775,12 @@ export class Courier {
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
       if (this.session === undefined) throw new Unread();
-      if (!this.rechecked) await this.recheck();
+      const missed = !this.rechecked && !(await this.recheck());
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
+      this.hears();
+      if (missed && ++this.recheckMisses >= RECHECK_TRIES)
+        this.rechecked = true;
       if (isMoved(answer)) return this.leave();
       const d = parseDelivery(answer);
       if (d === undefined)
@@ -2711,9 +2800,29 @@ export class Courier {
           "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
             (err instanceof Unread ? "" : ` (${String(err)})`),
         );
+      this.failingSince ??= this.now();
+      if (
+        !this.deaf &&
+        this.failures >= 3 &&
+        this.now() - this.failingSince >= DEAF_MS
+      ) {
+        this.deaf = true;
+        this.hearing = DEAF_TEXT;
+        this.onDeaf?.(DEAF_LINE);
+      }
     } finally {
       this.busy = false;
     }
+  }
+
+  /** A take worked: what was said of it not working is taken back, or said to be over. */
+  private hears(): void {
+    this.failingSince = undefined;
+    if (!this.deaf) return;
+    this.deaf = false;
+    this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
+    this.onDeaf?.(undefined);
+    this.port.log("messages reach this session again");
   }
 
   /**
@@ -2744,26 +2853,26 @@ export class Courier {
 
   /**
    * Before the first take: what this session acknowledged and its conversation doesn't have is offered
-   * again (githost#742). Every wake comes through here, nearly always with nothing lost. Thrown on when
-   * githost can't be reached, so it's looked for again; a githost without the tool, or a file that can't
-   * be read, leaves things as they are, and the log says so.
+   * again (githost#742). Every wake comes through here, nearly always with nothing lost. It never stops a
+   * take, whatever goes wrong with it (githost#758): false when it should be tried again at the next one. A
+   * githost without the tool, or a file that can't be read, leaves things as they are. While nobody can
+   * tell yet what's lost, it looks again before each take, at what githost said the first time.
    */
-  private async recheck(): Promise<void> {
-    let acked: AckedLine[];
+  private async recheck(): Promise<boolean> {
+    let acked: readonly AckedLine[];
     try {
-      acked = ackedOf(await this.port.recheck()) ?? [];
+      this.acked ??= ackedOf(await this.port.recheck()) ?? [];
+      acked = this.acked;
     } catch (err) {
-      if (!(err instanceof Refused) && !/unknown tool/i.test(String(err)))
-        throw err;
-      this.rechecked = true;
-      return;
+      this.rechecked = err instanceof Refused || lacksTool(err);
+      return this.rechecked;
     }
     if (acked.length > 0) {
-      let lost: string[];
+      let lost: string[] | undefined;
       try {
-        lost = await lostLines(
+        lost = await lostNow(
+          this.port,
           acked,
-          await this.port.file(),
           new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
           this.started,
         );
@@ -2772,10 +2881,17 @@ export class Courier {
         this.port.log(
           `githost: the conversation couldn't be read, so what it may have lost isn't given again (${String(err)})`,
         );
-        return;
+        return true;
       }
+      if (lost === undefined) return true;
       if (lost.length > 0) {
-        const answer = await this.port.recheck(lost);
+        // Asked twice, githost gives them again once: it has forgotten their acknowledgment by then.
+        let answer: unknown;
+        try {
+          answer = await this.port.recheck(lost);
+        } catch {
+          return false;
+        }
         const again =
           isObj(answer) && typeof answer.again === "number" ? answer.again : 0;
         this.port.log(
@@ -2784,6 +2900,7 @@ export class Courier {
       }
     }
     this.rechecked = true;
+    return true;
   }
 
   /** The session, read if it isn't known yet: a model request can come before the first tick. */
@@ -3003,15 +3120,17 @@ export class Courier {
     await this.takeKept();
     const p = this.pile();
     if (p !== undefined) this.counts.beside++;
-    const said = this.notice;
-    if (said === undefined) return p;
+    const { notice, hearing } = this;
+    const said = [notice, hearing].filter((t) => t !== undefined).join("\n\n");
+    if (said === "") return p;
     return {
       text: p === undefined ? said : `${said}\n\n${p.text}`,
       commit: async () => {
-        if (this.notice === said) {
+        if (this.notice === notice) {
           this.notice = undefined;
           this.leftUnheard = false;
         }
+        if (this.hearing === hearing) this.hearing = undefined;
         await p?.commit();
       },
       release: () => p?.release(),
@@ -3386,7 +3505,14 @@ export interface Host {
     }): Promise<{ drop?: string | undefined }>;
   };
   session: {
-    messages(): Promise<readonly { text: string }[]>;
+    /** Each message's words; `as: "api"`, as the model is sent them, what went in beside a turn included. */
+    messages(args?: { as: "api" }): Promise<
+      readonly {
+        role?: string | undefined;
+        text?: string | undefined;
+        content?: unknown;
+      }[]
+    >;
     /** Claude Code's session id (its transcript file's name). */
     id(): Promise<string>;
     info(): Promise<{
@@ -3475,6 +3601,16 @@ const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 /**
+ * Whether a call failed because this githost doesn't have the tool: in githost's words, or in Claude
+ * Code's, which refuses a tool the server didn't list before githost hears of it (githost#758). The
+ * plugin is installed from main and can be ahead of the githost it talks to, so a tool that isn't there
+ * yet may cost only what that tool does. `readSession` doesn't ask this: its answer lasts the whole
+ * session, and it hasn't been seen whether Claude Code says the same before it has the server's list.
+ */
+export const lacksTool = (err: unknown): boolean =>
+  /unknown tool|no tool "[^"]*" on a server named/i.test(String(err));
+
+/**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
  * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
  * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
@@ -3549,7 +3685,7 @@ export function port($: Host): Port {
     // starts a turn of its own.
     submit: async (text) => (await submitOwn($, text)).drop,
     holds: async (text) =>
-      (await $.session.messages()).some((m) => m.text.includes(text)),
+      (await $.session.messages()).some((m) => m.text?.includes(text) === true),
     recheck: (lost) =>
       callWithin($, ANSWER_MS, RECHECK, lost === undefined ? {} : { lost }),
     file: async () => {
@@ -3574,6 +3710,15 @@ export function port($: Host): Port {
         },
       };
     },
+    held: async () => {
+      const rows = await $.session.messages({ as: "api" });
+      // A Claude Code that doesn't know `as` answers without what went in beside a turn.
+      if (rows.length === 0 || !rows.every((m) => Array.isArray(m.content)))
+        return undefined;
+      return rows.flatMap((m) =>
+        m.role === "user" ? [JSON.stringify(m.content)] : [],
+      );
+    },
     log: (text) => void $.ui.log(logged(text)),
   };
 }
@@ -3590,7 +3735,7 @@ export function deskPort(
       await callWithin($, ANSWER_MS, ACK, { id });
     },
     holds: async (text) =>
-      (await $.session.messages()).some((m) => m.text.includes(text)),
+      (await $.session.messages()).some((m) => m.text?.includes(text) === true),
     status: (text) => {
       show(text);
       $.ui.invalidate("ui.render");
@@ -3713,6 +3858,205 @@ export const newestIn = <T>(
     },
   };
 };
+
+/** What a runner reads of a session's data rules, in the file it named (crates/githostd/src/said.rs `Rules`). */
+export interface RulesNote {
+  readonly now: Rules;
+  /** The conversation file `spans` is of, without `.jsonl`. */
+  readonly file: string;
+  /** Where Claude Code said none applied, each from a place in the file to another, in order. */
+  readonly spans: readonly (readonly [number, number])[];
+}
+
+/** `text` as a RulesNote, where it is one. */
+export function rulesNote(text: string): RulesNote | undefined {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const at = (n: unknown): n is number => typeof n === "number" && n >= 0;
+  if (
+    !isObj(v) ||
+    (v.now !== "clear" && v.now !== "held" && v.now !== "unknown") ||
+    typeof v.file !== "string" ||
+    !Array.isArray(v.spans)
+  )
+    return undefined;
+  const spans: (readonly [number, number])[] = [];
+  for (const s of v.spans as unknown[]) {
+    if (!Array.isArray(s) || !at(s[0]) || !at(s[1])) return undefined;
+    spans.push([s[0], s[1]]);
+  }
+  return { now: v.now, file: v.file, spans };
+}
+
+/** What RulesSaid needs of the session. */
+export interface RulesDock {
+  /** The conversation's file, without `.jsonl`, how long it is, and when its first dated line was written. */
+  file(): Promise<{ name: string; size: number; first: () => Promise<number> }>;
+  rules(): Promise<Rules>;
+  now(): number;
+}
+
+/**
+ * Tells a runner which of a session's conversation no data rule keeps on the person's machine: the runner
+ * sends it, and only Claude Code's own mods can ask. A span is what the file held just before Claude Code
+ * said none applies, so what's written after a rule comes into force is in none. What was said while Claude
+ * Code didn't say stays out, whatever it says later, as the sign-in may be another by then: only a first
+ * answer, within FIRST_ANSWER_MS, is for all this launch said. Once held, a session stays held.
+ */
+export class RulesSaid {
+  private note: RulesNote | undefined;
+  private held: boolean;
+  /** Whether the next answer of clear is for what was written since `from`, or only for what comes after it. */
+  private reachesBack = true;
+  /** This launch's start in the file, then where each answer of clear left off. */
+  private from = 0;
+  /** When `from` was so. Undefined until the file could be read once. */
+  private since: number | undefined;
+  private answered = false;
+  private readonly launched: number;
+  /** How long the file was at the last look. */
+  private size = 0;
+  private running: Promise<void> | undefined;
+  private readonly dock: RulesDock;
+  private readonly say: (note: RulesNote) => Promise<void>;
+
+  /** `before`: what an earlier launch of this session left. */
+  constructor(
+    dock: RulesDock,
+    before: RulesNote | undefined,
+    say: (note: RulesNote) => Promise<void>,
+  ) {
+    this.dock = dock;
+    this.launched = dock.now();
+    this.note = before;
+    this.held = before?.now === "held";
+    this.say = say;
+  }
+
+  /** Every second: one at a time. */
+  look(): Promise<void> {
+    this.running ??= this.read()
+      .catch(() => undefined)
+      .finally(() => {
+        this.running = undefined;
+      });
+    return this.running;
+  }
+
+  /** A look that begins now, as the session ends. */
+  async lastLook(): Promise<void> {
+    await this.running;
+    await this.look();
+  }
+
+  private async read(): Promise<void> {
+    const at = this.dock.now();
+    // The size first: a rule in force by the answer covers what's written after it.
+    const file = await this.dock.file().catch(() => undefined);
+    const answer = await this.dock.rules().catch(() => undefined);
+    // What Claude Code answers counts, whether or not the file could be read.
+    if (answer === "held") this.held = true;
+    if (
+      this.answered
+        ? answer === "unknown"
+        : answer !== "clear" && at - this.launched > FIRST_ANSWER_MS
+    )
+      this.reachesBack = false;
+    if (file === undefined) return;
+    const { name, size } = file;
+    const same = this.note?.file === name ? this.note : undefined;
+    // Claude Code only adds to it. Shorter, it was read wrong.
+    if (this.since !== undefined && same !== undefined && size < this.size)
+      return;
+    if (this.since === undefined || same === undefined) {
+      // First seen now, as this launch's or as another in the same process: begun since, all of it is ours.
+      const since = this.since ?? this.launched;
+      const begun =
+        same === undefined &&
+        (await file.first().catch(() => -Infinity)) >= since;
+      this.from = begun ? 0 : size;
+      this.since = since;
+    }
+    this.size = size;
+    if (!this.reachesBack) this.from = size;
+    // Shorter than a span where the machine went back to an older save: what's written there again is new.
+    const spans = (same?.spans ?? [])
+      .map(([a, b]): [number, number] => [a, Math.min(b, size)])
+      .filter(([a, b]) => a < b);
+    if (answer === "clear" && !this.held) {
+      const last = spans.at(-1);
+      if (last !== undefined && last[1] >= this.from) last[1] = size;
+      else if (this.from < size) spans.push([this.from, size]);
+      this.from = size;
+      this.since = at;
+      this.answered = true;
+      this.reachesBack = true;
+    }
+    const now = this.held
+      ? "held"
+      : (answer ?? (this.answered ? this.note?.now : undefined) ?? "unknown");
+    const note: RulesNote = { now, file: name, spans };
+    if (JSON.stringify(note) === JSON.stringify(this.note)) return;
+    this.note = note;
+    await this.say(note);
+  }
+}
+
+/** What `$.fs.read` answers for bytes. */
+const bytesOf = (read: string | { base64: string }): Uint8Array =>
+  Uint8Array.from(atob(typeof read === "string" ? read : read.base64), (c) =>
+    c.charCodeAt(0),
+  );
+
+/** What an earlier launch of this session left in `path`, where it can be read. */
+async function rulesBefore(
+  $: Host,
+  path: string,
+): Promise<RulesNote | undefined> {
+  try {
+    const read = await $.fs.read(path, { as: "bytes" });
+    return rulesNote(new TextDecoder().decode(bytesOf(read)));
+  } catch {
+    return undefined;
+  }
+}
+
+const rulesDock = ($: Host): RulesDock => ({
+  file: async () => {
+    const path = (await $.session.info()).transcriptPath ?? "";
+    if (path === "") throw new Error("no conversation yet");
+    const size = await $.fs.stat(path).then(
+      (s) => s.size,
+      async (e: unknown) => {
+        // Not written yet, it's empty. One that's there and can't be read isn't.
+        if (await $.fs.exists(path)) throw e;
+        return 0;
+      },
+    );
+    return {
+      name: (path.split(/[\\/]/).at(-1) ?? "").replace(/\.jsonl$/, ""),
+      size,
+      // With no date to go by, it may be from any time.
+      first: async () =>
+        size === 0
+          ? Infinity
+          : ((await beganAt({
+              size,
+              read: async (offset, length) =>
+                bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
+            })) ?? -Infinity),
+    };
+  },
+  rules: () => dock($).rules(),
+  now: () => Date.now(),
+});
+
+/** How long after a launch Claude Code's first answer is still for all that was said since. */
+const FIRST_ANSWER_MS = 60_000;
 
 /** How the meter's journal is written: to the file the runner names (`GITHOST_UNCOUNTED`). */
 export const journaler = (
@@ -4313,7 +4657,8 @@ const asTurn = (t: KeptTurn): Turn => ({
 // What a session
 // couldn't send (githost unreachable, the person not yet asked, the session ended before its last
 // turn went) waits in the store for the same agent's next session here, which sends it once it may.
-// A session githostd started (GITHOST_SESSION) is githostd's to upload; the plugin sends none of it.
+// A session githostd started (GITHOST_SESSION) is githostd's to upload; the plugin sends none of it, and
+// tells githostd whether a data rule applies (RulesSaid).
 
 const BEGIN = "begin_session";
 const APPEND = "append_transcript";
@@ -6098,11 +6443,8 @@ export function dock($: Host): Dock {
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,
-    read: async (path, offset, length) => {
-      const r = await $.fs.read(path, { as: "bytes", offset, length });
-      const b64 = typeof r === "string" ? r : r.base64;
-      return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    },
+    read: async (path, offset, length) =>
+      bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
     redact: (t) => $.session.redact(t),
     home: async () =>
       (await $.env.get("HOME")) ?? (await $.env.get("USERPROFILE")) ?? "",
@@ -6703,6 +7045,8 @@ declare const h: (type: unknown, props: Obj, ...children: string[]) => unknown;
 export function register(on: On): void {
   /** What the agent is doing now, where a runner named a file for it. */
   let now: Now | undefined;
+  /** What tells a runner on a person's machine which of the conversation it may send. */
+  let rulesSaid: RulesSaid | undefined;
   /** What waits for the person, said above their prompt. */
   let waitingLine: string | undefined;
   on("session.start", async ($, e, next) => {
@@ -6712,6 +7056,10 @@ export function register(on: On): void {
       const c = new Courier(port($));
       courier = c;
       // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
+      c.onDeaf = (line) => {
+        waitingLine = line;
+        $.ui.invalidate("ui.render");
+      };
       c.onLeft = () => {
         askedOnLeaving = true;
         void returnIfFree($);
@@ -6729,6 +7077,15 @@ export function register(on: On): void {
         now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
           $.fs.exists(`${doing}.wanted`),
         );
+      // Where a runner on a person's machine reads whether it may send what's said.
+      const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
+      if (rules !== "")
+        rulesSaid = new RulesSaid(
+          rulesDock($),
+          await rulesBefore($, rules),
+          newestIn<RulesNote>($, rules).say,
+        );
+      await rulesSaid?.look();
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
       const runnerWho = runnersWho(
@@ -6810,6 +7167,7 @@ export function register(on: On): void {
         check.look(async (text) => (await submitOwn($, text)).drop);
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
+        void rulesSaid?.look();
         // Held until githost answers: ask here, as the long-poll may itself still be waiting.
         void purse?.askAgain(() => c.known()).catch(() => undefined);
         // Apart from the long-poll, which may be waiting: what has piled up a minute goes in.
@@ -7028,7 +7386,7 @@ export function register(on: On): void {
             await s.shipper.ship(s.id);
           })().catch(() => undefined);
     await Promise.race([
-      Promise.all([purse?.meter.over(), closed]),
+      Promise.all([purse?.meter.over(), closed, rulesSaid?.lastLook()]),
       $.clock.sleep(END_MS),
     ]);
     return next(e);

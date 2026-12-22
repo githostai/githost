@@ -659,6 +659,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     s[3] === "placeholders"
   )
     return await post(() => PrincipalsOps.postPlaceholder(call, b));
+  // An organization's webhooks (githost#604), as a repository's.
+  if (a === "orgs" && b !== undefined && c === "hooks")
+    return await WebhooksOps.routeHooks(
+      call,
+      routing.request.method,
+      WebhooksOps.ofOrg(b),
+      s.slice(2),
+    );
   if (s.length === 3 && a === "orgs" && b !== undefined && c === "agents")
     return routing.request.method === "POST"
       ? await PrincipalsOps.postAgent(call, b)
@@ -1256,6 +1264,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => RestOps.getRateLimit(call));
   if (s.length === 2 && a === "repositories" && b !== undefined)
     return await get(() => RestOps.getRepoById(call, b));
+  if (a === "repositories" && b !== undefined) {
+    const answer = await CodespacesOps.routeRepositoryCodespaces(
+      call,
+      routing.request.method,
+      b,
+      s.slice(2),
+    );
+    if (answer !== undefined) return answer;
+  }
   if (s.length === 3 && a === "repos" && b !== undefined && c !== undefined) {
     const method = routing.request.method;
     if (method === "PATCH") return await ReposOps.patchRepo(call, b, c);
@@ -1302,8 +1319,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await WebhooksOps.routeHooks(
         call,
         routing.request.method,
-        b,
-        c,
+        WebhooksOps.ofRepo(b, c),
         tail,
       );
     if (tail.length === 1 && tail[0] === "invitations")

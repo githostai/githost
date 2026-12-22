@@ -47,7 +47,7 @@ repository's number from the notification: repository 7 is `r7`, or `k7` for its
 | A runner's finished jobs                                     | The newest 200 for each runner.                                                                                                                                      |
 | Activity: what happened across your repositories             | 90 days. What it describes stays in the repository.                                                                                                                  |
 | Closed and merged pull requests in lists across repositories | 90 days after their last change. The repository's own list always shows them.                                                                                        |
-| Webhook deliveries                                           | 30 days, and at most the last 500 for each webhook.                                                                                                                  |
+| Webhook deliveries                                           | 30 days, and at most the last 500 for each webhook. An organization's keep what they quoted from a repository that has been deleted.                                 |
 | Notifications                                                | 152 days after their last update, read or not.                                                                                                                       |
 | Revoked and expired tokens, in the list of your tokens       | 90 days after they ended. They stop working when they end.                                                                                                           |
 
