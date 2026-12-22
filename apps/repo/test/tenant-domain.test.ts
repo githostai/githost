@@ -10864,6 +10864,86 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
+  it("tells api where an agent may write as its home knows it, for a start with no goal (githost#755)", async () => {
+    const home = tenantName("person");
+    const [HERE, READS, THERE, THERE_READS, UNKNOWN] = [
+      93_001, 93_002, 93_003, 93_004, 93_005,
+    ] as const;
+    // Another owner's, whom no other test gives anything here.
+    const agent = A.orgAgent;
+    const at = (run: (sql: SqlStorage) => void) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_i: unknown, state: DurableObjectState) => {
+          seeded(state, () => {
+            run(state.storage.sql);
+          });
+        },
+      );
+    const grant = (sql: SqlStorage, repoId: number, role: string) =>
+      sql.exec(
+        "INSERT INTO received_grants (account_id, repo_id, tenant_id, role, public) VALUES (?, ?, ?, ?, 0)",
+        agent,
+        repoId,
+        A.org,
+        role,
+      );
+    await at((sql) => {
+      for (const [repoId, role] of [
+        [HERE, "write"],
+        [READS, "read"],
+      ] as const) {
+        sql.exec(
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, ?, ?, 'private', 1, 1)",
+          repoId,
+          "r" + String(repoId),
+          A.person,
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, ?)",
+          repoId,
+          agent,
+          role,
+        );
+      }
+      grant(sql, THERE_READS, "read");
+    });
+    const api = {
+      kind: "service" as const,
+      iss: "api" as const,
+      purpose: "codespaces-start",
+      for: "orgAgent" as const,
+    };
+    const all = [HERE, READS, THERE, THERE_READS, UNKNOWN];
+    const ask = (among: readonly number[] = all) =>
+      ok(home, "GET", "/views/writes?among=" + among.join(","), api);
+    expect(await ask()).toEqual({
+      among: [HERE],
+      first: [HERE],
+      several: false,
+    });
+    await at((sql) => grant(sql, THERE, "write"));
+    expect(await ask()).toEqual({
+      among: [HERE, THERE],
+      first: [HERE, THERE],
+      several: false,
+    });
+    expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
+    // "All of" counts as several, however many there are.
+    await at((sql) =>
+      sql.exec(
+        "INSERT INTO agent_all (account_id, role, given_at) VALUES (?, 'write', 0)",
+        agent,
+      ),
+    );
+    expect(await ask([HERE])).toMatchObject({ among: [HERE], several: true });
+    for (const caller of [as("person"), { ...api, purpose: "newest-status" }]) {
+      const refused = await call(home, "GET", "/views/writes", caller);
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      await refused.text();
+    }
+  });
+
   it("tells web the public repositories an agent last acted in, whatever it does in private or takes back", async () => {
     const home = tenantName("person");
     const [OWN, OWN_PRIVATE, THERE, THERE_PRIVATE, UNKNOWN] = [

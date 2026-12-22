@@ -183,7 +183,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly asks: number | null;
   /** Since when it has asked; null with `asks`. */
   readonly asksAt: number | null;
-  /** What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. Null with `asks`. */
+  /**
+   * What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. A question
+   * Claude Code has open in its session is on `session`, a `question` (githost#760). Null with `asks`.
+   */
   readonly asksOn: string | null;
   readonly asksRepo: number | null;
   readonly asksThing: string | null;

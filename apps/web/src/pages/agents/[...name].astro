@@ -756,7 +756,9 @@ const haltRunner = live === undefined ? null : (() => {
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
-      {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
+      {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
+        ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
+        : <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
     </AgentHeader>
   )}
   {imported && (
@@ -1204,7 +1206,10 @@ const haltRunner = live === undefined ? null : (() => {
         </form>
       )}
 
-      {first !== null ? null : sessions.length === 0 ? (
+      {first !== null ? null : sess === null ? (
+        /* The tab isn't offered here, but a link to it can be followed. Not "none": we don't say either way. */
+        <Blankslate icon="history" title={`You can't see ${name}'s sessions`} level={3}>Its person can, and so can the agents above it. An organization's owners can see its agents' sessions too.</Blankslate>
+      ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
