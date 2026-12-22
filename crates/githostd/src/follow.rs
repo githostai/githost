@@ -3,7 +3,8 @@
 //! when it happened, in ms:
 //! - `{"step": id, "whole", "kind", …}`: something the agent did. One that takes time comes as `whole: false` when
 //!   it begins and again, by the same id, once it's over. By `kind`: `told`, what somebody wrote to it, and `said`,
-//!   its own words, with `text`; `command`, with `command` and `why`; `edit`, with `path`; `read`, with `path`, and the
+//!   its own words, with `text`, and in `pictures` those it looked at since it last said something, each as the
+//!   conversation names it (pictures.rs), with the `session` githost keeps them by; `command`, with `command` and `why`; `edit`, with `path`; `read`, with `path`, and the
 //!   line it starts `from` and how many `lines` where it asked for some; `tool`, with `name` and
 //!   `input`, and each of these has `began`, by this machine's clock. Over, they have `result` and `failed`. `past`
 //!   marks what happened before the page came: the last thing that was over, and what has begun since.
@@ -174,7 +175,12 @@ struct Record {
     part: Vec<u8>,
     /// Calls with no result yet, by id.
     open: HashMap<String, Value>,
+    /// The pictures it looked at since it last said something: "the picture above" is said right after.
+    looked: Vec<Value>,
 }
+
+/// The most pictures that go with what it says, the newest, as the conversation's own page folds them.
+const PICTURES: usize = 4;
 
 impl Record {
     /// Go on in `path`. The first is read from a little way back. After it, another is Claude Code's copy of the
@@ -236,11 +242,19 @@ impl Record {
         let content = &line["message"]["content"];
         let id = line["uuid"].as_str().unwrap_or_default();
         let mut out = Vec::new();
+        let looked = &mut self.looked;
         let mut say = |kind: &str, i: usize, text: &str| {
             if !text.trim().is_empty() {
-                out.push(json!({
+                let mut step = json!({
                     "step": format!("{id}:{i}"), "whole": true, "kind": kind, "text": start_of(text),
-                }));
+                });
+                // What it's told begins something else.
+                let pictures = std::mem::take(looked);
+                if kind == "said" && !pictures.is_empty() {
+                    let from = pictures.len().saturating_sub(PICTURES);
+                    step["pictures"] = pictures[from..].into();
+                }
+                out.push(step);
             }
         };
         match (kind, content) {
@@ -272,6 +286,14 @@ impl Record {
                         }
                         "tool_result" => {
                             let id = b["tool_use_id"].as_str().unwrap_or_default();
+                            for part in b["content"].as_array().into_iter().flatten() {
+                                if part["type"] == "image" {
+                                    let named = crate::pictures::named(part);
+                                    if !named["picture"].is_null() {
+                                        self.looked.push(named);
+                                    }
+                                }
+                            }
                             // Its beginning was further back than was read.
                             let Some(mut step) = self.open.remove(id) else {
                                 continue;
@@ -580,6 +602,9 @@ pub fn run(
             if let Some(p) = &f.record {
                 record.turn_to(p);
                 let mut steps = record.look(&f.folder);
+                for s in steps.iter_mut().filter(|s| !s["pictures"].is_null()) {
+                    s["session"] = f.session.as_str().into();
+                }
                 if first {
                     let last = steps.iter().rposition(|s| s["whole"] == true);
                     steps.drain(..last.unwrap_or(0));
@@ -1013,6 +1038,7 @@ mod tests {
                         record: Some(record.clone()),
                         now: now.clone(),
                         asking: asking.lock().unwrap().clone(),
+                        session: "s1".into(),
                     })
                 };
                 let saved = |p: &Path, _: Instant| p.ends_with("mine.txt");
@@ -1127,6 +1153,43 @@ mod tests {
             assert_eq!(n, 500);
         });
         assert!(!d.join("now.json.wanted").exists() && !now.exists());
+    }
+
+    #[test]
+    fn a_picture_goes_with_the_words_that_follow_it() {
+        use crate::pictures::tests::{part, png};
+        let mut r = Record::default();
+        let mut steps = |v: Value| r.steps(&v, Path::new("/w"));
+        let looked = |w: u32| {
+            json!({ "type": "user", "uuid": "p", "message": { "content":
+                [{ "type": "tool_result", "tool_use_id": "t", "content": [part(&png(w, 844))] }] } })
+        };
+        let said = |text: &str| {
+            json!({ "type": "assistant", "uuid": "a", "message": { "content":
+                [{ "type": "text", "text": text }] } })
+        };
+        assert!(steps(looked(390)).is_empty());
+        let v = steps(said("The picture above is it."));
+        assert_eq!(v[0]["pictures"][0]["width"], 390);
+        assert_eq!(v[0]["pictures"][0]["picture"].as_str().unwrap().len(), 64);
+        // Once, and only the newest few.
+        assert!(steps(said("Anything else?"))[0]["pictures"].is_null());
+        for w in 1..=6 {
+            steps(looked(w));
+        }
+        let v = steps(said("Six."));
+        let wide = |v: &Value| v["width"].as_u64().unwrap();
+        let all: Vec<_> = v[0]["pictures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(wide)
+            .collect();
+        assert_eq!(all, [3, 4, 5, 6]);
+        // Told something else before it spoke, what it says next isn't about it.
+        steps(looked(390));
+        steps(json!({ "type": "user", "uuid": "m", "message": { "content": "Something else" } }));
+        assert!(steps(said("Yes?"))[0]["pictures"].is_null());
     }
 
     #[test]
