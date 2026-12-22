@@ -480,6 +480,29 @@ function selectLastRan(
 }
 
 /**
+ * The newest start that was to go on with `from`'s conversation and never ran: ended before its runner
+ * said it had begun. What `from` had acknowledged was told to be its (session/left), so the next start
+ * takes it from there too (githost#742).
+ */
+function selectNeverWentOn(
+  sql: SqlStorage,
+  accountId: number,
+  from: Session.Val,
+): Session.Val | undefined {
+  const row = sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? AND s.startedAt >= ? AND s.resumes = ? AND s.nativeId IS NULL " +
+        "ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
+      accountId,
+      from.startedAt,
+      from.id,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : Session.fromRow(row);
+}
+
+/**
  * The goal the agent's last session had, for a start that names none. One on a person's own machine
  * starts without one, so it's passed over unless it was given one since.
  */
@@ -2075,6 +2098,7 @@ export {
   selectNewestOnRunner,
   selectLastGoal,
   selectLastRan,
+  selectNeverWentOn,
   selectLive,
   selectLiveLimit,
   selectOpen,

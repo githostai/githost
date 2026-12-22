@@ -36,6 +36,8 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly image?: AgentImage | undefined;
   /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
   readonly pressed?: true | undefined;
+  /** A codespace's forget: its person deleted it. The engine forgets none without. */
+  readonly deleted?: true | undefined;
 };
 
 /**

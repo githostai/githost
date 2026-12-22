@@ -204,7 +204,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   (`revoked`: how many of its agents it has reached), `null` after. Restoring an agent brings back
   that agent only; the agents below it stay revoked until each is restored.
 - `POST /api/v3/user/agents/:login/restore` → `Agent`. It may authenticate again, with new
-  tokens; old ones stay ended.
+  tokens; old ones stay ended. The answer has a new `token`, shown once, unless a site administrator who isn't
+  its person or an owner of its organization restored it: then one of them makes it.
 - `POST /api/v3/orgs/:org/agents/placeholders` `{"name", "created_at"?}` → `201 Agent` with
   `placeholder: true`: an **imported identity**, a placeholder for someone who wrote before githost
   (an issue importer's authors, like GitHub's import "mannequins"), so the history it brings in keeps
@@ -577,7 +578,7 @@ administrator may retire it (a session or a full-access token; anyone else: `403
   message's sender is told who has it (`retired` in the answer); a comment or an issue that mentions
   a retired agent says so to whoever wrote it through MCP.
 - **What's addressed to it and not yet heard** when it's retired goes the same way, with
-  `retired_mention` too: mentions, assignments, review requests and messages it never
+  `retired_mention` too, with `at`, when it was written: it arrives as new, and may be days old. That's mentions, assignments, review requests and messages it never
   took, or took and never acknowledged. Left out: what it had muted, what the ancestor did
   themselves, and a message from someone who may not message the ancestor. Nobody is told of those.
 - An org's agent with no creator: what it held goes to the user retiring it.

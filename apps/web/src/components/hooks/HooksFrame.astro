@@ -1,8 +1,9 @@
 ---
 /**
- * The frame of a repository's Webhooks pages (settings/hooks/…, githost#722): its settings with Webhooks
- * current, and the styles they share. Someone who can open the repository but not manage its webhooks is
- * told so, in the repository's own frame (`shut`); the Repo answers them as if there were none.
+ * The frame of the Webhooks pages, a repository's (settings/hooks/…, githost#722) or an organization's
+ * (githost#604): its settings with Webhooks current, and the styles they share. Someone who can open the
+ * repository but not manage its webhooks is told so, in the repository's own frame (`shut`); the Repo answers
+ * them as if there were none. An organization's pages are its owners' alone, and the page checks.
  */
 import type { FoundRepo } from "../../lib/repo/page";
 import Button from "../Button.astro";
@@ -12,17 +13,21 @@ import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { repoPath } from "../../lib/format";
 import { viewerCan } from "../../lib/can";
 
-interface Props { title: string; found: FoundRepo; shut?: boolean }
-const { title, found, shut = false } = Astro.props;
-const name = found.detail.name;
+type Props = { title: string } & ({ found: FoundRepo; shut?: boolean; org?: undefined } | { org: { login: string; name: string | null }; found?: undefined; shut?: undefined });
+const { title, found, org, shut = false } = Astro.props;
+const name = found?.detail.name ?? "";
 const me = Astro.locals.me;
-const who = !viewerCan(found.detail, "hooks:admin")
+const who = found === undefined ? "" : !viewerCan(found.detail, "hooks:admin")
   ? `Only ${name}'s administrators can see its webhooks.`
   : me?.kind === "agent"
     ? `You administer ${name}, but you weren't given its webhooks. Whoever made you can start you with a grant that includes them.`
     : `This sign-in can't manage ${name}'s webhooks. A token made in Settings › Tokens with webhooks can, or sign in yourself.`;
 ---
-{shut ? (
+{found === undefined ? (
+  <SettingsLayout title={title} org={org} current="hooks">
+    <slot />
+  </SettingsLayout>
+) : shut ? (
   <Layout title={`Webhooks · ${name}`} repo={{ name, tab: "settings", detail: found.detail, openPulls: found.openPulls }}>
     <ErrorState status={403} title="Not yours to see" icon="webhook">
       <p>{who}</p>
@@ -42,6 +47,6 @@ const who = !viewerCan(found.detail, "hooks:admin")
   .hook-ok { color: var(--fg-success); }
   .hook-bad { color: var(--fg-danger); }
   .hook-off { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .hook-mark { display: inline-flex; align-items: center; gap: var(--space-inline); }
-  .hook-mark .octicon { flex: none; }
+  .hook-mark { display: inline-flex; align-items: baseline; gap: var(--space-inline); }
+  .hook-mark .octicon { flex: none; align-self: center; }
 </style>

@@ -39,6 +39,11 @@ const { action, reload = false } = Astro.props;
     void fill(notice, form);
   }
 
+  const halfTyped = (): boolean => {
+    const a = document.activeElement;
+    return a instanceof HTMLInputElement && a.closest("[data-pj-fill]") !== null && a.value !== a.defaultValue;
+  };
+
   async function fill(notice: HTMLElement, form: HTMLFormElement): Promise<void> {
     const reload = notice.dataset["pjOwners"] === "reload";
     for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -55,6 +60,13 @@ const { action, reload = false } = Astro.props;
         doc = new DOMParser().parseFromString(await drawn.text(), "text/html");
       } catch {
         break;
+      }
+      // Drawn anew under someone typing in it, the view would lose what they typed: it waits for them
+      // to leave it, and is read again.
+      if (halfTyped()) {
+        await new Promise<void>((left) => document.addEventListener("focusout", () => left(), { once: true }));
+        round--;
+        continue;
       }
       const done = doc.querySelector("[data-pj-owners]") === null;
       if (reload) {

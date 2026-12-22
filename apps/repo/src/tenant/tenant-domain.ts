@@ -135,6 +135,8 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
+import { routeOrgHooks } from "./org-hooks/org-hooks-http.ts";
+import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
@@ -206,6 +208,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...DeletedIssuesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
+  ...WebhooksSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -1008,6 +1011,10 @@ class TenantDomain extends DurableObject<Env> {
         return this.issueTypes(access, key, params, request);
       case "blocks":
         return this.blocks(access, key, params);
+      case "org-hooks":
+        return (
+          (await routeOrgHooks(access, key, params, request, url)) ?? notFound()
+        );
       case "org-codespaces":
         return this.orgCodespaces(access, key, params, url, request);
       case "projects":

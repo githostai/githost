@@ -273,7 +273,7 @@ async function postAdminOrganization(call: RestCall): Promise<Response> {
 function agentAnswer(
   call: RestCall,
   agent: { accountId: number; login: string; name: string; revoked: boolean },
-  made: Credential.TokenCreated | undefined,
+  made: Credential.TokenCreated | null | undefined,
 ) {
   return {
     ...simpleUser(originOf(call.env, call.url), {
@@ -283,7 +283,7 @@ function agentAnswer(
     }),
     name: agent.name,
     revoked: agent.revoked,
-    ...(made === undefined
+    ...(made === undefined || made === null
       ? {}
       : {
           token: made.token,

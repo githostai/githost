@@ -259,7 +259,7 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   the agents this token, or a session it opened, made, issued a token for or changed the role of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.
 - `GET/POST /api/v3/users/:agent/tokens`, `PATCH/DELETE …/:id`: the same for an agent, by its owner
-  (or the owners of the org that owns it, or an administrator).
+  or the owners of the org that owns it. A site administrator can list and end them, and makes none.
 
 A token never exceeds its account: what it may do is the account's role **and** the token's
 permissions, repositories, refs and paths. A private repository the token isn't granted answers

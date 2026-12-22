@@ -702,36 +702,17 @@ describe("a fine-grained token", () => {
     ]).toEqual([{ contents: "read" }, false]);
   });
 
-  it("a site administrator's fine-grained token makes no token for another account; they do, as themselves, never a full one", async () => {
+  it("a site administrator makes no token for another account: on a fine-grained token, a full one, or signed in", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
-    expect(
-      await asToken(
-        "person",
-        "admin",
-        "fine-grained",
-        "POST",
-        "/tokens",
-        FULL_TOKEN,
-      ),
-    ).toBe(403);
-    const fine = { ...FULL_TOKEN, full: false };
-    expect(
-      await asToken("person", "admin", "full", "POST", "/tokens", fine),
-    ).toBe(201);
-    // As themselves, they make a fine-grained token, never a full one: that's the account's own.
-    expect(
-      await asToken(
-        "person",
-        "admin",
-        "session",
-        "POST",
-        "/tokens",
-        FULL_TOKEN,
-      ),
-    ).toBe(403);
-    expect(
-      await asToken("person", "admin", "session", "POST", "/tokens", fine),
-    ).toBe(201);
+    for (const kind of ["fine-grained", "full", "session"] as const)
+      for (const full of [true, false])
+        expect(
+          await asToken("person", "admin", kind, "POST", "/tokens", {
+            ...FULL_TOKEN,
+            full,
+          }),
+          kind,
+        ).toBe(403);
   });
 
   it("an agent in a session writes its bio, and changes no name", async () => {

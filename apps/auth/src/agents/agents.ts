@@ -426,7 +426,8 @@ interface TreeListedMarked {
 /** POST /restore's answer: the agent, and its new token, shown once. */
 interface TreeRestored {
   readonly agent: AgentsKey;
-  readonly token: Credential.TokenCreated;
+  /** Null for a site administrator who doesn't make its tokens: its person, or an owner of its organization, does. */
+  readonly token: Credential.TokenCreated | null;
 }
 
 /** POST /tokens/replace's answer: the agent, and the one token it now has, shown once. */

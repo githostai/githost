@@ -410,9 +410,11 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
-   Sessions here run in the mode `permission_mode` sets in githost-runner's `config.json`, or Claude
-   Code's `auto` where it sets none, so Claude Code decides what an agent does without asking, as it
-   would for you. Your own Claude Code settings apply to them too: what you allow, your hooks and your
+   Claude Code decides what an agent may do here the way it does for you: in the mode you, your
+   organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
+   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   mode than your own, set `permission_mode` in githost-runner's `config.json`.
+   The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's
    page under **Settings › Runners** says when Claude Code doesn't trust the agents' folder.
 
@@ -914,8 +916,10 @@ until the change is in force: it never keeps its old reach in the meantime.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
-  only a site administrator can undo a site administrator's revocation. When a person's account is
-  revoked, it stays revoked, and only a site administrator can restore their agents.
+  only a site administrator can undo a site administrator's revocation. An administrator restores it without a
+  token, and its person or its organization's owner makes it one. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their
+  own then has nobody who can make it a token; one of an organization's gets it from an owner there.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60
