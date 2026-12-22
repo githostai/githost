@@ -1902,8 +1902,12 @@ function mayHandDown(
         role,
     );
   if (ReachSql.isShutOut(sql, repoId, accountId)) refuseBringing("removed");
-  const held = ReachSql.selectAccess(sql, repoId, accountId);
-  if (held !== undefined && ReachSql.rankOf(held.role) < ReachSql.rankOf(role))
+  // What it holds here now, "all of" the owner's repositories included. 0: nothing, so this gives it one.
+  const held = ReachSql.rankOn(sql, repoId, accountId, {
+    public: false,
+    direct: true,
+  });
+  if (held > 0 && held < ReachSql.rankOf(role))
     refuse(
       403,
       "forbidden",
@@ -2010,8 +2014,7 @@ async function putAccess(
   /**
    * An agent is given a role directly only where it answers to the caller or the repository's owner. Another
    * owner's agent that already holds a row here, brought by its person (githost#648) or let in by its owner
-   * accepting an invitation, has its role changed directly: its owner agreed to it working here, and its grant
-   * still caps it. Newly giving one a role is an invitation.
+   * accepting an invitation, has its role changed directly: its owner agreed to it working here. Newly giving one a role is an invitation.
    */
   const requireTheirs = (homeId: number | null): void => {
     if (

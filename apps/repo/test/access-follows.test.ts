@@ -1053,6 +1053,16 @@ describe("a role an agent hands one below it", () => {
     expect(await hands(MAKER, CHILD, { role: "read" })).toEqual([403, null]);
   });
 
+  it("doesn't raise one it holds through all of the owner's repositories", async () => {
+    await made(MAKER, givenOn("all"));
+    await made(CHILD, givenOn("all", "read"));
+    expect(await hands(MAKER, CHILD, { role: "write" })).toEqual([403, null]);
+    expect(await hands(MAKER, CHILD, { role: "read" })).toMatchObject([
+      200,
+      { role: "read" },
+    ]);
+  });
+
   it("keeps the branches an administrator kept it to, and never lifts or widens them", async () => {
     await made(MAKER, givenOn([R1]));
     await made(CHILD, givenOn([R1]));
