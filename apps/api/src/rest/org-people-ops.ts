@@ -203,7 +203,7 @@ function afterOf(url: URL): number | null {
 
 /**
  * @route GET /api/v3/orgs/:org/audit-log
- * GitHub's route: the org's audit log, newest first, for its owners and site administrators (403
+ * GitHub's route: the org's audit log, the latest to happen first, for its owners and site administrators (403
  * for anyone else, 401 signed out). `?per_page=≤100&after=<_document_id>&what=&why=`, Link-paged with
  * `after`. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
  * `actor`, `org`, `repo`, `user`) and githost's whole entry as `entry`: `action` is its `what`,
