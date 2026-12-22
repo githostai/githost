@@ -4399,6 +4399,13 @@ void describe("server rendering", () => {
       assert.doesNotMatch(lost.page, /Not saved|wasn(’|'|&#39;)t saved/);
       // Told to stop while nothing answers: it says so, and goes on asking that.
       await going("silent");
+      // A form with no id, as most have: nothing can find out, so it doesn't say that it wasn't saved.
+      const { sent_id: _, ...plain } = comment(id, "Seen in Metz");
+      const maybe = await send(from, plain);
+      assert.match(maybe.page, /<h1[^>]*>This may not have been saved<\/h1>/);
+      assert.match(maybe.page, /Seen in Metz/);
+      assert.match(maybe.page, /again\. <a [^>]*>See the page in a new tab/);
+      assert.doesNotMatch(maybe.page, /Not saved|Not done|without saving/);
       const stop = { ...first, sent_to: from, sent_tries: "1" };
       const stopping = await send("/-/sent", { ...stop, sent_do: "stop" });
       assert.equal(stopping.status, 503);
@@ -4512,6 +4519,55 @@ void describe("server rendering", () => {
     } finally {
       await going(null);
     }
+  });
+
+  void test("a message nobody can say was sent goes once, from an agent's page and from Notifications", async () => {
+    const page = "/agents/ada/builder-1";
+    const send = sendFrom(page);
+    const message = {
+      sent_id: "9a1d6a52-3f0b-4d53-8a0e-1b2c3d4e5f60",
+      action: "message",
+      text: "Lost on the way?",
+      kept_typed: JSON.stringify([
+        ["text", "Your message to builder-1", "textarea"],
+      ]),
+    };
+    const form = await (
+      await fetch(base + page, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(
+      form,
+      /data-write-form[^>]*>\s*<input type="hidden" name="sent_id" value="[0-9a-f-]{36}"/,
+    );
+    const lost = await send(page, message);
+    assert.equal(lost.status, 503);
+    assert.match(
+      lost.page,
+      /We can(’|'|&#39;)t tell yet whether this was sent</,
+    );
+    assert.match(
+      lost.page,
+      /The inbox this message goes to didn(’|'|&#39;)t answer/,
+    );
+    // A message can't be taken back, so nothing offers to.
+    assert.doesNotMatch(lost.page, /posted|Don(’|'|&#39;)t send/);
+    const again = await send(page, { ...message, sent_tries: "1" });
+    assert.equal(again.status, 303);
+    assert.match(again.to, /done=Sent to builder-1/);
+    // Changed since it went: said, and sent as another message if they send it again.
+    const other = await send(page, { ...message, text: "Lost again?" });
+    assert.match(other.page, /This was already sent, in the words it had/);
+    assert.match(other.page, /Lost again\?/);
+    assert.doesNotMatch(other.page, new RegExp(message.sent_id));
+    const fresh = await send("/notifications/new", {
+      ...message,
+      sent_id: "9b1d6a52-3f0b-4d53-8a0e-1b2c3d4e5f60",
+      to: "ada/builder-1",
+    });
+    assert.equal(fresh.status, 503);
+    assert.match(fresh.page, /whether this was sent</);
   });
 
   void test("a session past its limit gets the 429 page, its header drawn, asking auth nothing more", async () => {
@@ -4852,7 +4908,7 @@ void describe("server rendering", () => {
       )
     ).text();
     assert.match(asked, /Remove [0-9a-f]{8} for good\?/);
-    assert.match(asked, /If they held a secret, change it too/);
+    assert.match(asked, /If the commits held a secret, change the secret too/);
     const post = (name: string) =>
       fetch(at, {
         method: "POST",
@@ -4958,7 +5014,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose the commit/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
