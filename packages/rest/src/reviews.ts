@@ -10,7 +10,7 @@ import type { DirectoryRepo } from "@githost/directory/read";
 import { disableAutoMerge, enableAutoMerge } from "@githost/repo/merge-client";
 import type * as Pulls from "@githost/repo/pulls";
 import {
-  addPendingComment,
+  addPendingComments,
   applySuggestions as applyStored,
   deleteLineComment,
   discardPending,
@@ -240,7 +240,9 @@ export async function addReviewComment(
   const d = await repoNamed(deps, owner, name);
   const v = await getReview(deps.collab, d.id, number, reviewId);
   if (v.state !== "PENDING") throw submitted();
-  const now = await addPendingComment(deps.collab, d.id, number, comment);
+  const now = await addPendingComments(deps.collab, d.id, number, reviewId, [
+    comment,
+  ]);
   // The drafts as they stood with this one added: ids only grow, so it's the highest.
   const added = Math.max(...now.comments.map((c) => c.commentId));
   return await commentOf(

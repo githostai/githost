@@ -1,6 +1,7 @@
 // An agent's goal at its own object: set with no session and by whom, followed by its live session and
 // the next start, claimed by the agent and called by whoever set it or someone above them; a call
 // overruled only from above; a goal called done not taken up again; and each act's rows.
+import * as ChainSince from "@githost/lib/chain-since";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
@@ -403,26 +404,36 @@ describe("an agent's goal", () => {
     const message = () =>
       inAgent((c) => SessionSql.selectLive(c.sql, AGENT)?.message);
     const login = await inAgent((c) => c.entity.login);
-    const read = "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
+    const brief = async () => {
+      const { body: who } = await call("agent", "GET", "/whoami");
+      return (who as { session: { message: string } }).session.message;
+    };
     const heard = () => sentTo(env.InboxDomain, "i" + String(AGENT));
     const body = "Every red is yours. ".repeat(600);
     await set({ ...WORDS, body });
     const told = await message();
     expect(told).toHaveLength(10_000);
     expect(told).toContain(
-      "10000 of 12000 characters in: `goal.body` in " + read,
+      "10000 of 12000 characters in. Read it whole before you begin: githost's `whoami` tool has it",
     );
-    // The agent reads there what was cut.
-    expect(await call("agent", "GET", "/goal")).toMatchObject({
-      body: { goal: { body } },
+    // The agent reads there what was cut, after whatever it was told before it.
+    expect(await brief()).toBe(body);
+    await inAgent((c) => {
+      c.sql.exec("UPDATE Session SET message = 'Begin. ' || ?", told ?? "");
     });
+    expect(await brief()).toBe("Begin. " + body);
+    // Told something else since, it has that.
+    await judge("not_yet");
+    expect(await brief()).toBe("Not yet: Because.");
     const reason =
       "It holds." + "\nKeep the harbor's table as it is.".repeat(20);
     const from = (await heard()).length;
     expect((await judge("done", "person", { reason })).status).toBe(201);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(JSON.stringify((await heard()).slice(from))).toContain(
-      "called done: It holds. (cut here: `last_call` in " + read,
+      "called done: It holds. (cut here: `gh api users/" +
+        encodeURIComponent(login) +
+        "/goal --jq .last_call.reason`",
     );
     expect(await call("agent", "GET", "/goal")).toMatchObject({
       body: { lastCall: { reason } },
@@ -543,12 +554,148 @@ describe("an agent's goal", () => {
       await judge("not_yet");
       await claim();
       await start(null);
-      expect(await live()).toMatchObject({ message: null, goalVersion: 0 });
+      expect(await live()).toMatchObject({
+        message: WORDS.body,
+        goalVersion: 0,
+      });
       await endLive();
       await judge("not_yet");
       await set({ ...WORDS, sentence: "Cut the rows" });
       await start(null);
-      expect(await live()).toMatchObject({ message: null, goalVersion: 0 });
+      expect(await live()).toMatchObject({
+        message: WORDS.body,
+        goalVersion: 0,
+      });
+    });
+  });
+
+  describe("set before a start, its brief is told as it starts (#831)", () => {
+    const AFTER = "\n\nThe goal's brief, from when it was set:\n\n";
+    const begin = async (over: object = {}, as: As = "person") => {
+      const answer = await call(as, "POST", "/session", {
+        runner: null,
+        goal: null,
+        message: null,
+        fresh: false,
+        resume: false,
+        ...over,
+      });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+      return told();
+    };
+    /** What the session holds, and what the job for its runner says. */
+    const told = () =>
+      inAgent((c) => {
+        const s = SessionSql.selectLive(c.sql, AGENT);
+        if (s === undefined) throw new Error("no session");
+        return {
+          message: s.message,
+          job: (
+            JSON.parse(SessionSql.selectPrepare(c.sql, s)?.job ?? "{}") as {
+              spec?: { message?: string };
+            }
+          ).spec?.message,
+          by: s.goalSetBy,
+          version: s.goalVersion,
+        };
+      });
+    const ended = (more = "") =>
+      inAgent((c) => {
+        c.sql
+          .exec(
+            "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1'" +
+              more +
+              " WHERE endedAt IS NULL RETURNING id",
+          )
+          .toArray();
+      });
+
+    it("its first conversation has it, with what whoever starts it says first", async () => {
+      await set();
+      const alone = { message: WORDS.body, job: WORDS.body, version: 0 };
+      expect(await begin()).toMatchObject(alone);
+      // Stopped, it's a new conversation again.
+      await ended();
+      expect(await begin()).toMatchObject(alone);
+      await ended();
+      const both = "Begin with the web." + AFTER + WORDS.body;
+      expect(await begin({ message: "Begin with the web." })).toMatchObject({
+        message: both,
+        job: both,
+      });
+      await ended();
+      expect(await begin({ message: WORDS.body })).toMatchObject(alone);
+      // Named by the goal it already has, that isn't set anew, and its brief stands.
+      await ended();
+      expect(await begin({ goal: { text: WORDS.sentence } })).toMatchObject(
+        alone,
+      );
+    });
+
+    it("written by somebody else, it's told as theirs, and never as whoever's who starts it", async () => {
+      await set();
+      await inAgent((c) => {
+        c.sql.exec("UPDATE Goal SET setBy = ?", LEAD);
+      });
+      expect(await begin({ message: "Begin with the web." })).toMatchObject({
+        job: "Begin with the web.",
+        message: WORDS.body,
+        by: LEAD,
+        version: 1,
+      });
+    });
+
+    it("a conversation that goes on has it only where it was set since", async () => {
+      await set();
+      await begin();
+      const at =
+        ", activity = 'idle', activityAt = since + 1, activitySince = since + 1";
+      await ended(at);
+      expect(await begin({ resume: true })).toMatchObject({ message: null });
+      await ended(at);
+      await inAgent((c) => {
+        c.sql.exec("UPDATE Session SET activityAt = 1, activitySince = 1");
+      });
+      const body = "Cut them by half.";
+      await set({ ...WORDS, sentence: "Cut the rows", body });
+      expect(await begin({ resume: true })).toMatchObject({
+        message: body,
+        job: body,
+      });
+    });
+
+    it("taken over by somebody else, it tells their brief, and none from before them", async () => {
+      await set();
+      await inAgent((c) => {
+        c.sql.exec(
+          "INSERT OR REPLACE INTO ChainSince (accountId, since) VALUES (?, ?)",
+          AGENT,
+          ChainSince.encode(
+            new Map([
+              [ACCOUNTS.person, (GoalSql.select(c.sql, AGENT)?.setAt ?? 0) + 1],
+            ]),
+          ),
+        );
+      });
+      expect(await begin()).toMatchObject({ message: null, job: undefined });
+      await ended();
+      const body = "Mine now: only the web.";
+      await set({ ...WORDS, body });
+      expect(await begin()).toMatchObject({ message: body, job: body });
+      // Nor is the brief lost where that person has said Not yet since.
+      await inAgent((c) => {
+        c.sql.exec("UPDATE Session SET startedAt = 1");
+      });
+      await ended();
+      expect((await judge("not_yet")).status).toBe(201);
+      expect(await begin({ resume: true })).toMatchObject({
+        message: "Not yet: Because." + AFTER + body,
+      });
+    });
+
+    it("with no brief, nothing is added", async () => {
+      await set({ ...WORDS, body: "" });
+      expect(await begin()).toMatchObject({ message: null, job: undefined });
     });
   });
 

@@ -90,6 +90,14 @@ function wordsOf(
             ? `There's no codespace where agents may work for ${login} to start in. Its person can make one, or let agents work in one they have`
             : `Agents may work in none of your codespaces now. Press Let agents work here on ${pick.name}'s page, and start ${login} again`,
       };
+    case "shut":
+      return {
+        type: "codespace-shut",
+        message:
+          pick.shut === "access-ended"
+            ? `Your access to the repository of ${pick.name} ended, so ${login} can't start in that codespace. Choose another place for it`
+            : `${pick.name} has been shut since you were signed out everywhere, or since the token that made it was revoked. Put ${pick.name} back from Your codespaces, then start ${login}`,
+      };
     case "not-allowed": {
       // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
       const { name, owner } = pick;

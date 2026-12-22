@@ -44,6 +44,17 @@
   font-size: var(--text-body);
   line-height: var(--lh-body);
 }
+/* A body of several paragraphs: each at the body's own size, a gap apart. */
+div.confirm-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-parts);
+}
+div.confirm-text > p {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
 /* The body and its facts read as one column, at one measure. */
 .confirm-text,
 .confirm-facts {

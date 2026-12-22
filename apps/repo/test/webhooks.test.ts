@@ -1879,7 +1879,6 @@ describe("delivery bodies are GitHub's", () => {
           base: OID.old,
           forced: false,
           pastPaths: false,
-          changedPaths: [],
           keepApprovals: false,
           act: acting(WRITER).act,
         },

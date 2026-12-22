@@ -16,8 +16,8 @@ import {
   cannotStart,
   heldBy,
   isEnding,
-  isLocked,
   isSettingUp,
+  shutFor,
 } from "../codespace/standing-by.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
@@ -78,6 +78,9 @@ function reasonNow(
   const { kind, seenAt, revokedAt, leftHow } = context.entity;
   if (revokedAt !== null) return null;
   if (kind === "codespace") {
+    // Before any other: nothing they'd do there opens one that's shut to them (githost#851).
+    const shut = shutFor(context);
+    if (shut !== null) return shut;
     const waits = heldBy(context);
     // What they'd do there needs it up, and a limit keeps it asleep (githost#163).
     if (waits.length > 0 && isAsleep(context) && limitedOf(context) === true)
@@ -85,8 +88,8 @@ function reasonNow(
     if (waits.includes("not-standing-by")) return "runner";
     if (waits.includes("sign-in")) return "sign-in";
     const room = waitsForRoom(context, look);
-    // Locked by its person, it's neither its setup nor room that a start waits for.
-    if (isLocked(context) || isEnding(context)) return null;
+    // Going down since it was locked, it's neither its setup nor room that a start waits for.
+    if (isEnding(context)) return null;
     if (!isAsleep(context) && isSettingUp(context)) return "setup";
     return room ? "full" : null;
   }

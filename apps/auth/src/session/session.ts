@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import {
   type SessionAsking,
   sessionAskingOfRow,
@@ -1737,7 +1738,7 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
  * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
- * their cloud machines that keeps it asleep (githost#163). Or it's
+ * their cloud machines that keeps it asleep (githost#163), or that it's shut to them (githost#851). Or it's
  * full, or still being set up, which nobody is asked to do anything about.
  */
 type MachineAskReason =
@@ -1748,6 +1749,7 @@ type MachineAskReason =
   | "offline"
   | "stopped"
   | "full"
+  | CodespaceShut
   | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
@@ -1758,6 +1760,8 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "offline",
   "stopped",
   "full",
+  "access-ended",
+  "locked",
   ...CANNOT_START,
 ];
 
@@ -1862,6 +1866,18 @@ interface SessionFold {
   readonly many?: string;
   /** The same without how many, for a phone, where the number can't go on counting. */
   readonly uncounted?: string;
+}
+
+/** A line about the agent that didn't arrive, as it was said at `at` (SessionOps.tellAbout). */
+interface SessionAbout {
+  readonly to: number;
+  readonly title: string;
+  readonly url: string;
+  readonly kind: string;
+  readonly at: number;
+  readonly fold?: SessionFold | undefined;
+  /** Failures before this try. */
+  readonly attempt: number;
 }
 
 /** What went wrong that somebody has to put right, as the line's event says it (owed-ops.ts). */
@@ -2084,6 +2100,7 @@ export type {
   SessionModelBody as ModelBody,
   SessionModelLimit as ModelLimit,
   SessionRoleBody as RoleBody,
+  SessionAbout as About,
   SessionLine as Line,
   SessionUndoBody as UndoBody,
   SessionReach as Reach,

@@ -1157,6 +1157,23 @@ function heldWords(
       (yours ? "write" : "writes") +
       " to it."
     );
+  if (held.reason === "access-ended")
+    return (
+      "It can't start in " +
+      (held.machine === null ? "its codespace" : where) +
+      ": your access to that codespace's repository ended. It starts by itself if you're given access again before the codespace is deleted."
+    );
+  if (held.reason === "locked")
+    return (
+      "It's waiting for " +
+      (yours ? "you to put " + where + " back" : who) +
+      (yours
+        ? ". It has been shut since you were signed out everywhere, or the token that made it was revoked. The button is on " +
+          ctx.links +
+          "/codespaces"
+        : " before it can start") +
+      "."
+    );
   if (held.reason === "limit")
     return (
       "It hasn't started: " +

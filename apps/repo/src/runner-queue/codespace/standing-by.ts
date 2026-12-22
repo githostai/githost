@@ -13,6 +13,7 @@
 //
 // Apart from codespace-ops.ts, which imports the boot, since the boot and the jobs read this.
 import type { CannotStart } from "@githost/lib/cannot-start";
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
@@ -39,6 +40,12 @@ const cannotStart = (context: Ctx.Context): CannotStart | null =>
 const isLocked = (context: Ctx.Context): boolean =>
   context.entity.kind === "codespace" &&
   CodespaceSql.select(context.sql)?.locked === true;
+
+/** Why it's locked, as a start held there says it; null: it isn't. Where its Account hasn't said, it's "locked" (1 R). */
+const shutFor = (context: Ctx.Context): CodespaceShut | null =>
+  isLocked(context)
+    ? (CodespaceSql.select(context.sql)?.shut ?? "locked")
+    : null;
 
 /**
  * Whether the machine asked to stop as it was locked hasn't ended yet. Everything that ran there ends with it, so a
@@ -113,5 +120,6 @@ export {
   isLocked,
   isSettingUp,
   press,
+  shutFor,
   standing,
 };

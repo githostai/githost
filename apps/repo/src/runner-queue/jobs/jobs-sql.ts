@@ -39,6 +39,22 @@ const MAX_OPEN_JOBS = 1_000;
 /** Jobs that take a place among the runner's running sessions: they wait while it's full. */
 const NEEDS_ROOM: readonly RunnerQueue.JobKind[] = ["start", "wake", "resume"];
 
+/**
+ * Jobs that keep a place from when the runner has taken them until it has answered: one opening a session, and one
+ * ending it, since the session runs there until it has ended. A wake's session is running already, so it's counted.
+ */
+const KEEPS_PLACE: readonly RunnerQueue.JobKind[] = [
+  "start",
+  "resume",
+  "fresh",
+  "stop",
+  "retire",
+];
+const PLACES_KEPT =
+  " FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND kind IN (" +
+  KEEPS_PLACE.map((k) => "'" + k + "'").join(", ") +
+  ")";
+
 type JobRow = {
   readonly seq: number;
   readonly id: string;
@@ -372,14 +388,16 @@ function insertJob(
 }
 
 /**
- * Places taken: sessions running, and starts the runner has taken but not answered. A start still
- * queued takes none: it's what waits for a place.
+ * Places taken: sessions running, and what the runner has taken but not answered that keeps one (KEEPS_PLACE). A
+ * start still queued takes none: it's what waits for a place. Nor does an end still queued, which is taken first.
  */
 function busy(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>(
       "SELECT (SELECT count(*) FROM sessions WHERE state != 'ended' AND state = 'running') + " +
-        "(SELECT count(*) FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND kind IN ('start', 'resume')) AS n",
+        "(SELECT count(*)" +
+        PLACES_KEPT +
+        ") AS n",
     )
     .one().n;
 }
@@ -390,8 +408,9 @@ function isFull(sql: SqlStorage, capacity: number): boolean {
     sql
       .exec<{ readonly n: number }>(
         "SELECT count(*) AS n FROM (SELECT 1 FROM sessions WHERE state != 'ended' AND state = 'running' " +
-          "UNION ALL SELECT 1 FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND kind IN ('start', 'resume') " +
-          "LIMIT ?)",
+          "UNION ALL SELECT 1" +
+          PLACES_KEPT +
+          " LIMIT ?)",
         capacity,
       )
       .one().n >= capacity
@@ -816,6 +835,7 @@ export {
   LEASE_MS,
   MAX_OPEN_JOBS,
   NEEDS_ROOM,
+  KEEPS_PLACE,
   MAX_TRIES,
   SILENT_MS,
   jobsMigrations as migrations,

@@ -98,6 +98,23 @@ async function listAllowed(
   return response.json<Runner.AllowedList>();
 }
 
+/** `GET /runners/:id/takes/:accountId`: whether they may start agents on it (auth `session`, for an agent there). */
+async function takes(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  id: string,
+  accountId: number,
+): Promise<Runner.Takes> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/runners/" + segment(id) + "/takes/" + String(accountId),
+    null,
+  );
+  return response.json<Runner.Takes>();
+}
+
 /** `PUT` or `DELETE /runners/:id/allowed/:accountId`: add to a computer's list, or take off it. */
 async function changeAllowed(
   access: Client.AccountAccess,
@@ -208,6 +225,7 @@ export {
   adderGone,
   changeAllowed,
   listAllowed,
+  takes,
   listRunners,
   getRunner,
   removeRunner,

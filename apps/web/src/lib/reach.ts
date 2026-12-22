@@ -17,7 +17,7 @@ import {
   repoPath,
   sessionPath,
 } from "./format.ts";
-import { asksNobody, heldOnWords } from "@githost/lib/held-words";
+import { asksNobody, heldOnWords, heldView } from "@githost/lib/held-words";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =
@@ -274,7 +274,7 @@ function heldPieces(
     { text: " " },
     {
       text: "Open it…",
-      href: `${ownCodespacePath(machine.name)}?view=terminal`,
+      href: ownCodespacePath(machine.name) + heldView(reason),
       cls: "reach-go",
     },
   ];
