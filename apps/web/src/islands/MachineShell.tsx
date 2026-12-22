@@ -21,6 +21,8 @@ interface Props {
   short: string;
   /** Whether the machine can be reached. Back from a stop, it has none of its terminals, so this is drawn anew (Workspace's `starts`). */
   reach: Reach;
+  /** They asked for a terminal. Until then, or a press here, none is opened: opening one is on the agent's record. */
+  wants: boolean;
   /** On the page now, filling it or beside the files. */
   shown: boolean;
   full: boolean;
@@ -71,6 +73,7 @@ export default function MachineShell({
   whose,
   short,
   reach,
+  wants,
   shown,
   full,
   run,
@@ -133,6 +136,8 @@ export default function MachineShell({
     setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
+  /** Nobody has asked for a terminal yet. */
+  const idle = !wants && asked.n === 0;
   const inFront = shown && !onRun && inSession;
   useEffect(() => {
     onSession?.(inFront);
@@ -286,41 +291,60 @@ export default function MachineShell({
           </button>
         </div>
       )}
-      <TerminalView
-        key={asked.n}
-        url={machineUrl(whose, "shell")}
-        join={asked.join}
-        place={placeOf(whose, short)}
-        reach={reach}
-        shown={shown && !(onRun && run !== undefined)}
-        take={asked.take}
-        end={end === "yes"}
-        typeWords={
-          inSession
-            ? asking
-              ? `Answer ${short}`
-              : `Type in ${short}'s session`
-            : "Type in the terminal"
-        }
-        typingWords={
-          inSession
-            ? asking
-              ? "Esc says no."
-              : `Esc interrupts ${short}.`
-            : "Every key goes to the terminal."
-        }
-        onHere={setHere}
-        onList={setList}
-        onJoined={setJoined}
-        onEnded={() => {
-          const rest = list.filter((t) => t.id !== here);
-          setList(rest);
-          setHere(null);
-          // Ended from here, so the next of theirs shows. One that ended by itself stays, to be read.
-          const next = own.find((t) => t.id !== here);
-          if (end === "yes" && next !== undefined) open(next.id, false);
-        }}
-      />
+      {idle ? (
+        <div
+          className="mc-shellbox"
+          hidden={!shown || (onRun && run !== undefined)}
+        >
+          <div className="mc-xterm" />
+          <p className="mc-term-f">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => open("", true)}
+            >
+              Open a terminal
+            </button>
+            {short}'s page will say that you opened its shell.
+          </p>
+        </div>
+      ) : (
+        <TerminalView
+          key={asked.n}
+          url={machineUrl(whose, "shell")}
+          join={asked.join}
+          place={placeOf(whose, short)}
+          reach={reach}
+          shown={shown && !(onRun && run !== undefined)}
+          take={asked.take}
+          end={end === "yes"}
+          typeWords={
+            inSession
+              ? asking
+                ? `Answer ${short}`
+                : `Type in ${short}'s session`
+              : "Type in the terminal"
+          }
+          typingWords={
+            inSession
+              ? asking
+                ? "Esc says no."
+                : `Esc interrupts ${short}.`
+              : "Every key goes to the terminal."
+          }
+          onHere={setHere}
+          onList={setList}
+          onJoined={setJoined}
+          onEnded={() => {
+            const rest = list.filter((t) => t.id !== here);
+            setList(rest);
+            setHere(null);
+            // Ended from here, so the next of theirs shows. One that ended by itself stays, to be read.
+            const next = own.find((t) => t.id !== here);
+            if (end === "yes" && next !== undefined) open(next.id, false);
+          }}
+        />
+      )}
     </section>
   );
 }
