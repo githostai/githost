@@ -34,6 +34,7 @@ pub mod own_codespace;
 pub mod plugin;
 // The machine door's `ports`, and the tunnel's: only githost's containers serve either.
 #[cfg(unix)]
+pub mod pictures;
 pub mod ports;
 pub mod runner;
 pub mod said;

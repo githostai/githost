@@ -157,6 +157,13 @@ sends the same from a person's own Claude Code window, and `said-cases.json` hol
 one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
 that ends.
 
+A picture an agent looked at isn't in what's sent, only named there, by the SHA-256 of its bytes, with its kind and size
+(`pictures.rs`, githost#764). A screenshot inside a line would fill a piece, and whoever reads the words on a phone would
+download it too. So githostd sends the picture itself first, in a request of its own, and auth keeps it beside the
+conversation (`transcript-pictures-sql.ts`), an agent's last 200. One githost won't take never holds the words up. The line
+names it either way, since a line has to come out the same each time it's built, and the page says it isn't kept where
+githost answers 404. Nothing can mask a picture, so a key shown in one is in it, for whoever may read the conversation.
+
 On a person's computer, and in their codespace, only what no data rule covers goes, such as zero data retention on their
 Claude account. Only a mod inside Claude Code can ask, so githost's plugin does, every second (`RulesSaid`). It keeps, in
 the file `GITHOST_DATA_RULES` names, the spans of the conversation Claude Code said none applied to: how long the file was

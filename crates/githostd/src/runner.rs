@@ -864,6 +864,8 @@ enum Stopped {
     NoPlace,
     /// githost refused it, or wasn't reached.
     NotTaken,
+    /// githost didn't take a picture, and the words went without it.
+    NoPicture,
 }
 
 pub struct Runner {
@@ -8009,6 +8011,45 @@ impl Runner {
         self.send_conversation(s, &path, last);
     }
 
+    /// The pictures that what's sent in `piece` begins to name (githost#764), before it goes. One githost won't
+    /// take never holds up the words. False where githost can't be reached: the words couldn't go either, so
+    /// both wait for the next upload.
+    fn send_pictures(
+        &self,
+        s: &Session,
+        whole: &[u8],
+        said: &Said,
+        piece: std::ops::Range<usize>,
+    ) -> bool {
+        for (_, line) in said.pictured.iter().filter(|(at, _)| piece.contains(at)) {
+            for p in crate::said::pictures_in(&whole[line.clone()]) {
+                match self.api.picture(&s.session, &p) {
+                    Ok(()) => {}
+                    Err(None) => {
+                        self.stopped_short(s, Stopped::NotTaken, || {
+                            "a picture couldn't be sent: githost wasn't reached".into()
+                        });
+                        return false;
+                    }
+                    Err(Some(m)) => {
+                        let first = self
+                            .transcript_stopped
+                            .lock()
+                            .unwrap()
+                            .insert((s.session.clone(), Stopped::NoPicture));
+                        if first {
+                            record(
+                                &self.home,
+                                json!({ "session": s.session, "warning": format!("a picture its agent looked at isn't kept: {m}") }),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// Some of the transcript didn't go, and why, recorded once for each cause: the next upload tries again.
     fn stopped_short(&self, s: &Session, why: Stopped, said: impl FnOnce() -> String) {
         let first = self
@@ -8157,6 +8198,9 @@ impl Runner {
             let fin = last && end == said.text.len();
             // With nothing to send, githost is still asked whether its copy ends here.
             if end == off && !fin && (in_step || !standing) {
+                break;
+            }
+            if !self.send_pictures(s, whole, &said, off..end) {
                 break;
             }
             match self
@@ -11698,6 +11742,63 @@ mod tests {
         h.send(false);
         h.send(false);
         assert_eq!(warned(&h).len(), 1);
+    }
+
+    #[test]
+    fn a_picture_goes_before_the_line_that_names_it_and_never_holds_the_words_up() {
+        use crate::pictures::tests::{part, png};
+        let looked = |b: &[u8]| {
+            let answer =
+                json!([{ "type": "tool_result", "tool_use_id": "t", "content": [part(b)] }]);
+            json!({ "type": "user", "message": { "content": answer } }).to_string() + "\n"
+        };
+        // What it answers a picture with, by which it is: taken, taken the second time, refused.
+        for (statuses, puts) in [(vec![200], 1), (vec![502, 200], 2), (vec![413], 1)] {
+            let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+            let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+            let got = Arc::new(Mutex::new(Vec::<(bool, Vec<u8>)>::new()));
+            let (answering, to) = (server.clone(), got.clone());
+            std::thread::spawn(move || {
+                let mut statuses = statuses.into_iter();
+                for mut rq in answering.incoming_requests() {
+                    let picture = rq.url().contains("/transcript/pictures/");
+                    let mut body = Vec::new();
+                    rq.as_reader().read_to_end(&mut body).unwrap();
+                    to.lock().unwrap().push((picture, body));
+                    let status = if picture {
+                        statuses.next().unwrap()
+                    } else {
+                        200
+                    };
+                    let _ =
+                        rq.respond(tiny_http::Response::from_string("{}").with_status_code(status));
+                }
+            });
+            let text = said_line("one") + &looked(&png(800, 600)) + &said_line("two");
+            let h = holding("pictures", &host, json!({}), &text);
+            h.send(false);
+            h.send(false);
+            let got = got.lock().unwrap();
+            assert_eq!(got.len(), puts + 1);
+            assert!(got[..puts].iter().all(|(p, b)| *p && *b == png(800, 600)));
+            let words = String::from_utf8(got[puts].1.clone()).unwrap();
+            assert!(!got[puts].0 && words.lines().count() == 3, "{words}");
+            let line: serde_json::Value =
+                serde_json::from_str(words.lines().nth(1).unwrap()).unwrap();
+            let named = &line["message"]["content"][0]["content"][0];
+            assert_eq!(named["width"], 800);
+            assert_eq!(h.session().transcript_offset, words.len() as u64);
+            server.unblock();
+        }
+        // githost isn't reached: nothing is counted as sent.
+        let h = holding(
+            "pictures-alone",
+            "http://127.0.0.1:9",
+            json!({}),
+            &looked(&png(1, 1)),
+        );
+        h.send(false);
+        assert_eq!(h.session().transcript_offset, 0);
     }
 
     #[test]
