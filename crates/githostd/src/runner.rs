@@ -1257,6 +1257,16 @@ impl crate::machine_door::Machine for OnDoor {
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
     }
+    fn computer(&self, session: Option<&str>) -> Option<crate::machine_door::Computer> {
+        if self.0.cfg.container.is_some() {
+            return None;
+        }
+        let owner = self.0.door_owner(session).ok().flatten();
+        Some(crate::machine_door::Computer {
+            name: self.0.cfg.name.clone().unwrap_or_default(),
+            nonce: owner.map(|s| s.nonce).unwrap_or_default(),
+        })
+    }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
             return None;
