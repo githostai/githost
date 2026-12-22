@@ -434,6 +434,8 @@ export class AccountDomain {
   }
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
+    // a106 doesn't answer (githost#787).
+    if (this.name === "a106") return new Promise((r) => setTimeout(r, 60_000));
     // builder-1's Account verifies as the agent; every other, as ada.
     // a105 is met mid-deploy: lib's changeover answer (claims.ts `changeover`).
     if (request.method === "POST" && path === "/verify" && this.name === "a105")
