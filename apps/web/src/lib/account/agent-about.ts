@@ -87,6 +87,7 @@ export function aboutOf(
     machineHeld: list?.held ?? null,
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
+    unbegun: list !== null && !list.begun,
     sessions:
       list === null || shown === null
         ? null

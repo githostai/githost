@@ -9,5 +9,6 @@ docs:
 ---
 
 Opened a pull request from your fork? Under **Maintainers' edits** on its page, let anyone who can write to the
-repository push to its branch, so they can fix a small thing or bring it up to date without waiting for you. It covers
-that one branch, while the pull request is open. `gh pr create` turns it on unless you pass `--no-maintainer-edit`.
+repository push to its branch, so they can fix a small thing, apply a suggestion or bring it up to date without waiting
+for you. It covers that one branch, while the pull request is open. `gh pr create` turns it on unless you pass
+`--no-maintainer-edit`.

@@ -2152,6 +2152,7 @@ function candidates(
  * agent that owns it, the owning org's owners, and whoever holds admin here directly (not limited to
  * some branches or paths) or through a team. Never `except`. Each source reads `limit` rows at most.
  * An agent's id is past every person's (isAgentId), so `below` leaves agents out.
+ * Five sources is all one statement can join: SQLite here is built to take no more.
  */
 function administrators(
   sql: SqlStorage,

@@ -634,6 +634,66 @@ describe("RepoService /code", () => {
     ]);
   });
 
+  it("tells a diff's reader its colors are late, and keeps the whole answer for a read with any wait", async () => {
+    let late = true;
+    const calls = await repository(
+      3114,
+      "hl",
+      "private",
+      REFS,
+      (action, p) => ({
+        ok: true,
+        value: {
+          ...(action === "commit"
+            ? { ...engineCommit(MAIN), tree: "9".repeat(40) }
+            : { mergeBase: MAIN, totalFiles: 1 }),
+          ...(action === "compare" ? { commits: [] } : {}),
+          files: [{ path: "a.ts", ...(late ? {} : { hl: [null] }) }],
+          ...(late && p.hl === true ? { hlLate: true } : {}),
+        },
+      }),
+    );
+    for (const action of ["commit", "diff", "compare"] as const) {
+      const read = async (more: Record<string, unknown>) => {
+        const r = await codeClient.read(access(owner, serviceEngine([])), {
+          repo: { owner: "acme", name: "hl" },
+          action,
+          params: {
+            ...(action === "commit"
+              ? { oid: MAIN }
+              : { base: "main", head: "main" }),
+            ...more,
+          },
+        });
+        if (!("ok" in r) || !r.ok) return r;
+        const { hlLate, files } = r.value as {
+          hlLate?: true;
+          files: { hl?: unknown }[];
+        };
+        return { late: hlLate, hl: files[0]?.hl };
+      };
+      calls.length = 0;
+      late = true;
+      expect(await read({ hl: true, hlWait: 0 })).toEqual({ late: true });
+      late = false;
+      const whole = { hl: [null] };
+      expect(await read({ hl: true, hlWait: 60_000 })).toEqual(whole);
+      await vi.waitFor(async () => {
+        const kept = await env.reads.list({
+          prefix: `code/3114/0/${action}/`,
+        });
+        expect(kept.keys).toHaveLength(1);
+      });
+      // Kept by what it says, not by how long its reader would have waited.
+      expect(await read({ hl: true, hlWait: 0 })).toEqual(whole);
+      expect(await read({ hl: true })).toEqual(whole);
+      expect(calls.map((c) => c.params.hlWait)).toEqual([0, 5_000]);
+      expect(await read({ hl: true, hlWait: -1 })).toMatchObject({
+        status: 400,
+      });
+    }
+  });
+
   it("resolves a tag by its short name, peeled, and joins each commit's provenance: its push and its trailers", async () => {
     const calls = await repository(3102, "log", "public", REFS, () => ({
       ok: true,

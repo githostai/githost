@@ -90,6 +90,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         next: 1000,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        begun: true,
         held: null,
         lost: null,
       } satisfies Session.List,

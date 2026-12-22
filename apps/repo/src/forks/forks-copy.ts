@@ -14,7 +14,7 @@
 // - Not every head can be copied (Pulls.HeadMissing). The pull then says so, and is read from the fork
 //   as before; the next push, or a reopening, tries again.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { HttpError } from "@githost/lib/http-error";
+import { errorText, HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { rank } from "../repo/actions.ts";
@@ -302,7 +302,7 @@ async function copyHeadStep(
     }
     console.error(
       `forks/copy-head: r${String(context.entity.repoId)} pull ${String(m.number)}, try ${String(m.tries + 1)}:`,
-      error instanceof Error ? error.message : String(error),
+      errorText(error),
     );
     if (m.tries + 1 >= COPY_TRIES) {
       missing("failed");
