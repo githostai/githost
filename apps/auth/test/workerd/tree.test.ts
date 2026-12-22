@@ -569,7 +569,7 @@ describe("revoking and restoring an agent", () => {
         subject: {
           type: "AccountNotice",
           title:
-            "mona took over octo-org/deployer. octo-org/deployer answers to mona now, and you can't read octo-org/deployer's conversations anymore. Your own messages with octo-org/deployer are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. octo-org/deployer's folder is still on that computer. This token of octo-org/deployer's has ended: first",
+            "mona took over octo-org/deployer. octo-org/deployer answers to mona now, and you can't read octo-org/deployer's conversations anymore. Your own messages with octo-org/deployer are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. Anything octo-org/deployer hadn't pushed is being saved to githost, on a branch named ended/octo-org/deployer/…, and octo-org/deployer's folder is still on that computer. This token of octo-org/deployer's has ended: first",
           url: "/agents/octo-org/deployer",
         },
       }),
@@ -2161,7 +2161,7 @@ describe("an agent at work on somebody's computer, as another person takes it ov
     expect(await open(id)).toEqual(["stopping", ACCOUNTS.person]);
     expect(await noticed(id)).toEqual([
       expect.stringMatching(
-        /octo-org\/deployer was at work on theirs laptop, which mona can't start agents on, so githost stopped octo-org\/deployer there\. octo-org\/deployer's folder is still on that computer\. This token of octo-org\/deployer's has ended: first$/,
+        /octo-org\/deployer was at work on theirs laptop, which mona can't start agents on, so githost stopped octo-org\/deployer there\. Anything octo-org\/deployer hadn't pushed is being saved to githost, on a branch named ended\/octo-org\/deployer\/…, and octo-org\/deployer's folder is still on that computer\. This token of octo-org\/deployer's has ended: first$/,
       ),
     ]);
   });

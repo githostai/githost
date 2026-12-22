@@ -47,3 +47,17 @@ void test("words that don't say whose they are go, and nothing else in the tab d
   assert.equal(Write.holds(s), false);
   assert.equal(s.getItem("theme"), "dark");
 });
+
+void test("words sent and never answered keep their id, until a page gives them another", () => {
+  const s = store();
+  const page = "/agents/ines/builder-7";
+  Write.keep(s, page, { ...draft("ada"), text: "One\ntwo", id: "a" });
+  Write.keep(s, AT, { ...draft("ada"), id: "b" });
+  assert.equal(Write.holdsAll(s, page, ["One\r\ntwo"]), true);
+  assert.equal(Write.holdsAll(s, page, ["One\r\ntwo", "More"]), false);
+  assert.equal(Write.holdsAll(s, page, []), false);
+  Write.renew(s, "rex", ["One\ntwo"], "c");
+  Write.renew(s, "ada", ["One\r\ntwo"], "d");
+  assert.equal(Write.kept(s, page, "ada")?.id, "d");
+  assert.equal(Write.kept(s, AT, "ada")?.id, "b");
+});

@@ -487,6 +487,8 @@ async function revokeForOrg(
   const { context } = access;
   if (context.entity.retiredAt !== null) return { revoked: false };
   const was = context.entity.revokedAt;
+  // By an earlier deletion, whose restore hasn't reached this agent.
+  const withOrg = TreeSql.selectState(context.sql).revokedWithOrg;
   const orgLogin = deleted.org;
   AuditActs.act(context, { actor: AuditActs.actorOf(access), now }, () =>
     StopOps.putStop(
@@ -499,7 +501,7 @@ async function revokeForOrg(
   // Never before the deletion by this object's clock: asked again after an answer that was lost, it
   // still says the deletion took it.
   await revoke(access, Math.max(now, deleted.at), null, true);
-  return { revoked: was === null || was >= deleted.at };
+  return { revoked: was === null || was >= deleted.at || withOrg };
 }
 
 /** Why a deleted organization's agents stand stopped: what the agent and its page are told. */
@@ -545,17 +547,20 @@ async function stopForOrg(
  * DELETE /org-deleted, at an organization's agent, from its restore's walk: revoked by the deletion,
  * it's un-revoked as POST /restore does, with no new token (its old ones stay ended, so one that leaked
  * meanwhile doesn't come back), and its stop stands, so it waits for someone to start it. One a site
- * administrator revoked meanwhile stays revoked. Repeating it changes nothing.
+ * administrator revoked meanwhile stays revoked. Where the deletion never heard that it revoked this one
+ * (not `sure`), only what this agent kept of it says so. Repeating it changes nothing.
  */
 async function restoreForOrg(
   access: Account.ContextAccess,
+  sure: boolean,
   now: number,
 ): Promise<void> {
   orgDeleting(access);
   const { context } = access;
   const agent = context.entity;
   if (agent.revokedAt === null || agent.retiredAt !== null) return;
-  if (TreeSql.selectState(context.sql).revokedByAdmin) return;
+  const state = TreeSql.selectState(context.sql);
+  if (state.revokedByAdmin || (!sure && !state.revokedWithOrg)) return;
   const bumped = AuditActs.act(
     context,
     { actor: AuditActs.actorOf(access), now },
@@ -918,12 +923,26 @@ async function adopt(
     chain,
     endedTokens,
   });
+  // Its creator records that it has arrived, so a stop or an end there that ran meanwhile reaches it (1).
+  const arrive = async (): Promise<void> => {
+    await AgentsClient.addChild(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await claimFor(context, "tree", "auth", principal.id, rid),
+      },
+      { accountId: principal.id },
+      { childId: agent.accountId, tokenId: null, arrived: true },
+    );
+  };
   if (
     tree.creatorId === principal.id &&
     tree.chain.length === chain.length &&
     tree.chain.every((id, i) => id === chain[i])
-  )
+  ) {
+    // Asked again: the last try may have stopped before this, its last step (githost#858).
+    if (byAgent) await arrive();
     return adopted([]);
+  }
   await AgentsClient.addChild(
     {
       AccountDomain: context.env.AccountDomain,
@@ -1017,16 +1036,7 @@ async function adopt(
     } catch (error) {
       console.error("adopt: its home hasn't heard its tokens ended", error);
     }
-  // Its new creator records that it has arrived.
-  if (byAgent)
-    await AgentsClient.addChild(
-      {
-        AccountDomain: context.env.AccountDomain,
-        token: await claimFor(context, "tree", "auth", principal.id, rid),
-      },
-      { accountId: principal.id },
-      { childId: agent.accountId, tokenId: null, arrived: true },
-    );
+  if (byAgent) await arrive();
   return adopted(ended);
 }
 
@@ -2063,7 +2073,7 @@ function stoppedWords(
     return `${login}'s session in Claude Code on ${at} has ended. The folder ${login} worked in is still on that computer`;
   const refused =
     why === "not-theirs" ? `, which ${by} can't start agents on` : "";
-  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. ${login}'s folder is still on that computer`;
+  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. Anything ${login} hadn't pushed is being saved to githost, on a branch named ended/${login}/…, and ${login}'s folder is still on that computer`;
 }
 
 /** How many tokens a notice names. */

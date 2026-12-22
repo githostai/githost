@@ -8,6 +8,7 @@ import {
   MODS_ID,
   MAX_LOOKUP,
   accountByLogin,
+  agentsByLogins,
   accountsByIdsQuery,
   agentsByIdsQuery,
   batch,
@@ -266,6 +267,21 @@ export async function accountNamed(
   const a = await accountByLogin(deps.directory, login);
   if (a === undefined) throw notFound();
   return a;
+}
+
+/**
+ * The account a list's `actor` names, or undefined where nobody has that login: a person's or an
+ * organization's, or an agent's `owner/name`, retired or not, since what it did is still its own. 1 call.
+ */
+export async function actorNamed(
+  deps: Deps,
+  login: string,
+): Promise<number | undefined> {
+  const asked = login.toLowerCase();
+  const account = asked.includes("/")
+    ? (await agentsByLogins(deps.directory, [asked], "retired-too")).get(asked)
+    : await accountByLogin(deps.directory, asked);
+  return account?.id;
 }
 
 /** The organization a login names, or 404 (a person's login too). 1 call. */

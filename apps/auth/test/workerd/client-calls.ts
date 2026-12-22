@@ -1155,7 +1155,7 @@ const CALLS = {
     sent: Sent[],
   ) => DeletionClient.agentDeleted(account(f, sent), refOf(f), f.body),
   "DELETE /org-deleted": (f: AnyFixture, sent: Sent[]) =>
-    DeletionClient.agentRestored(account(f, sent), refOf(f)),
+    DeletionClient.agentRestored(account(f, sent), refOf(f), { sure: true }),
   "PUT /stop/tree": (
     f: Fixture<{ readonly why: string | null }, unknown>,
     sent: Sent[],

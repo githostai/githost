@@ -515,7 +515,7 @@ export function whereSet(p: Place, theirs = "theirs"): string {
 
 /**
  * Answer the conversation that asked for the secret, as the person who set it, so the agent hears and carries
- * on (2: the directory names the repository, its Repo takes the comment). A reply that fails doesn't undo the save: the page says it wasn't posted.
+ * on (2: the directory names the repository, its Repo takes the comment). A reply that fails, however it does, doesn't undo the save: the page says the secret is set and the reply wasn't posted.
  */
 async function reply(
   astro: AstroGlobal,
@@ -549,8 +549,8 @@ async function reply(
     );
     return true;
   } catch (e) {
-    if (e instanceof HttpError && e.status < 500) return false;
-    throw e;
+    console.error("secret set, its reply not posted", e);
+    return false;
   }
 }
 
