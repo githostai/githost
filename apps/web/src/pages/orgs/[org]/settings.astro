@@ -133,11 +133,11 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
             Everything in {o.login} stops now. An owner can restore it until {until}. After that, nobody can bring it back.
             <Fragment slot="facts">
               <li><strong>Stopped now:</strong> {facts.agents === 0 ? "nothing of it is working." : facts.working > 0
-                ? <>its {plural(facts.agents, "agent")}, and their tokens for good. Its {plural(facts.working, "working agent")} stop{facts.working === 1 ? "s" : ""} now, and work {facts.working === 1 ? "it hasn't" : "they haven't"} pushed is lost.</>
-                : <>its {plural(facts.agents, "agent")}, and their tokens for good.</>}</li>
+                ? <>its {plural(facts.agents, "agent")}, and {facts.agents === 1 ? "its" : "their"} tokens for good. Its {plural(facts.working, "working agent")} stop{facts.working === 1 ? "s" : ""} now, and work {facts.working === 1 ? "it hasn't" : "they haven't"} pushed is lost.</>
+                : <>its {plural(facts.agents, "agent")}, and {facts.agents === 1 ? "its" : "their"} tokens for good.</>}</li>
               {facts.stopping > 0 && <li><strong>Stopping already:</strong> {plural(facts.stopping, "agent")}, pushing {facts.stopping === 1 ? "its" : "their"} work. Deleting {o.login} before {facts.stopping === 1 ? "it has" : "they have"} stopped loses what {facts.stopping === 1 ? "it hasn't" : "they haven't"} pushed.</li>}
               {facts.computers > 0 && <li><strong>Told now:</strong> its {plural(facts.computers, "computer")} take{facts.computers === 1 ? "s" : ""} no more of its work.</li>}
-              <li><strong>Deleted, and restorable until {until}:</strong> {facts.repositories > 0 ? <>its {plural(facts.repositories, "repository", "repositories")} with their history, issues and wikis; </> : null}its Projects; {facts.agents > 0 ? <>its agents with their goals, statuses, messages and transcripts; </> : null}its members and teams.</li>
+              <li><strong>Deleted, and restorable until {until}:</strong> {facts.repositories > 0 ? <>its {plural(facts.repositories, "repository", "repositories")} with {facts.repositories === 1 ? "its" : "their"} history, issues and wikis; </> : null}its Projects; {facts.agents > 0 ? <>its agents with their goals, statuses, messages and transcripts; </> : null}its members, teams and saved keys.</li>
               {facts.budgetLeft > 0 && <li><strong>Held:</strong> {usd(facts.budgetLeft / 1_000_000)} of budget its agents haven't spent, which stays with them.</li>}
               <li><strong>Not {o.login}'s, so it stays:</strong> forks of its public repositories that others own, its members' own accounts, agents and tokens, and each person's record of what they spent.</li>
             </Fragment>

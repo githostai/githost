@@ -3082,7 +3082,9 @@ export class Courier {
   private async sayGoal(): Promise<boolean> {
     const s = this.session;
     if (s === null || s === undefined) return true;
-    if (changed(s) && !(await this.port.holds(goalMark(s)))) {
+    // Its goal only taken away is no prompt of its own: the line about it says so, with who and why.
+    const said = s.goal !== undefined || s.message.trim() !== "";
+    if (changed(s) && said && !(await this.port.holds(goalMark(s)))) {
       this.goalRefused = (await this.port.submit(renderGoal(s))) !== undefined;
       if (this.goalRefused) return false;
       this.goalsSaid++;
