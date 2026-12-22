@@ -1967,6 +1967,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       visibility: "public",
       archived: false,
       hasWiki: true,
+      hasIssues: true,
       createdAt: 1,
       description: "The pin",
       topics: [],

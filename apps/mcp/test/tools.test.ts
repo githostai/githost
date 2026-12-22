@@ -1615,6 +1615,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   openPulls: 0,
   archived: false,
   hasWiki: true,
+  hasIssues: true,
   role: "admin",
 };
 

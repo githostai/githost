@@ -655,7 +655,6 @@ interface RepoFacts {
   readonly updatedAt: string | null;
   readonly pushedAt: string | null;
   readonly permission: Repo.Permission | null;
-  readonly settings: Repo.Settings | null;
   /** The repository it's a fork of; null when it isn't one, or isn't known here. */
   readonly parentId: number | null;
   /** Whether it's archived, and whether its wiki and issues are on; null: not known here, as its topics. */
