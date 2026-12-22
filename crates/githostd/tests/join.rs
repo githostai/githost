@@ -379,7 +379,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
         let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), answer);
         assert!(!ok, "{said}");
         assert!(
-            said.contains("Let agents from ada[2K work on this computer"),
+            said.contains("Let agents from the ada[2K organization work on this computer"),
             "{said:?}"
         );
         assert!(

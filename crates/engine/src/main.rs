@@ -7605,11 +7605,10 @@ mod fill_tests {
         assert_eq!(filled.fetched, n, "{filled}");
         // Every pack at once, its index beside its first range: up to 2n. Four packs at a time,
         // index then range, was 4. The ranges share the process's FILL_STREAMS with whatever else
-        // runs, so only the indexes are sure to be in flight together, and not all n of them where the
-        // machine is slow to start their threads. Half of them is still twice what the waves allowed.
+        // runs, so only the indexes are sure to be in flight together, and few of them where the
+        // machine is slow to start their threads (6 of 16, once). Waves of 4 never pass 4, so any more is wide.
         let most = peak.1.load(std::sync::atomic::Ordering::SeqCst);
-        assert!(n / 2 > 4, "too few packs for half of them to tell a wide fill from waves of 4");
-        assert!(most >= n / 2, "{most} gets in flight at once for {n} packs");
+        assert!(most > 4, "{most} gets in flight at once for {n} packs");
         std::fs::remove_dir_all(&root).ok();
     }
 

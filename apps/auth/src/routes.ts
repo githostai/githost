@@ -1356,6 +1356,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/start-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "{codespace}: whose Codespaces secrets the start of one of this person's own codespaces gets, and for which repository: {personId, repoId: number | null}. Whether they may still use codespaces there is asked first, and kept: the repository, as them (1), then its owner's rule (1). null once they may not. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/org-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 12, written: 4 },
+    summary:
+      "{codespace, names}: the organization's Codespaces secrets this start gives one of this person's own codespaces, kept before they're given, for the organization's owners to see: {given}, false once the person's access to its repository has ended. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
     method: "GET",
     path: "/codespaces/held/:id",
     accepts: [service(["auth"], "codespace-held")],
@@ -1402,7 +1422,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 60, written: 0 },
     summary:
-      "Where an owned agent runs: {chosen, holds, next}, each {place, runner}, the first two null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
+      "Where an owned agent runs: {chosen, holds, next, codespaces}, the first three each {place, runner}, and `chosen` and `holds` null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. `codespaces` is how a start in its person's codespaces stands, to that person alone. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
   },
   {
     aspect: "place",
@@ -1412,7 +1432,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 70, written: 1 },
     summary:
-      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+      "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
     aspect: "port",
@@ -2266,7 +2286,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 7,
     summary:
       "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once, however late it's told again (its writer's mark, 1 read and 1 write; 410 too-late a week after its session ended), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
-    rows: { read: 31, written: 33 },
+    // The first turn after its home was told it rests also tells its home it's at work again, with
+    // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
+    // seldom does it: 47 R and 21 W when one did, its object's waking included.
+    rows: { read: 40, written: 33 },
   },
   {
     aspect: "usage",

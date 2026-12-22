@@ -625,7 +625,7 @@ async function agentEgress(
 ): Promise<Response> {
   const url = new URL(request.url);
   try {
-    // The owner's sign-in has a host of its own, which an RC session's sandbox denies to the agent's tools.
+    // The owner's sign-in has a host of its own.
     if (url.hostname === AgentLogin.LOGIN_HOST) {
       const { boot } = egress;
       if (boot === undefined)
