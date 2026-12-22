@@ -7290,7 +7290,8 @@ async function claudeSaved(
 /**
  * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
  * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
- * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ * telling an agent that asked (1) wakes it, so it has the key by the time it reads the line, which says so. On a
+ * computer no saved key is ever set.
  */
 async function keyGiven(
   access: Account.ContextAccess,
@@ -7343,9 +7344,9 @@ async function keyGiven(
       agent,
       "You've been given " +
         name +
-        ", which you asked for: $" +
+        ", which you asked for. Your machine sets $" +
         name +
-        " is set in your machine from its next start",
+        " as it starts, so you should have it now. If it isn't set, your machine was already starting when the key was given, and sets it at its next start",
       asked,
       "given:" + id,
       now,

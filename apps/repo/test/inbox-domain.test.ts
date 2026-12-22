@@ -8237,7 +8237,7 @@ describe("who's asking", () => {
   it("wakes an agent asleep for githost's answer to its ask for a key, a yes and a no (githost#757)", async () => {
     // As auth's deliverAbout sends them (its session.test.ts holds the same shape): githost speaks, so no actor.
     for (const title of [
-      "You've been given SHIP_KEY, which you asked for: $SHIP_KEY is set in your machine from its next start",
+      "You've been given SHIP_KEY, which you asked for. Your machine sets $SHIP_KEY as it starts, so you should have it now",
       "You won't be given SHIP_KEY, which you asked for: mona said no: “Use the staging one. It's in the wiki.”",
     ]) {
       fake.wakes = [];

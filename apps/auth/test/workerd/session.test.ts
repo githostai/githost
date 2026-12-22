@@ -6718,7 +6718,7 @@ describe("a saved key the agent was given (githost#757)", () => {
     expect(await heard()).toEqual([]);
     await given(true);
     expect(await heard()).toEqual([
-      ["delegated", expect.stringContaining("from its next start")],
+      ["delegated", expect.stringContaining("so you should have it now")],
     ]);
     expect(await speakers()).toEqual([null]);
     const id = await started();
