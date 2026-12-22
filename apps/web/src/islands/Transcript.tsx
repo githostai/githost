@@ -11,6 +11,7 @@
 // got to every few seconds, as a job's log tails a running job. Each poll is one request. It holds
 // HOLD_BYTES from where the page starts (`?offset=`, or `?latest=1` for the newest words), then stops
 // and links what comes after, so a page never grows with its session.
+import { LIVE_MS, notLive, paceMs, refusedMs } from "../lib/live-page";
 import {
   createContext,
   Fragment,
@@ -83,10 +84,10 @@ interface Props {
   reported: boolean;
 }
 
-const POLL_MS = 3000;
 /** Failed polls in a row after which the tail pauses (each waits twice the last, up to 16×). */
 const PAUSE_AFTER = 6;
-const STATE_EVERY = 4;
+/** The session's state is asked for beside its words at most this often. */
+const STATE_MS = 12_000;
 /** Most of a tool's answer shown; the rest is counted. */
 const RESULT_CHARS = 4000;
 
@@ -663,6 +664,8 @@ export default function Transcript(p: Props) {
   const [paused, setPaused] = useState<
     "failing" | "signed-out" | "gone" | null
   >(null);
+  /** Refused for the hour's pages until then; null while it's live. */
+  const [notLiveUntil, setNotLiveUntil] = useState<number | null>(null);
   /** The byte it stopped at, holding all it may, with more after it; null while it reads on. */
   const [stoppedAt, setStoppedAt] = useState<number | null>(null);
   const stopped = useRef(false);
@@ -722,13 +725,23 @@ export default function Transcript(p: Props) {
 
   useEffect(() => {
     let stop = false;
-    let tick = 0;
     let timer: ReturnType<typeof setTimeout>;
+    let polling = false;
+    /** When something last came, or the reader last did something here: the asks slow down from there (githost#749). */
+    let moved = Date.now();
+    let stateAt = 0;
+    /** Refused for the hour's pages until then: nothing the reader does asks sooner. */
+    let refusedUntil = 0;
     // Polls in a row that failed; one poll makes several requests and fails once.
     let failures = 0;
     let failed = false;
     /** A refusal no retry changes stops the tail at once, and says why. */
     const refused = (res: Response): boolean => {
+      if (res.status === 429) {
+        refusedUntil = Date.now() + refusedMs(res.headers.get("retry-after"));
+        setNotLiveUntil(refusedUntil);
+        return true;
+      }
       if (res.status !== 401 && res.status !== 404) return false;
       stop = true;
       setPaused(res.status === 401 ? "signed-out" : "gone");
@@ -764,11 +777,13 @@ export default function Transcript(p: Props) {
         pg.rows.length > 0 ||
         pg.answers.length > 0 ||
         pg.sentLater.length > 0
-      )
+      ) {
+        moved = Date.now();
         setRows((prev) => [
           ...sentOut(answered(prev, pg.answers), pg.sentLater),
           ...pg.rows,
         ]);
+      }
       line.current = pg.line;
       bytes.current = pg.end;
       next.current = pg.next;
@@ -776,7 +791,12 @@ export default function Transcript(p: Props) {
       return pg;
     };
     const poll = async () => {
+      // A tab nobody looks at doesn't ask: it catches up as soon as it's looked at.
+      if (document.hidden || polling || stop) return;
+      polling = true;
+      clearTimeout(timer);
       failed = false;
+      refusedUntil = 0;
       try {
         // Catch up a chunk at a time, then ask from the end for what's new.
         while (!stop && !stopped.current && next.current !== null) {
@@ -786,7 +806,8 @@ export default function Transcript(p: Props) {
         let ended = !live;
         if (!stop && live) {
           if (!stopped.current) await read(bytes.current);
-          if (tick++ % STATE_EVERY === 0) {
+          if (refusedUntil === 0 && Date.now() - stateAt >= STATE_MS) {
+            stateAt = Date.now();
             // The session's state and the agent's latest acts (pages/-/read/session.ts).
             const q = new URLSearchParams({
               agent: p.agent,
@@ -828,6 +849,8 @@ export default function Transcript(p: Props) {
         // Offline for a moment: try again, a little later each time.
         failed = true;
       }
+      polling = false;
+      if (refusedUntil === 0) setNotLiveUntil(null);
       failures = failed ? failures + 1 : 0;
       if (failures >= PAUSE_AFTER) {
         // Said, not retried forever: a reload follows it again.
@@ -837,13 +860,35 @@ export default function Transcript(p: Props) {
       if (!stop)
         timer = setTimeout(
           () => void poll(),
-          POLL_MS * 2 ** Math.min(failures, 4),
+          refusedUntil > 0
+            ? refusedUntil - Date.now()
+            : failures > 0
+              ? LIVE_MS * 2 ** Math.min(failures, 4)
+              : paceMs(Date.now() - moved),
         );
     };
-    timer = setTimeout(() => void poll(), next.current !== null ? 0 : POLL_MS);
+    timer = setTimeout(() => void poll(), next.current !== null ? 0 : LIVE_MS);
+    /** The reader is here: ask at once if it has slowed down, unless it was refused or is failing. */
+    const here = () => {
+      if (document.hidden || stop) return;
+      const slowed = paceMs(Date.now() - moved) > LIVE_MS;
+      moved = Date.now();
+      if (slowed && failures === 0 && Date.now() >= refusedUntil) void poll();
+    };
+    const seen = () => {
+      if (document.hidden || stop) return;
+      moved = Date.now();
+      if (Date.now() >= refusedUntil) void poll();
+    };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("pointerdown", here, { passive: true });
+    window.addEventListener("keydown", here);
     return () => {
       stop = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("pointerdown", here);
+      window.removeEventListener("keydown", here);
     };
     // One loop for the page's life: it reads the session's first state, and stops itself once the session has ended.
   }, []);
@@ -982,13 +1027,15 @@ export default function Transcript(p: Props) {
           ? "Paused: this session can't be read any more."
           : paused === "failing"
             ? "Paused: the conversation couldn't be reached. Reload to follow it again."
-            : stoppedAt !== null
-              ? "Still going, past what this page holds."
-              : hydrated
-                ? (STATE_WORDS[state] ?? STATE_WORDS.running)
-                : state === "running"
-                  ? "Still going. Reload for more of it."
-                  : "Reload for anything after this.";
+            : notLiveUntil !== null
+              ? notLive(notLiveUntil)
+              : stoppedAt !== null
+                ? "Still going, past what this page holds."
+                : hydrated
+                  ? (STATE_WORDS[state] ?? STATE_WORDS.running)
+                  : state === "running"
+                    ? "Still going. Reload for more of it."
+                    : "Reload for anything after this.";
   // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";

@@ -94,8 +94,6 @@ interface Props {
   reviews?: readonly { readonly href: string; readonly title: string }[] | undefined;
   /** Repositories it's meant to work in and has no role in yet: said while it waits, since that may be what stopped it. */
   noRole?: readonly string[] | undefined;
-  /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
-  reaches?: boolean | undefined;
   /** Revoked with its person, whose account an administrator revoked: said to those who may revoke it. */
   personRevoked?: boolean | undefined;
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
@@ -103,7 +101,7 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, noRole = [], reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, noRole = [], personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -152,11 +150,9 @@ const reviewBadge = reviewWaits && !waitsOnGoal && heldHere === null && state.li
 const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.label === "Session ended" && state.next === "restart";
 const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
-// Done for now, its machine may be shut down: opening its page is reaching for it, so the page
-// starts it, by the same start a message makes (githost#145).
-// For whoever may steer it, the page's script posts the wake as it opens, and Wake beside its state does the same by hand.
-// One whose last turn was refused starts the same way; one out of budget waits to be funded, and nothing
-// here starts one on a person's own machine.
+// Done for now, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
+// its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
+// One out of budget waits to be funded, and nothing here starts one on a person's own machine.
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
@@ -329,23 +325,6 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     </div>
   </div>
 </header>
-{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets.
-    One that asked the viewer something waits for the answer, which starts it.
-    One that kept failing the same way is started by a press: each look would set it off again (githost#240). */}
-{reaches && steer && !halted && asleep && !answers && state.next !== "wait" && state.keptFailing !== true && (
-  <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
-    <input type="hidden" name="session" value={live.id} />
-    <input type="hidden" name="action" value="wake" />
-  </form>
-)}
-<script>
-  // Opening the page reaches for it (githost#145): start it, as a message would, without a press.
-  // A failure here is quiet: a note it's sent still brings it back, and says so if it can't.
-  // Its address by attribute: the form has a field named `action`, and `wake.action` is that field.
-  const wake = document.querySelector<HTMLFormElement>("form[data-wake-on-open]");
-  if (wake !== null)
-    void fetch(wake.getAttribute("action") ?? "", { method: "POST", body: new FormData(wake), redirect: "manual", credentials: "same-origin" }).catch(() => undefined);
-</script>
 <style>
   .ah { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .ah-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--gap-rows); align-items: start; }
