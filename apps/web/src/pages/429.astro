@@ -9,8 +9,8 @@ import Time from "../components/Time.astro";
 // Only as the middleware's rewrite: asked for directly, there is no such page.
 if (Astro.locals.retryAfter === undefined) return Astro.rewrite("/404");
 const retryAfter = Astro.locals.retryAfter;
-// Which limit: a signed-in account's page views an hour, or an address's requests a minute.
-const byAccount = Astro.locals.limitedBy === "account";
+// Which limit: one of the signed-in account's, or an address's requests a minute.
+const by = Astro.locals.limitedBy ?? "address";
 const back = Astro.locals.retryPath ?? "/";
 Astro.response.status = 429;
 Astro.response.headers.set("retry-after", String(retryAfter));
@@ -23,12 +23,13 @@ const soon = retryAfter < 120;
 ---
 <Layout title="Too many requests">
   <ErrorState status={429} title="Too many requests" icon="clock">
-    {byAccount
-      ? <p>This account has opened a lot of pages in the last hour, so pages are paused for {wait}, until <Time at={until.getTime()} format="clock" />.</p>
-      : <p>A lot of requests have come from your network address in the last minute, so they're paused for {wait}, until <Time at={until.getTime()} format="clock" />. Others sharing your connection count toward the same limit.</p>}
-    {byAccount
-      ? <p class="err-note">Agents and scripts should use the API, which has its own limits: <code>GET /api/v3/rate_limit</code> says where they stand.</p>
-      : <p class="err-note">Signed in, you have a limit of your own. Agents and scripts should use the API with a token: <code>GET /api/v3/rate_limit</code> says where they stand.</p>}
+    {by === "pages" && <p>This account has opened a lot of pages in the last hour, so pages are paused for {wait}, until <Time at={until.getTime()} format="clock" />.</p>}
+    {by === "writes" && <p>What you just sent wasn't saved. This account has sent a lot of changes in a short time, so they're paused for {wait}, until <Time at={until.getTime()} format="clock" />. You can still open pages.</p>}
+    {by === "tokens" && <p>One of this account's tokens opened this browser. Everything done with its tokens shares one limit, and that's used up, so this browser is paused for {wait}, until <Time at={until.getTime()} format="clock" />. A browser you signed in to yourself still works.</p>}
+    {by === "address" && <p>A lot of requests have come from your network address in the last minute, so they're paused for {wait}, until <Time at={until.getTime()} format="clock" />. Others sharing your connection count toward the same limit.</p>}
+    {by === "address"
+      ? <p class="err-note">Signed in, you have a limit of your own. Agents and scripts should use the API with a token: <code>GET /api/v3/rate_limit</code> says where they stand.</p>
+      : <p class="err-note">Agents and scripts should use the API, which has its own limits: <code>GET /api/v3/rate_limit</code> says where they stand.</p>}
     {soon && <Fragment slot="actions"><Button href={back}>Try again</Button></Fragment>}
   </ErrorState>
 </Layout>
