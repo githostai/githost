@@ -1,5 +1,5 @@
 // Sessions beyond their fixtures: a start on the owner's pick, undone when its runner refuses; a
-// renew and a resume; a stop that bumps the grant before the runner's stop job; goal and role set
+// renew and a resume; a stop that bumps its version before the runner's stop job; goal and role set
 // anew, each recast strictly later; moves applied in seq order, asleep told to the Inbox; the wake
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
@@ -33,6 +33,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
+import type * as Agents from "../../src/agents/agents.ts";
 import * as AgentsOps from "../../src/agents/agents-ops.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
@@ -478,17 +479,17 @@ const waitsTold = (): Promise<unknown[]> =>
   );
 
 describe("an agent's own seal at its Account", () => {
-  it("is refused once its grant version moved past it, as at its home", async () => {
+  it("is refused once its version moved past it, as at its home", async () => {
     await world();
     const sealed = await seal("agent");
     expect(
       (await call(ACCOUNTS.agent, sealed, "GET", "/budget", null)).status,
     ).toBe(200);
-    // Its grant narrowed, its token revoked or it stopped: the version moves on.
+    // Its token revoked or it stopped: the version moves on.
     await runInDurableObject(stubOf("agent"), (_instance, state) => {
       state.storage.sql
         .exec(
-          "UPDATE AgentGrant SET version = version + 1 WHERE accountId = ? RETURNING version",
+          "UPDATE AgentStanding SET version = version + 1 WHERE accountId = ? RETURNING version",
           ACCOUNTS.agent,
         )
         .toArray();
@@ -496,7 +497,7 @@ describe("an agent's own seal at its Account", () => {
     const stale = await call(ACCOUNTS.agent, sealed, "GET", "/budget", null);
     expect(stale.status).toBe(401);
     expect(stale.body).toMatchObject({ type: "grant-stale" });
-    // Not at another account: a person's seal there has no grant to compare.
+    // Not at another account: a person's seal there has no version to compare.
     expect(
       (await call(ACCOUNTS.agent, await seal("person"), "GET", "/budget", null))
         .status,
@@ -2267,7 +2268,7 @@ describe("stopping", () => {
     const id = await started();
     await move(moveOf(id, 1, "running"));
     const version = (): Promise<number | undefined> =>
-      inAccount(AGENT, (c) => AgentsSql.selectGrant(c.sql, AGENT)?.version);
+      inAccount(AGENT, (c) => AgentsSql.selectStanding(c.sql, AGENT)?.version);
     const before = await version();
     const stop = await call(
       AGENT,
@@ -2277,7 +2278,7 @@ describe("stopping", () => {
       null,
     );
     expect(stop.status).toBe(204);
-    // Not suspended: its grant, and every token it holds elsewhere, are as they were.
+    // Not suspended: its version, and every token it holds elsewhere, are as they were.
     expect(await version()).toBe(before);
     expect(
       await inAccount(AGENT, (c) => StopSql.selectMark(c.sql, AGENT)),
@@ -2365,8 +2366,8 @@ describe("an agent revoked or retired while its session runs", () => {
         return list.filter((e) => field(e, "type") === type);
       },
     );
-  const grantTold = async (): Promise<unknown> =>
-    (await told("account/grant")).at(-1);
+  const standingTold = async (): Promise<unknown> =>
+    (await told("account/standing")).at(-1);
   const stopJob = (id: string, by: string): unknown =>
     having({ spec: having({ kind: "stop", session: id, by }) });
   const retireJob = (id: string, by: string): unknown =>
@@ -2387,8 +2388,8 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await stands(held)).toBe(false);
     expect((await verify(held)).status).toBe(401);
     expect(await runnersToken(id)).toEqual({ refused: "ended" });
-    expect(await grantTold()).toMatchObject({
-      grant: { repos: [] },
+    expect(await standingTold()).toMatchObject({
+      state: "ended",
       stopped: null,
     });
     await runDurableObjectAlarm(stubOf("agent"));
@@ -2502,7 +2503,6 @@ describe("an agent revoked or retired while its session runs", () => {
   it("retired, is retired on its runner, and until then its token may only save its work", async () => {
     const { id, held } = await running();
     const own = await rawToken("agent", "personal", "agent");
-    const before = await grantTold();
     const answer = await call(
       AGENT,
       await seal("person"),
@@ -2522,9 +2522,9 @@ describe("an agent revoked or retired while its session runs", () => {
     // Any other token of its own is done.
     expect((await verify(own)).status).toBe(401);
     expect(await told("account/retired")).toMatchObject([{ accountId: AGENT }]);
-    // Its home admits what the stop does, which an empty grant wouldn't.
-    expect(await grantTold()).toMatchObject({
-      grant: field(before, "grant") ?? null,
+    // Its home admits what the stop does, which an end wouldn't.
+    expect(await standingTold()).toMatchObject({
+      state: "live",
       stopped: by,
     });
     await runDurableObjectAlarm(stubOf("agent"));
@@ -2554,7 +2554,7 @@ describe("an agent revoked or retired while its session runs", () => {
     expect((await verify(held)).status).toBe(401);
     // Its work is saved: its home holds nothing for it any more.
     await runDurableObjectAlarm(stubOf("agent"));
-    expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
     expect((await stop()).status).toBe(422);
     const revoked = await call(
       AGENT,
@@ -2664,7 +2664,7 @@ describe("an agent revoked or retired while its session runs", () => {
     );
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
-    expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
   });
 
   it("retired, ends at once when its runner has nothing to stop, and its home hears", async () => {
@@ -2689,7 +2689,7 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await newest()).toMatchObject({ id, state: "ended" });
     // The retire's own session/stop comes first, then the delivery.
     for (let i = 0; i < 2; i++) await runDurableObjectAlarm(stubOf("agent"));
-    expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
   });
 
   it("is stopped when the agent that made it is revoked, by a runner that answers late", async () => {
@@ -2867,14 +2867,14 @@ describe("a stopped agent", () => {
     expect(verified.status).toBe(200);
     return (await principalIn(text(verified.body, "seal"))).stopped;
   };
-  /** The stop its home was last told, with the grant. */
+  /** The stop its home was last told. */
   const toldHome = async (): Promise<unknown> => {
     const told = (
       await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
     ).flatMap((s) => {
       const events = field(s.body, "events");
       const list: readonly unknown[] = Array.isArray(events) ? events : [];
-      return list.filter((e) => field(e, "type") === "account/grant");
+      return list.filter((e) => field(e, "type") === "account/standing");
     });
     return field(told.at(-1), "stopped");
   };
@@ -2894,7 +2894,7 @@ describe("a stopped agent", () => {
     expect((await as("person", "DELETE", "/stop")).status).toBe(204);
     const id = await started();
     await move(moveOf(id, 1, "running"));
-    // Who did it, by id, as what; never a login or the why. (Its making and grant come first.)
+    // Who did it, by id, as what; never a login or the why. (Its making comes first.)
     const entries = await inAccount(AGENT, (c) =>
       AuditSql.selectAfter(c.sql, 0, 10)
         .map((r) => r.entry)
@@ -2930,7 +2930,7 @@ describe("a stopped agent", () => {
       "a" + String(AGENT),
     ]);
     const sent = field(copies[0]?.body, "copies");
-    // Its making and first grant, then the suspension and its lift.
+    // Its making and what it may start, then the suspension and its lift.
     expect(Array.isArray(sent) ? sent.length : 0).toBe(4);
     expect(await inAccount(AGENT, (c) => AuditSql.drained(c.sql))).toBe(true);
   });
@@ -3460,14 +3460,9 @@ describe("goal and role", () => {
           name: "maker",
           ownerId: ACCOUNTS.person,
           mayStart: true,
-          grant: {
-            scopes: { contents: "read" },
-            repos: "all",
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: false,
-          },
+          given: null,
+          models: null,
+          effort: null,
           creatorId: ACCOUNTS.person,
           chain: [ACCOUNTS.person],
         },
@@ -3748,7 +3743,7 @@ describe("goal and role", () => {
       expect(await jobs()).toEqual([]);
     });
 
-    it("tells its home what its grant lets it start agents on, as the grant changes", async () => {
+    it("tells its home what it may start agents on, as that changes", async () => {
       await world();
       const told = async (): Promise<unknown[]> => {
         await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
@@ -3760,27 +3755,15 @@ describe("goal and role", () => {
           return list.filter((e) => field(e, "type") === "account/model");
         });
       };
-      const grantNow = async () =>
-        await call(AGENT, await seal("person"), "GET", "/grant", null);
-      const put = async (grant: object) =>
-        await call(AGENT, await seal("person"), "PUT", "/grant", {
-          grant,
-          version: field((await grantNow()).body, "version"),
-        });
-      const base = field((await grantNow()).body, "grant");
-      const capped = {
-        ...(base as object),
-        models: ["claude-haiku-5-5"],
-        effort: "low",
-      };
+      const put = async (starts: Agents.StartsBody) =>
+        await call(AGENT, await seal("person"), "PUT", "/starts", starts);
+      const capped = { models: ["claude-haiku-5-5"], effort: "low" };
       expect((await put(capped)).status).toBe(200);
       expect(await told()).toMatchObject([
         { modelsAllowed: ["claude-haiku-5-5"], effortMax: "low" },
       ]);
-      // A change that leaves them as they are doesn't tell it again.
-      expect((await put({ ...capped, refs: ["refs/heads/main"] })).status).toBe(
-        200,
-      );
+      // Said again as it is, it isn't told again.
+      expect((await put({ mayStart: true, ...capped })).status).toBe(200);
       expect(await told()).toHaveLength(1);
     });
 
@@ -8085,8 +8068,8 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
         ).toBe(204),
     ],
     [
-      "grant changed",
-      () => inAccount(AGENT, (c) => AgentsOps.bumpGrantVersion(c, Date.now())),
+      "its version moved on",
+      () => inAccount(AGENT, (c) => AgentsOps.bumpVersion(c, Date.now())),
     ],
     [
       "agent stopped",
@@ -8478,7 +8461,7 @@ describe("a session's token", () => {
     expect(
       (await call(AGENT, after, "POST", "/session/usage", {})).status,
     ).not.toBe(403);
-    // The statement it held from before the stop names an older grant version.
+    // The statement it held from before the stop names an older version.
     expect((await principalIn(after)).grantVersion).toBe(
       ((await principalIn(before)).grantVersion ?? 0) + 1,
     );
@@ -8510,10 +8493,10 @@ describe("a session's token", () => {
       }),
     );
     expect((await verify()).status).toBe(401);
-    // The grant version moved on, so repo takes the seal from before as stale.
+    // The version moved on, so repo takes the seal from before as stale.
     const now = await inAccount(
       AGENT,
-      (c) => AgentsSql.selectGrant(c.sql, AGENT)?.version,
+      (c) => AgentsSql.selectStanding(c.sql, AGENT)?.version,
     );
     expect(now).toBe(((await principalIn(before)).grantVersion ?? 0) + 1);
   });

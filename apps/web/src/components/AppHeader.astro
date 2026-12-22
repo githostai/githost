@@ -188,6 +188,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
   import { keepBoxes } from "../lib/box-keep";
   import * as Draft from "../lib/edit-draft";
   import * as Unsaved from "../lib/workspace/unsaved";
+  import { forgetPages } from "../lib/page-store";
   import * as Write from "../lib/write-draft";
   try {
     const out = document.querySelector<HTMLElement>("[data-signout]");
@@ -214,6 +215,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         Unsaved.clear(sessionStorage);
         Write.clear(sessionStorage);
         Draft.signedOut(sessionStorage);
+        forgetPages(localStorage);
       });
     // Only where there's something to clear: an open channel can keep a page out of the back cache.
     if (

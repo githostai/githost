@@ -78,6 +78,8 @@ interface Seeded {
   sessions: Record<string, string>;
   /** Each agent's own token, by its login. */
   agents: Record<string, string>;
+  /** The seeded computer, which its sessions run on; undefined where it couldn't be made. */
+  runner?: { token: string } | undefined;
   /** SEED_MORNING's: mara's own computer, joined and never turned on. */
   laptop?: string | undefined;
 }

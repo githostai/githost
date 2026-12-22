@@ -281,6 +281,9 @@ pub struct Leaving {
     pub ended: Vec<(String, serde_json::Value)>,
     /// What isn't saved, a sentence each that says where it is. Empty when everything is.
     pub unsaved: Vec<String>,
+    /// What no end saves and only this computer has, a line each that says where: files in no
+    /// repository, and files too large.
+    pub only_here: Vec<String>,
     /// Whether githost heard the report that ended them.
     pub told: Res<()>,
 }
@@ -1400,6 +1403,9 @@ impl crate::machine_door::Machine for OnDoor {
             name: self.0.cfg.name.clone().unwrap_or_default(),
             nonce: owner.map(|s| s.nonce).unwrap_or_default(),
         })
+    }
+    fn cloning(&self) -> bool {
+        self.0.own.as_ref().is_some_and(|o| o.cloning())
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.apps_stopped(session)
@@ -4936,17 +4942,63 @@ impl Runner {
             self.reclaim(true);
             let free = disk::free(&root);
             if free < self.cfg.min_free_bytes {
+                // Whoever may read this agent reads why it didn't start, so the folders, which name the
+                // person's other agents, are said only here (githost#778).
+                let theirs = self.ended_folders();
+                if let Some((_, folders)) = &theirs {
+                    eprintln!(
+                        "githost-runner: the disk is nearly full, so no agent starts here. Agents that \
+                         ended left folders you can delete once you've kept what you want: {folders}"
+                    );
+                }
                 return Err(crate::cause::tag(
                     Cause::DiskFull,
                     format!(
-                        "the disk is nearly full: {} free, the runner keeps {} free",
+                        "the disk is nearly full: {} free, the runner keeps {} free{}",
                         disk::gib(free),
-                        disk::gib(self.cfg.min_free_bytes)
+                        disk::gib(self.cfg.min_free_bytes),
+                        theirs.map_or(String::new(), |(bytes, _)| format!(
+                            ". The folders of agents that ended take {} there: githost-runner names the \
+                             largest where it runs",
+                            disk::human(bytes)
+                        ))
                     ),
                 ));
             }
         }
         Ok(())
+    }
+
+    /// For a person whose disk is nearly full: the folders of agents that ended here, largest first, which
+    /// only they delete, and what they take in all. None where there are none.
+    fn ended_folders(&self) -> Option<(u64, String)> {
+        if !self.cfg.persons() {
+            return None;
+        }
+        let ended: Vec<PathBuf> = {
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            st.ended.values().map(|f| f.workdir.clone()).collect()
+        };
+        let mut folders: Vec<(u64, PathBuf)> = ended
+            .into_iter()
+            .filter(|d| d.is_dir())
+            .map(|d| (disk::size(&d), d))
+            .collect();
+        if folders.is_empty() {
+            return None;
+        }
+        folders.sort_by(|a, b| b.cmp(a));
+        let named: Vec<String> = folders
+            .iter()
+            .take(3)
+            .map(|(n, d)| format!("{} ({})", crate::trust::shown(d), disk::human(*n)))
+            .collect();
+        let more = match folders.len() - named.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        let bytes = folders.iter().map(|(n, _)| n).sum();
+        Some((bytes, format!("{}{more}", named.join(", "))))
     }
 
     /// Can this runner keep a budget, and if not, why? Only githost's plugin, inside the session,
@@ -6859,6 +6911,15 @@ impl Runner {
             ));
             return Ok(v);
         }
+        // On a person's computer, what's in it is theirs to delete: an end saves only what's in its
+        // repositories, and they may have worked there since (githost#778).
+        if self.cfg.persons() {
+            v["note"] = json!(format!(
+                "its folder stays at {}, for its person to delete",
+                f.workdir.display()
+            ));
+            return Ok(v);
+        }
         let bytes = disk::remove(&self.root(), &f.workdir)?;
         self.with_state(|st| {
             st.ended.remove(login);
@@ -7674,8 +7735,12 @@ impl Runner {
     }
 
     /// Under disk pressure (or `force`), remove ended agents' folders whose work is kept and that
-    /// have been idle past the grace period, with a record.
+    /// have been idle past the grace period, with a record. Never on a person's computer, where
+    /// they're the person's to delete (githost#778): `check_disk` names them.
     fn reclaim(&self, force: bool) {
+        if self.cfg.persons() {
+            return;
+        }
         let root = self.root();
         if !force && disk::free(&root) >= self.cfg.min_free_bytes {
             return;
@@ -8863,6 +8928,37 @@ impl Runner {
             }
             ended.push((login.clone(), v));
         }
+        let mut only_here = Vec::new();
+        if save {
+            for (login, v) in &ended {
+                for k in v["kept"].as_array().into_iter().flatten() {
+                    let notes = k["notes"].as_array().into_iter().flatten();
+                    for n in notes.filter_map(|n| n.as_str()) {
+                        if ended::says_left_out(n) {
+                            let repo = k["repo"].as_str().unwrap_or(".");
+                            only_here.push(format!("{login}: in {repo}, {n}"));
+                        }
+                    }
+                }
+            }
+            // Agents that ended before this too: their folders are here as well.
+            let folders: Vec<(String, PathBuf)> = self.with_state(|st| {
+                st.ended
+                    .iter()
+                    .map(|(login, f)| (login.clone(), f.workdir.clone()))
+                    .collect()
+            });
+            for (login, folder) in folders.iter().filter(|(_, f)| f.is_dir()) {
+                let loose = ended::loose(folder);
+                if !loose.none() {
+                    only_here.push(format!(
+                        "{login}: {}, in {}",
+                        loose.said(),
+                        crate::trust::shown(folder)
+                    ));
+                }
+            }
+        }
         // What githost lists here that this computer doesn't hold (a start it never took, a session
         // a lost state file forgot) ends too: once the computer is off, nothing would end it.
         let held: std::collections::HashSet<String> =
@@ -8891,6 +8987,7 @@ impl Runner {
         Leaving {
             ended,
             unsaved,
+            only_here,
             told,
         }
     }

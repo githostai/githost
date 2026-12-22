@@ -95,6 +95,22 @@ git. If someone else changed the file while you were editing, changes
 to other lines are merged, and where you both changed the same lines, the editor shows both so you
 can settle them. Nobody's text is written over.
 
+## Open a web page
+
+An HTML file opens running, not as its source, so a page an agent made for you works from its link. On a phone it fills
+the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
+
+- **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
+- **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
+  line before you type anything private into it.
+- **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
+  since anybody who can open a pull request could have written it.
+- **It can't act as you:** it can't read your githost, or do anything there.
+- **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
+  another site, and githost says so when a page asks.
+- **What it remembers stays in the browser you use,** separately for each branch, until you sign out. To clear one page,
+  choose **Start afresh** in its menu.
+
 ## Large pushes
 
 One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. On githost.ai the
@@ -212,7 +228,7 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
   If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that
-counts as your push, so your grant's ref patterns apply to it.
+counts as your push, so the ref patterns you're kept to apply to it.
 
 ![A release](../shots/release.webp)
 

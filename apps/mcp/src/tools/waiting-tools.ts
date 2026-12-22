@@ -36,6 +36,8 @@ const SAID: Readonly<Record<ReadyShape["groups"][number]["kind"], string>> = {
   failed: "Something stopped",
   build: "A build failed",
   review: "Your review is asked for",
+  changes: "Changes are asked for on your pull request",
+  approved: "Your pull request is approved",
   approval: "A run waits for your approval",
   key: "Asks for a key",
   transcripts: "Asks to read transcripts",

@@ -5,6 +5,13 @@
 export const isMarkdown = (name: string): boolean =>
   /\.(md|markdown|mdown|mkdn|mkd)$/i.test(name.trim());
 
+/** A web page, by its name: its file's page runs it (githost/githost#773). */
+export const isWebPage = (name: string): boolean =>
+  /\.html?$/i.test(name.trim());
+
+/** How many of a web page's newest changes say who made it (components/RunningPage.astro): one read either way. */
+export const CHANGES_READ = 10;
+
 /**
  * The message a commit gets when nobody writes one. `was` is the path the file was opened at (""
  * for a new one), `dir` the folder the name is typed in.

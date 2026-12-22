@@ -200,12 +200,13 @@ if (Astro.request.method === "POST") {
     if (machine === "" || (choice !== "follow" && choice !== "githost" && choice !== "machine")) return backTo({ failed: "Choose where its transcripts go." });
     const short = name.slice(name.indexOf("/") + 1);
     const earlier = choice === "githost" && field("earlier") === "1";
-    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier);
+    const pictures = choice === "githost" && field("pictures") === "1";
+    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier, pictures);
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
     return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
-  // Where it works, one repository more (components/agents/MayDo.astro, githost#665): added to its grant's list and
-  // given there, the rest of its grant and the agents below it left as they are.
+  // Where it works, one repository more (components/agents/MayDo.astro, githost#665): it writes there, and the agents
+  // below it stay as they are.
   if (action === "add-repos") {
     const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
     const typed = typedRepos(form.getAll("repo").filter((v) => typeof v === "string"));
@@ -308,7 +309,7 @@ if (Astro.request.method === "POST") {
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, what's in its repositories pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
@@ -318,7 +319,7 @@ if (Astro.request.method === "POST") {
   if (action === "release") {
     try {
       await agentAct(s, name, { kind: "release" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Remote Control is off: it won't be given your Claude login again unless you turn that on. If it had a session, that's ending, its work pushed first." })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: "Remote Control is off: it won't be given your Claude login again unless you turn that on. If it had a session, that's ending, what's in its repositories pushed first." })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "release", failed: `Remote Control wasn't turned off: ${e.message}.` })}#release`, 303);
@@ -480,7 +481,7 @@ const imported = a?.imported === true;
 // page weighs what the agent is doing.
 // What takes a person: an agent looking here is refused it, so the page offers it none.
 const asPerson = me.kind === "user";
-const mayRaw = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, grant: false };
+const mayRaw = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, manages: false, startSwitch: false };
 const may = { ...mayRaw, goal: mayRaw.goal && asPerson };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
@@ -637,13 +638,12 @@ const madeNames = made === null ? "" : (() => {
 const revokeTitle = madeCount === null ? `Revoke ${short} and every agent it made?` : madeCount === 0 ? `Revoke ${short}?` : `Revoke ${short} and the ${madeCount === 1 ? "agent" : `${madeCount} agents`} it made?`;
 const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSearchParams({ for: login })}`;
 // Until it has first started, its start form says where it works and where it can't yet (lib/first-start.ts). Straight
-// after New agent the address says so (`made`), and which repositories wouldn't take it (`without`) and which it only takes part in (`part`).
+// after New agent the address says so (`made`), and which repositories wouldn't take it (`without`).
 const madeAsk = Astro.url.searchParams.get("made");
 const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
-const part = Astro.url.searchParams.getAll("part");
-const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, may: a.mayDo, made: madeAsk, without, part, refused: notNamed, has: a.repos === null || a.repos.next !== null ? null : a.repos.rows.map((r) => r.name), person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
-const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...part.map((r) => ["part", r]), ...notNamed.map((r) => ["refused", r])]);
+const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
@@ -755,7 +755,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
     </AgentHeader>
   )}
@@ -801,7 +801,7 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving its work. What it remembers, may reach and has left to spend stays.
+        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving what it hadn't pushed from its repositories. Other files in its folder aren't saved to githost. What it remembers, may reach and has left to spend stays.
       </Confirm>
     </div>
   )}
@@ -815,7 +815,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it's running ends, after saving its work.</p>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it's running ends, after saving what it hadn't pushed from its repositories. Other files in its folder aren't saved to githost, so have it push anything you want to keep first.</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;
@@ -833,7 +833,7 @@ const haltRunner = live === undefined ? null : (() => {
   {retired === null && canAct && !revoked && confirm === "release" && (a?.uses.claudeLogin?.holds === true || sess?.yourLogin === true) && (
     <div class="profile-flash">
       <Confirm id="release" level={2} title={`Turn Remote Control off for ${short}?`} action={here} value="release" confirm="Turn Remote Control off" cancel={here}>
-        {a?.uses.claudeLogin?.holds === true ? "This ends its session, its work pushed first, and it gives back your Claude login." : live !== undefined ? "It won't run on your Claude login when it next starts. This also ends the session it has, its work pushed first." : "It won't run on your Claude login when it next starts."}{" "}{halt !== null ? `${short} stays stopped. Started again, it runs on the Claude credential saved for it, without your login.` : `${short} isn't stopped: it can start again on the Claude credential saved for it, without your login.`}
+        {a?.uses.claudeLogin?.holds === true ? "This ends its session, what's in its repositories pushed first, and it gives back your Claude login." : live !== undefined ? "It won't run on your Claude login when it next starts. This also ends the session it has, what's in its repositories pushed first." : "It won't run on your Claude login when it next starts."}{" "}{halt !== null ? `${short} stays stopped. Started again, it runs on the Claude credential saved for it, without your login.` : `${short} isn't stopped: it can start again on the Claude credential saved for it, without your login.`}
       </Confirm>
     </div>
   )}
@@ -964,10 +964,10 @@ const haltRunner = live === undefined ? null : (() => {
         )}
         <p class="pf-links"><a href={tabPath("activity")}>Everything it did</a></p>
       </section>
-      {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
+      {retired === null && !revoked && a.mayDo !== null && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && asPerson ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} kept={a.repos?.rows.map((r) => r.name) ?? []} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
         </section>
       )}
       {retired === null && a.transcripts.length > 0 && (
@@ -1068,7 +1068,7 @@ const haltRunner = live === undefined ? null : (() => {
               )}
               {a !== null && !isSelf && !gone && (
                 <li>
-                  <div><p class="pf-cred-h">Revoke {short}</p><p class="pf-cred-d">Ends its tokens and sessions, and those of the agents it made, and refuses every request from them until they're restored. Their names, grants and history stay.</p></div>
+                  <div><p class="pf-cred-h">Revoke {short}</p><p class="pf-cred-d">Ends its tokens and sessions, and those of the agents it made, and refuses every request from them until they're restored. Their names, roles and history stay.</p></div>
                   <Button variant="outline-danger" href={`${here}?confirm=revoke#credentials`}>Revoke {short}…</Button>
                 </li>
               )}

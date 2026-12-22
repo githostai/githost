@@ -17,6 +17,7 @@ import * as Forks from "@githost/rest/forks";
 import * as Invitations from "@githost/rest/invitations";
 import type { Deps } from "@githost/rest/deps";
 import * as Repos from "@githost/rest/repos";
+import * as Starters from "@githost/rest/starters";
 import * as Users from "@githost/rest/users";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
@@ -105,6 +106,101 @@ async function postFork(
   );
   return json(made.repository, 202);
 }
+
+/**
+ * @route POST /api/v3/repos/:owner/:repo/generate
+ *
+ * 201 with the new repository, as GitHub answers: its files come from the template after.
+ */
+async function postGenerate(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const caller = await callerOf(call, WRITE_METER);
+  const seal = caller.seal;
+  if (seal === undefined) throw unauthenticated();
+  const body = await bodyOf(call.request);
+  const deps = await depsFor(call, caller);
+  const token = await serviceClaim(
+    call.env.SERVICE_KEYS,
+    {
+      callee: "repo",
+      purpose: "create",
+      acting: { kind: "on", seal },
+      rid: caller.rid,
+    },
+    caller.now,
+  );
+  const made = await Repos.generateRepo(
+    deps,
+    async (create) =>
+      await createRepo({ RepoService: call.env.RepoService, token }, create),
+    owner,
+    name,
+    body,
+  );
+  return json(made.repository, 201, { Location: made.repository.url });
+}
+
+/** GitHub's licenses in a list: the few fields that name one. */
+const licenseShape = (origin: string, l: Starters.License) => ({
+  key: l.key,
+  name: l.name,
+  spdx_id: l.spdx_id,
+  url: origin + "/api/v3/licenses/" + l.key,
+  node_id: btoa("L_" + l.key),
+});
+
+/**
+ * @route GET /api/v3/licenses
+ *
+ * `?featured=true` narrows to the ones GitHub features.
+ */
+async function getLicenses(call: RestCall): Promise<Response> {
+  await callerOf(call, READ_METER);
+  const featured = call.url.searchParams.get("featured") === "true";
+  return json(
+    Starters.LICENSES.filter((l) => !featured || l.featured).map((l) =>
+      licenseShape(call.url.origin, l),
+    ),
+  );
+}
+
+/** @route GET /api/v3/licenses/:license */
+async function getLicense(call: RestCall, key: string): Promise<Response> {
+  await callerOf(call, READ_METER);
+  const l = Starters.licenseOf(key);
+  if (l === undefined) throw noSuch();
+  return json({
+    ...licenseShape(call.url.origin, l),
+    html_url: "http://choosealicense.com/licenses/" + l.key + "/",
+    description: l.description,
+    implementation: l.implementation,
+    permissions: l.permissions,
+    conditions: l.conditions,
+    limitations: l.limitations,
+    body: l.body,
+    featured: l.featured,
+  });
+}
+
+/** @route GET /api/v3/gitignore/templates */
+async function getGitignores(call: RestCall): Promise<Response> {
+  await callerOf(call, READ_METER);
+  return json(Starters.GITIGNORE_NAMES);
+}
+
+/** @route GET /api/v3/gitignore/templates/:name */
+async function getGitignore(call: RestCall, name: string): Promise<Response> {
+  await callerOf(call, READ_METER);
+  const source = Starters.gitignoreOf(name);
+  if (source === undefined) throw noSuch();
+  return json({ name, source });
+}
+
+const noSuch = (): HttpError =>
+  new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 
 /** @route POST /api/v3/repos/:owner/:repo/merge-upstream */
 async function postMergeUpstream(
@@ -551,9 +647,14 @@ export {
   postRemovalConfirm,
   getCollaborators,
   getForks,
+  getGitignore,
+  getGitignores,
+  getLicense,
+  getLicenses,
   getReceivedInvitations,
   patchUser,
   postFork,
+  postGenerate,
   postMergeUpstream,
   postTransfer,
   postOrgRepo,

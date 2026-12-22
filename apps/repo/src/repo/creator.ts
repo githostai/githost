@@ -30,7 +30,7 @@ interface Making {
   readonly cause: Audit.Cause;
   /** Whom the Tenant lets in only where it may create (an org's owner); undefined: no one to check. */
   readonly creator: number | undefined;
-  /** An owned agent creating under its owner, whose grant and chain the Tenant checks. */
+  /** An owned agent creating under its owner, whose roles and chain the Tenant checks. */
   readonly agent: Usage.MakingAgent | undefined;
   /**
    * An agent making it, then its whole chain as its seal has it (creator first, up to the person). The

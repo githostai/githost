@@ -11,7 +11,6 @@ export type SourceKind =
   | "org"
   | "team"
   | "direct"
-  | "grant"
   /** An agent given a role on all of its owner's repositories. */
   | "all";
 export interface PersonSource {
@@ -92,31 +91,6 @@ export const ROLE_NAME: Record<ExactRole, string> = {
   triage: "Triage",
   read: "Read",
 };
-const RANK: Record<ExactRole, number> = {
-  read: 1,
-  triage: 2,
-  write: 3,
-  maintain: 4,
-  admin: 5,
-};
-
-/**
- * An organization's agent's grant, where the role it was added with would give it more: that
- * source and what the grant held it to ("added directly, limited to Read by its grant").
- */
-export function grantLimited(
-  p: Person,
-): { over: PersonSource; to: ExactRole } | undefined {
-  const [top, over] = p.sources;
-  if (
-    top?.kind !== "grant" ||
-    top.role === undefined ||
-    over?.role === undefined
-  )
-    return undefined;
-  return RANK[over.role] > RANK[top.role] ? { over, to: top.role } : undefined;
-}
-
 export function groupPeople(people: readonly Person[]): PeopleGroup[] {
   return GROUPS.map((g) => ({
     key: g.key,

@@ -733,6 +733,13 @@
   min-height: 0;
   overflow: auto;
 }
+.ws-terminal .ws-standin-body {
+  display: none;
+}
+/* Its tabs have nothing to close them by, so the name has room of its own. */
+.ws-standin .ws-tabs li > button {
+  padding-inline-end: var(--space-inline);
+}
 .ws-standin-text {
   margin: 0;
   padding: var(--gap-rows);

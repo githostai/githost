@@ -192,7 +192,7 @@ async function stopAll(
         mark,
         now,
       );
-      if (stopped || taken) AgentsOps.bumpGrantVersion(context, now);
+      if (stopped || taken) AgentsOps.bumpVersion(context, now);
       WalkSql.answered(
         sql,
         accountId,
@@ -240,8 +240,7 @@ async function startAll(
       now,
     );
     if (entity.type === "Bot") {
-      if (takeOff(context, accountId, now))
-        AgentsOps.bumpGrantVersion(context, now);
+      if (takeOff(context, accountId, now)) AgentsOps.bumpVersion(context, now);
       WalkSql.answered(
         sql,
         accountId,
@@ -548,7 +547,7 @@ async function reach(
         throw notFound();
       const changed =
         by !== null && putUnder(context, root, { ...mark, by }, now);
-      if (changed) AgentsOps.bumpGrantVersion(context, now);
+      if (changed) AgentsOps.bumpVersion(context, now);
       const made = TreeSql.pageChildren(sql, after, Walk.MADE_PAGE);
       const reached = {
         stands: standsOf(context, root.id, by === null),
@@ -613,7 +612,7 @@ async function lift(
         may &&
         context.entity.retiredAt === null &&
         takeOff(context, root.id, now);
-      if (lifted) AgentsOps.bumpGrantVersion(context, now);
+      if (lifted) AgentsOps.bumpVersion(context, now);
       return { lifted, stands: standsOf(context, root.id, !may) };
     },
     cause,

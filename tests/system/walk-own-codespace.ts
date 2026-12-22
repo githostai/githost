@@ -268,10 +268,8 @@ try {
       name: "start_agent",
       arguments: {
         agent: ON === "" ? "fern" : `fern-${RUN}`,
-        grant: {
-          permissions: { contents: "write", issues: "write" },
-          repositories: [`${PERSON}/${REPO}`],
-        },
+        repositories: [`${PERSON}/${REPO}`],
+        role: "write",
         message: "RUN echo hello from $(hostname) > hello.txt; ls -la",
         runner: runner.id,
       },

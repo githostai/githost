@@ -122,7 +122,7 @@ at `/<owner>/<name>.git`.
   `{message, merge_type: "fast-forward" | "merge" | "none", base_branch}`: brings the fork's branch
   up to the parent's, creating it if the fork doesn't have it. A branch that has diverged gets a
   merge commit, unless it requires linear history. It's held to what a push of the result would be:
-  path grants, protection and push hooks. The objects come through the engine, never the client.
+  path limits, protection and push hooks. The objects come through the engine, never the client.
   409 if the two conflict (nothing changes), 422 if the repository isn't a fork or the parent lacks
   the branch, 403 if you can't read the parent, 404 if the parent is gone (a repository created
   later under its name is not the parent).

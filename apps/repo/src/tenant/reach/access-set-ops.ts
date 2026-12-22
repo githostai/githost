@@ -6,6 +6,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { agentLineage, isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
+import type { Given } from "@githost/lib/agent-roles";
 import { creatorPath, idsOf, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -18,7 +19,6 @@ import * as TenantClient from "../tenant-client.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
 import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
-import { isNoGrant, lastInTurn, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
 
@@ -414,8 +414,8 @@ function step(context: Tenant.Context, now: number): StepDone {
             mark.at,
             CASCADE_PAGE,
           );
-          for (const id of invites)
-            ViewsOps.uninvited(context, person, id, now);
+          for (const ended of invites)
+            ViewsOps.uninvited(context, person, ended, now);
           if (invites.length < CASCADE_PAGE)
             AccessSetSql.setCursor(sql, mark, mark.path, 0);
         }
@@ -912,7 +912,7 @@ function limitRow(
 
 /** Repositories one copy step gives at most: about 13 W each (the row, its path, their indexes, its audit entry). */
 const COPY_PAGE = 25;
-/** Steps a copy waits for its agent's chain and grant to arrive here before it gives up. */
+/** Steps a copy waits for its agent's chain to arrive here before it gives up. */
 const COPY_WAITS = 30;
 const COPY_WAIT_MS = 60_000;
 
@@ -925,13 +925,15 @@ const COPY_WAIT_MS = 60_000;
 interface MadeCopyMessage {
   readonly type: "reach/made-copy";
   readonly agentId: number;
-  readonly makerId: number;
+  /** What it's given at most on each. */
+  readonly role: Reach.Role;
+  readonly repos: Given["repos"];
   readonly tenantId: number | null;
   readonly after: number;
   readonly waits: number;
 }
 
-/** What a copy gives at most: its grant's repositories, or every one (null). */
+/** The repositories a copy gives at most, or every one (null). */
 type CopyRepos = readonly number[] | null;
 
 const ROLE_AT: readonly Reach.Role[] = [
@@ -964,68 +966,37 @@ function makerOf(
 /** What an agent's own rows give it, a public repository's read left out. */
 const HELD = { public: false, direct: true } as const;
 
-/** The role a grant's permissions come to: admin with administration, write with any write, else read. */
-function grantRank(grant: Reach.ServedGrant): number {
-  if (grant.scopes["administration"] === "write") return 5;
-  return Object.values(grant.scopes).includes("write") ? 3 : 1;
-}
-
 /**
- * The role an agent of this account's own takes on a repository it just made: admin, as its maker;
- * an organization's own agent, at most what its grant gives (grantCap), as `regranted` holds its
- * rows (today's GRANT_RANK): none where that comes to nothing, as for a grant not yet heard or one
- * unreadable.
+ * The role an agent of this account's own takes on a repository it just made: admin in a person's account, as its
+ * maker; in an organization, the one it has on "all of" its repositories, which let it make this one
+ * (ReachOps.requireMayMake). None where that has gone since.
  */
-function madeRole(
+const madeRole = (
   context: Tenant.Context,
   agentId: number,
-): "read" | "write" | "admin" | null {
-  if (context.entity.kind !== "Organization") return "admin";
-  const row = ReachSql.selectGrant(context.sql, agentId);
-  const limits = row === undefined ? undefined : storedGrant(row.limits);
-  if (limits === undefined) return null;
-  // grantCap comes to 1, 3 or 5, or to 0 or 1 from the base.
-  const rank = grantCap(context, limits);
-  return rank >= 5 ? "admin" : rank >= 3 ? "write" : rank >= 1 ? "read" : null;
-}
-
-/** The most an agent's grant lets its rows give here: an organization's agent with none, what members read. */
-function grantCap(
-  context: Tenant.Context,
-  limits: Reach.ServedGrant | null,
-): number {
-  if (limits !== null) return grantRank(limits);
-  if (context.entity.kind !== "Organization") return ReachSql.rankOf("admin");
-  return Math.min(1, ReachSql.rankOf(ReachSql.selectBase(context.sql)));
-}
+): Reach.Role | null =>
+  context.entity.kind === "Organization"
+    ? roleAt(ReachSql.heldAll(context.sql, agentId))
+    : "admin";
 
 /**
- * On an agent's chain first arriving at its home (account/chain): one an agent made is queued its
- * maker's rows, and an organization's own agent the rows its grant names. A chain arriving again (a
- * reassign) gives nothing more, so the caller says whether it's the `first`.
+ * An agent just made is given what its making said (`given`, on its first standing): one an agent made its
+ * maker's rows, at `given.role` at most, and an organization's own agent the repositories named. A person's own
+ * agent is given its rows by each repository's owner instead (auth's agents-named-ops.ts), so auth says nothing here.
  */
-function chained(
+function madeWith(
   context: Tenant.Context,
-  accountId: number,
-  chain: readonly number[] | null,
-  first: boolean,
+  agentId: number,
+  given: Given,
   now: number,
 ): void {
-  const maker = chain?.[0];
-  if (!first || maker === undefined || !isAgentId(accountId)) return;
-  if (!isAgentId(maker) && context.entity.kind !== "Organization") return;
-  const { sql } = context;
-  if (
-    DirectorySql.selectAccount(sql, accountId)?.ownerId !==
-    context.entity.tenantId
-  )
-    return;
   QueueSql.enqueue(
-    sql,
+    context.sql,
     {
       type: "reach/made-copy",
-      agentId: accountId,
-      makerId: maker,
+      agentId,
+      role: given.role,
+      repos: given.repos,
       tenantId: null,
       after: 0,
       waits: 0,
@@ -1068,199 +1039,6 @@ function giveRow(
   AccessSetSql.stampAccess(context.sql, repoId, accountId, path, givenAt);
   ViewsOps.grantChanged(context, repoId, accountId, held, now);
   return held;
-}
-
-/** The repositories a grant names; null for every one. */
-const namedBy = (grant: Reach.AgentGrant | null): CopyRepos =>
-  grant === null || grant.repos === "all" ? null : grant.repos;
-
-/**
- * An organization's agent's grant replaced, at its home: its rows here follow what changed.
- *
- * What the one before named and this one doesn't is withdrawn, and any role above what its permissions
- * give is lowered, each reaching the agents below (a mark). A role given beyond the list stays: the list
- * says what its grant gives, never all it has (githost#609). `before` is the last grant that allowed
- * something, where `was` allows nothing, so one narrowed while the agent was revoked narrows its rows
- * too. Where neither can be told, whatever it doesn't name goes.
- *
- * What it allows and `was` didn't is given: a repository newly named, every one, or a higher role where
- * the row still has the one `was` gave. Nothing else, so a grant sent again (a token rotated, an agent
- * started) gives back nothing that was taken or lowered since, and one that follows a grant of nothing
- * or one that didn't read (`was` undefined) gives nothing. A row the one before didn't name, given by hand,
- * is never raised. Never past a repository it's kept out of.
- *
- * A grant of nothing (revoked, retired) leaves the rows: the agent is refused by the grant itself, and
- * has them again when it's restored. No grant at all gives the base role, as a ceiling on nothing else.
- *
- * Reads every row the agent holds here, at each new version, a rotated token's too
- * (docs/contributing/access.md).
- */
-function regranted(
-  context: Tenant.Context,
-  accountId: number,
-  was: Reach.AgentGrant | null | undefined,
-  is: Reach.AgentGrant | null,
-  now: number,
-  before?: Reach.AgentGrant | null,
-): void {
-  const { sql } = context;
-  if (context.entity.kind !== "Organization") return;
-  if (is !== null && isNoGrant(is)) return;
-  const lineage = AccessSetSql.selectLineage(sql, accountId);
-  if (lineage?.ownerId !== context.entity.tenantId) return;
-  const path = creatorPath(
-    lineage.ownerId,
-    lineage.chain,
-    accountId,
-    isAgentId,
-  );
-  const maker = lineage.chain[0];
-  const known = was !== undefined && (was === null || !isNoGrant(was));
-  const cap = grantCap(context, is);
-  const capWas = known ? grantCap(context, was) : 0;
-  /** The role a grant worth `most` gives on `repoId` (null: every one here): at most its maker's. */
-  const given = (repoId: number | null, most: number): Reach.Role | null => {
-    if (maker === undefined || !isAgentId(maker)) return roleAt(most);
-    const held =
-      repoId === null
-        ? ReachSql.heldAll(sql, maker)
-        : ReachSql.rankOn(sql, repoId, maker, HELD);
-    return roleAt(Math.min(most, held));
-  };
-  const names = namedBy(is);
-  // One that came to no role at all (none, where the base role is none) had named nothing.
-  const namedWas = !known ? null : capWas === 0 ? [] : namedBy(was);
-  // What its rows here came from: null, every one; undefined, it can't be told.
-  const from = known
-    ? namedWas
-    : before === undefined
-      ? undefined
-      : namedBy(before);
-  /** Whether the grant before gave the row, or may have (`repoId` null: "all of"). */
-  const gave = (repoId: number | null): boolean =>
-    from === undefined ||
-    from === null ||
-    (repoId !== null && from.includes(repoId));
-  /** A row's role under the new grant: it moves with the grant while it has the role the old one gave. */
-  const follows = (
-    held: Reach.Role,
-    repoId: number | null,
-  ): Reach.Role | null => {
-    const rank = ReachSql.rankOf(held);
-    const theirs = known && gave(repoId) && held === given(repoId, capWas);
-    if (rank > cap) {
-      // No grant gives the base role here, and holds back nothing a person set by hand: a row that
-      // differs from what the old one gave. Where that isn't known, it's taken as the grant's.
-      if (is === null && known && !theirs) return held;
-      return roleAt(cap);
-    }
-    if (!theirs || cap <= capWas) return held;
-    const raised = given(repoId, cap);
-    return ReachSql.rankOf(raised) > rank ? raised : held;
-  };
-  /** Its maker's exceptions to "all of" at `role`, every one at once, before it has that itself. */
-  const exceptions = (role: Reach.Role): void => {
-    if (maker !== undefined && isAgentId(maker))
-      while (
-        keepExceptions(context, accountId, maker, role, path, now) === COPY_PAGE
-      );
-  };
-  AuditActs.following(context, now, "granted", () => {
-    const all = AccessSetSql.selectAgentAll(sql, accountId);
-    // Named one by one where it had every one: it keeps the role it has on each, as a row of its own.
-    const kept =
-      names === null || all === undefined || !gave(null)
-        ? []
-        : names.flatMap((repoId) => {
-            const held = roleAt(ReachSql.rankOn(sql, repoId, accountId, HELD));
-            const role = held === null ? null : follows(held, repoId);
-            return role === null ? [] : [{ repoId, role }];
-          });
-    if (names !== null && all !== undefined && gave(null)) {
-      AccessSetSql.deleteAgentAll(sql, accountId);
-      withdrawBelow(context, 0, path, null, now);
-    } else if (all !== undefined) {
-      // As live marks leave it: one they withdraw is the cascade's to delete, never given anew here.
-      const held = roleAt(ReachSql.heldAll(sql, accountId));
-      const role = held === null ? null : follows(held, null);
-      if (held !== null && role === null) {
-        AccessSetSql.deleteAgentAll(sql, accountId);
-        withdrawBelow(context, 0, path, null, now);
-      } else if (role !== null && role !== held) {
-        if (ReachSql.rankOf(role) > ReachSql.rankOf(held)) exceptions(role);
-        AccessSetSql.putAgentAll(
-          sql,
-          accountId,
-          role,
-          path,
-          now,
-          all.giverRoot,
-        );
-        if (ReachSql.rankOf(role) < ReachSql.rankOf(held))
-          withdrawBelow(context, 0, path, role, now);
-      }
-    } else if (names === null && known && namedWas !== null) {
-      const role = given(null, cap);
-      if (role !== null) {
-        exceptions(role);
-        AccessSetSql.putAgentAll(
-          sql,
-          accountId,
-          role,
-          path,
-          now,
-          AccessSetSql.treeRoot(path),
-        );
-      }
-    }
-    const rows = ReachSql.heldRows(
-      sql,
-      accountId,
-      0,
-      Number.MAX_SAFE_INTEGER,
-    ).map((repoId) => ({
-      repoId,
-      rank: ReachSql.rankOn(sql, repoId, accountId, HELD),
-    }));
-    for (const { repoId, rank } of rows) {
-      const held = roleAt(rank);
-      const allowed = names === null || names.includes(repoId) || !gave(repoId);
-      // Withdrawn by a live mark: the cascade's to delete.
-      if (allowed && held === null) continue;
-      const role = allowed && held !== null ? follows(held, repoId) : null;
-      if (role !== null && role === held) continue;
-      if (role === null) ReachSql.removeAccess(sql, repoId, accountId);
-      else
-        AccessSetSql.setAccessRole(
-          sql,
-          repoId,
-          accountId,
-          role,
-          AccessSetSql.timeAfterMarks(sql, now),
-        );
-      ViewsOps.grantChanged(context, repoId, accountId, role, now);
-      if (ReachSql.rankOf(role) < rank)
-        withdrawBelow(context, repoId, path, role, now);
-    }
-    const has = new Set([...rows, ...kept].map((r) => r.repoId));
-    const gives = [
-      ...kept.filter((k) => !rows.some((r) => r.repoId === k.repoId)),
-      ...(known && namedWas !== null && names !== null
-        ? names.flatMap((repoId) => {
-            if (namedWas.includes(repoId) || has.has(repoId)) return [];
-            const role = given(repoId, cap);
-            return role === null ? [] : [{ repoId, role }];
-          })
-        : []),
-    ];
-    for (const { repoId, role } of gives)
-      if (
-        ReachSql.repoHere(sql, repoId) &&
-        !ReachSql.isShutOut(sql, repoId, accountId)
-      )
-        giveRow(context, repoId, accountId, role, path, now);
-    ViewsOps.standingChanged(context, accountId, now);
-  });
 }
 
 /**
@@ -1325,7 +1103,7 @@ function giveNew(
 
 /**
  * Copy a page of what `makerId` holds here to `agentId` at `path`, from `after`, each at the rank its
- * maker holds now and at most `cap` (its grant's), never over a row the agent holds already nor where
+ * maker holds now and at most `cap`, never over a row the agent holds already nor where
  * it's kept out. With `repos`, the ones it names, however its maker holds them. Without, each of its
  * maker's collaborator rows, then its "all of" row (COPY_ALL). Where to go on from, or null once
  * there's no more.
@@ -1395,17 +1173,16 @@ function copyAll(
   return more ? COPY_ALL : null;
 }
 
-/** The rows an organization's agent's grant names here, written as it's made (≤ MAX_GRANT_REPOS). */
-function grantRows(
+/** The rows an organization's agent is made with here (≤ MAX_GRANT_REPOS). */
+function madeRows(
   context: Tenant.Context,
   m: MadeCopyMessage,
   path: string,
   repos: CopyRepos,
-  role: Reach.Role | null,
   now: number,
 ): void {
   const { sql } = context;
-  if (role === null) return;
+  const { role } = m;
   AuditActs.following(context, now, "granted", () => {
     if (repos === null) {
       if (AccessSetSql.selectAgentAll(sql, m.agentId) === undefined)
@@ -1445,34 +1222,25 @@ async function copyStep(
     );
   };
   const lineage = AccessSetSql.selectLineage(sql, m.agentId);
-  const grant = ReachSql.selectGrant(sql, m.agentId);
-  if (lineage === undefined || grant === undefined) {
-    // Its chain or grant hasn't arrived here yet: wait for them, a while.
+  const makerId = lineage?.chain[0];
+  if (lineage === undefined || makerId === undefined) {
+    // Its chain hasn't arrived here yet: wait for it, a while.
     if (m.waits < COPY_WAITS)
       next(m.after, m.tenantId, m.waits + 1, now + COPY_WAIT_MS);
     else
       console.error(
-        "made-copy: agent " +
-          String(m.agentId) +
-          "'s chain or grant never arrived",
+        "made-copy: agent " + String(m.agentId) + "'s chain never arrived",
       );
     return;
   }
-  // What it's given follows its grants in turn: one heard early is only a cap (ReachOps.narrowTo).
-  const inTurn = ReachSql.selectInTurn(sql, m.agentId);
-  const limits =
-    inTurn === undefined ? storedGrant(grant.limits) : lastInTurn(inTurn);
-  // No grant, or one that names no repositories, copies nothing; a readable one narrows it.
-  if (limits === undefined) return;
-  const repos: CopyRepos =
-    limits === null || limits.repos === "all" ? null : limits.repos;
+  const repos: CopyRepos = m.repos === "all" ? null : m.repos;
   const path = creatorPath(
     lineage.ownerId,
     lineage.chain,
     m.agentId,
     isAgentId,
   );
-  const cap = grantCap(context, limits);
+  const cap = ReachSql.rankOf(m.role);
   if (m.tenantId !== null) {
     const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
       sub: { kind: "service", purpose: "made-copy", anonymous: true },
@@ -1483,20 +1251,22 @@ async function copyStep(
       { TenantDomain: context.env.TenantDomain, token },
       { tenantId: m.tenantId },
       m.agentId,
-      { makerId: m.makerId, path, repos, cap, after: m.after },
+      { makerId, path, repos, cap, after: m.after },
     );
     if (after !== null) next(after, m.tenantId);
     return;
   }
-  if (!isAgentId(m.makerId)) {
-    // An organization's agent a person made: what its grant names is what it was given.
-    grantRows(context, m, path, repos, roleAt(cap), now);
+  if (!isAgentId(makerId)) {
+    // An organization's agent a person made: what they named is what it's given. A person's own is given
+    // its rows on their own credential instead (giveNamed).
+    if (context.entity.kind !== "Organization") return;
+    madeRows(context, m, path, repos, now);
     return;
   }
   const after = copyPage(
     context,
     m.agentId,
-    m.makerId,
+    makerId,
     path,
     repos,
     cap,
@@ -1507,7 +1277,7 @@ async function copyStep(
     next(after, null);
     return;
   }
-  for (const tenantId of AccessSetSql.tenantsOf(sql, m.makerId))
+  for (const tenantId of AccessSetSql.tenantsOf(sql, makerId))
     if (tenantId !== context.entity.tenantId) next(0, tenantId);
 }
 
@@ -1613,12 +1383,10 @@ export type {
 export {
   PATHS_PAGE,
   cascadeFrom,
-  chained,
+  madeWith,
   copyLike,
   copyStep,
   fillPathOnUse,
-  grantCap,
-  grantRank,
   leaving,
   left,
   makerOf,
@@ -1629,7 +1397,6 @@ export {
   moved,
   movedStep,
   pathOf,
-  regranted,
   retired,
   retiredStep,
   step,

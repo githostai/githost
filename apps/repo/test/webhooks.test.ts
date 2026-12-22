@@ -175,8 +175,8 @@ async function repository(): Promise<{
             paths: [],
             countsAs: null,
             cappedBy: null,
-            grantVersion: 0,
-            grant: null,
+            version: 0,
+            ended: false,
             stopped: null,
             teams: [],
           };
@@ -1215,6 +1215,16 @@ describe("the delivery log's caps", () => {
           stub,
           OWNER,
           "GET",
+          "/webhooks/" + String(a) + "/deliveries?status=lost",
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await as(
+          stub,
+          OWNER,
+          "GET",
           "/webhooks/" + String(a) + "/deliveries?cursor=x",
         )
       ).status,
@@ -1237,6 +1247,88 @@ describe("the delivery log's caps", () => {
     expect(str(field(field(d.body, "response"), "payload")).length).toBe(
       65_536,
     );
+  });
+
+  it("keeps a failure through any number of good deliveries, and lists each kind alone or both in order", async () => {
+    const { stub, repoId } = await repository();
+    const id = await hookId(stub, { url: HOOK_URL, active: false });
+    const now = Date.now();
+    const send = (codes: readonly number[], at = now) =>
+      inObject(stub, (_i: RepoDomain, state: DurableObjectState) => {
+        for (const statusCode of codes)
+          WebhooksSql.insertDelivery(
+            state.storage.sql,
+            {
+              message: {
+                repoId,
+                webhookId: id,
+                event: "push",
+                action: null,
+                eventSeq: null,
+                guid: "g",
+                redeliver: null,
+              },
+              attempt: 1,
+              statusCode,
+              status: "",
+              durationMs: 1,
+              request: { headers: {}, payload: "{}" },
+              response: { headers: {}, payload: null },
+            },
+            at,
+          );
+      });
+    const codes = async (query: string) =>
+      list(
+        field(
+          (
+            await as(
+              stub,
+              OWNER,
+              "GET",
+              "/webhooks/" + String(id) + "/deliveries?" + query,
+            )
+          ).body,
+          "items",
+        ),
+      ).map((d) => num(field(d, "statusCode")));
+    // Past its 30 days: the next good delivery prunes it, though it's of the other kind.
+    await send([500], now - DELIVERY_KEEP_MS - 1);
+    await send([0, 302, 404]);
+    await send(Array.from({ length: KEEP_DELIVERIES + 20 }, () => 200));
+    expect(await codes("status=failure")).toEqual([404, 302, 0]);
+    expect(await codes("limit=2")).toEqual([200, 200]);
+    await send([503, 204]);
+    expect(await codes("limit=3")).toEqual([204, 503, 200]);
+    expect(await codes("status=success&limit=2")).toEqual([204, 200]);
+    const first = await as(
+      stub,
+      OWNER,
+      "GET",
+      "/webhooks/" + String(id) + "/deliveries?status=failure&limit=3",
+    );
+    expect(
+      await codes("status=failure&cursor=" + str(field(first.body, "next"))),
+    ).toEqual([0]);
+    const hook = (await as(stub, OWNER, "GET", "/webhooks/" + String(id))).body;
+    expect(field(hook, "lastFailedAt")).toBe(now);
+    expect(field(field(hook, "lastResponse"), "status")).toBe("active");
+    const kept = await inObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ logged: number; bad: number; n: number; failed: number }>(
+            "SELECT logged, logged_failed AS bad, (SELECT COUNT(*) FROM webhook_deliveries) AS n, " +
+              "(SELECT COUNT(*) FROM webhook_deliveries WHERE failed) AS failed FROM webhooks",
+          )
+          .one(),
+    );
+    expect(kept).toEqual({
+      logged: KEEP_DELIVERIES + 4,
+      bad: 4,
+      n: KEEP_DELIVERIES + 4,
+      failed: 4,
+    });
   });
 });
 
@@ -2281,15 +2373,18 @@ describe("what the webhooks routes cost", () => {
 
   /**
    * What each use cost, by name: beside one hook with a few deliveries logged, or (`many`) beside
-   * MAX_HOOKS - 2 others, the one measured holding KEEP_DELIVERIES.
+   * MAX_HOOKS - 2 others, the one measured holding KEEP_DELIVERIES of each kind.
    */
   async function measured(many: boolean): Promise<Map<string, Use>> {
     const { stub, calls, repoId } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["*"] });
     for (let i = 0; many && i < MAX_HOOKS - 3; i++)
       await hookId(stub, { url: HOOK_URL, events: ["*"] });
-    const logged = many ? KEEP_DELIVERIES : 3;
-    const result = (webhookId: number): Webhooks.DeliveryResult => ({
+    const logged = many ? 2 * KEEP_DELIVERIES : 3;
+    const result = (
+      webhookId: number,
+      statusCode = 200,
+    ): Webhooks.DeliveryResult => ({
       message: {
         repoId,
         webhookId,
@@ -2300,7 +2395,7 @@ describe("what the webhooks routes cost", () => {
         redeliver: null,
       },
       attempt: 1,
-      statusCode: 200,
+      statusCode,
       status: "OK",
       durationMs: 1,
       request: { headers: {}, payload: "{}" },
@@ -2308,7 +2403,11 @@ describe("what the webhooks routes cost", () => {
     });
     await inObject(stub, (_i: RepoDomain, state: DurableObjectState) => {
       for (let i = 0; i < logged; i++)
-        WebhooksSql.insertDelivery(state.storage.sql, result(id), Date.now());
+        WebhooksSql.insertDelivery(
+          state.storage.sql,
+          result(id, i % 2 === 0 ? 200 : 503),
+          Date.now(),
+        );
     });
     calls.sent.length = 0;
     await recordAndDrain(stub, PUSH);
@@ -2352,6 +2451,16 @@ describe("what the webhooks routes cost", () => {
       consumer(stub, m, "/deliveries", { ...result(id), message: m }),
     );
     const [newest] = await deliveries(stub, id);
+    for (const [name, query] of [
+      ["list", "?limit=100"],
+      ["list failed", "?limit=100&status=failure"],
+    ] as const)
+      await at(
+        name,
+        "GET /webhooks/:webhook_id(\\d+)/deliveries",
+        async () =>
+          (await as(stub, OWNER, "GET", hook + "/deliveries" + query)).status,
+      );
     await at(
       "redeliver",
       "POST /webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)/attempts",
@@ -2413,13 +2522,16 @@ describe("what the webhooks routes cost", () => {
         small,
         large,
         {
-          // A hook's log goes with it, at most KEEP_DELIVERIES.
-          delete: { read: KEEP_DELIVERIES, written: KEEP_DELIVERIES },
+          // A hook's log goes with it, at most KEEP_DELIVERIES of each kind.
+          delete: { read: 2 * KEEP_DELIVERIES, written: 2 * KEEP_DELIVERIES },
+          // A page of the log, whatever the log holds: at most MAX_DELIVERY_PAGE.
+          list: { read: 110, written: 0 },
+          "list failed": { read: 110, written: 0 },
           // The hooks are read, at most MAX_HOOKS.
           create: { read: MAX_HOOKS, written: 0 },
           "fan-out": { read: MAX_HOOKS, written: 0 },
-          // A full log's oldest goes, and the next TRIM_AGED are looked at.
-          record: { read: 20, written: 1 },
+          // A full log's oldest goes, and the next TRIM_AGED of each kind are looked at.
+          record: { read: 45, written: 1 },
         },
       ),
     ).toEqual([]);

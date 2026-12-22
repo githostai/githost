@@ -67,7 +67,9 @@ type ReachMessage =
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
+  | ReachInvitedOps.InviteOverMessage
   | ReachToldOps.ToldMessage
+  | ReachAgentToldOps.AgentMemberMessage
   | ReachAgentToldOps.AgentRoleMessage
   | ReachAgentToldOps.BelowMessage
   | ReachAgentToldOps.BroughtLimitsMessage;
@@ -205,6 +207,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/invite-over": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that ends an invitation, and as one is made for when it runs out: without it the invitation stays ready for whoever answers it. A failed call throws, and the drain tries it again; the Inbox keeps the newest.",
+    cost: 1,
+    // The invitation, by its key, and the queue's own. Worked out from the code, not measured.
+    rows: { read: 5, written: 2 },
+  },
   "told/role": {
     kind: "must-not-be-lost",
     why: "Queued in a direct grant's transaction: the only way the repository's webhooks hear that a collaborator was added, changed or removed. A failed call throws, and the drain tries it again; the repository records one.",
@@ -219,6 +228,14 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // The owner, the repository, the agent, who did it and the agent's tree, each by its key, and the queue's own.
     // Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
+  },
+  "told/agent-member": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that made somebody's agent a member of this organization: the only way its person, who wasn't asked, hears of it and that they can take it out (githost#734). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    cost: 2,
+    // The organization and the agent's member row, each by its key, and the queue's own. Worked out from the
+    // code, not measured.
+    rows: { read: 8, written: 2 },
   },
   "told/below": {
     kind: "must-not-be-lost",
@@ -287,11 +304,17 @@ async function receiveReachMessage(
     case "told/invited":
       await ReachInvitedOps.tell(access.context, message);
       return;
+    case "told/invite-over":
+      await ReachInvitedOps.tellOver(access.context, message);
+      return;
     case "told/role":
       await ReachToldOps.tell(access.context, message);
       return;
     case "told/agent-role":
       await ReachAgentToldOps.tell(access.context, message);
+      return;
+    case "told/agent-member":
+      await ReachAgentToldOps.tellMember(access.context, message);
       return;
     case "told/below":
       await ReachAgentToldOps.tellBelow(access.context, message);

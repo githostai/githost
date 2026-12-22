@@ -1,7 +1,7 @@
 // What a notice about an agent asks of its reader (lib/inbox/subject.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askOf } from "../src/lib/inbox/subject.ts";
+import { askOf, isPeopleNews } from "../src/lib/inbox/subject.ts";
 
 void test("a notice about an agent offers the act its link opens", () => {
   const at = (html_url: string) => askOf({ type: "AccountNotice", html_url });
@@ -15,4 +15,14 @@ void test("a notice about an agent offers the act its link opens", () => {
     askOf({ type: "Issue", html_url: "/agents/a?start=1" }),
     undefined,
   );
+});
+
+void test("news of an organization's people isn't a warning", () => {
+  const is = (html_url: string, type = "AccountNotice") =>
+    isPeopleNews({ type, html_url });
+  assert.equal(is("https://githost.ai/orgs/harbor/people"), true);
+  assert.equal(is("/orgs/harbor/people"), true);
+  assert.equal(is("/agents/mona/scout?start=1"), false);
+  assert.equal(is("/orgs/harbor/settings/people"), false);
+  assert.equal(is("/orgs/harbor/people", "Incident"), false);
 });
