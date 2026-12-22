@@ -227,12 +227,11 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly allotted: number;
   readonly exhaustedAt: number | null;
   /**
-   * What the agent itself spent, wherever charged, as a running total from when auth began keeping
-   * it; null (or absent) from an Account that told before it did.
+   * What the agent itself spent, wherever charged, as a running total.
    */
-  readonly own?: number | null;
+  readonly own: number;
   /** When that total began; null: nothing spent since. */
-  readonly ownSince?: number | null;
+  readonly ownSince: number | null;
 }
 
 /**
@@ -361,18 +360,17 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly type: "repo/facts";
   readonly repoId: number;
   readonly description: string | null;
-  /** Its topics (Repo.Val). Absent from an event recorded before Repo sent them: the row keeps what it had. */
-  readonly topics?: readonly string[];
+  /** Its topics (Repo.Val). */
+  readonly topics: readonly string[];
   readonly defaultBranch: string | null;
   readonly parentId: number | null;
   readonly updatedAt: number;
   /** The last push to any ref; null before the first. */
   readonly pushedAt: number | null;
   /**
-   * What it stores that its payer pays for, and when that last changed (usage-ops told). Absent from
-   * an event recorded before Repo sent it.
+   * What it stores that its payer pays for, and when that last changed (usage-ops told).
    */
-  readonly stored?: Usage.Stored;
+  readonly stored: Usage.Stored;
   /** The latest push to a ref that isn't a review ref; null before the first. */
   readonly lastPush: Directory.LastPush | null;
   /** How many refs, leaving out review refs (refs/reviews/*). */
@@ -381,21 +379,20 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly openPulls: number;
   /**
    * Whether it's archived: its pull requests and issues leave the review lists that span
-   * repositories (readReviews' default). Absent from an event recorded before Repo sent it: the
-   * row keeps what it had.
+   * repositories (readReviews' default).
    */
-  readonly archived?: boolean;
+  readonly archived: boolean;
   /**
    * Whether what agents say about it is for everyone who can read it (Repo.Settings): another
-   * repository shows a status that names this one only then. Absent as `archived` is.
+   * repository shows a status that names this one only then.
    */
-  readonly publicStatuses?: boolean;
-  /** Whether its wiki is on: a search across wikis leaves one that's off out. Absent as `archived` is. */
-  readonly hasWiki?: boolean;
-  /** Whether its issues are on, for its owner's lists. Absent as `archived` is. */
-  readonly hasIssues?: boolean;
-  /** Whether it's a template, for its owner's lists. Absent as `archived` is. */
-  readonly isTemplate?: boolean;
+  readonly publicStatuses: boolean;
+  /** Whether its wiki is on: a search across wikis leaves one that's off out. */
+  readonly hasWiki: boolean;
+  /** Whether its issues are on, for its owner's lists. */
+  readonly hasIssues: boolean;
+  /** Whether it's a template, for its owner's lists. */
+  readonly isTemplate: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */

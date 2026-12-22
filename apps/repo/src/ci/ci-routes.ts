@@ -92,9 +92,9 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/ci/:repoId(\\d+)/running/:jobId(\\d+)/artifacts/:artifactId(\\d+)/complete",
     accepts: [report],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Complete an artifact's upload: {uploadId, parts}: the Repo's check (1), R2's complete (1), the Repo's complete at the size R2 stored (1; 400 for another size than declared). {id, size}.",
+      "Complete an artifact's upload: {uploadId, parts}: the Repo's check (1), R2's complete (1, and 1 to look for it after a refusal), the Repo's complete at the size R2 stored (1; 400 for another size than declared). {id, size}.",
   },
   {
     aspect: "ci",
@@ -234,9 +234,9 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/ci/:repoId(\\d+)/running/:jobId(\\d+)/caches/:cacheId(\\d+)/complete",
     accepts: [report],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Complete an entry's upload with its [{partNumber, etag, size, sha256}], the last two kept for restores to check by when every part has them: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
+      "Complete an entry's upload with its [{partNumber, etag, size, sha256}], the last two kept for restores to check by when every part has them: R2's complete (1, and 1 to look for it after a refusal), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
   },
   {
     aspect: "ci",

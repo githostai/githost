@@ -81,7 +81,7 @@ import {
   type FakeWorld,
   type Sent,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus, stated } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
@@ -4988,7 +4988,9 @@ const CASES: readonly Case[] = [
       const w = runnerWorld();
       const r = await call(w, method, path, {
         auth: "Bearer " + RUNNER_CREDENTIAL,
-        ...(typeof body === "string" ? { raw: body } : { body }),
+        ...(typeof body === "string"
+          ? { raw: body, headers: await stated(body) }
+          : { body }),
       });
       // 200, or 204 for an answer that has no body (a keep's).
       expect([200, 204], JSON.stringify(r.body)).toContain(r.status);

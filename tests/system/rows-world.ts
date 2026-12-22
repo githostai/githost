@@ -31,6 +31,7 @@ import { heldActions } from "./rows-held.ts";
 import { itemActions } from "./rows-items.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
+import { stated } from "../runner/stated.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "rhea";
@@ -180,6 +181,7 @@ export async function startWorld(): Promise<World> {
         Authorization: "Bearer " + bearer,
         "Content-Type":
           raw === undefined ? "application/json" : "application/octet-stream",
+        ...(raw === undefined ? {} : stated(raw)),
       },
       ...(raw !== undefined
         ? { body: raw }

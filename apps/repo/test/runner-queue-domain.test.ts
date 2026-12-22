@@ -9630,7 +9630,7 @@ describe("what agents' folders hold on a person's computer", () => {
   it("stay as last said until they're said again, are kept only with who they're for, and go with the computer", async () => {
     await fresh(RN1);
     await register(RN1, 2);
-    // From an auth that doesn't say yet who added it.
+    // Without who added it, there's nobody they're for.
     await report(runnerSeal, { agent_folders: holds("a.txt") });
     expect((await seen(person)).has).toBe(false);
     const said = { agent_folders: holds("a.txt"), added_by: A.person };

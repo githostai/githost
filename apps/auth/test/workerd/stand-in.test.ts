@@ -277,7 +277,7 @@ describe("a stand-in's token", () => {
       FINE,
     );
     const text = String(field(child.body, "token"));
-    const browser = await at(id, token, "POST", "/sessions");
+    const browser = await at(id, token, "POST", "/sessions", {});
     expect(browser.status).toBe(201);
     const session = String(field(browser.body, "session"));
     for (const c of [token, text, session])

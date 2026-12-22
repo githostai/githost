@@ -85,7 +85,7 @@ async function tellNearer(
       const id = KeyPlace.parseKeyId(key);
       const chosen = nearest.get(name)?.key ?? key;
       const now = chosen === key ? null : chosen;
-      // Undefined: its repository's, or from an object still on the version before.
+      // Undefined: its repository's, which has nobody to tell.
       return id === undefined || nearer === undefined || nearer === now
         ? []
         : [{ number: id.number, nearer: now }];

@@ -82,8 +82,7 @@ const isCount = (v: unknown): v is number => isInt(v) && v >= 0;
 function parseTold(v: unknown): CodespaceTold | undefined {
   if (!isObject(v)) return undefined;
   const { seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets } = v;
-  // Absent from a word an Account sent before it said so: as null.
-  const accessEndedAt = v["accessEndedAt"] ?? null;
+  const { accessEndedAt } = v;
   if (
     !isCount(seq) ||
     !isCount(repoId) ||

@@ -353,11 +353,9 @@ async function held(
     if (query.among.length > 0) params.set("among", query.among.join(","));
   }
   const asked = params.toString();
-  const answer = await (
+  return (
     await call(access, home, "GET", "/held" + (asked === "" ? "" : "?" + asked))
   ).json<Keys.HeldAnswer>();
-  // A repository's on the version before a deploy leaves none, and says nothing of it.
-  return Object.assign({ left: [] }, answer);
 }
 
 /** PUT /nearer, for the agent the claim is for. */

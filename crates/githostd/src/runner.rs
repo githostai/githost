@@ -2454,42 +2454,51 @@ fn on_tmpfs(p: &Path) -> bool {
     }
 }
 
-/// The newest write, in seconds since the epoch, to any conversation file in `dir` or a folder in
-/// it (a conversation's subagents write beside it), or None when there's none to see.
-fn newest_write(dir: &Path) -> Option<i64> {
-    let secs = |p: &Path| {
-        std::fs::metadata(p)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-    };
-    let mut newest: Option<i64> = None;
-    let mut look = |p: &Path| {
-        if p.extension().is_some_and(|e| e == "jsonl")
-            && let Some(t) = secs(p)
-        {
-            newest = Some(newest.map_or(t, |n| n.max(t)));
-        }
-    };
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let p = entry.path();
-        if p.is_dir() {
-            for inner in std::fs::read_dir(&p).into_iter().flatten().flatten() {
-                let q = inner.path();
-                if q.is_dir() {
-                    for deep in std::fs::read_dir(&q).into_iter().flatten().flatten() {
-                        look(&deep.path());
-                    }
-                } else {
-                    look(&q);
+/// The conversation files in `dir` or a folder in it (a conversation's subagents write beside it), each with when it
+/// was last written, in seconds since the epoch.
+fn conversations_in(dir: &Path) -> Vec<(i64, PathBuf)> {
+    fn look(dir: &Path, deeper: u32, found: &mut Vec<(i64, PathBuf)>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if deeper > 0 {
+                    look(&p, deeper - 1, found);
                 }
+            } else if p.extension().is_some_and(|e| e == "jsonl")
+                && let Ok(t) = std::fs::metadata(&p).and_then(|m| m.modified())
+                && let Ok(d) = t.duration_since(std::time::UNIX_EPOCH)
+            {
+                found.push((d.as_secs() as i64, p));
             }
-        } else {
-            look(&p);
         }
     }
-    newest
+    let mut found = Vec::new();
+    look(dir, 2, &mut found);
+    found
+}
+
+/// The newest write to any conversation file in `dir`, or None when there's none to see.
+fn newest_write(dir: &Path) -> Option<i64> {
+    conversations_in(dir).into_iter().map(|(at, _)| at).max()
+}
+
+/// When anything was last said in `dir`'s conversations, or None when there's none to see. By the time the last of it
+/// says it was written: Claude Code also touches a conversation's file every hour without adding to it (2.1.348), which
+/// by the file's own time read as an agent that's never quiet for longer than that (program#474). A file that has no
+/// times in it goes by its own.
+fn last_said(dir: &Path) -> Option<i64> {
+    let mut files = conversations_in(dir);
+    files.sort_unstable_by_key(|(at, _)| std::cmp::Reverse(*at));
+    let mut last: Option<i64> = None;
+    for (wrote, p) in files {
+        // Nothing in it is later than its last write.
+        if last.is_some_and(|l| l >= wrote) {
+            break;
+        }
+        let said = crate::harness::last_time(&p).map_or(wrote, |t| t.min(wrote));
+        last = last.max(Some(said));
+    }
+    last
 }
 /// Whether Claude has answered in the conversation since `at`, be it with an error.
 fn answered_since(conversation: &Path, at: i64) -> bool {
@@ -9840,9 +9849,9 @@ impl Runner {
     /// an older file's time read as the session's made one that had just answered look long idle
     /// and put it to sleep mid-conversation (#145). Its launch or wake counts too.
     fn quiet_for(&self, s: &Session) -> (i64, bool) {
-        let wrote = self.project_dir(s).and_then(|d| newest_write(&d));
-        let last = wrote.unwrap_or(0).max(s.woken).max(s.started);
-        (now() - last, wrote.is_some())
+        let said = self.project_dir(s).and_then(|d| last_said(&d));
+        let last = said.unwrap_or(0).max(s.woken).max(s.started);
+        (now() - last, said.is_some())
     }
 
     /// The folder Claude Code keeps this session's conversations in: the known file's folder, or
@@ -11930,6 +11939,44 @@ mod tests {
         at(&d.join("sub/subagents/a.jsonl"), 7_000);
         assert_eq!(newest_write(&d), Some(7_000));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_conversation_touched_with_nothing_added_is_still_quiet() {
+        let d = crate::util::TestDir::new("githostd-last-said");
+        assert_eq!(last_said(&d), None);
+        let put = |rel: &str, text: &str, wrote: &str| {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            let at = crate::util::parse_time(wrote).unwrap() as u64;
+            std::fs::File::options()
+                .append(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(at))
+                .unwrap();
+        };
+        let at = |t: &str| crate::util::parse_time(t);
+        // As Claude Code leaves it an hour after a turn: its last lines have no time of their own.
+        let said = "{\"type\":\"user\",\"timestamp\":\"2026-12-22T19:41:12.730Z\"}\n\
+                    {\"type\":\"system\",\"timestamp\":\"2026-12-22T19:41:22.100Z\"}\n\
+                    {\"type\":\"tools-used\"}\n";
+        put("p.jsonl", said, "2026-12-22T21:41:11Z");
+        assert_eq!(last_said(&d), at("2026-12-22T19:41:22Z"));
+        // A subagent at work since, in a file written before that touch.
+        let sub = "{\"type\":\"assistant\",\"timestamp\":\"2026-12-22T20:10:00.000Z\"}\n";
+        put("p/subagents/a.jsonl", sub, "2026-12-22T20:10:00Z");
+        assert_eq!(last_said(&d), at("2026-12-22T20:10:00Z"));
+        // Never later than the file was written, and by that where nothing in it says.
+        put("p/subagents/a.jsonl", sub, "2026-12-22T20:05:00Z");
+        assert_eq!(last_said(&d), at("2026-12-22T20:05:00Z"));
+        put(
+            "q.jsonl",
+            "{\"type\":\"tools-used\"}\n",
+            "2026-12-22T21:00:00Z",
+        );
+        assert_eq!(last_said(&d), at("2026-12-22T21:00:00Z"));
     }
 
     #[test]

@@ -427,7 +427,7 @@ describe("replication: recording", () => {
     ]);
   });
 
-  it("carries whether the repository is archived in its facts, and the Tenant reads facts from before without it", async () => {
+  it("carries whether the repository is archived in its facts, and the Tenant refuses facts without it", async () => {
     const carried = await withRepo((access) => {
       const archived = {
         ...repo,
@@ -448,10 +448,8 @@ describe("replication: recording", () => {
       type: "repo/facts",
       archived: true,
     });
-    const { archived: _dropped, ...before } = sent as Record<string, unknown>;
-    const parsed = parseEvent(before);
-    expect(parsed).toMatchObject({ type: "repo/facts" });
-    expect(parsed !== null && "archived" in parsed).toBe(false);
+    const { archived: _dropped, ...without } = sent as Record<string, unknown>;
+    expect(parseEvent(without)).toBeNull();
     expect(parseEvent({ ...sent, archived: "yes" })).toBeNull();
     expect(parseEvent(sent)).toMatchObject({ publicStatuses: false });
     expect(parseEvent({ ...sent, publicStatuses: "yes" })).toBeNull();
