@@ -17,7 +17,7 @@ import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
-import { folderLines, moreFolders } from "../../lib/folder-words";
+import { folderLines, mayLoseWork, moreFolders } from "../../lib/folder-words";
 import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
@@ -248,7 +248,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
         <p class="set-row set-row-d">githost deletes none of these. {looked.some((f) => f.retired) ? "Nothing uses a retired agent's folder again, so once you've kept what you want from it, you can delete it on the computer." : "When an agent is retired, its folder is yours to delete on the computer."}</p>
         <ul class="set-rows" aria-labelledby="rv-fold-h">
           {looked.map((f) => (
-            <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired={f.retired} only={folderLines(f, "computer")}>
+            <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired={f.retired} only={folderLines(f, "computer")} warn={mayLoseWork(f)}>
               {f.path !== null && <code class="rv-path">{f.path}</code>}
             </FolderRow>
           ))}
