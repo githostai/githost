@@ -4,6 +4,7 @@
 //
 //   node --test plugins/githost/test/left.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -30,10 +31,18 @@ type Hook = (
   next: (e: unknown) => Promise<unknown>,
 ) => Promise<unknown>;
 
+type StepHook = (
+  $: Host,
+  e: unknown,
+  next: (e: unknown) => AsyncGenerator<unknown, unknown>,
+) => AsyncGenerator<unknown, unknown>;
+
 void test("a left window asks once a turn whether anything else holds the agent, begins again when nothing does, and tells the model both", async () => {
   const hooks = new Map<string, Hook>();
+  let step: StepHook | undefined;
   register((event: string, a: unknown, b?: unknown): void => {
-    if (event !== "turn.step") hooks.set(event, (b ?? a) as Hook);
+    if (event === "turn.step") step = a as StepHook;
+    else hooks.set(event, (b ?? a) as Hook);
   });
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
   const loops: (() => unknown)[] = [];
@@ -61,6 +70,8 @@ void test("a left window asks once a turn whether anything else holds the agent,
   // The agent's session was ended or replaced from githost, which no take can say (its Inbox knows of
   // later windows alone): only a turn's end does.
   let endedThere = false;
+  // Whether a report says so too, as githost's does since it could.
+  let reportsEnd = false;
   // Who ended this window's own session there, which it doesn't undo by itself.
   let endedBy: string | undefined;
   let endedAt = 0;
@@ -116,6 +127,10 @@ void test("a left window asks once a turn whether anything else holds the agent,
         ready: [],
         ...(endedThere ? { moved: true } : {}),
       };
+    if (tool === "report_usage")
+      return reportsEnd && endedThere
+        ? { budget: null, ended: true }
+        : { budget: null };
     if (tool === "take_delivery")
       return elsewhere ? { delivery: null, moved: true } : { delivery: null };
     // Its person hasn't said whether transcripts go.
@@ -127,6 +142,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
     return {};
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       exists: async () => false,
       write: async () => undefined,
@@ -486,4 +502,46 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await byHand("after");
   assert.equal(live, until);
   assert.ok(read.includes(logged(endedLine("builder-7", "pia"))));
+
+  // The report as a turn starts says it was ended, so what its person typed brings it back then, and not
+  // once the turn is over: its page would say "ended" for as long as the turn runs.
+  await fire("prompt.submit", { text: "hi", origin: { kind: "composer" } });
+  await settle();
+  reportsEnd = true;
+  endedThere = true;
+  endedBy = "pia";
+  endedAt = Date.now();
+  await settle();
+  const gone = live;
+  const asked = count("come_back");
+  read.length = 0;
+  await fire("prompt.submit", { text: "hi", origin: { kind: "composer" } });
+  await fire("turn.start");
+  await settle();
+  assert.ok(live > gone, "back while the turn still runs");
+  endedThere = false;
+  await fire("classic.Stop", {});
+  await fire("turn.complete");
+  await settle();
+  assert.equal(count("come_back"), asked + 1, "asked once");
+  assert.deepEqual(
+    read.filter((l) => l.includes("builder-7")),
+    [],
+  );
+  // A window that's closing reports what it used last, which mustn't begin the session again.
+  await fire("turn.start");
+  await settle();
+  const request = step?.($, {}, async function* () {
+    yield { kind: "text", index: 0, text: "Hello" };
+    return { usage: { model: "m", input_tokens: 10, output_tokens: 5 } };
+  });
+  assert.ok(request !== undefined);
+  while ((await request.next()).done !== true);
+  const reports = count("report_usage");
+  endedThere = true;
+  endedBy = undefined;
+  await fire("session.end", { reason: "other" });
+  await settle();
+  assert.equal(count("report_usage"), reports + 1, "its last use is reported");
+  assert.equal(count("come_back"), asked + 1, "closing asks for nothing");
 });

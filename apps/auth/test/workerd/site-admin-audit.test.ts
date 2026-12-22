@@ -92,6 +92,7 @@ it("brings an administrator's account from before either was kept to today's, re
       "DROP TRIGGER stand_in_fixed",
       "DROP TRIGGER stand_in_never_admin",
       "DROP TRIGGER stand_in_never_made_admin",
+      "ALTER TABLE Account DROP COLUMN zone",
       "ALTER TABLE Account DROP COLUMN standIn",
       "DROP TRIGGER audit_site_admin",
       "UPDATE Account SET siteAdmin = 1",
@@ -103,11 +104,12 @@ it("brings an administrator's account from before either was kept to today's, re
       applyAspectMigrations(state.storage, AccountSql.migrations).map(
         (m) => m.version,
       ),
-    ).toEqual([4, 5]);
+    ).toEqual([4, 5, 6]);
     expect(AccountSql.select(sql)).toMatchObject({
       accountId: ACCOUNTS.person,
       siteAdmin: true,
       standIn: false,
+      zone: null,
     });
   });
   expect(await entries()).toMatchObject([

@@ -78,6 +78,7 @@ describe("POST /runner/start-secrets", () => {
       repo: "mona/site",
       remoteControl: false,
       remoteControlBy: null,
+      zone: null,
     });
     await runInDurableObject(stubOf("agent"), (_i, state) => {
       SessionSql.setRemoteControl(state.storage.sql, ACCOUNTS.agent, {
@@ -89,6 +90,40 @@ describe("POST /runner/start-secrets", () => {
       remoteControl: true,
       remoteControlBy: ACCOUNTS.person,
     });
+  });
+
+  it("says the time zone its person's page last said, and keeps none that isn't one", async () => {
+    await world();
+    const says = async (
+      zone: string,
+      bearer: string,
+      at: "person" | "agent" = "person",
+    ) => (await call(at, bearer, "PUT", "/zone", { zone })).status;
+    const own = await principalSeal("person", "session");
+    const kept = async (): Promise<unknown> =>
+      ((await ask()).body as { readonly zone: unknown }).zone;
+    expect(await says("America/Los_Angeles", own)).toBe(204);
+    expect(await kept()).toBe("America/Los_Angeles");
+    // As the browser names it, though this runtime may have a newer name.
+    expect(await says("Asia/Calcutta", own)).toBe(204);
+    expect(await kept()).toBe("Asia/Calcutta");
+    for (const not of ["", "Mars/Olympus", "../etc/passwd", "a".repeat(65)])
+      expect(await says(not, own), not).toBe(422);
+    expect(await says("UTC", await principalSeal("stranger", "session"))).toBe(
+      403,
+    );
+    // An agent is in no zone of its own.
+    expect(
+      await says("UTC", await principalSeal("agent", "session"), "agent"),
+    ).toBe(403);
+    expect(await kept()).toBe("Asia/Calcutta");
+    // Theirs to read, and nobody else's: an administrator reads the rest of the account.
+    const read = async (as: "person" | "admin"): Promise<unknown> =>
+      (await call("person", await principalSeal(as, "session"), "GET", "/"))
+        .body;
+    expect(await read("person")).toMatchObject({ zone: "Asia/Calcutta" });
+    const theirs = await read("admin");
+    expect(theirs).toMatchObject({ siteAdmin: false, zone: null });
   });
 
   it("is refused to anyone but the engine's claim for this account's own agent's container", async () => {

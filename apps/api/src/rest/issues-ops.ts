@@ -20,6 +20,7 @@ import {
 } from "./rest-ops.ts";
 import {
   json,
+  commentsAsked,
   pageQueryOf,
   pageResponse,
   tellingLeftOut,
@@ -260,7 +261,7 @@ async function listRepoComments(
     owner,
     name,
     pageQueryOf(call.url),
-    call.url.searchParams.get("since"),
+    commentsAsked(call.url),
   );
   return pageResponse(deps.origin, call.url, page);
 }

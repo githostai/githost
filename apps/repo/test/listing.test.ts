@@ -244,6 +244,7 @@ describe("the owner's listing row", () => {
         asksMachineName: null,
         answered: null,
         answeredAt: null,
+        waits: true,
         goal: "mona/kiosk#3",
         stopped: null,
       },
@@ -585,6 +586,7 @@ describe("the owner's listing row", () => {
       asksMachineName: null,
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped,
     });
@@ -2374,6 +2376,7 @@ describe("the owner's listing row", () => {
       asksMachineName: null,
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped: null,
     });
@@ -2434,6 +2437,7 @@ describe("the owner's listing row", () => {
       asksMachineName: null,
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped: null,
     });
@@ -2555,6 +2559,7 @@ describe("the owner's listing row", () => {
       asksMachineName: null,
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped: null,
     });
@@ -2629,6 +2634,7 @@ describe("the owner's listing row", () => {
       asksMachine: null,
       asksMachineName: null,
       ...wrote,
+      waits: true,
       goal: null,
       stopped: null,
     });
@@ -2740,6 +2746,7 @@ describe("the owner's listing row", () => {
       asksMachineName: reason === null ? null : "garden",
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped: null,
     });

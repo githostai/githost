@@ -8,6 +8,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import migration0002 from "../../migrations/account/0002-tables.sql";
 import migration0003 from "../../migrations/account/0003-site-admin-audit.sql";
 import migration0005 from "../../migrations/account/0005-stand-in.sql";
+import migration0006 from "../../migrations/account/0006-zone.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as Account from "./account.ts";
@@ -23,10 +24,11 @@ const accountMigrations: readonly Migration[] = [
   },
   { aspect: "account", version: 4, name: "site-admin-start", run: startAdmin },
   { aspect: "account", version: 5, name: "stand-in", sql: migration0005 },
+  { aspect: "account", version: 6, name: "zone", sql: migration0006 },
 ];
 
 const ACCOUNT_COLUMNS =
-  "accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder, standIn";
+  "accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder, standIn, zone";
 
 /** A site administrator from before their being one was recorded. */
 function startAdmin(storage: DurableObjectStorage): void {
@@ -67,7 +69,7 @@ function insertAccount(
     .exec<Account.Row>(
       "INSERT INTO Account (" +
         ACCOUNT_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         ACCOUNT_COLUMNS,
       params.accountId,
       params.login,
@@ -81,6 +83,7 @@ function insertAccount(
       params.retiredAt ?? null,
       params.placeholder === true ? 1 : 0,
       params.standIn === true ? 1 : 0,
+      params.zone ?? null,
     )
     .one();
   return Account.fromRow(row);
@@ -115,6 +118,10 @@ function updateAccount(
   if (update.retiredAt !== undefined) {
     columns.push("retiredAt = ?");
     values.push(update.retiredAt);
+  }
+  if (update.zone !== undefined) {
+    columns.push("zone = ?");
+    values.push(update.zone);
   }
   if (columns.length === 0) {
     const current = selectAccount(sql);

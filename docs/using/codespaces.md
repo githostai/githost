@@ -24,6 +24,12 @@ the [keys](keys.md) it's been given, which it uses without seeing. The secrets o
 codespace is on another owner's repository, and it's told their names. Secrets of a repository you own reach your
 agents in any codespace of yours.
 
+<a id="your-clock"></a>**It keeps your clock.** A terminal there and your agents' sessions are in the time zone you're in: `date` says your
+time, "at 5" means your 5 o'clock, and a commit carries your offset from UTC, as on your computer. githost knows the
+zone from your browser, each time you open a page. When you travel, what you open or start next has the new zone, and
+what's running keeps the one it started with. To choose another, set `TZ`: in `devcontainer.json`, as a secret, or in
+Claude Code's settings.
+
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
 

@@ -103,20 +103,58 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
 }
 
 /**
+ * Whether a goal said to be met waits for `viewer`'s Done or Not yet: they set it, or its agent answers to them
+ * directly. One that an agent above it set is that agent's to answer, as on Home (githost#157): anyone above may still
+ * answer it where it's shown, and if that agent can't, that agent itself needs them. `creator` is whom it answers to.
+ */
+export const goalWaitsOn = (
+  goal: Pick<HeldGoal, "state" | "mayCall" | "setBy">,
+  creator: string | null,
+  viewer: string | null,
+): boolean =>
+  viewer !== null &&
+  goal.state === "says_done" &&
+  goal.mayCall &&
+  [goal.setBy, creator].some(
+    (who) => who?.toLowerCase() === viewer.toLowerCase(),
+  );
+
+/**
  * An agent that needs whoever answers for it: something stopped it, it isn't getting what's sent, it waits for the
- * viewer's answer, or it says its goal is met and they may answer. As on Home (home/led.ts waitOf), one somebody
+ * viewer's answer, or for their word on a goal it says is met (goalWaitsOn). As on Home (home/led.ts waitOf), one somebody
  * stopped was a choice, and one that goes on by itself needs nobody.
  */
-export function needsYou(a: Spoke, selfId: number | null): boolean {
+export function needsYou(
+  a: Spoke,
+  selfId: number | null,
+  viewer: string | null,
+): boolean {
   if (a.retired) return false;
   const t = a.trouble;
   if (t !== null)
     return t.kind === "unheard" || (t.kind === "fault" && t.until === null);
   return (
     asksYou(a, selfId) ||
-    (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall)
+    heldForYou(a, viewer) ||
+    (a.goal !== null && goalWaitsOn(a.goal, a.creator, viewer))
   );
 }
+
+/**
+ * Whether its start is held on its organization's computer, for a reason somebody has to put right, and it answers to
+ * `viewer` directly: they can turn that computer on or start it elsewhere, and nobody else is named (githost#157). Its
+ * machine is told to someone other than whom it asks only where it's the organization's.
+ */
+const heldForYou = (
+  { asks, creator }: Pick<Spoke, "asks" | "creator">,
+  viewer: string | null,
+): boolean =>
+  asks !== null &&
+  viewer !== null &&
+  creator?.toLowerCase() === viewer.toLowerCase() &&
+  isHeldStart(asks) &&
+  asks.machine !== null &&
+  !isForRoom(asks);
 
 /** Whether what it waits for is its machine, and no answer: a start held on a codespace or computer. */
 export const isHeldStart = (asks: { readonly on: string | null }): boolean =>
@@ -215,15 +253,19 @@ export function heldAsk(
 }
 
 /**
- * Whether it waits on the viewer, and since when: what it asked them (asksYou), or a goal it says is met
- * that they may answer Done or Not yet, as its page's header says Waiting for you (githost#681). Null:
- * it doesn't.
+ * Whether it waits on the viewer, and since when: what it asked them (asksYou), a start they can get going (heldForYou), or a goal it says is met
+ * that waits for their Done or Not yet (goalWaitsOn), as its page's header says Waiting for you
+ * (githost#681). Null: it doesn't.
  */
-export function waitsOnYou(a: Spoke, selfId: number | null): number | null {
+export function waitsOnYou(
+  a: Spoke,
+  selfId: number | null,
+  viewer: string | null,
+): number | null {
   if (a.retired) return null;
-  if (asksYou(a, selfId)) return a.asks?.since ?? 0;
+  if (asksYou(a, selfId) || heldForYou(a, viewer)) return a.asks?.since ?? 0;
   const g = a.goal;
-  return g !== null && g.state === "says_done" && g.mayCall
+  return g !== null && goalWaitsOn(g, a.creator, viewer)
     ? (g.claimedAt ?? g.setAt)
     : null;
 }

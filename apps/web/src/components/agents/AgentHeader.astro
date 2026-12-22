@@ -102,7 +102,7 @@ interface Props {
   held?: HeldShown | null | undefined;
   /** The limit for the month it waits on (`state.limited`, or its held start's), as this viewer may know it; undefined: not known. */
   limit?: LimitSeen | undefined;
-  /** Its goal says it's done and this viewer may call it, since `at` (null: not known when): it waits on them. */
+  /** Its goal says it's done, which waits for this viewer first (spoke-words.ts goalWaitsOn), since `at` (null: not known when): it waits on them. */
   goalWaits?: { readonly at: number | null } | null | undefined;
   /** Its open pull requests that ask for this viewer's review, not drafts: a wait on them as much as a goal's is. */
   reviews?: readonly { readonly href: string; readonly title: string }[] | undefined;
@@ -185,6 +185,9 @@ const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && 
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
 const answers = state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep);
+// All it asks of the viewer is a key: that's answered on the ask's own page, and never by writing to it.
+const asksViewer = resting !== null && resting.kind === "waiting" ? resting.clauses.filter((c) => c.from?.text === viewer) : [];
+const keyAsk = asksViewer.length > 0 && asksViewer.every((c) => c.answerAt !== null) ? (asksViewer[0]?.answerAt ?? null) : null;
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
 const running = state.live && live !== undefined && !ending;
@@ -318,7 +321,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {steer && !halted && (running
             ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
-          {answers && answerAt !== null && <Button data-live-key="answer" href={answerAt} variant="primary" icon="comment">Answer</Button>}
+          {answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
           {steer && !halted && asleep && !answers && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />

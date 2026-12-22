@@ -45,6 +45,8 @@ import * as GoalClient from "../../src/goal/goal-client.ts";
 import * as RepoStandsClient from "../../src/repo-stands/repo-stands-client.ts";
 import * as SessionAppsClient from "../../src/session-apps/session-apps-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
+import * as TimerClient from "../../src/timer/timer-client.ts";
+import type * as Timer from "../../src/timer/timer.ts";
 import type * as Removal from "../../src/removal/removal.ts";
 import * as RemovalClient from "../../src/removal/removal-client.ts";
 import * as StopClient from "../../src/stop/stop-client.ts";
@@ -90,6 +92,14 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return AccountClient.updateProfile(access, ref, f.body);
+  },
+  "PUT /zone": (
+    f: Fixture<{ readonly zone: string }, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.setZone(access, ref, f.body.zone);
   },
   "DELETE /": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
@@ -944,6 +954,8 @@ const CALLS = {
     GoalClient.endTurn(account(f, sent), refOf(f), f.body),
   "POST /goal/rest": (f: Fixture<Goal.RestBody, unknown>, sent: Sent[]) =>
     GoalClient.restOnGoal(account(f, sent), refOf(f), f.body),
+  "PUT /timers": (f: Fixture<Timer.SyncBody, unknown>, sent: Sent[]) =>
+    TimerClient.syncTimers(account(f, sent), refOf(f), f.body),
   "POST /goal/calls": (f: Fixture<Goal.CallBody, unknown>, sent: Sent[]) =>
     GoalClient.callGoal(account(f, sent), refOf(f), f.body),
   "PUT /session/goal": (
@@ -1150,7 +1162,7 @@ const CALLS = {
     sent: Sent[],
   ) => DeletionClient.agentDeleted(account(f, sent), refOf(f), f.body),
   "DELETE /org-deleted": (f: AnyFixture, sent: Sent[]) =>
-    DeletionClient.agentRestored(account(f, sent), refOf(f)),
+    DeletionClient.agentRestored(account(f, sent), refOf(f), { sure: true }),
   "PUT /stop/tree": (
     f: Fixture<{ readonly why: string | null }, unknown>,
     sent: Sent[],
