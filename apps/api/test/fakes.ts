@@ -3404,6 +3404,7 @@ async function fakeRepo(
             createdAt: 1_796_135_000_000,
           },
         ],
+        every: false,
         next: null,
       } satisfies Forks.List,
     };
