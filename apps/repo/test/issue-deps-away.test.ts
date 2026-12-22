@@ -4,6 +4,7 @@
 // tells this one, and a repository turned private dropping its ends with other owners a page at a time.
 import { describe, expect, it } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
+import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesDeps from "../src/issues/issues-deps.ts";
 import * as IssuesDepsAway from "../src/issues/issues-deps-away.ts";
 import { ISSUES_ROUTES } from "../src/issues/issues-routes.ts";
@@ -382,6 +383,57 @@ describe("dependencies with issues in other repositories", () => {
       totalBlockedBy: 0,
       totalBlocking: 1,
     });
+  });
+
+  it("tells an end elsewhere a deleted issue holds nothing up, how it stands once back, and that it's gone for good (githost#551)", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access, "a");
+      const other = { repoId: OTHER, number: 9 };
+      IssuesDepsAway.addAway(
+        access,
+        owner,
+        n,
+        { side: "blocking", other, open: true, otherOwner: false },
+        T0 + 1,
+      );
+      /** What the other end is told, by the message queued for this issue. */
+      const told = () => {
+        const [state] = messages(access, "issues/dep-state");
+        clear(access);
+        if (state?.type === "issues/dep-state")
+          IssuesDepsAway.stateStep(access, state);
+        const tells = messages(access, "issues/dep-tell");
+        clear(access);
+        return tells;
+      };
+      clear(access);
+      IssuesDelete.deleteIssue(access, owner, n, T0 + 2);
+      const deleted = told();
+      // Told while it's away that the other closed: counted so once it's back.
+      IssuesDepsAway.toldState(access, n, "blocking", other, false);
+      IssuesDelete.restoreIssue(access, owner, n, T0 + 3);
+      const restored = told();
+      const back = counts(access, n);
+      IssuesDelete.deleteIssue(access, owner, n, T0 + 4);
+      IssuesDelete.purgeIssue(access, n, T0 + 4);
+      clear(access);
+      for (let i = 0; i < 20; i++) IssuesOps.sweep(access, T0 + 5);
+      return {
+        deleted,
+        restored,
+        back,
+        purged: told(),
+        ends: IssuesSql.selectDependenciesAway(access.context.sql, n),
+      };
+    });
+    expect(out.deleted).toMatchObject([{ side: "blocked_by", open: false }]);
+    expect(out.restored).toMatchObject([{ side: "blocked_by", open: true }]);
+    expect(out.back).toMatchObject({ blocking: 0, totalBlocking: 1 });
+    expect(out.purged).toMatchObject([
+      { side: "blocked_by", to: { repoId: OTHER, number: 9 } },
+    ]);
+    expect(out.purged[0]).not.toHaveProperty("open");
+    expect(out.ends).toEqual([]);
   });
 
   it("records each end's own events, the other issue by number and repository only, a told removal by whoever removed it there", async () => {

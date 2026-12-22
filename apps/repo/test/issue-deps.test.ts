@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesDeps from "../src/issues/issues-deps.ts";
 import * as IssuesDepsAway from "../src/issues/issues-deps-away.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -377,7 +378,6 @@ describe("an issue unblocked (githost#640)", () => {
     ]);
     expect(JSON.parse(one?.told[0]?.now.unblocked ?? "null")).toMatchObject({
       number: out.c,
-      title: "c",
       how: "closed",
     });
     // Told again, with a value of its own, so it's news even to whoever read the first.
@@ -438,8 +438,90 @@ describe("an issue unblocked (githost#640)", () => {
     ]);
     expect(
       JSON.parse(out.lastOff[0]?.told[0]?.now.unblocked ?? "null"),
-    ).toMatchObject({ number: out.c, title: "c", how: "unlinked" });
+    ).toMatchObject({ number: out.c, how: "unlinked" });
     expect(out.swapped).toEqual([]);
+  });
+
+  it("stops counting a deleted blocker, tells whoever it held up, and counts it again as it stands once it's back (githost#551)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const [work, blocker, other, below] = [
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "work", assignees: [PERSON] }, mentions: [] },
+          T0,
+        ).number,
+        open(access, "secret blocker"),
+        open(access, "other"),
+        open(access, "below"),
+      ];
+      change(access, work, [blocker]);
+      change(access, blocker, [below, other]);
+      drainUnblocked(access);
+      const was = [work, blocker, other, below].map((n) => counts(access, n));
+      const before = EventsSql.lastSeq(sql);
+      IssuesDelete.deleteIssue(access, owner, blocker, T0 + 10);
+      drainUnblocked(access);
+      const gone = {
+        counts: [work, other, below].map((n) => counts(access, n)),
+        listed: IssuesSql.selectDependencies(
+          sql,
+          access.context.entity.repoId,
+          work,
+        ).blockedBy,
+        heard: heard(access, before).filter(
+          (e) => e.type === "issues.unblocked",
+        ),
+      };
+      // While it's away, one it waited on closes and another is deleted too.
+      setState(access, below, "closed");
+      IssuesDelete.deleteIssue(access, owner, other, T0 + 11);
+      IssuesDelete.restoreIssue(access, owner, blocker, T0 + 12);
+      const back = [work, blocker, below].map((n) => counts(access, n));
+      IssuesDelete.restoreIssue(access, owner, other, T0 + 13);
+      setState(access, below, "open");
+      const all = [work, blocker, other, below].map((n) => counts(access, n));
+      // Gone for good, its links go.
+      IssuesDelete.deleteIssue(access, owner, blocker, T0 + 14);
+      IssuesDelete.purgeIssue(access, blocker, T0 + 14);
+      for (let i = 0; i < 20; i++) IssuesOps.sweep(access, T0 + 15);
+      return {
+        work,
+        blocker,
+        was,
+        gone,
+        back,
+        all,
+        links: sql.exec("SELECT * FROM issue_dependencies").toArray(),
+      };
+    });
+    const by = (open: number, total: number) => ({
+      blockedBy: open,
+      totalBlockedBy: total,
+    });
+    const blocks = (open: number, total: number) => ({
+      blocking: open,
+      totalBlocking: total,
+    });
+    expect(out.gone.counts).toEqual([
+      { ...by(0, 0), ...blocks(0, 0) },
+      { ...by(0, 0), ...blocks(0, 0) },
+      { ...by(0, 0), ...blocks(0, 0) },
+    ]);
+    expect(out.gone.listed).toEqual([]);
+    expect(out.gone.heard).toMatchObject([
+      { subject: String(out.work), told: [{ reason: "assign" }] },
+    ]);
+    expect(JSON.stringify(out.gone.heard)).toContain("unlinked");
+    expect(JSON.stringify(out.gone.heard)).not.toContain("secret");
+    expect(out.back).toEqual([
+      { ...by(1, 1), ...blocks(0, 0) },
+      { ...by(0, 1), ...blocks(1, 1) },
+      { ...by(0, 0), ...blocks(1, 1) },
+    ]);
+    expect(out.all).toEqual(out.was);
+    expect(out.links).toEqual([]);
   });
 
   it("tells nobody of an issue closed, or blocked again, since, nor of one still blocked from another repository", async () => {

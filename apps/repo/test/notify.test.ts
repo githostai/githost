@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
+import type * as Queue from "@githost/lib/queue";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as IssuesXref from "../src/issues/issues-xref.ts";
@@ -13,6 +15,7 @@ import * as NotifyActor from "../src/notify/notify-actor.ts";
 import * as NotifyRecipients from "../src/notify/notify-recipients.ts";
 import * as NotifyRecord from "../src/notify/notify-record.ts";
 import * as NotifyTeams from "../src/notify/notify-teams.ts";
+import * as NotifyStands from "../src/notify/notify-stands.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
   AGENT,
@@ -25,6 +28,8 @@ import {
   withAct,
   withCollab,
 } from "./fixtures/collab-world.ts";
+
+import { rowsIn } from "./rows-of.ts";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
@@ -1012,6 +1017,63 @@ describe("a reference's line follows the text that made it", () => {
     const declared = NotifyActor.policies["notify/named-page"].rows;
     expect(rows.read).toBeLessThanOrEqual(declared?.read ?? 0);
     expect(rows.written).toBeLessThanOrEqual(declared?.written ?? 0);
+  });
+
+  it("costs a page of what a deleted issue takes back at most its declared rows, with more than a page of each (githost#551)", async () => {
+    await withCollab(async (access) => {
+      const { context } = access;
+      const { sql } = context;
+      const open = (title: string): number =>
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title }, mentions: [] },
+          T0,
+        ).number;
+      const named = Array.from({ length: 3 }, () => "#" + String(open("Cron")));
+      const gone = open("Billing");
+      for (let i = 0; i < 40; i++)
+        IssuesOps.commentOn(
+          access,
+          owner,
+          { number: gone, body: "See " + named.join(" and "), mentions: [] },
+          T0 + 1 + i,
+        );
+      sql.exec(
+        "WITH RECURSIVE n (id) AS (SELECT 5000 UNION ALL SELECT id + 1 FROM n WHERE id < 5249) " +
+          "INSERT INTO inboxes_told (account_id) SELECT id FROM n",
+      );
+      IssuesDelete.deleteIssue(access, owner, gone, T0 + 100);
+      const payload = (type: string): unknown =>
+        JSON.parse(
+          sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = ?",
+              type,
+            )
+            .one().payload,
+        );
+      const costs = async (
+        what: string,
+        rows: Queue.TypePolicy["rows"],
+        run: () => void,
+      ) => {
+        const cost = await rowsIn(sql, () => Promise.resolve(run()), true);
+        console.log(what + ", a full page:", JSON.stringify(cost));
+        expect(cost.read).toBeLessThanOrEqual(rows?.read ?? 0);
+        expect(cost.written).toBeLessThanOrEqual(rows?.written ?? 0);
+      };
+      const page = payload(
+        "notify/stands-page",
+      ) as NotifyStands.StandsPageMessage;
+      await costs("notify/stands-page", NotifyStands.standsPolicy.rows, () => {
+        NotifyStands.receive(context, page);
+      });
+      const unquote = payload("issues/unquote") as IssuesDelete.UnquoteMessage;
+      await costs("issues/unquote", IssuesDelete.unquotePolicy.rows, () => {
+        IssuesDelete.receiveUnquote(context, unquote);
+      });
+    });
   });
 
   it("keys the first naming by the comment that made it", async () => {
