@@ -6471,6 +6471,14 @@ describe("a saved key the agent was given (githost#757)", () => {
       .filter((b) => b.subject.title.includes("SHIP_KEY"))
       .map((b) => [b.reason, b.subject.title]);
 
+  /** Who each line says spoke: its own act wakes no agent (repo's wake-ops.ts isNews), so it's nobody. */
+  const speakers = async () =>
+    (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .filter((m) => m.path === "/deliver")
+      .map((m) => m.body as { actor: unknown; subject: { title: string } })
+      .filter((b) => b.subject.title.includes("SHIP_KEY"))
+      .map((b) => b.actor);
+
   it("is set in the machine its session runs on, and it hears nothing until that's done", async () => {
     await world();
     const id = await started();
@@ -6545,6 +6553,7 @@ describe("a saved key the agent was given (githost#757)", () => {
         "You won't be given SHIP_KEY, which you asked for: the repository was deleted",
       ],
     ]);
+    expect(await speakers()).toEqual([null, null, null]);
   });
 
   it("comes with its next start where nothing runs, which an agent that asked is told, and is never set on a computer", async () => {
@@ -6555,6 +6564,7 @@ describe("a saved key the agent was given (githost#757)", () => {
     expect(await heard()).toEqual([
       ["delegated", expect.stringContaining("from its next start")],
     ]);
+    expect(await speakers()).toEqual([null]);
     const id = await started();
     await move(moveOf(id, 1, "running"));
     const refused = (type: string) => nextEnqueue({ refuse: type });

@@ -81,6 +81,13 @@ export interface ReadyLine {
   readonly read: boolean;
 }
 
+/** An agent that can't go on without the reader's answer, and where it asked. */
+export interface Question {
+  readonly login: string;
+  readonly title: string;
+  readonly href: string;
+}
+
 /** What's ready: Home's lines, and whether more waits than these. */
 export interface Ready {
   readonly lines: readonly ReadyLine[];
@@ -88,10 +95,10 @@ export interface Ready {
   /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
   readonly partial: boolean;
   /**
-   * The agents that asked and can't go on without the reader's answer, by login: of every ask read, shown or not, with a
-   * session or none (githost#157). An agent that has only a token says it nowhere else.
+   * The agents that asked and can't go on without the reader's answer, each with the first thing it asked: of every ask
+   * read, shown or not, with a session or none (githost#157). An agent that has only a token says it nowhere else.
    */
-  readonly asking: readonly string[];
+  readonly asking: readonly Question[];
   /** Every ask was read, so nobody who asked is missing from `asking`. */
   readonly whole: boolean;
 }
@@ -193,7 +200,15 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const asking = answer.groups.flatMap((g) =>
     g.asks.flatMap((a) => {
       const who = a.mention?.author ?? a.by;
-      return a.asks && who?.includes("/") === true ? [who] : [];
+      return a.asks && who?.includes("/") === true
+        ? [
+            {
+              login: who,
+              title: a.subject.title,
+              href: localOf(a.subject.html_url),
+            },
+          ]
+        : [];
     }),
   );
   const partial = lines.some((l) => l.title === "");
@@ -202,7 +217,9 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
     lines: shown,
     more: more || shown.length < titled.length,
     partial,
-    asking: [...new Set(asking)],
+    asking: asking.filter(
+      (q, k) => asking.findIndex((x) => x.login === q.login) === k,
+    ),
     whole: !more && !partial,
   };
 }
