@@ -6419,7 +6419,7 @@ export class InboxDomain {
                 },
                 reason: "mention",
                 by: BUILDER,
-                read: false,
+                read: true,
                 mentions: [
                   {
                     by: BUILDER,
