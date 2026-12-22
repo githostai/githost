@@ -322,6 +322,29 @@ describe("the search across wikis", () => {
     expect(pages[0]?.lines.map((l) => l.text)).toEqual(["the quokka budget"]);
   });
 
+  it("finds a page by a whole sentence of it", async () => {
+    await repo(
+      MONA,
+      9513,
+      "herd",
+      "public",
+      page(
+        9513,
+        "Ibex.md",
+        "Ibex",
+        "an ibex climbs the steep wet rocks at dawn",
+      ),
+    );
+    await drain(MONA);
+    const q =
+      "q=" + encodeURIComponent("ibex climbs the steep wet rocks at dawn");
+    expect(await search(null, q)).toMatchObject({
+      pages: [{ name: "Ibex" }],
+      more: false,
+    });
+    expect((await search(null, q)).incomplete).toBeUndefined();
+  });
+
   it("shows a stranger, signed in or not, only what's public, and says nothing of the rest", async () => {
     for (const by of [null, person(LISA)]) {
       const answer = await search(by, "q=quokka");
