@@ -742,6 +742,8 @@ type WakeMessage =
       readonly count?: number | undefined;
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
+      /** What each of them wrote last, in each conversation. */
+      readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
       readonly reasons: readonly string[];
       /** When the newest of it happened. */
       readonly newest?: number | undefined;

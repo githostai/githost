@@ -39,6 +39,7 @@ import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
 import { headerOf, tabsUnder } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
+import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import { listMachines } from "../../../../lib/account/machines";
 
@@ -217,14 +218,15 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
+        {s.overflowed !== null && <span class="ss-fact">On {s.place === "githost" ? "githost" : "another computer"}, {overflowWords(s.overflowed, s.place !== "githost")}</span>}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
         {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
-          {asleep && !s.queued && (offThere
-            ? <span>{offWords(off ?? "").goesOn}.</span>
+          {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
+            ? <span>{offWords(off ?? "", s.asleepWhy !== null && read.runners.some((r) => r.id === s.runner && r.owner === me?.name)).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
             ? <span>{CLOSED_THERE}.</span>
             : s.asleepWhy === null
@@ -274,13 +276,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     <details class="ss-details">
       <summary>Details</summary>
       <dl class="facts ss-dl">
-        {!neverStarted && detail !== null && <><dt>Its {s.place ?? "machine"} said</dt><dd>{detail}</dd></>}
+        {!neverStarted && detail !== null && <><dt>Its {Ending.placeNoun(s.place)} said</dt><dd>{detail}</dd></>}
         {!isLive && !neverStarted && <><dt>Ran</dt><dd>{span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
         {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
         {ranOnWords !== null && <><dt>Model</dt><dd>{ranOnWords.line}</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {(s.remoteControl || linkIsDown !== null) && <><dt>Remote Control</dt><dd>{linkIsDown !== null ? <span>{linkIsDown.why}, since <Time at={linkIsDown.since} /></span> : s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : read.codespace !== undefined ? "Codespace" : "Computer"}</dt><dd>{read.codespace !== undefined ? <a href={isLive ? placeInCodespace(read.codespace.name, name) : ownCodespacePath(read.codespace.name)}>{read.codespace.displayName}</a> : s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
+        <dt>{s.place === "githost" ? "Ran on" : read.codespace !== undefined ? "Codespace" : "Computer"}</dt><dd>{read.codespace !== undefined ? <a href={isLive ? placeInCodespace(read.codespace.name, name) : ownCodespacePath(read.codespace.name)}>{read.codespace.displayName}</a> : s.place === "githost" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>{byHandThere ? "Came after" : "Renewed from"}</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}

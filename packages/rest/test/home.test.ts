@@ -51,6 +51,7 @@ const row = (
   mayCall: false,
   creatorLeft: false,
   asks: null,
+  wroteBack: null,
 });
 
 const BASE = 2 ** 40 + 5000;

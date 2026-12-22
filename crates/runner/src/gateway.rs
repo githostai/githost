@@ -44,6 +44,9 @@ pub struct JobStatus {
     /// With the last report: the job's outputs, for the repository to plan on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outputs: Option<Map<String, Value>>,
+    /// With the last report: the address its `environment.url` came to, for its deployment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_url: Option<String>,
     /// With a conclusion the runner reached for a reason of its own: a name from githost's one causes
     /// table (packages/lib/src/causes.ts), never free text. The sentence for people is the annotation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -269,6 +272,9 @@ fn report_of(s: &JobStatus) -> Value {
     }
     if let Some(o) = &s.outputs {
         r["outputs"] = serde_json::json!(o);
+    }
+    if let Some(u) = &s.environment_url {
+        r["environmentUrl"] = serde_json::json!(u);
     }
     r
 }

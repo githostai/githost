@@ -494,6 +494,12 @@ const CODESPACES_CALLS: readonly (readonly [
     undefined,
   ],
   [
+    "PATCH",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
+    { display_name: "harbor", machine: "standard-2" },
+  ],
+  [
     "POST",
     "/api/v3/user/codespaces/:codespace_name/stop",
     "/api/v3/user/codespaces/mona-scout-1/stop",
@@ -5498,6 +5504,8 @@ describe("each route's subrequest bound", () => {
         CALLER + O.createOwnCodespace,
       "DELETE /api/v3/user/codespaces/:codespace_name":
         CALLER + O.deleteOwnCodespace,
+      "PATCH /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.changeOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
       "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
@@ -5514,7 +5522,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/user/codespaces/:codespace_name/stop":
         CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
-        CALLER + B.codespaceMachines,
+        CALLER + Math.max(B.codespaceMachines, O.getOwnCodespace),
     });
   });
 

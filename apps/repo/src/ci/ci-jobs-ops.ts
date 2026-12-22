@@ -10,9 +10,12 @@ import { HttpError } from "@githost/lib/http-error";
 import * as RecordEvent from "../events/record.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
+import { MAX_URL } from "../deployments/deployments.ts";
 import type * as Repo from "../repo/repo.ts";
+import { isWebUrl } from "../repo/web-url.ts";
 import type * as Ci from "./ci.ts";
 import * as CiChargeOps from "./ci-charge-ops.ts";
+import * as CiEnvironmentOps from "./ci-environment-ops.ts";
 import * as CiOps from "./ci-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -171,6 +174,14 @@ function parseJobReport(body: unknown): Ci.JobReport {
   // Its workflow commands' annotations (::error and the like), checked as the checks API checks them.
   const annotations = CiOps.annotationsOf(body.annotations);
   const outputs = outputsOf(body.outputs);
+  const { environmentUrl } = body;
+  if (
+    environmentUrl !== undefined &&
+    (typeof environmentUrl !== "string" ||
+      environmentUrl.length > MAX_URL ||
+      !isWebUrl(environmentUrl))
+  )
+    return contract("environmentUrl must be an http or https URL");
   const cause = body.cause;
   if (
     cause !== undefined &&
@@ -188,6 +199,7 @@ function parseJobReport(body: unknown): Ci.JobReport {
     ...(steps === undefined ? {} : { steps: (steps as unknown[]).map(stepOf) }),
     ...(annotations.length === 0 ? {} : { annotations }),
     ...(outputs === undefined ? {} : { outputs }),
+    ...(environmentUrl === undefined ? {} : { environmentUrl }),
     ...(cause === undefined || cause === null
       ? {}
       : { cause: cause as Ci.Cause }),
@@ -533,6 +545,7 @@ function putJob(
   const actor = run.triggeringActor;
   const by = CiRunsSql.selectBy(sql, context.entity.repoId, runId);
   if (after.status !== before.status) {
+    CiEnvironmentOps.moved(context, run, after, report.environmentUrl, now);
     RecordEvent.event(
       context,
       {

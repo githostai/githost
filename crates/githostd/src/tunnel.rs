@@ -95,7 +95,10 @@ pub fn config() -> Arc<russh::server::Config> {
         auth_rejection_time_initial: Some(std::time::Duration::ZERO),
         // The socket's life is the relay's to decide; gh keeps it busy anyway (gRPC each minute).
         inactivity_timeout: None,
-        keepalive_interval: Some(std::time::Duration::from_secs(30)),
+        // Often, so that a person who comes back is soon known to have been cut off (ssh_shell.rs). Two minutes
+        // without an answer end it.
+        keepalive_interval: Some(std::time::Duration::from_secs(5)),
+        keepalive_max: 24,
         nodelay: true,
         ..Default::default()
     })
@@ -404,7 +407,9 @@ pub fn serve(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
     runtime().block_on(run(door, stream, read, env));
 }
 
-async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String, String)>) {
+async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, mut env: Vec<(String, String)>) {
+    let connection = crate::ssh_shell::Connection::open();
+    env.push(connection.env());
     if stream.set_nonblocking(true).is_err() {
         return;
     }
@@ -450,6 +455,7 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
     let inbound = async {
         while let Some(Ok(m)) = ws_in.next().await {
             door.note(Use::Sign);
+            connection.heard();
             match m {
                 Message::Binary(b) => {
                     if to_ssh.write_all(&b).await.is_err() {

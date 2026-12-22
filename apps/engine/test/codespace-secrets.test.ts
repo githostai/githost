@@ -150,6 +150,15 @@ void describe("CodespaceSecrets.forAgent", () => {
       );
     }
   });
+
+  void it("refuses the person's own list, which an answer without `left` is", async () => {
+    const mine = await entry("MINE", "a101", "persons-own", "user");
+    const { githost } = githostWith(() => answered([mine]));
+    await assert.rejects(
+      CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+      { status: 503, type: "secrets-unread" },
+    );
+  });
 });
 
 void describe("CodespaceSecrets.forStart", () => {
