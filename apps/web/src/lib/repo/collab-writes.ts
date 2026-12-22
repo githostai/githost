@@ -288,6 +288,8 @@ export interface IssueOpening {
   readonly milestone: number | undefined;
   /** Its organization's type, by name. */
   readonly type: string | undefined;
+  /** The template it was written from, by its file: Repo sets what it names for whoever may not triage. */
+  readonly template?: string | undefined;
 }
 
 /**
@@ -325,6 +327,7 @@ export async function openIssue(
       : {}),
     ...(o.milestone === undefined ? {} : { milestone: o.milestone }),
     ...(o.type === undefined ? {} : { type: o.type }),
+    ...(o.template === undefined ? {} : { template: o.template }),
   };
   const i = await onRepo(s, "repo issue open", (a) =>
     IssuesClient.open(a, repo.repoId, create),

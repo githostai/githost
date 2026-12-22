@@ -19,14 +19,17 @@ import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE, isAgentSize } from "
 import { IDLE_MINUTES, MAX_AT_ONCE, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
 import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../components/Button.astro";
+import Time from "../../components/Time.astro";
+import MachineLimitNote from "../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
-import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { machineTimeOf } from "../../lib/account/billing";
 import { makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
 import { myRepos } from "../../lib/account/repos";
 import { viewerRef } from "../../lib/account/read";
+import { ownMachineLimit } from "../../lib/account/machine-limit";
+import { sooner } from "../../lib/limit-words";
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, orgPeoplePath, orgSettingsPath, ownCodespacePath, terminalsPath } from "../../lib/format";
 import { usdDown, usdExact } from "../../lib/money";
@@ -73,6 +76,7 @@ let setup = form === null || form.has("setup");
 /** The repository whose setup the box was drawn for: any other's is asked about before it runs. */
 let setupFor = field("setupFor");
 let refused: string | null = null;
+let overLimit = false;
 
 if (form !== null) {
   const on = repo === "" ? null : await named(repo);
@@ -103,12 +107,14 @@ if (form !== null) {
       return Astro.redirect(`${codespacesPath()}?${new URLSearchParams({ done: `${String(made.length)} codespaces made.` }).toString()}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      refused = `${e.message}.`;
+      // A limit is said by its own note, below, in the reader's time.
+      if (e.type === "over-limit") overLimit = true;
+      else refused = `${e.message}.`;
     }
   Astro.response.status = 422;
 }
 
-const [time, mine, use] = await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
+const [limit, time, mine, use] = await Promise.all([ownMachineLimit(services), machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
 /** Of the repository a link filled in: whether they may, and whose setup it is. */
 async function useOf(): Promise<MayUse | null> {
   if (repo === "") return null;
@@ -123,8 +129,9 @@ async function useOf(): Promise<MayUse | null> {
 const hour = (micros: number): string => usdExact(Math.round(micros / 1e4) / 100);
 /** What several are named after, as auth names them. */
 const base = name !== "" ? name : (repo.split("/")[1] ?? "") !== "" ? (repo.split("/")[1] ?? "") : "codespace";
-const left = time === null || time.limitMicros === null ? null : Math.max(0, time.limitMicros - time.usedMicros);
-const over = left === 0;
+const over = limit !== undefined;
+/** Nothing to count down once a limit is reached: the note above says so. */
+const left = over || time === null || time.limitMicros === null ? null : Math.max(0, time.limitMicros - time.usedMicros);
 ---
 <Layout title="New codespace">
   <>
@@ -138,9 +145,7 @@ const over = left === 0;
       <input type="hidden" name="next" value={next} />
       <input type="hidden" name="key" value={key} />
       <input type="hidden" name="setupFor" value={setupFor} />
-      {over && time !== null && (
-        <Flash variant="attention" title="This month's machine time is used up." live={false}>New codespaces can start again <Time at={time.endsAt} format="moment" />.</Flash>
-      )}
+      <MachineLimitNote limit={limit} on={{ as: "new" }} focus={overLimit} />
       <div class="cn-two">
         <div class="field">
           <label for="cn-repo">Repository <span class="hint">(optional)</span></label>
@@ -186,12 +191,13 @@ const over = left === 0;
       </label>
       <div class="cn-foot">
         {time !== null && (
-          <p class="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
+          <p class="cn-cost" id="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
             <strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
-            {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : <>{" "}It counts as machine time, and nobody charges you for it.</>}
+            {limit !== undefined && <>{" "}You can create one from <Time at={limit.until} format="day-time" />, or {sooner(limit)}.</>}
+            {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : !over && <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
         )}
-        <span class="cn-go"><Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over}><span data-cn-make>Create codespace</span></Button></span>
+        <span class="cn-go"><Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over} aria-describedby={over && time !== null ? "cn-cost" : undefined}><span data-cn-make>Create codespace</span></Button></span>
       </div>
     </form>
     <aside class="cn-next" aria-labelledby="cn-next-h">
