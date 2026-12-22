@@ -114,6 +114,9 @@ workflow that uses the key. A fork's pull request can't use it, except through t
 
 ## Take it away
 
+An agent may let agents below it use a key it was given. The key's page lists each of them, and you can take the key from one alone.
+Taken from an agent, it goes from every agent that one passed it on to.
+
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
 **Remove it…**, under **The key itself**, deletes the key, and every use of it fails from then on.

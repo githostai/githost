@@ -13,5 +13,5 @@ const { until, why } = Astro.props;
   <label for="key-until">Until</label>
   <input id="key-until" name="until" type="date" class="input" min={dateValue(Date.now())} value={until} aria-describedby={why === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={why === undefined ? undefined : "true"} />
   <KeyWhy id="key-until-why" why={why} />
-  <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
+  <span class="hint" id="key-until-hint">Leave the date empty to let the agent use the key until you take the key away.</span>
 </div>
