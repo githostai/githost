@@ -179,14 +179,15 @@ async function sendAll(account: number): Promise<void> {
   throw new Error("the keys object's alarm never rests");
 }
 
-/** One alarm of the object's, with every ask still to be told due by then, as if its wait had passed. */
-async function tellAgain(account: number): Promise<void> {
-  await runInDurableObject(
-    keysAt(account),
-    (_: unknown, state: DurableObjectState) => {
-      state.storage.sql.exec("UPDATE keys_asks_over SET tell_at = 0");
-    },
+/** When every ask still to be told is next tried, set by hand; `at` in SQL, of its row. */
+const triedNext = (account: number, at: string): Promise<unknown> =>
+  runInDurableObject(keysAt(account), (_: unknown, state: DurableObjectState) =>
+    state.storage.sql.exec("UPDATE keys_asks_over SET tell_at = " + at),
   );
+
+/** One alarm of the object's, as if every wait had passed: the fewest tries first, as they'd come due. */
+async function tellAgain(account: number): Promise<void> {
+  await triedNext(account, "tell_tries");
   await runDurableObjectAlarm(keysAt(account));
 }
 
@@ -975,8 +976,10 @@ describe("an agent asks whoever it belongs to for a key", () => {
       });
     onTestFinished(() => queue.mockRestore());
     await ok(at(OWNER, "DELETE", "/asks/" + String(asked.id)));
+    await tellAgain(OWNER);
     // The alarm may go off for something else meanwhile: it isn't tried before its time.
-    for (let i = 0; i < 4; i++) await runDurableObjectAlarm(keysAt(OWNER));
+    await triedNext(OWNER, String(Date.now() + 3_600_000));
+    for (let i = 0; i < 3; i++) await runDurableObjectAlarm(keysAt(OWNER));
     expect(queue.mock.calls).toHaveLength(1);
     await tellAgain(OWNER);
     await settle(OWNER);
