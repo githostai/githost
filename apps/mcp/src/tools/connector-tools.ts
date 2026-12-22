@@ -90,9 +90,12 @@ function whereWords(on: On, waits: unknown): string {
   // It's coming up for this start, so there's nothing to choose again.
   if (codespace && waits === "offline") return tell;
   const others = [
-    ...on.others.map((o) =>
-      o.kind === "codespace" ? "their codespace " + o.name : o.name,
-    ),
+    // githost's own is said below, with what it costs.
+    ...on.others
+      .filter((o) => o.kind !== "githost")
+      .map((o) =>
+        o.kind === "codespace" ? "their codespace " + o.name : o.name,
+      ),
     // Waiting in a codespace may be because they chose only those, so githost isn't offered over it.
     ...(codespace
       ? []
@@ -105,7 +108,7 @@ function whereWords(on: On, waits: unknown): string {
     : tell +
         " Ask whether to wait or start it somewhere else now: " +
         others.join(", or ") +
-        ". To move it, on their word: `cancel_session` first, which takes this start back so it can't begin later, then `start_agent` with that `runner` and the same goal and message.";
+        ". It begins a new conversation anywhere else. To move it, on their word: `cancel_session` first, which takes this start back so it can't begin later, then `start_agent` with that `runner` and the same goal and message.";
 }
 
 /**

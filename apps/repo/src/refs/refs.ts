@@ -19,6 +19,13 @@ const ENDED_END = "refs/heads/ended0";
  */
 const isEnded = (ref: string): boolean => ref.startsWith(ENDED);
 
+/**
+ * A program's start's own branch, by its short name (starts-pull.ts): githost made it for its one pull request, and
+ * nobody's work is on it, so it goes with the merge whatever delete_branch_on_merge says.
+ */
+const isStarts = (branch: string): boolean =>
+  /^githost\/start-[0-9a-f]{8,32}$/.test(branch);
+
 interface RefVal {
   readonly name: string;
   readonly oid: Repo.Oid;
@@ -364,6 +371,7 @@ export {
   ENDED,
   ENDED_END,
   isEnded,
+  isStarts,
   isRefName,
   keptName,
   ZERO_OID,
