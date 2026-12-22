@@ -196,7 +196,7 @@ offers both: the agent alone, or the agent and everyone under it. To stop every 
 
 The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
 
-- **still finishing on its computer**: it's stopped, and what it hadn't pushed is being saved
+- **still finishing on its computer**: it's stopped, and what it hadn't pushed is kept
 - **its computer hasn't answered**: it can't change anything here, but may still be running there, and
   spending, until that computer is back
 - **working outside githost**: it can't change anything here, but you have to stop it where it runs
@@ -305,7 +305,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
-  in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
+  in the conversation, above what the agent says of it. Press it to see it whole, over the page. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
@@ -415,6 +415,10 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
+- **If you limited a secret to other hosts or calls,** such as a key for a gateway kept under `ANTHROPIC_API_KEY`,
+  githost never sends it to Claude, and the agent uses the other secret. With no other, it doesn't start, and says why.
+  A key limited to some of Claude's calls is sent with those only.
+  An `ANTHROPIC_API_KEY` with no limits goes to Claude only if it begins with `sk-ant-`, as Anthropic's keys do.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
@@ -448,7 +452,9 @@ as far as your Claude Code settings let them.
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
    pictures and what their subagents do included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
    lines changed. All of that is for [the people who read their transcripts](#give-it-work). It's told the names of files
-   they left outside any repository, too, and how large their folders are, which only you see. Only run a code you got from githost
+   they left outside any repository, too, and how large their folders are, which only you see. And it's told which apps they have running: each app's port, and
+   a name such as `node vite`, for whoever may open that agent's machine. When an agent's session is ended, work it hadn't pushed is saved to a branch of
+   its repository, named `ended/<agent>/<time>`; in a public repository, only people who can write there see that branch. Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
@@ -617,7 +623,7 @@ else to do.
 ### Take a computer off githost
 
 **To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner` is running, stop it
-first. It ends each
+first; `leave` waits up to a minute for it to finish stopping. `leave` ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it

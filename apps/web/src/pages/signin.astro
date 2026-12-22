@@ -40,7 +40,7 @@ if (me === null && Astro.request.method === "POST") {
         AccountDomain: (await services.env()).AccountDomain,
         from: { agent: from.agent || null, near: from.near || null },
         spend: (what) => services.budget.spend(what),
-        chargeAddress: () => services.chargeAddress(),
+        chargeAddress: () => services.chargeAddress("AnonLimiter"),
       });
       if (s.kind === "session") {
         Astro.cookies.set(sessionCookieName(Astro.url.protocol === "https:"), s.session, {

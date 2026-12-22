@@ -49,6 +49,7 @@ import {
   badArguments,
   failed,
   named,
+  runOf,
   sayingInData,
   sayingNow,
   type Tool,
@@ -343,7 +344,11 @@ class Reverified extends Error {
  * (capped at MAX_PENDING_WAIT_S) and retries once with the same seal, never re-verifying: the
  * seal is current, its home is behind. A second one is thrown.
  */
-function toolContext(call: McpCall, tool: Tool): ToolContext {
+function toolContext(
+  call: McpCall,
+  tool: Tool,
+  run: string | undefined,
+): ToolContext {
   let seal = call.caller.seal;
   let current = call.caller;
   let reverified = false;
@@ -400,6 +405,7 @@ function toolContext(call: McpCall, tool: Tool): ToolContext {
         ? undefined
         : { id: call.session.sessionId, clientName: call.session.clientName },
     directory: reads(call.env.directory),
+    run,
     about: {},
     async call(callee, fn, asked) {
       const purpose = asked ?? tool.purpose;
@@ -528,7 +534,7 @@ async function callTool(call: McpCall): Promise<Response> {
   if (typeof args === "string") return ok(call, { ...badArguments(args) });
   const onDisk = tool.write ? diskImage(textsOf(args)) : undefined;
   if (onDisk !== undefined) return ok(call, { ...badArguments(onDisk) });
-  const ctx = toolContext(call, tool);
+  const ctx = toolContext(call, tool, runOf(tool, args));
   try {
     const result = await tool.handler(args, ctx);
     if (result.isError === true) {

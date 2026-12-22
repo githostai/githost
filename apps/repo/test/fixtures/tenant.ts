@@ -364,7 +364,7 @@ const TENANT_FIXTURES = {
         {
           accountId: ACCOUNTS.person,
           role: "admin",
-          sources: [{ kind: "org", role: "admin" }],
+          sources: [{ kind: "org", owns: true, role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,

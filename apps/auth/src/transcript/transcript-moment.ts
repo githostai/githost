@@ -7,12 +7,15 @@ import type { R2Bucket, SqlStorage } from "@cloudflare/workers-types";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
-/** Near enough: a page from here (PAGE_BYTES) has the moment in it, with some of what led to it. */
+/** Near enough: a page from LEAD before here (PAGE_BYTES) has the moment in it. */
 const NEAR = 256 << 10;
+/** How much of what led there comes before it, at least, where there's that much. */
+const LEAD = 128 << 10;
 /** What one look reads first: most lines are far shorter. */
 const LOOK = 64 << 10;
 /**
- * R2 reads at most. MAX_BYTES halves to NEAR in 11 looks, and a look at a long line takes a second read.
+ * R2 reads at most. MAX_BYTES halves to NEAR in 11 looks, a look at a long line takes a second read, and the
+ * last goes back by LEAD.
  * Out of reads, it answers the nearest place it knows to be before the moment.
  */
 const READS = 15;
@@ -48,7 +51,7 @@ function firstDated(
   }
 }
 
-/** The byte a line starts at, at or a little before the first one written at `moment` or after. */
+/** The byte a line starts at, before the first one written at `moment` or after, by some of what led there. */
 async function byteAt(
   sql: SqlStorage,
   bucket: R2Bucket,
@@ -74,11 +77,11 @@ async function byteAt(
   // `low` starts a line written before the moment, or the first kept.
   let low = t.keptFrom;
   let high = t.bytes;
-  while (high - low > NEAR && reads < READS) {
+  while (high - low > NEAR && reads < READS - 1) {
     const middle = low + Math.floor((high - low) / 2);
     let bytes = await read(middle, LOOK);
     let line = firstDated(bytes);
-    if (line === undefined && bytes.length > 0 && reads < READS) {
+    if (line === undefined && bytes.length > 0 && reads < READS - 1) {
       const more = await read(middle + bytes.length, Transcript.PAGE_BYTES);
       const both = new Uint8Array(bytes.length + more.length);
       both.set(bytes);
@@ -91,7 +94,10 @@ async function byteAt(
       high = middle;
     else low = middle + line.offset;
   }
-  return low;
+  if (low - LEAD <= t.keptFrom) return t.keptFrom;
+  const back = low - LEAD;
+  const line = (await read(back, LEAD)).indexOf(NEWLINE);
+  return line === -1 ? low : back + line + 1;
 }
 
-export { byteAt, NEAR, READS };
+export { byteAt, LEAD, NEAR, READS };

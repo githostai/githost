@@ -5056,8 +5056,16 @@ async function tellRetire(
           askSaved(context, session, Date.now() + SAVE_AGAIN_MS);
         });
     }
-    console.error(
+    const type = error instanceof HttpError ? error.type : undefined;
+    // Its machine was deleted, and nothing was left to save there: as it should be.
+    const log = type === "revoked" && !waits ? console.info : console.error;
+    log(
       done ? "session/retire: refused" : "session/retire: failed",
+      agent.accountId,
+      session.id,
+      session.place,
+      type,
+      waits ? "its work isn't saved" : "nothing was waiting to be saved",
       error,
     );
   }

@@ -42,6 +42,7 @@ const repo = found.detail;
 const name = repo.name;
 if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 const manage = viewerCan(repo, "members:admin");
+const isPublic = repo.visibility === "public";
 const here = repoSettingsPath(name, "access");
 // The direct grants page by login (the Tenant's cursor); where you are is kept through Change…, Remove… and posts.
 const at = keyAt(Astro.url, peopleKey);
@@ -268,7 +269,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                         )}
                         {/* Who answers for an agent, and what that leaves it, in one sentence. */}
                         {c.limitedBy !== null && may === null ? (
-                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
+                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null, isPublic })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
                         ) : c.limitedBy !== null && may !== null ? (
                           <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has only {permissionLabel(may)} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
                         ) : (c.maker !== null || c.person !== null) && c.broughtBy !== (c.maker ?? c.person)?.login && (
@@ -339,7 +340,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="invited-h">
             {invites.map((i) => (
-              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords(i) : undefined} noteLink={i.personRole === null && i.heldTo !== null ? { words: `Add ${i.heldTo}`, href: withQ({ add: "1", login: i.heldTo }) } : undefined} />
+              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords({ ...i, isPublic }) : undefined} noteLink={i.personRole === null && i.heldTo !== null ? { words: `Add ${i.heldTo}`, href: withQ({ add: "1", login: i.heldTo }) } : undefined} />
             ))}
           </ul>
         </div>
