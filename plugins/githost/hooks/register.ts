@@ -3764,9 +3764,12 @@ export interface RulesDock {
  */
 export class RulesSaid {
   private note: RulesNote | undefined;
-  /** Where in the file the next answer of clear covers it from. Undefined: only from where the file ends by then. */
-  private from: number | undefined;
-  /** When `from` was last so: this launch's start, then each answer of clear. Undefined before the first look. */
+  private held: boolean;
+  /** Whether the next answer of clear is for what was written since `from`, or only for what comes after it. */
+  private reachesBack = true;
+  /** This launch's start in the file, then where each answer of clear left off. */
+  private from = 0;
+  /** When `from` was so. Undefined until the file could be read once. */
   private since: number | undefined;
   private answered = false;
   private readonly launched: number;
@@ -3785,6 +3788,7 @@ export class RulesSaid {
     this.dock = dock;
     this.launched = dock.now();
     this.note = before;
+    this.held = before?.now === "held";
     this.say = say;
   }
 
@@ -3807,46 +3811,56 @@ export class RulesSaid {
   private async read(): Promise<void> {
     const at = this.dock.now();
     // The size first: a rule in force by the answer covers what's written after it.
-    const { name, size, first } = await this.dock.file();
+    const file = await this.dock.file().catch(() => undefined);
     const answer = await this.dock.rules().catch(() => undefined);
+    // What Claude Code answers counts, whether or not the file could be read.
+    if (answer === "held") this.held = true;
+    if (
+      this.answered
+        ? answer === "unknown"
+        : answer !== "clear" && at - this.launched > FIRST_ANSWER_MS
+    )
+      this.reachesBack = false;
+    if (file === undefined) return;
+    const { name, size } = file;
     const same = this.note?.file === name ? this.note : undefined;
-    // Claude Code only adds to it. Shorter, it was read wrong, and this look says nothing.
+    // Claude Code only adds to it. Shorter, it was read wrong.
     if (this.since !== undefined && same !== undefined && size < this.size)
       return;
+    if (this.since === undefined || same === undefined) {
+      // First seen now, as this launch's or as another in the same process: begun since, all of it is ours.
+      const since = this.since ?? this.launched;
+      const begun =
+        same === undefined &&
+        (await file.first().catch(() => -Infinity)) >= since;
+      this.from = begun ? 0 : size;
+      this.since = since;
+    }
     this.size = size;
+    if (!this.reachesBack) this.from = size;
     // Shorter than a span where the machine went back to an older save: what's written there again is new.
     const spans = (same?.spans ?? [])
       .map(([a, b]): [number, number] => [a, Math.min(b, size)])
       .filter(([a, b]) => a < b);
-    // A conversation first seen now, this launch's or another in the same process: begun since, all of it is ours.
-    const begun =
-      same === undefined && (await first()) >= (this.since ?? this.launched);
-    if (this.since === undefined) {
-      this.from = begun ? 0 : size;
-      this.since = this.launched;
-    } else if (same === undefined)
-      this.from = begun && this.from !== undefined ? 0 : undefined;
-    const held = this.note?.now === "held" || answer === "held";
-    if (held) this.from = undefined;
-    else if (answer === "clear") {
-      const from = Math.min(this.from ?? size, size);
+    if (answer === "clear" && !this.held) {
       const last = spans.at(-1);
-      if (last !== undefined && last[1] >= from) last[1] = size;
-      else if (from < size) spans.push([from, size]);
+      if (last !== undefined && last[1] >= this.from) last[1] = size;
+      else if (this.from < size) spans.push([this.from, size]);
       this.from = size;
       this.since = at;
       this.answered = true;
-    } else if (
-      this.answered ? answer !== undefined : at - this.since > FIRST_ANSWER_MS
-    )
-      this.from = undefined;
-    const now = held ? "held" : (answer ?? this.note?.now ?? "unknown");
+      this.reachesBack = true;
+    }
+    const now = this.held
+      ? "held"
+      : (answer ?? (this.answered ? this.note?.now : undefined) ?? "unknown");
     const note: RulesNote = { now, file: name, spans };
     if (JSON.stringify(note) === JSON.stringify(this.note)) return;
     this.note = note;
     await this.say(note);
   }
 }
+
 /** What `$.fs.read` answers for bytes. */
 const bytesOf = (read: string | { base64: string }): Uint8Array =>
   Uint8Array.from(atob(typeof read === "string" ? read : read.base64), (c) =>

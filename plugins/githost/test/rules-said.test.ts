@@ -179,6 +179,40 @@ void test("a look that can't read the file changes nothing", async () => {
   ]);
 });
 
+void test("what Claude Code answers counts though the file can't be read then", async () => {
+  for (const wrong of [new Error("away"), 3])
+    for (const said of ["unknown", "held"] as const) {
+      const s = session();
+      await s.look("clear");
+      await s.look("clear", { wrote: 10 });
+      s.at.size = wrong;
+      await s.look(said);
+      s.at.size = 30;
+      await s.look("clear");
+      await s.look("clear", { wrote: 5 });
+      assert.deepEqual(
+        [s.told()?.now, s.told()?.spans],
+        said === "held"
+          ? ["held", [[0, 10]]]
+          : [
+              "clear",
+              [
+                [0, 10],
+                [30, 35],
+              ],
+            ],
+      );
+    }
+  // Not for the whole of this launch's first minute.
+  const s = session();
+  s.at.size = new Error("away");
+  for (let i = 0; i < 61; i++) await s.look("unknown");
+  Object.assign(s.at, { size: 40, first: s.at.now });
+  await s.look("clear");
+  await s.look("clear", { wrote: 5 });
+  assert.deepEqual(s.told()?.spans, [[40, 45]]);
+});
+
 void test("held, a conversation that came back shorter is covered no further than it is", async () => {
   const s = session(30, {
     now: "held",

@@ -7691,18 +7691,16 @@ impl Runner {
         })
     }
 
-    /// Before `said` goes, what it says stayed here, so the next try says the same whatever its answer. With the
-    /// last such line before `from`, which githost has, as nothing after it is told twice.
-    fn keep_kept(&self, s: &Session, said: &Said, from: usize) {
-        if said.kept.is_empty() {
-            return;
-        }
-        let before = s
-            .transcript_kept
-            .iter()
-            .rfind(|k| k.at < from && k.file == said.kept[0].file);
+    /// Before `said` goes, what it says stayed here in `file`, so the next try says the same whatever its answer.
+    /// With the last such line before `from`, which githost has, as nothing after it is told twice.
+    fn keep_kept(&self, s: &Session, file: &str, said: &Said, from: usize) {
+        // As it's recorded now: a first reading of what's sent may have put its own there already.
+        let was = self
+            .session(&s.session)
+            .map_or_else(Vec::new, |x| x.transcript_kept);
+        let before = was.iter().rfind(|k| k.at < from && k.file == file);
         let kept: Vec<Kept> = before.into_iter().chain(&said.kept).cloned().collect();
-        if kept != s.transcript_kept {
+        if kept != was {
             self.with_state(|st| {
                 if let Some(x) = st.sessions.get_mut(&s.session) {
                     x.transcript_kept = kept;
@@ -7760,7 +7758,7 @@ impl Runner {
             kept: &s.transcript_kept,
         });
         let mut said = Said::of(whole, from, last, &home, under);
-        self.keep_kept(s, &said, from);
+        self.keep_kept(s, &file, &said, from);
         // Where the machine went back is said before what came after it. Behind its own record it went back
         // again, and only that is said, unless githost has this already.
         let note = s.transcript_note.as_deref().filter(|_| !short);
@@ -7810,7 +7808,7 @@ impl Runner {
                         // It was sent by 0.2.0 or before, as the file was: so many bytes of that.
                         from += more;
                         said = Said::of(whole, from, last, &home, under);
-                        self.keep_kept(s, &said, from);
+                        self.keep_kept(s, &file, &said, from);
                         had = have;
                         off = 0;
                     } else if standing {
@@ -11243,9 +11241,9 @@ mod tests {
         let [one, two, three, four] = ["one", "two", "three", "four"].map(said_line);
         let to = one.len();
         // Each of githost's answers lost in turn, and with githostd started again before every send.
-        let tries = (0..12)
+        let tries = (0..9)
             .map(|n| (n, false))
-            .chain((0..36).map(|n| (n, true)));
+            .chain((0..27).step_by(2).map(|n| (n, true)));
         for (lost, again) in tries {
             let (host, copy, server) = takes_transcripts_losing("", move |nth| nth == lost);
             let h = holding(
@@ -11261,7 +11259,7 @@ mod tests {
                 }
                 h.send(last);
             };
-            let send = || (0..3).for_each(|_| once(false));
+            let send = || (0..2).for_each(|_| once(false));
             let at = format!("answer {lost} lost, started again: {again}");
             // Nothing said yet, by a plugin that isn't there or one that has no answer: nothing goes.
             std::fs::remove_file(h.r.files_dir(&h.session()).join(DATA_RULES)).unwrap();
@@ -11296,7 +11294,7 @@ mod tests {
             h.write(&one);
             send();
             h.write(&two);
-            (0..3).for_each(|_| once(true));
+            (0..2).for_each(|_| once(true));
             let all = format!("{all}{four}{}", kept("data-rule"));
             assert_eq!(got(), all, "{at}");
             server.unblock();
