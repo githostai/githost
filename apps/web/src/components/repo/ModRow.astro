@@ -53,7 +53,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
     {m.failed !== null && <p class="mod-why"><Icon name="alert" /> <span>Failed <Time at={m.failed.at} />{about !== null && <> on <a href={about.href}>{about.text}</a></>}{m.failed.why !== null && `: ${m.failed.why.replace(/\.$/, "")}`}.{m.failed.wellSince && " Its runs since went well, or had nothing to do."}</span></p>}
     {m.stopped !== null && <p class="mod-why"><Icon name="alert" /> <span>Stopped partway <Time at={m.stopped.at} />{left !== null && <> on <a href={left.href}>{left.text}</a></>}. It may have done some of its work, and githost won't run it again.</span></p>}
-    {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>It won't start {whom}: {m.wontStart}</span></p>}
+    {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>{m.wontStart.lastToo ? `Last time it didn't start ${whom}, and it can't now` : `It can't start ${whom} now`}: {m.wontStart.why}.</span></p>}
   </div>
   {m.next !== null && (
     <div class="mod-next">
