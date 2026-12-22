@@ -37,11 +37,16 @@ void test("a left window asks once a turn whether anything else holds the agent,
   const loops: (() => unknown)[] = [];
   // What the window's person reads.
   const read: string[] = [];
+  let toldKept = 0;
+  const stored = new Map<string, unknown>();
+  // The conversation's file, a line longer each turn.
+  let said = "";
   const reads = (...lines: string[]): void => {
     assert.deepEqual(
       read.filter((l) => l.includes("builder-7")),
       lines.map(logged),
     );
+    toldKept += read.filter((l) => l.includes("haven't said yes")).length;
     read.length = 0;
   };
   // What githost holds: this window's generation, and whether another session holds the agent.
@@ -101,6 +106,8 @@ void test("a left window asks once a turn whether anything else holds the agent,
       };
     if (tool === "take_delivery")
       return elsewhere ? { delivery: null, moved: true } : { delivery: null };
+    // Its person hasn't said whether transcripts go.
+    if (tool === "append_transcript") return { refused: "not-chosen" };
     return {};
   };
   const $: Host = {
@@ -109,8 +116,15 @@ void test("a left window asks once a turn whether anything else holds the agent,
       write: async () => undefined,
       rename: async () => undefined,
       list: async () => [],
-      stat: async () => ({ size: 0 }),
-      read: async () => ({ base64: "" }),
+      stat: async () => ({ size: said.length }),
+      read: async (
+        _path: string,
+        o?: { readonly offset?: number; readonly length?: number },
+      ) => {
+        const from = o?.offset ?? 0;
+        const piece = said.slice(from, from + (o?.length ?? said.length));
+        return { base64: Buffer.from(piece).toString("base64") };
+      },
     },
     process: { run: async () => ({ exitCode: 0, stdout: "laptop\n" }) },
     mcp: {
@@ -153,10 +167,10 @@ void test("a left window asks once a turn whether anything else holds the agent,
       resolve: () => ({ Text: "Text" }),
     },
     store: {
-      get: async () => undefined,
-      set: async () => undefined,
-      delete: async () => undefined,
-      keys: async () => [],
+      get: async (k: string) => stored.get(k),
+      set: async (k: string, v: unknown) => void stored.set(k, v),
+      delete: async (k: string) => void stored.delete(k),
+      keys: async () => [...stored.keys()],
     },
   };
   const settle = (): Promise<void> => new Promise((ok) => setTimeout(ok, 30));
@@ -177,6 +191,12 @@ void test("a left window asks once a turn whether anything else holds the agent,
       origin: { kind: "sdk" },
     });
     await fire("turn.start");
+    said +=
+      JSON.stringify({
+        type: "user",
+        timestamp: new Date().toISOString(),
+        message: { role: "user", content: "go on" },
+      }) + "\n";
     await fire("turn.complete");
     await settle();
     const context =
@@ -342,9 +362,9 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await fire("turn.complete");
   await settle();
   reads(endedLine("builder-7", "pia"));
-  const said = await turn();
+  const heard = await turn();
   assert.ok(
-    said.some((c) =>
+    heard.some((c) =>
       c.includes(JSON.stringify(endedText("builder-7", "pia")).slice(1, -1)),
     ),
     "the model hears who ended it",
@@ -354,4 +374,13 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await tick();
   assert.equal(takes().length, taken, "it takes nothing, however many turns");
   reads();
+  assert.ok(
+    count("append_transcript") > 1,
+    "it asks whether to send each time",
+  );
+  assert.equal(
+    toldKept,
+    1,
+    "that it's kept here is said once, however often it comes back",
+  );
 });

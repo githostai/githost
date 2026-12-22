@@ -1922,6 +1922,8 @@ function listed<T>(
  */
 /** How long ada's fork takes to be compared with atlas; below zero, it fails. */
 let standingMs = 0;
+/** Whether a suggestion on a fork's pull was applied. */
+let wentIntoFork = false;
 
 async function notesRepo(request: Request): Promise<Response> {
   if (request.headers.get("authorization") === null)
@@ -3401,7 +3403,10 @@ export class RepoDomain {
           ? b.comments.filter((x): x is number => typeof x === "number")
           : [];
       // A fork's branch is the fork's to move: what to ask it for (ada's notes stands in for the fork).
-      if (forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`)))
+      if (
+        forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`))
+      ) {
+        wentIntoFork = true;
         return json({
           elsewhere: {
             repoId: 10,
@@ -3415,6 +3420,7 @@ export class RepoDomain {
           applied: asked,
           revision: 2,
         });
+      }
       return json({ sha: oid(0x5a), applied: asked, revision: 2 }, 201);
     }
     // A pull's page read: its window's review (ada's comment), one thread with a line comment by
@@ -3460,6 +3466,8 @@ export class RepoDomain {
         ...(p.number === 77
           ? { line: null, outdated: true, applied: oid(0x6b) }
           : {}),
+        // builder-1's, once applied: the pull follows the fork, and the comment isn't outdated yet.
+        ...(p.number === 78 && wentIntoFork ? { applied: p.head.oid } : {}),
       };
       const commented = {
         repoId: 7,
