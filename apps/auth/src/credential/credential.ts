@@ -579,7 +579,7 @@ interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly origin: TokenOrigin | null;
 }
 
-/** An agent a token made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
+/** An agent a token, or a connected app, made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
 type CredentialTokenAgent = {
   readonly agentId: number;
   readonly at: number;

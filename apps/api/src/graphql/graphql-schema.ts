@@ -67,6 +67,7 @@ type Mutation {
   updateIssueIssueType(input: UpdateIssueIssueTypeInput!): UpdateIssueIssueTypePayload
   updateIssueComment(input: UpdateIssueCommentInput!): UpdateIssueCommentPayload
   deleteIssueComment(input: DeleteIssueCommentInput!): DeleteIssueCommentPayload
+  deleteIssue(input: DeleteIssueInput!): DeleteIssuePayload
   addLabelsToLabelable(input: AddLabelsToLabelableInput!): AddLabelsToLabelablePayload
   lockLockable(input: LockLockableInput!): LockLockablePayload
   unlockLockable(input: UnlockLockableInput!): UnlockLockablePayload
@@ -1168,6 +1169,8 @@ input UpdateIssueCommentInput { id: ID!, body: String!, clientMutationId: String
 type UpdateIssueCommentPayload { clientMutationId: String, issueComment: IssueComment }
 input DeleteIssueCommentInput { id: ID!, clientMutationId: String }
 type DeleteIssueCommentPayload { clientMutationId: String }
+input DeleteIssueInput { issueId: ID!, clientMutationId: String }
+type DeleteIssuePayload { clientMutationId: String, repository: Repository }
 enum LockReason { OFF_TOPIC TOO_HEATED RESOLVED SPAM }
 interface Lockable { activeLockReason: LockReason, locked: Boolean! }
 input LockLockableInput { lockableId: ID!, lockReason: LockReason, clientMutationId: String }
