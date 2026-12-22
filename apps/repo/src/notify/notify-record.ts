@@ -19,6 +19,7 @@ import * as Words from "../events/words.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import { MAX_MENTION_TEAMS } from "../tenant/reach/reach.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Pulls from "../pulls/pulls.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
@@ -47,6 +48,17 @@ function namedOf(event: Events.Val): number | null {
   const p = event.payload;
   const n = event.type.endsWith("assigned") ? p.assignee : p.reviewer;
   return typeof n === "number" ? n : null;
+}
+
+/**
+ * The teams an event tells by id, each a page of its members at a time: an environment's reviewers, a team asked to
+ * review a pull request or no longer, and those whose request a review answered (githost#400).
+ */
+function teamsByIdOf(event: Events.Val): readonly number[] {
+  const { team, teams, answered } = event.payload;
+  const listed = event.subject.kind === "run" ? teams : answered;
+  if (InboxJson.isIdList(listed)) return listed;
+  return typeof team === "number" ? [team] : [];
 }
 
 /** Whom an event's text mentions; for an edit, only whom it newly names (its payload's `named`). */
@@ -135,7 +147,7 @@ interface TeamPageMessage {
   readonly after: number;
   /** Failures in a row at this page. */
   readonly tries: number;
-  /** In place of `slugs`: an environment's reviewer teams, by id (a run's event, githost#579). */
+  /** In place of `slugs`: teams by id (teamsByIdOf). */
   readonly ids?: readonly number[] | undefined;
   /** The teams a text mentioned before an edit or a delete: their members hold what it says now. */
   readonly words?: true | undefined;
@@ -609,17 +621,17 @@ function hear(
       ...rest,
       tries: 0,
     });
+  const teams = teamsByIdOf(event);
+  if (teams.length > 0)
+    enqueueTeamPage(context.sql, {
+      seq: event.seq,
+      orgId: context.entity.ownerId,
+      slugs: [],
+      ids: teams,
+      after: 0,
+      tries: 0,
+    });
   if (event.subject.kind === "run") {
-    const { teams } = event.payload;
-    if (InboxJson.isIdList(teams) && teams.length > 0)
-      enqueueTeamPage(context.sql, {
-        seq: event.seq,
-        orgId: context.entity.ownerId,
-        slugs: [],
-        ids: teams,
-        after: 0,
-        tries: 0,
-      });
     recordRun(context, event, outbox, told);
     return;
   }
@@ -952,6 +964,83 @@ function recordTeamPage(
   deliver(context, event, outbox, { kind: "team", members });
 }
 
+/** The teams `event` stopped asking to review that others still asked may share members with; empty for any other event. */
+function stillAsked(
+  sql: Repo.Context["sql"],
+  event: Events.Val,
+): readonly number[] {
+  const number = itemNumber(event);
+  return number === null ||
+    event.subject.kind === "run" ||
+    event.type === "pulls.review_requested"
+    ? []
+    : // As many as the Tenant expands at once. Past those, a member of two may lose it from their list.
+      PullsSql.selectReviewers(sql, number).teams.slice(0, MAX_MENTION_TEAMS);
+}
+
+/**
+ * A page of a team asked to review a pull request, or no longer (withdrawn, or one of them reviewed it): each
+ * member is told as if asked by name, subscribed as they'd be, and it's ready for them until it ends (inbox
+ * slots/asks.ts). Not its author, whoever acted, one asked by name, who has their own, nor one of `still`, whom
+ * another team still asks (one asked again since included). Its end is quiet, as recordTurn is. A request taken
+ * back before its page was read tells nobody.
+ */
+function recordAskedTeam(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  event: Events.Val,
+  outbox: Notify.Outbox,
+  members: readonly number[],
+  still: ReadonlySet<number>,
+): void {
+  const { sql, entity } = context;
+  const number = itemNumber(event);
+  const row = number === null ? undefined : IssuesSql.selectRow(sql, number);
+  if (number === null || row === undefined) return;
+  const asks = event.type === "pulls.review_requested";
+  const now = PullsSql.selectReviewers(sql, number);
+  if (asks && !teamsByIdOf(event).some((t) => now.teams.includes(t))) return;
+  const others = members.filter(
+    (id) =>
+      id !== row.authorId &&
+      id !== event.actor?.accountId &&
+      !now.accounts.includes(id) &&
+      !still.has(id),
+  );
+  if (asks) IssuesSql.subscribe(sql, number, others, "review", event.at);
+  const base = itemBase(entity, event, row);
+  const delivery: Inbox.Delivery = asks
+    ? {
+        ...base,
+        reason: "review_requested",
+        state: NotifyState.stateFor(
+          event,
+          base.event,
+          NotifyState.UNCHANGED,
+          NotifyState.flag("review", false, true),
+          "review_requested",
+        ),
+        reach: null,
+      }
+    : {
+        ...base,
+        // Its own id: a member who's subscribed was told of the event by its own.
+        event: base.event + ".a",
+        reason: null,
+        involved: null,
+        quiet: true,
+        state: {
+          v: event.seq,
+          ...NotifyState.flag("review", true, false),
+        },
+      };
+  for (const id of others)
+    outbox.put(Notify.inboxDest(id), {
+      type: "inbox/delivery",
+      at: event.at,
+      delivery,
+    });
+}
+
 /**
  * Which of an event's people a pass tells: everyone with its first page of participants (`all`), a
  * later page of a mentioned team's members (`team`), a later page of participants, or a page of the
@@ -1244,10 +1333,12 @@ export {
   enqueueTeamPage,
   record,
   recordNamedPage,
+  recordAskedTeam,
   recordParticipantPage,
   recordTeamPage,
   recordTurn,
   recordYours,
   recordWatcherPage,
   rewriteTeamPage,
+  stillAsked,
 };

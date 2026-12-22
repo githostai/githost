@@ -87,7 +87,7 @@ function receiveWatcherPage(
   });
 }
 
-/** A page of the teams: an environment's reviewers by id, or those a text by `by` mentions. */
+/** A page of the teams: those told by id, or those a text by `by` mentions. */
 function pageOf(
   tenant: Repo.Context["ports"]["tenant"],
   { orgId, ids, slugs, after }: NotifyRecord.TeamPageMessage,
@@ -117,8 +117,25 @@ async function receiveTeamPage(
       ? Words.written(sql, event)?.author.accountId
       : event.actor?.accountId;
   let page;
+  /** Of those a request was taken back from, whom another team still asks. */
+  let still: ReadonlySet<number> = new Set();
   try {
     page = await pageOf(context.ports.tenant, message, by);
+    const asked =
+      message.ids === undefined ? [] : NotifyRecord.stillAsked(sql, event);
+    if (asked.length > 0) {
+      const { tenant } = context.ports;
+      const others = await tenant.teamMembers(
+        message.orgId,
+        asked,
+        message.after,
+      );
+      still = new Set(others.members);
+      // Known no further than that page goes: whoever's past it is the next message's.
+      const end = others.next;
+      if (end !== null && (page.next === null || end < page.next))
+        page = { members: page.members.filter((id) => id <= end), next: end };
+    }
   } catch (error) {
     const tries = message.tries + 1;
     console.error(
@@ -151,6 +168,14 @@ async function receiveTeamPage(
           outbox,
           members,
           message.slugs,
+        );
+      else if (message.ids !== undefined && event.subject.kind !== "run")
+        NotifyRecord.recordAskedTeam(
+          { sql, entity: repo },
+          event,
+          outbox,
+          members,
+          still,
         );
       else
         NotifyRecord.recordTeamPage(
@@ -196,12 +221,14 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
   "notify/team-page": {
     kind: "must-not-be-lost",
     why: "A page of a mentioned team's members, queued so a team's size never grows the write that names it. Lost, everyone past the pages told so far never hears. It retries itself, later each time.",
-    cost: 1,
+    // Its members, and where a team was asked to review and isn't now, those of the teams still asked.
+    cost: 2,
     // A page of up to 100 members, answered by the Tenant: the event, the item, and which of those
     // members it subscribed (a row for each to look up, and one more for each found: the page bounds
     // both), then one log row for them all and the next page queued. Its words' pass, after an edit,
     // is the costlier. The same for an issue 10 follow and 1,000 (notify.test.ts "notify's pages").
-    rows: { read: 450, written: 120 },
+    // A team asked to review writes the most: each of its members subscribed (pulls-team-review.test.ts).
+    rows: { read: 450, written: 250 },
   },
   "notify/participant-page": {
     kind: "must-not-be-lost",
