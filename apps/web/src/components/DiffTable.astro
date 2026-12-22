@@ -1,8 +1,8 @@
 ---
 /**
  * One changed file's lines as a table (Diff.astro): old and new line numbers, the change's marker
- * (drawn by content.css), and the code, highlighted where the patch's tokens spell it; comments on a
- * new line under it. Its own component, with no styles of its own, so its rows carry no scoping
+ * (drawn by content.css), and the code, highlighted where the patch's tokens spell it, with what changed
+ * within an edited line marked (lib/diff-marks.ts); comments on a new line under it. Its own component, with no styles of its own, so its rows carry no scoping
  * attribute: on a long diff those were a fifth of the page.
  *
  * Split (`split`), old beside new, each row a pair (lib/diff.ts splitRows), each side's cells carrying
@@ -12,6 +12,7 @@
  */
 import type { Comment, DiffFile } from "../lib/api";
 import { indentStyle, splitRows, type DiffLine } from "../lib/diff";
+import { editsOf } from "../lib/diff-marks";
 import Hl from "./Hl.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
@@ -22,9 +23,12 @@ interface Props {
   notes: Comment[];
   /** Old beside new. */
   split?: boolean;
+  /** Whitespace changes are hidden: a difference in spaces within a line isn't marked either. */
+  spacesHidden?: boolean;
 }
-const { file: f, rows, notes, split = false } = Astro.props;
-const pairs = split ? splitRows(rows) : [];
+const { file: f, rows, notes, split = false, spacesHidden = false } = Astro.props;
+const { marks, became } = editsOf(rows, { spaces: !spacesHidden });
+const pairs = split ? splitRows(rows, became) : [];
 /** A side of a pair: its line, or nothing. */
 const sideOf = (i: number | null) => {
   const l = i === null ? undefined : rows[i];
@@ -54,10 +58,10 @@ const tokens = (i: number, text: string) => {
           <tr class:list={["pair", { same: p.left === p.right }]}>
             <td class:list={["ln", lk]}>{l?.old ?? ""}</td>
             <td class:list={["mk", lk]} />
-            <td class:list={["code", lk]} style={l === null ? undefined : indentStyle(l.text)}>{l !== null && <Hl tokens={tokens(l.i, l.text)} text={l.text} />}</td>
+            <td class:list={["code", lk]} style={l === null ? undefined : indentStyle(l.text)}>{l !== null && <Hl tokens={tokens(l.i, l.text)} text={l.text} marks={marks.get(l.i)} />}</td>
             <td class:list={["ln", "r", rk]}>{r?.new ?? ""}</td>
             <td class:list={["mk", "r", rk]} />
-            <td class:list={["code", "r", rk]} style={r === null ? undefined : indentStyle(r.text)}>{r !== null && <Hl tokens={tokens(r.i, r.text)} text={r.text} />}</td>
+            <td class:list={["code", "r", rk]} style={r === null ? undefined : indentStyle(r.text)}>{r !== null && <Hl tokens={tokens(r.i, r.text)} text={r.text} marks={marks.get(r.i)} />}</td>
           </tr>
           {(r?.new == null ? [] : notes.filter((c) => c.line === r.new)).map((c) => (
             <tr class="note" id={`c${c.id}`}><td colspan="6"><div><Who name={c.author} kind={c.authorKind} /> <span class="muted">on line {c.line}, <Time at={c.at} /></span><p class="prose">{c.body}</p></div></td></tr>
@@ -81,7 +85,7 @@ const tokens = (i: number, text: string) => {
             <td class="ln">{l.old ?? ""}</td>
             <td class="ln">{l.new ?? ""}</td>
             <td class="mk" />
-            <td style={indentStyle(l.text)}><Hl tokens={tokens(k, l.text)} text={l.text} /></td>
+            <td style={indentStyle(l.text)}><Hl tokens={tokens(k, l.text)} text={l.text} marks={marks.get(k)} /></td>
           </tr>
           {(l.new === null ? [] : notes.filter((c) => c.line === l.new)).map((c) => (
             <tr class="note" id={`c${c.id}`}><td colspan="4"><div><Who name={c.author} kind={c.authorKind} /> <span class="muted">on line {c.line}, <Time at={c.at} /></span><p class="prose">{c.body}</p></div></td></tr>

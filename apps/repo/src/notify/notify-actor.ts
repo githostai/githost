@@ -3,6 +3,7 @@
 // notify/participant-page, the next page of an item's earlier commenters, read from DO SQL; and
 // notify/watcher-page, the next page of those who watch the repository, read from DO SQL too.
 import * as Queue from "@githost/lib/queue";
+import type * as Events from "../events/events.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as Words from "../events/words.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -87,7 +88,7 @@ function receiveWatcherPage(
   });
 }
 
-/** A page of the teams: an environment's reviewers by id, or those a text by `by` mentions. */
+/** A page of the teams: those told by id, or those a text by `by` mentions. */
 function pageOf(
   tenant: Repo.Context["ports"]["tenant"],
   { orgId, ids, slugs, after }: NotifyRecord.TeamPageMessage,
@@ -99,26 +100,44 @@ function pageOf(
     : tenant.expandTeams(orgId, slugs, by, after);
 }
 
+/** A page of teams' members, and of them those another team still asks for the review `message` took back. */
+interface TeamPage {
+  readonly members: readonly number[];
+  readonly next: number | null;
+  readonly still: ReadonlySet<number>;
+}
+
 /**
- * notify/team-page: tell one page of the teams, then queue the next, in one transaction. A failed
- * call queues the same page again, later; only a page the Tenant has refused MAX_TRIES times ends.
+ * `message`'s page, read from the Tenant; undefined when it didn't answer, and the same page is queued again,
+ * later. Only one it has refused MAX_TRIES times ends.
  */
-async function receiveTeamPage(
+async function readPage(
   context: Repo.Context,
   message: NotifyRecord.TeamPageMessage,
-): Promise<void> {
+  by: number | undefined,
+  event?: Events.Val,
+): Promise<TeamPage | undefined> {
   const { sql } = context;
+  const { tenant } = context.ports;
   const { type: _, ...at } = message;
-  const [event] = EventsSql.selectAfter(sql, message.seq - 1, 1);
-  if (event === undefined || event.seq !== message.seq) return;
-  // Whose mention it was: an edit by someone else still reaches whom the author's text named.
-  const by =
-    message.words === true
-      ? Words.written(sql, event)?.author.accountId
-      : event.actor?.accountId;
-  let page;
   try {
-    page = await pageOf(context.ports.tenant, message, by);
+    const page = await pageOf(tenant, message, by);
+    const asked =
+      message.ids === undefined || event === undefined
+        ? []
+        : NotifyRecord.stillAsked(sql, event);
+    if (asked.length === 0) return { ...page, still: new Set() };
+    const others = await tenant.teamMembers(
+      message.orgId,
+      asked,
+      message.after,
+    );
+    const still = new Set(others.members);
+    // Known no further than that page goes: whoever's past it is the next message's.
+    const end = others.next;
+    return end !== null && (page.next === null || end < page.next)
+      ? { members: page.members.filter((id) => id <= end), next: end, still }
+      : { ...page, still };
   } catch (error) {
     const tries = message.tries + 1;
     console.error(
@@ -137,9 +156,35 @@ async function receiveTeamPage(
         { ...at, tries },
         Date.now() + Math.min(RETRY_MS * 2 ** message.tries, RETRY_CAP_MS),
       );
+    return undefined;
+  }
+}
+
+/**
+ * notify/team-page: tell one page of the teams, then queue the next, in one transaction. A failed
+ * call queues the same page again, later; only a page the Tenant has refused MAX_TRIES times ends.
+ */
+async function receiveTeamPage(
+  context: Repo.Context,
+  message: NotifyRecord.TeamPageMessage,
+): Promise<void> {
+  const { sql } = context;
+  const { type: _, ...at } = message;
+  if (message.turn !== undefined) {
+    await receiveTurnPage(context, message, message.turn);
     return;
   }
-  const { members, next } = page;
+  const [event] = EventsSql.selectAfter(sql, message.seq - 1, 1);
+  if (event === undefined || event.seq !== message.seq) return;
+  // Whose mention it was: an edit by someone else still reaches whom the author's text named.
+  const by =
+    message.words === true
+      ? Words.written(sql, event)?.author.accountId
+      : event.actor?.accountId;
+  const page = await readPage(context, message, by, event);
+  if (page === undefined) return;
+
+  const { members, next, still } = page;
   context.storage.transactionSync(() => {
     const repo = RepoSql.select(sql);
     if (repo === undefined) return;
@@ -152,6 +197,14 @@ async function receiveTeamPage(
           members,
           message.slugs,
         );
+      else if (message.ids !== undefined && event.subject.kind !== "run")
+        NotifyRecord.recordAskedTeam(
+          { sql, entity: repo },
+          event,
+          outbox,
+          members,
+          still,
+        );
       else
         NotifyRecord.recordTeamPage(
           { sql, entity: repo },
@@ -162,6 +215,34 @@ async function receiveTeamPage(
     });
     if (next !== null)
       NotifyRecord.enqueueTeamPage(sql, { ...at, after: next, tries: 0 });
+  });
+}
+
+/** notify/team-page of a `turn`: whose move a pull request is, for a page of the teams asked to review it. */
+async function receiveTurnPage(
+  context: Repo.Context,
+  message: NotifyRecord.TeamPageMessage,
+  number: number,
+): Promise<void> {
+  const { sql } = context;
+  const { type: _, ...at } = message;
+  const page = await readPage(context, message, undefined);
+  if (page === undefined) return;
+  context.storage.transactionSync(() => {
+    const repo = RepoSql.select(sql);
+    if (repo === undefined) return;
+    const now = Date.now();
+    ReplicationOps.batched(context, now, (outbox) => {
+      NotifyRecord.recordTeamTurn(
+        { sql, entity: repo },
+        number,
+        outbox,
+        page.members,
+        now,
+      );
+    });
+    if (page.next !== null)
+      NotifyRecord.enqueueTeamPage(sql, { ...at, after: page.next, tries: 0 });
   });
 }
 
@@ -196,12 +277,14 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
   "notify/team-page": {
     kind: "must-not-be-lost",
     why: "A page of a mentioned team's members, queued so a team's size never grows the write that names it. Lost, everyone past the pages told so far never hears. It retries itself, later each time.",
-    cost: 1,
+    // Its members, and where a team was asked to review and isn't now, those of the teams still asked.
+    cost: 2,
     // A page of up to 100 members, answered by the Tenant: the event, the item, and which of those
     // members it subscribed (a row for each to look up, and one more for each found: the page bounds
     // both), then one log row for them all and the next page queued. Its words' pass, after an edit,
     // is the costlier. The same for an issue 10 follow and 1,000 (notify.test.ts "notify's pages").
-    rows: { read: 450, written: 120 },
+    // A team asked to review writes the most: each of its members subscribed (pulls-team-review.test.ts).
+    rows: { read: 450, written: 250 },
   },
   "notify/participant-page": {
     kind: "must-not-be-lost",

@@ -1232,8 +1232,11 @@ const openIssue: Tool = {
           PROJECTS_PURPOSE,
         );
         projectItem = got.added[0]?.itemId;
+        // Its auto-add workflow can have been first, and so can an earlier try of this same send.
         if (projectItem === undefined)
-          projectRefused = "the Project couldn't read the issue";
+          projectRefused = got.already.includes(opened.number)
+            ? "it was there already, so project_values weren't set now: project_view shows it, and project_set_item sets them"
+            : "the Project couldn't read the issue";
       } catch (error) {
         projectRefused = refusalOf(error);
       }

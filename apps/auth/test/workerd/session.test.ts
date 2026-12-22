@@ -41,6 +41,7 @@ import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
+import * as Budget from "../../src/budget/budget.ts";
 import * as Money from "./money.ts";
 import { makePast } from "./past-sessions.ts";
 import * as Credential from "../../src/credential/credential.ts";
@@ -91,7 +92,7 @@ import {
   storeRunner,
 } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
-import { expectWithin, spentBy } from "./rows-spent.ts";
+import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
 
 /** Matchers, typed (vitest types them `any`). */
 const anyNumber: unknown = expect.any(Number);
@@ -2918,6 +2919,93 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("still stopping past its hour, tells its runner and asks which agent above hears, within what its message declares (githost#855)", async () => {
+    const { id } = await running();
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    const LEAD = 2 ** 40 + 78;
+    const calls = await inAccount(AGENT, async (c) => {
+      c.sql.exec(
+        "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?, ?, ?) " +
+          "ON CONFLICT (accountId) DO UPDATE SET creatorId = excluded.creatorId, chain = excluded.chain",
+        AGENT,
+        LEAD,
+        JSON.stringify([LEAD, ACCOUNTS.person]),
+      );
+      c.sql.exec(
+        "UPDATE Session SET since = ? WHERE id = ?",
+        Date.now() - Session.LAST_HOUR_MS,
+        id,
+      );
+      return await callsWithin("session/stop", c, (counted) =>
+        SessionOps.tellStop(counted, { session: id }),
+      );
+    });
+    expect(calls).toBe(2);
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+  });
+
+  /** A budget the agent may spend from that's passed on as often as it may be before one answers. */
+  const passedOn = async (): Promise<number> => {
+    const first = 1_099_511_790_000;
+    for (let i = 0; i < Budget.MAX_PASSES; i++) {
+      const last = i === Budget.MAX_PASSES - 1;
+      await Money.holder(first + i, last ? 5_000_000 : 0);
+      if (!last)
+        await inAccount(first + i, (c) => {
+          Money.spendsFrom(c, first + i + 1);
+        });
+    }
+    return first;
+  };
+
+  it("given a role as it sleeps, reads its guide and wakes it within what its message declares (githost#855)", async () => {
+    await world();
+    const from = await passedOn();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const caller = await callerOf(await seal("person"));
+    const calls = await inAccount(AGENT, async (context) => {
+      Money.spendsFrom(context, from);
+      await SessionOps.setRole(
+        {
+          context,
+          caller,
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        },
+        { role: { role: "lead", program: "mona/program" } },
+        Date.now(),
+      );
+      return await callsWithin("session/prepare", context, (counted) =>
+        SessionOps.tellPrepare(counted, { session: id }),
+      );
+    });
+    // And the directory's read of the program's id, which goes through the unit's own Reads, uncounted here.
+    expect(calls + 1).toBe(Budget.MAX_PASSES + 3);
+  });
+
+  it("woken as its wait ends, its budget passed on as often as it may be, within what its message declares (githost#855)", async () => {
+    await world();
+    const from = await passedOn();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
+    const calls = await inAccount(AGENT, async (c) => {
+      Money.spendsFrom(c, from);
+      c.sql.exec(
+        "UPDATE Session SET waitsUntil = ? WHERE id = ?",
+        Date.now() - 1,
+        id,
+      );
+      return await callsWithin("session/waited", c, (counted) =>
+        SessionOps.tellWaited(counted, { session: id }),
+      );
+    });
+    expect(calls).toBe(Budget.MAX_PASSES + 1);
   });
 
   /** Stopped as it slept on githost's own machine, which wasn't started to save anything, and then retired. */
@@ -9459,16 +9547,20 @@ describe("an agent whose session was canceled", () => {
       const bearer = await serviceSeal("auth", "inbox/wake", { for: AGENT });
       const caller = await callerOf(bearer);
       return inAccount(AGENT, async (context) => {
-        const proto = Object.getPrototypeOf(context.sql) as {
-          exec: (...args: unknown[]) => { rowsRead: number };
-        };
-        const { exec } = proto;
-        const cursors: { rowsRead: number }[] = [];
-        proto.exec = function (this: unknown, ...args: unknown[]) {
-          const cursor = exec.apply(this, args);
-          cursors.push(cursor);
-          return cursor;
-        };
+        // On the account's own `sql`: an earlier test may have left its own there, and what's put on the
+        // prototype is never called past that.
+        const { sql } = context;
+        const before = Object.getOwnPropertyDescriptor(sql, "exec");
+        const exec = sql.exec.bind(sql);
+        const cursors: { readonly rowsRead: number }[] = [];
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
         try {
           const answer = await SessionOps.wakeCheck(
             {
@@ -9485,7 +9577,8 @@ describe("an agent whose session was canceled", () => {
             read: cursors.reduce((n, c) => n + c.rowsRead, 0),
           };
         } finally {
-          proto.exec = exec;
+          if (before === undefined) Reflect.deleteProperty(sql, "exec");
+          else Object.defineProperty(sql, "exec", before);
         }
       });
     };
@@ -9527,7 +9620,9 @@ describe("an agent whose session was canceled", () => {
     // 18 R woken and 0 canceled, each a row found by an index; the first also makes the row of state the agent has
     // from then on. 3 of them ask whether somebody else took the agent over since the session began (githost#835).
     expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(18);
+    expect(Math.min(few[0] ?? 0, many[0] ?? 0)).toBeGreaterThan(0);
     expect([few[1], many[1]]).toEqual([0, 0]);
+    console.log("ROWS wake check, idle, start: " + JSON.stringify([few, many]));
     // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
     expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);
   });

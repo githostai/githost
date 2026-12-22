@@ -737,11 +737,14 @@ async function withValues(
       undo: undefined,
     };
   } catch (e) {
-    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (!(e instanceof HttpError)) throw e;
     return {
       kind: "refused",
       item: itemId,
-      said: `Added ${title}, but its values weren't set: ${e.message}.`,
+      said:
+        e.status >= 500
+          ? `Added ${title}, but we can't tell yet whether its fields were set. Open it to check.`
+          : `Added ${title}, but its values weren't set: ${e.message}.`,
       undo: undefined,
     };
   }
@@ -781,9 +784,12 @@ export async function addOpenedTo(
         back.field,
       );
     } catch (e) {
-      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      if (!(e instanceof HttpError)) throw e;
+      const opened = `Opened ${issue.owner}/${issue.repo}#${String(issue.number)}`;
       outcome = refused(
-        `Opened ${issue.owner}/${issue.repo}#${String(issue.number)}, but it wasn't added to this project: ${e.message.replace(/\.$/, "")}.`,
+        e.status >= 500
+          ? `${opened}, but we can't tell yet whether it was added to this project. If it isn't here, add it: it can't be added twice.`
+          : `${opened}, but it wasn't added to this project: ${e.message.replace(/\.$/, "")}.`,
       );
     }
   return withOutcome(back.path, outcome);
@@ -809,10 +815,11 @@ async function newFields(
       );
     } catch (e) {
       const first = made[0];
-      if (first === undefined || !(e instanceof HttpError) || e.status >= 500)
-        throw e;
+      if (first === undefined || !(e instanceof HttpError)) throw e;
       return refused(
-        `Added the date field “${first}”, but not “${name}”: ${e.message.replace(/\.$/, "")}.`,
+        e.status >= 500
+          ? `Added the date field “${first}”, but we can't tell yet whether “${name}” was added. If “${name}” isn't here, add only that one.`
+          : `Added the date field “${first}”, but not “${name}”: ${e.message.replace(/\.$/, "")}.`,
       );
     }
     made.push(name);

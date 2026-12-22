@@ -18,6 +18,8 @@
 // Its last socket closing writes the row once (when and how it left) and queues `link/lost` for the
 // grace (link-actor.ts). So a connected computer costs the watch's setAlarm: 12 W an hour running
 // agents, inside their active hours (§8's ceiling), and 4 idle.
+//
+// Unasked calls: none. A computer's socket hibernates, and the alarm that watches it reads its own rows.
 import type { WebSocket } from "@cloudflare/workers-types";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
