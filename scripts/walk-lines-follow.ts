@@ -202,6 +202,22 @@ export default async function walk(w: Walk): Promise<void> {
   // Three, one after another, with no wait between: the first adds a line above the others.
   await page.goto(files);
   await press(second);
+  // The page the press answers with, whether or not pulls/lines has run yet.
+  for (const [id, n] of [
+    [adds, 5],
+    [eighth, 8],
+  ] as const) {
+    check(
+      `at once, ${String(n)} is under its own line`,
+      (await under(id)).includes(reading(n)),
+      await under(id),
+    );
+    check(
+      `and its suggestion takes out that line`,
+      (await thread(id).innerText()).includes(reading(n)),
+      await thread(id).innerText(),
+    );
+  }
   await page.goto(files);
   check(
     "the one just applied has no button",

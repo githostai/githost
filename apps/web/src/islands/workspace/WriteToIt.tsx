@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { machineUrl } from "../../lib/machine-view";
+import { newSendId } from "../../lib/sent.ts";
 import { reason } from "./machine-calls.ts";
 
 export function WriteToIt({
@@ -33,6 +34,8 @@ export function WriteToIt({
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
+  // The same words sent again, as after no answer, go once (lib/sent.ts); other words are another message.
+  const last = useRef({ text: "", id: "" });
   useEffect(() => {
     if (proposed === undefined) return;
     // What somebody has typed stays, and these go under it.
@@ -47,25 +50,27 @@ export function WriteToIt({
   }, [proposed]);
   const send = async (): Promise<void> => {
     if (sending || text.trim() === "") return;
+    if (last.current.text !== text) last.current = { text, id: newSendId() };
     setSending(true);
     setFailed(undefined);
     const res = await fetch(machineUrl({ agent: to }, "tell"), {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, sentId: last.current.id }),
     }).catch(() => null);
     setSending(false);
     if (res?.ok === true) {
       const { done } = (await res.json()) as { done: string };
       onSent(text, done);
       setText("");
+      last.current = { text: "", id: "" };
       return;
     }
     // What was typed stays, to be sent again.
     setFailed(
       res === null
-        ? "Not sent: githost couldn't be reached."
+        ? "githost couldn't be reached, so it may not have been sent. Send it again: it goes only once."
         : await reason(res),
     );
   };
