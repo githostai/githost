@@ -78,6 +78,14 @@ const DETAIL: Session.Detail = {
 /** A computer's name auth doesn't know: a start on it is refused. */
 const NO_SUCH_RUNNER = "nobody's laptop";
 
+/** Where a start went, in a codespace that's waking for it. */
+const ASLEEP: Session.On = {
+  kind: "codespace",
+  name: "harbor",
+  codespace: { name: "harbor-0123456789abcdef", asleep: true, signedIn: true },
+  others: [{ name: "study", kind: "computer" }],
+};
+
 /** auth's session routes, each answered as for SESSION. */
 function sessionAccount(s: Sent): Answer | undefined {
   const path = s.path.split("?")[0];
@@ -121,6 +129,10 @@ function sessionAccount(s: Sent): Answer | undefined {
         state: "starting",
         pending: again ? [] : ["runner"],
         again,
+        // Naming no runner, it's placed in a codespace of theirs that's asleep.
+        ...(again || Reflect.get(Object(s.body), "runner") !== null
+          ? {}
+          : { place: "codespace", waits: "offline", on: ASLEEP }),
       } satisfies Session.Started,
     };
   }

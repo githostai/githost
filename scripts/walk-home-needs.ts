@@ -1,7 +1,7 @@
 // Home's heading says what needs its reader, by cause, in every organization (githost/githost#157), as mara on the
 // team seeded with SEED_MORNING=1. An agent her lead can put right is the lead's, so Home leaves it out. Then the lead
 // can't act, first by its own fault and then because she stopped it, and those under it come to her once, on its line.
-// Last, a lead of hers stops with its goal not done, until she writes to it (githost/githost#834).
+// Last, a lead of hers stops with its goal not done, until she writes to it (githost/githost#834), and asks her something with only its token.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-home-needs.ts
 import type { Walk } from "./look.ts";
@@ -42,7 +42,7 @@ export default async function walk(w: Walk): Promise<void> {
       .replaceAll("’", "'")
       .trim();
   };
-  /** What's wrong, as Home's entries say it, a line each: the heading names only the worst past two. */
+  /** What's wrong, as Home's entries say it, a line each: with several, the heading only counts them. */
   const entries = async (): Promise<string> => {
     await page.goto(`${base}/`);
     const titles = await page.locator("section.tr h3").allTextContents();
@@ -220,6 +220,26 @@ export default async function walk(w: Walk): Promise<void> {
   const goalOf = `/api/v3/users/harbor%2F${QUIET}/goal`;
   const goal = (sentence: string): Promise<unknown> =>
     call("PUT", goalOf, seed.token, { sentence });
+  /** A tool of githost's MCP, as an agent calls it. */
+  const tool = async (as: string, name: string, args: unknown) => {
+    const r = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${as}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    const text = await r.text();
+    if (!r.ok || text.includes('"isError":true') || text.includes('"error":'))
+      throw new Error(`${name}: ${String(r.status)} ${text.slice(0, 300)}`);
+  };
   /** Its turn ends, and it rests as `as` says. */
   const rests = async (as: "idle" | "waiting", on?: string): Promise<void> => {
     const set = await call("GET", goalOf, token);
@@ -231,26 +251,11 @@ export default async function walk(w: Walk): Promise<void> {
       typeof now === "object" && now !== null
         ? Reflect.get(now, "version")
         : undefined;
-    const r = await fetch(`${base}/mcp`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "turn_rest",
-          arguments: { version, as, ...(on === undefined ? {} : { on: [on] }) },
-        },
-      }),
+    await tool(token, "turn_rest", {
+      version,
+      as,
+      ...(on === undefined ? {} : { on: [on] }),
     });
-    const text = await r.text();
-    if (!r.ok || text.includes('"isError":true') || text.includes('"error":'))
-      throw new Error(`turn_rest: ${String(r.status)} ${text.slice(0, 300)}`);
   };
   const says = /^tide-lead stopped with its goal not done$/m;
   await goal("The tide tables are right for every harbor we list.");
@@ -294,4 +299,37 @@ export default async function walk(w: Walk): Promise<void> {
   await goal("The tide tables are right for the northern harbors.");
   const changed = await until((h) => !says.test(h));
   check("a changed goal answers it too", !says.test(changed), await told());
+
+  // The same agent asks her something with only its token, no session of its own: its row says so, with the question.
+  const issue = await call(
+    "POST",
+    "/api/v3/repos/harbor/host/issues",
+    seed.token,
+    { title: "Feet or meters in the tide tables" },
+  );
+  const number: unknown =
+    typeof issue === "object" && issue !== null
+      ? Reflect.get(issue, "number")
+      : undefined;
+  await tool(token, "comment", {
+    repo: "harbor/host",
+    number,
+    markdown: "@mara Should the tables use feet or meters? I recommend meters.",
+    asks: true,
+  });
+  const row = page.locator('[data-live-key="harbor/tide-lead"]');
+  let asks = "";
+  for (let n = 0; n < 20 && !asks.includes("Asked you on"); n++) {
+    await page.waitForTimeout(1_500);
+    await page.goto(`${base}/`);
+    asks = (await row.innerText()).replace(/\s+/g, " ");
+  }
+  check(
+    "an agent with only a token that asked says so on its row",
+    /Waiting for you.*Asked you on Feet or meters in the tide tables\./.test(
+      asks,
+    ) && !asks.includes("hasn't said anything"),
+    asks,
+  );
+  await views("needs-question");
 }

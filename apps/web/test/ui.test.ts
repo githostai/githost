@@ -493,7 +493,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?hasn(?:'|&#39;)t said anything yet[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
+      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Waiting for you<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?>Answer there<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
     // One she has answered says so until it goes on (githost#666).
@@ -7173,9 +7173,23 @@ void describe("server rendering", () => {
       await post(P, { action: "member", login: "hopper", role: "member" }),
       /hopper is invited/,
     );
+    const gone = await post(P, { action: "remove-member", login: "grace" });
     await done(
-      await post(P, { action: "remove-member", login: "grace" }),
-      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs/,
+      gone,
+      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
+    );
+    // The owner who removed her is the one who can take those over, so the page leads to them.
+    const led = await fetch(`${base}${gone.headers.get("location") ?? ""}`, {
+      headers: {
+        cookie: [
+          cookie,
+          ...gone.headers.getSetCookie().map((c) => c.split(";")[0] ?? ""),
+        ].join("; "),
+      },
+    });
+    assert.match(
+      await led.text(),
+      /takes the agents over\.\s*<a [^>]*href="\/agents\/stopped\?org=acceptance"[^>]*>See the stopped agents<\/a>/,
     );
     await done(
       await post(P, { action: "cancel-invite", id: "7", login: "hopper" }),
