@@ -9441,10 +9441,9 @@ impl Runner {
         let root = self.root().real().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
             let w = format!(
-                "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
-                root.display()
+                "{NOT_TRUSTED} the folder agents work in, so none can start. Run `githost-runner trust`"
             );
-            record(&self.home, json!({ "warning": w }));
+            record(&self.home, json!({ "warning": w, "folder": root }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }
         self.workflows.prepare();
