@@ -69,8 +69,8 @@ The codespace's creation log names each of these when the file has it. The rest 
   githost's image. Install what the repository needs in `onCreateCommand`.
 - **`image`, other than the common bases above:** githost runs only images it has built, so the machine runs on
   githost's image.
-- **`forwardPorts` and the port attributes:** githost forwards no ports. The agent reaches what it serves on
-  `localhost`, on its own machine.
+- **`forwardPorts` and the port attributes:** githost doesn't read these, and needn't: whatever listens on a port
+  can be reached without them ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 - **`initializeCommand`:** it runs on the computer that creates a codespace, and here there's none of yours.
 - **`mounts`, `runArgs`, `privileged`, `capAdd` and the other container options:** githost starts the container
   itself.

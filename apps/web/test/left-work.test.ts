@@ -212,16 +212,16 @@ void test("retiring a revoked agent says it isn't pushed, and where its person g
       kept: null,
     });
   assert.match(
-    retiringRevokedWords(left("githost"), null),
-    /isn't pushed\. githost puts it on this page to download/,
+    retiringRevokedWords("scribe", left("githost"), null),
+    /^scribe was revoked and can't push, so githost puts its unpushed files on this page for you to download\.$/,
   );
   assert.match(
-    retiringRevokedWords(left("computer"), "laptop"),
-    /stays in its folder on laptop\.$/,
+    retiringRevokedWords("scribe", left("computer"), "laptop"),
+    /stay in its folder on laptop\.$/,
   );
   assert.match(
-    retiringRevokedWords(left("codespace"), null),
-    /stays in its folder where it ran\.$/,
+    retiringRevokedWords("scribe", left("codespace"), null),
+    /stay in its folder where it ran\.$/,
   );
-  assert.doesNotMatch(retiringRevokedWords(null, null), /pushed/);
+  assert.doesNotMatch(retiringRevokedWords("scribe", null, null), /push/);
 });
