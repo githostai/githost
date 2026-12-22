@@ -31,6 +31,12 @@ const MAX_URL = 2048;
 const MAX_PAYLOAD = 65_536;
 /** At most this many required contexts named. */
 const MAX_CONTEXTS = 100;
+/** At most this many reviewers an environment (GitHub's). */
+const MAX_REVIEWERS = 6;
+/** The longest wait, in minutes: GitHub's 30 days. */
+const MAX_WAIT_MINUTES = 43_200;
+/** At most this many of an environment's ref policies. */
+const MAX_REF_POLICIES = 100;
 /** At most this many a page. */
 const MAX_PAGE = 100;
 
@@ -80,9 +86,43 @@ interface StatusVal extends StatusRef {
   readonly createdAt: Repo.Millis;
 }
 
+/** Someone who may approve a deployment: an account by its id, or a team of the owner's by its id. */
+interface Reviewer {
+  readonly kind: "account" | "team";
+  readonly id: number;
+}
+
+/** A name or pattern (`main`, `release/*`) of the branches or the tags that may deploy. */
+interface RefPolicy {
+  /** Its number in the environment, for GitHub's API: never used again there. */
+  readonly id: number;
+  readonly name: string;
+  readonly type: "branch" | "tag";
+}
+
+/** Only refs that match one of these; with none, nothing deploys there. */
+interface RefPolicies {
+  readonly policies: readonly RefPolicy[];
+  /** The next one's number. */
+  readonly next: number;
+}
+
+/** What an environment asks of a job before it deploys there (githost#579). */
+interface EnvironmentRules {
+  /** How long a job waits, from when it was ready to go. */
+  readonly waitMinutes: number;
+  /** Whoever set the run going, and their side, doesn't approve it. */
+  readonly preventSelfReview: boolean;
+  /** One of them approves each job; [] asks nobody. */
+  readonly reviewers: readonly Reviewer[];
+  /** The refs that may deploy: null, any; `protected`, those a branch rule matches. */
+  readonly refs: "protected" | RefPolicies | null;
+}
+
 interface EnvironmentVal extends Repo.Ref {
   readonly environmentId: number;
   readonly name: string;
+  readonly rules: EnvironmentRules;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
 }
@@ -150,17 +190,21 @@ interface EnvironmentList {
   readonly items: readonly EnvironmentVal[];
   /** Each item's newest deployment, in the same order; null for one with none. */
   readonly newest: readonly (DeploymentVal | null)[];
+  /** What still stands at each, in the same order, where the newest didn't succeed; null elsewhere, or for nothing. */
+  readonly standing: readonly (DeploymentVal | null)[];
   readonly total: number;
 }
 
 /**
- * `PUT /environments/:name`: which of GitHub's protection rules the body asks for (wait_timer,
- * prevent_self_review, reviewers, deployment_branch_policy), by field. None is enforced yet, so one
- * asked for is refused rather than kept and ignored; absent, null, 0, false and [] ask for none.
+ * `PUT /environments/:name`: its rules from now on, whole, as GitHub's PUT is. `refs`: `patterns` keeps
+ * the policies it has, none for one that had none (they're changed one at a time, RefPolicyPut).
  */
-interface EnvironmentPut {
-  readonly rules: readonly string[];
+interface EnvironmentPut extends Omit<EnvironmentRules, "refs"> {
+  readonly refs: "protected" | "patterns" | null;
 }
+
+/** `POST /environments/:name/refs`. */
+type RefPolicyPut = Omit<RefPolicy, "id">;
 
 /** Whether a deployment in this state is active: it succeeded and nothing has replaced it. */
 const isActive = (state: State | undefined): boolean => state === "success";
@@ -178,6 +222,11 @@ export type {
   EnvironmentList,
   EnvironmentListQuery,
   EnvironmentPut,
+  EnvironmentRules,
+  Reviewer,
+  RefPolicy,
+  RefPolicyPut,
+  RefPolicies,
   Payload,
   Span,
   State,
@@ -193,5 +242,8 @@ export {
   MAX_CONTEXTS,
   MAX_STATUSES,
   MAX_PAGE,
+  MAX_REF_POLICIES,
+  MAX_REVIEWERS,
+  MAX_WAIT_MINUTES,
   isActive,
 };

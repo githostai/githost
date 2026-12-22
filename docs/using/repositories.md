@@ -266,7 +266,8 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 own. Anyone who can read the repository can see them.
 
 A workflow job records its deployment by naming its `environment`:
-[Report a deployment](ci.md#report-a-deployment) shows how. Anything else that deploys records each deployment
+[Report a deployment](ci.md#report-a-deployment) shows how, and an environment can ask for
+[someone's approval](ci.md#approve-whats-deployed) first. Anything else that deploys records each deployment
 and how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
 
 ## Settings

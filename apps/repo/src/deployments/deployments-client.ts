@@ -143,7 +143,7 @@ async function getEnvironment(
   ).json<Deployments.EnvironmentVal>();
 }
 
-/** `PUT /environments/:name`: made or touched. */
+/** `PUT /environments/:name`: made if new, with these rules. */
 async function putEnvironment(
   access: CollabAccess,
   repoId: number,
@@ -152,6 +152,60 @@ async function putEnvironment(
 ): Promise<Deployments.EnvironmentVal> {
   return (
     await callRepo(access, repoId, "PUT", environmentPath(name), put)
+  ).json<Deployments.EnvironmentVal>();
+}
+
+/** `POST /environments/:name/refs`: a name or pattern that may deploy there. */
+async function addRef(
+  access: CollabAccess,
+  repoId: number,
+  name: string,
+  policy: Deployments.RefPolicyPut,
+): Promise<Deployments.EnvironmentVal> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "POST",
+      environmentPath(name) + "/refs",
+      policy,
+    )
+  ).json<Deployments.EnvironmentVal>();
+}
+
+/** `PUT /environments/:name/refs/:id`. */
+async function renameRef(
+  access: CollabAccess,
+  repoId: number,
+  name: string,
+  id: number,
+  to: string,
+): Promise<Deployments.EnvironmentVal> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "PUT",
+      environmentPath(name) + "/refs/" + String(id),
+      { name: to },
+    )
+  ).json<Deployments.EnvironmentVal>();
+}
+
+/** `DELETE /environments/:name/refs/:id`. */
+async function removeRef(
+  access: CollabAccess,
+  repoId: number,
+  name: string,
+  id: number,
+): Promise<Deployments.EnvironmentVal> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "DELETE",
+      environmentPath(name) + "/refs/" + String(id),
+    )
   ).json<Deployments.EnvironmentVal>();
 }
 
@@ -176,4 +230,7 @@ export {
   getEnvironment,
   putEnvironment,
   deleteEnvironment,
+  addRef,
+  renameRef,
+  removeRef,
 };

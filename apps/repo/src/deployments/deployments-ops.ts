@@ -3,8 +3,8 @@
 // DELETE are an administrator's, as GitHub's are), and the writes, each one transaction after its
 // one can().
 //
-// Bounds: every op makes at most 1 subrequest, can()'s Tenant call, and a deployment naming a commit
-// by its id that no branch or tag is at two more, the engine's reach of it (as a release's target
+// Bounds: every op makes at most 1 subrequest, can()'s Tenant call; an environment's PUT one more
+// (deployments-rules-ops.ts), and a deployment naming a commit by its id that no branch or tag is at two more, the engine's reach of it (as a release's target
 // does). Everything else is local SQL over one index range.
 //
 // Interleaving: each write's can() awaits (the Tenant); its transaction re-reads every row it
@@ -19,6 +19,7 @@ import { authorOf } from "../repo/acting.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { isWebUrl } from "../repo/web-url.ts";
+import * as DeploymentsRulesOps from "./deployments-rules-ops.ts";
 import * as DeploymentsSql from "./deployments-sql.ts";
 import { addStatus } from "./deployments-status-ops.ts";
 import type * as Deployments from "./deployments.ts";
@@ -399,49 +400,15 @@ async function getEnvironment(
   );
 }
 
-/**
- * `PUT /environments/:name`: the environment made, or its updated_at moved. An administrator's, as
- * GitHub's is. 422 for a protection rule asked for, since none is enforced yet.
- */
-async function putEnvironment(
+/** `PUT /environments/:name`: the environment, made if it's new, with these rules. An administrator's. */
+function putEnvironment(
   access: Repo.ContextAccess,
   name: string,
   put: Deployments.EnvironmentPut,
   now: number,
 ): Promise<Deployments.EnvironmentVal> {
-  const { context } = access;
   checkName("name", name);
-  await can(access, "members:admin");
-  if (put.rules.length > 0)
-    invalid(
-      "environment protection rules aren't supported here yet (" +
-        put.rules.join(", ") +
-        ")",
-    );
-  return context.storage.transactionSync(
-    () =>
-      DeploymentsSql.touchEnvironment(context.sql, name, now) ??
-      DeploymentsSql.ensureEnvironment(
-        context.sql,
-        context.entity.repoId,
-        name,
-        now,
-      ),
-  );
-}
-
-/**
- * `DELETE /environments/:name`: the environment goes; its deployments stay, and a new deployment to
- * it makes it again. An administrator's.
- */
-async function deleteEnvironment(
-  access: Repo.ContextAccess,
-  name: string,
-): Promise<void> {
-  const { context } = access;
-  await can(access, "members:admin");
-  if (DeploymentsSql.deleteEnvironment(context.sql, name) === undefined)
-    notFound();
+  return DeploymentsRulesOps.putRules(access, name, put, now);
 }
 
 export {
@@ -455,5 +422,4 @@ export {
   listEnvironments,
   getEnvironment,
   putEnvironment,
-  deleteEnvironment,
 };

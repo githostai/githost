@@ -538,13 +538,16 @@ const owner: Agent = {
   token: ownerToken,
   login: ownerLogin,
 };
-/** An agent of the owner's (POST /user/agents): what it creates goes in the owner's account. */
+/**
+ * An agent of the owner's (POST /user/agents): what it creates goes in the owner's account, which takes
+ * write in all of the owner's repositories (githost#734).
+ */
 async function mkOwnedAgent(name: string): Promise<Agent> {
   const made = await callAs<{ login: string; token: string }>(
     owner.token,
     "POST",
     "/api/v3/user/agents",
-    { name: `${name}-${R}` },
+    { name: `${name}-${R}`, repositories: "all", role: "write" },
   );
   return { name: `${name}-${R}`, token: made.token, login: made.login };
 }
