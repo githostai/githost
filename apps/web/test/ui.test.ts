@@ -848,6 +848,21 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("what an agent said or read links to that moment in its conversation (githost#801)", async () => {
+    const page = await (
+      await fetch(`${base}/agents/ada/builder-1`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const links = [
+      ...page.matchAll(
+        /href="\/agents\/ada\/builder-1\/sessions\/(\w+)\?at=\d+&(?:#38;|amp;)?of=(\w+)#tx-here"/g,
+      ),
+    ].map((m) => `${m[1] ?? ""} ${m[2] ?? ""}`);
+    assert.ok(links.includes("s2 status"), links.join());
+    assert.ok(links.includes("s2 message"), links.join());
+  });
+
   void test("following a link to sessions you can't see says so, not that there are none", async () => {
     const page = await (
       await fetch(`${base}/agents/ada/x-sync?tab=sessions`, {
@@ -1561,6 +1576,12 @@ void describe("server rendering", () => {
       old,
       /href="\/agents\/ada\/old-bot\?confirm=restore#restore"[^>]*>[\s\S]*?Restore…/,
     );
+    // Revoked, nothing it left is saved anymore: its page says where that is, and opens the folder.
+    assert.match(
+      old,
+      /Anything old-bot hadn(?:'|&#39;)t pushed is only in its folder in the codespace harbor, and is lost if that codespace is deleted\.\s*<a href="\/codespaces\/harbor-2222222222222222\?agent=ada\/old-bot"[^>]*>Open old-bot(?:'|&#39;)s folder<\/a>/,
+    );
+    assert.doesNotMatch(old, /isn(?:'|&#39;)t saved until/);
     const toRestore = await (
       await get("/agents/ada/old-bot?confirm=restore")
     ).text();
@@ -2015,6 +2036,12 @@ void describe("server rendering", () => {
     assert.match(
       await res.text(),
       /<p class="ah-time"[^>]*>Since <time[^>]*>Dec 22<\/time>, with the agents below it: <a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>31 machine hours<\/a>, 42 CI minutes<\/p>/,
+    );
+    // With no model calls and no limit, the CI is said alone, with no "$0.00 spent" over it.
+    const none = await fetch(`${base}/agents/ada/old-bot`, { headers });
+    assert.match(
+      await none.text(),
+      /<div class="ah-spend"[^>]*>\s*<p class="ah-time"[^>]*>12 CI minutes<\/p>\s*<\/div>/,
     );
   });
 
@@ -8634,9 +8661,15 @@ void describe("server rendering", () => {
       await yours([{ kind: "org", role: "read" }]);
       const through = await get(`${P}?confirm=leave`);
       assert.match(words(through), /You have Read as a member of acceptance\./);
+      // Where every member has Admin, a member still isn't an owner.
+      await yours([{ kind: "org", role: "admin" }]);
+      assert.match(
+        words(await get(P)),
+        /You have Admin as a member of acceptance\./,
+      );
       assert.doesNotMatch(through, /confirm=leave#leave|id="leave"/);
     } finally {
-      await yours([{ kind: "org", role: "admin" }]);
+      await yours([{ kind: "org", owns: true, role: "admin" }]);
     }
     assert.equal(
       where(await post(P, { action: "leave" })),

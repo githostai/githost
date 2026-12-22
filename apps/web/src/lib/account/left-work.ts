@@ -75,6 +75,22 @@ export function leftElsewhere(
     .filter((w) => !(w.githosts && w.work === "later" && !w.failed));
 }
 
+/**
+ * Where a revoked agent last ran, when what it hadn't pushed may still be only there: a revoke ends every save, so
+ * nothing its session said of one to come holds (githost/githost#780). Null where that session's work was saved.
+ */
+export function leftByRevoked(
+  sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
+    readonly nativeId: string | null;
+  })[],
+): LeftWork | null {
+  const last = sessions.find((d) => d.nativeId !== null);
+  if (last === undefined) return null;
+  const left = leftWorkOf(last);
+  const gone = left.work === "gone" || left.work === "none";
+  return gone || (left.saved && !left.failed) ? null : left;
+}
+
 export interface LeftWorkSaid {
   readonly line: string;
   /** What the link to its session says there is to read; null for none. */

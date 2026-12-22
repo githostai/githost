@@ -77,7 +77,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   {saving.length > 0 && (
     <div class="tog-part">
       <h3>Still finishing on {saving.length === 1 ? "its computer" : "their computers"}</h3>
-      <p class="tog-why">{saving.length === 1 ? "It does nothing on githost now. What it hadn't pushed from its repositories is being saved." : "They do nothing on githost now. What they hadn't pushed from their repositories is being saved."}</p>
+      <p class="tog-why">{saving.length === 1 ? "It does nothing on githost now. What it hadn't pushed from its repositories is kept." : "They do nothing on githost now. What they hadn't pushed from their repositories is kept."}</p>
       <ul class="tog-names">{saving.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a></li>)}</ul>
     </div>
   )}
