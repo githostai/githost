@@ -2557,17 +2557,17 @@ describe("an agent's tokens, as another person takes it over", () => {
     expect(first).not.toContain("octo-org/idle");
 
     // One whose word came after that: a line of its own, once, however often it's said.
-    const late = async () => {
+    const late = async (id: number, login: string) => {
       const said = await agentStub(lead).fetch("https://auth/tree/below", {
         method: "POST",
         headers: {
           Authorization:
-            "Bearer " + (await serviceSeal("auth", "tree", { for: idle })),
+            "Bearer " + (await serviceSeal("auth", "tree", { for: id })),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           to: ACCOUNTS.stranger,
-          login: "octo-org/idle",
+          login,
           stopped: true,
           remote: false,
           at: 5,
@@ -2575,12 +2575,45 @@ describe("an agent's tokens, as another person takes it over", () => {
       });
       expect(said.status, await said.text()).toBe(204);
     };
-    await late();
-    await late();
+    await late(idle, "octo-org/idle");
+    await late(idle, "octo-org/idle");
     await sayNow(lead);
     expect((await titles()).slice(1)).toEqual([
       "Somebody took over octo-org/lead. This agent below octo-org/lead stopped too: octo-org/idle",
     ]);
+
+    // One that comes while another's line is on its way is told of next, though its id is the lower.
+    const inbox = env.InboxDomain.getByName("i" + String(ACCOUNTS.stranger));
+    await runInDurableObject(inbox, async (_i, state) => {
+      await state.storage.put("slowMs", 500);
+    });
+    await late(deep, "octo-org/deep");
+    const saying = sayNow(lead);
+    await expect.poll(async () => (await titles()).length).toBe(3);
+    await late(helper, "octo-org/helper");
+    await saying;
+    await runInDurableObject(inbox, async (_i, state) => {
+      await state.storage.delete("slowMs");
+    });
+    await sayNow(lead);
+    expect((await titles()).slice(2)).toEqual([
+      "Somebody took over octo-org/lead. This agent below octo-org/lead stopped too: octo-org/deep",
+      "Somebody took over octo-org/lead. This agent below octo-org/lead stopped too: octo-org/helper",
+    ]);
+
+    // An Inbox that refuses for good is never told, and nothing's kept for it.
+    await runInDurableObject(inbox, async (_i, state) => {
+      await state.storage.put("answers:POST /deliver", [
+        { status: 403, body: { type: "forbidden", message: "No" } },
+      ]);
+    });
+    await late(helper, "octo-org/helper");
+    await sayNow(lead);
+    expect(
+      await runInDurableObject(agentStub(lead), (_i, state) =>
+        state.storage.sql.exec("SELECT agentId FROM StoppedBelow").toArray(),
+      ),
+    ).toEqual([]);
   });
 
   it("go on where the same person is at the top, as when the agent above it retires", async () => {

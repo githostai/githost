@@ -29,7 +29,7 @@ const treePolicies: Queue.Policies<TreeMessage> = {
     why: "The one line that says what a retirement left its creator, and what it couldn't (nothing else counts the items left unassigned), or that someone adopted their agent. Queued with the hand-back's last page, or with the adoption. The receiver never throws: a failure queues its own successor with backoff, and one refused for good is let go.",
     cost: 1,
     // Those that stopped below one somebody took over, besides: a page of them, read and then dropped.
-    rows: { read: 20 + BelowOps.PAGE, written: 4 + BelowOps.PAGE },
+    rows: { read: 20 + 2 * BelowOps.PAGE, written: 4 + BelowOps.PAGE },
   },
   "tree/below": {
     kind: "must-not-be-lost",

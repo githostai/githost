@@ -126,14 +126,13 @@ function untold(
       /** The same words, for a line of their own. */
       readonly alone: string;
       readonly event: string;
-      /** They've been told. */
+      /** They've been told, or never will be: these go. */
       readonly done: () => void;
     }
   | undefined {
   const below = BelowSql.page(context.sql, to, PAGE);
   const first = below[0];
-  const last = below.at(-1);
-  if (first === undefined || last === undefined) return undefined;
+  if (first === undefined) return undefined;
   const { login, accountId } = context.entity;
   const words = belowWords(login, below);
   return {
@@ -141,7 +140,11 @@ function untold(
     alone: `Somebody took over ${login}. ${words}`,
     event: ["below", accountId, first.agentId, first.at].join(":"),
     done: () => {
-      BelowSql.told(context.sql, to, last.agentId);
+      BelowSql.told(
+        context.sql,
+        to,
+        below.map(({ agentId }) => agentId),
+      );
     },
   };
 }

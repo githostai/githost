@@ -2234,7 +2234,10 @@ async function tellNotice(
     below?.done();
   } catch (error) {
     console.error("tree/notice: telling", notice.to, error);
-    if (isFinal(error)) return;
+    if (isFinal(error)) {
+      below?.done();
+      return;
+    }
     const attempt = (notice.attempt ?? 0) + 1;
     enqueueNotice(
       context,

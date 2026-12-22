@@ -55,12 +55,12 @@ function page(
     }));
 }
 
-/** `to` has been told of these: the first of them by id, through `last`. */
-function told(sql: SqlStorage, to: number, last: number): void {
+/** `to` has been told of these, and not of one that came while they were. */
+function told(sql: SqlStorage, to: number, ids: readonly number[]): void {
   sql.exec(
-    "DELETE FROM StoppedBelow WHERE toId = ? AND agentId <= ?",
+    "DELETE FROM StoppedBelow WHERE toId = ? AND agentId IN (SELECT value FROM json_each(?))",
     to,
-    last,
+    JSON.stringify(ids),
   );
 }
 
