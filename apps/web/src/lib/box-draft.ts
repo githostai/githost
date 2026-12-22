@@ -17,6 +17,8 @@ export interface BoxDraft {
   from: string;
   /** The choice made beside it (a review's answer), whose box shows only once one is made. */
   choice: string;
+  /** Its form's id (lib/sent.ts): sent again, it's still posted once. */
+  id?: string | undefined;
   /** Posted: removed once a page says it was done. */
   sent: boolean;
 }
@@ -45,6 +47,7 @@ const parse = (s: string | null): BoxDraft | undefined => {
       typeof d.text === "string" &&
       typeof d.from === "string" &&
       typeof d.choice === "string" &&
+      (d.id === undefined || typeof d.id === "string") &&
       typeof d.sent === "boolean"
       ? (d as BoxDraft)
       : undefined;
@@ -90,6 +93,15 @@ export function holdsAll(
       .flatMap((d) => (d === undefined ? [] : [lf(d.text)])),
   );
   return texts.length > 0 && texts.every((t) => held.has(lf(t)));
+}
+
+/** What `login` has just sent takes the id `id`: the one it had can't post anymore. */
+export function renew(store: Store, login: string, id: string): void {
+  for (const k of keys(store)) {
+    const d = parse(store.getItem(k));
+    if (d?.login === login && d.sent)
+      store.setItem(k, JSON.stringify({ ...d, id }));
+  }
 }
 
 export const holds = (store: Store): boolean => keys(store).length > 0;

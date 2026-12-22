@@ -66,6 +66,9 @@ fn wait(
             ..Start::default()
         };
         if s.workspace.is_some() {
+            if let Some(history) = s.history {
+                let _ = writeln!(out, "{}\n", history.words());
+            }
             start.folder = s.workspace;
             return start;
         }

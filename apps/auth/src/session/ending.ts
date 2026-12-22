@@ -227,6 +227,10 @@ function sentence(
       return "its model provider wasn't answering";
     case "goal-unasked":
       return "couldn't reach githost as its turn ended, several times in a row";
+    case "command-stopped":
+      return waking
+        ? "a command it left running reached the two-hour limit and was stopped; waking it to say so"
+        : "a command it left running reached the two-hour limit and was stopped";
     case "harness-failed":
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
@@ -369,6 +373,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words:
       "stopped short of its goal: it couldn't reach githost as its turn ended, several times in a row. Write to it and it goes on",
     act: "start",
+  },
+  "command-stopped": {
+    words:
+      "is waiting for you: a command it left running reached the two-hour limit and was stopped. Write to it and it goes on",
+    act: "look",
   },
   "harness-failed": {
     words: "stopped: Claude Code kept crashing in the middle of its turn",

@@ -252,6 +252,83 @@ impl Store for Http {
     }
 }
 
+/// The downloads of what a retired agent left (kept_zip.rs), beside its memory.
+impl crate::kept_zip::Out for Http {
+    fn whole(&self, name: &str, bytes: &[u8]) -> Res<()> {
+        self.put(name, bytes)
+    }
+
+    fn start(&self, name: &str) -> Res<String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Started {
+            upload_id: String,
+        }
+        self.tries(&format!("starting {name}"), || {
+            let mut r = self
+                .http
+                .post(format!("{}/{name}/uploads", self.url))
+                .header("Authorization", format!("Bearer {}", self.token))
+                .send_empty()
+                .map_err(|e| e.to_string())?;
+            match r.status().as_u16() {
+                201 => {
+                    let s: Started = r.body_mut().read_json().map_err(|e| e.to_string())?;
+                    Ok(s.upload_id)
+                }
+                s => Err(format!("answered {s}")),
+            }
+        })
+    }
+
+    fn piece(&self, name: &str, upload: &str, n: usize, bytes: &[u8]) -> Res<String> {
+        #[derive(Deserialize)]
+        struct Stored {
+            etag: String,
+        }
+        self.tries(&format!("writing piece {n} of {name}"), || {
+            let mut r = self
+                .http
+                .put(format!("{}/{name}/uploads/{upload}/{n}", self.url))
+                .header("Authorization", format!("Bearer {}", self.token))
+                .send(bytes)
+                .map_err(|e| e.to_string())?;
+            match r.status().as_u16() {
+                200 => {
+                    let s: Stored = r.body_mut().read_json().map_err(|e| e.to_string())?;
+                    Ok(s.etag)
+                }
+                s => Err(format!("answered {s}")),
+            }
+        })
+    }
+
+    fn complete(&self, name: &str, upload: &str, tags: &[String], bytes: u64) -> Res<()> {
+        // One whose answer was lost finds its upload gone the next time: githost answers that as stored where the
+        // object is there, of this size.
+        self.tries(&format!("finishing {name}"), || {
+            let r = self
+                .http
+                .post(format!("{}/{name}/uploads/{upload}/complete", self.url))
+                .header("Authorization", format!("Bearer {}", self.token))
+                .send_json(serde_json::json!({ "etags": tags, "bytes": bytes }))
+                .map_err(|e| e.to_string())?;
+            match r.status().as_u16() {
+                200..=299 => Ok(()),
+                s => Err(format!("answered {s}")),
+            }
+        })
+    }
+
+    fn abort(&self, name: &str, upload: &str) {
+        let _ = self
+            .http
+            .delete(format!("{}/{name}/uploads/{upload}", self.url))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call();
+    }
+}
+
 /// Bytes of a file: `len` at `at` in pack `pack`, uncompressed.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Part {

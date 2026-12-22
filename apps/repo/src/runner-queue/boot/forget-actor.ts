@@ -1,7 +1,8 @@
 // The boot aspect's other message: `boot/forget`, which has the engine end a retired agent's container
 // and delete its saved folder. The folder is the agent's whole conversation and its files, so it goes
 // when the agent does: at once when the runner says the agent's work was kept (pushed to ended/…). When
-// it couldn't be, the folder holds the only copy, so it stays KEEP_MS for someone to ask for.
+// it couldn't be, the folder holds the only copy, so it stays until the agent's account says it may go
+// (DELETE /left): once its person has had the time to download it, or has deleted it (githost#780).
 //
 // Must not be lost: nothing else deletes the folder. So a failed ask queues the next.
 //
@@ -22,17 +23,14 @@ interface ForgetMessage {
   readonly why?: DeletedWhy | undefined;
 }
 
-/** How long a folder whose work couldn't be kept stays. */
-const KEEP_MS = 30 * 24 * 60 * 60_000;
 const AGAIN_MS = 10 * 60_000;
 
 /**
- * In the caller's transaction: the agent's retire job is done, its work kept or not; or a codespace
- * was deleted, whose disk goes with it (`workKept`: nothing waits), and `why`.
+ * In the caller's transaction: the agent's retire job is done and its work kept, or its account says what couldn't
+ * be may go; or a codespace was deleted, whose disk goes with it, and `why`.
  */
 function queueForget(
   context: Ctx.Context,
-  workKept: boolean,
   now: number,
   why?: DeletedWhy,
 ): void {
@@ -42,7 +40,7 @@ function queueForget(
     { type: "boot/forget", ...(why === undefined ? {} : { why }) },
     {
       priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: workKept ? now : now + KEEP_MS,
+      scheduled: now,
     },
   );
 }
@@ -101,7 +99,7 @@ async function receiveForgetMessage(
 const forgetPolicies: Queue.Policies<ForgetMessage> = {
   "boot/forget": {
     kind: "must-not-be-lost",
-    why: "A retired agent's saved folder is deleted by nothing else. Queued so it's off the request path, and waits when its work wasn't kept.",
+    why: "A retired agent's saved folder is deleted by nothing else. Queued so it's off the request path.",
     // The forget; and, for one that was up, its last minutes and its place back.
     cost: 3,
     // An ask the engine takes writes nothing; one it doesn't queues its successor (2 R, 2 W, measured
@@ -113,7 +111,6 @@ const forgetPolicies: Queue.Policies<ForgetMessage> = {
 export type { ForgetMessage as Message };
 export {
   AGAIN_MS,
-  KEEP_MS,
   forgetPolicies as policies,
   queueForget,
   receiveForgetMessage as receive,

@@ -328,6 +328,46 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/account-key-standing",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 1,
+    summary:
+      "May an agent use the keys this person or organization keeps for their agents: ?accountId=&homeId= and ?repoId=, the repository it works in, to Keys.Stands. Whether it and every agent above it may act, at its home (1 when that isn't this one); `own`, that it answers to this person or is this organization's; `there`, that the repository is still this organization's and it may write there.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/account-keys-admit",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "At the agents' home, before a key of an account's is given to them: {accountId, agentIds} (at most a key's users) to [{agentId, grant: Reach.KeyGrant}], the account noted for each that may.",
+    rows: { read: 2000, written: 200 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/agent-key-names",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "At the agents' home, from a keys object: how the keys they were given stand, {scope, keys: [{agentId, number, name | null, until}]} (at most 100), for a page to name. Never leave to use one. 204.",
+    rows: { read: 400, written: 300 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/key-names",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "At the agents' home: {asked: [{agentId, name}]} (at most 300) to what each has of that name, by scope and number, and whether it's stopped or cut off.",
+    rows: { read: 2000, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/key-saver",
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
@@ -1507,6 +1547,144 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Unblock them (the account itself, or an owner of the organization): audited, and each repository asking hears it at once. Not blocked, nothing changes. 204.",
     rows: { read: 40, written: 40 },
+  },
+  // account-keys: the keys a person or an organization keeps for their agents (githost#757)
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys",
+    accepts: [principal],
+    subrequests: 6,
+    summary:
+      "The keys this person or organization keeps for their agents, by name, with who has each: AccountKeys.Answer. The keys object (1), and what agents homed elsewhere have (at most 5). The person themself, or an owner in person, on a full credential; as every route here but an agent's own two.",
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 622 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys",
+    accepts: [principal],
+    subrequests: 6,
+    summary:
+      "Save a key and give it in the same write: KeysParse.readAccountSave, with `agents` and, an organization's, `repoIds` of its own. All or nothing; 422 names each agent that couldn't use it (`errors`). 201 AccountKeys.View, as stored.",
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 55 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    // An agent's home here notes the account once for each.
+    rows: { read: 16_000, written: 200 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/:key",
+    accepts: [principal],
+    subrequests: 7,
+    summary:
+      "One key, by its number or (1 call more, as below) its name, and everyone who has it: AccountKeys.View.",
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/:key/uses",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "Its record of use, latest first (?after=): Keys.UsedAnswer, each row with the repositories the agent worked in.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "PUT",
+    path: "/account-keys/:key",
+    accepts: [principal],
+    subrequests: 7,
+    summary:
+      "Another value, place or line of what it's for: KeysParse.readChange, whose `version` may be left out when it's said by its name. AccountKeys.View.",
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "DELETE",
+    path: "/account-keys/:key",
+    accepts: [principal],
+    subrequests: 2,
+    summary: "The key and every use of it. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "PUT",
+    path: "/account-keys/:key/agents/:agentId",
+    accepts: [principal],
+    subrequests: 7,
+    summary:
+      "Give it to an agent: {ownerId, until?, mayPassOn?}. AccountKeys.View.",
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 235 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 4 },
+  },
+  {
+    aspect: "account-keys",
+    method: "DELETE",
+    path: "/account-keys/:key/agents/:agentId",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "Take it from an agent, and from those it passed it to: the next request is refused. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "PUT",
+    path: "/account-keys/:key/repositories/:repoId",
+    accepts: [principal],
+    subrequests: 7,
+    summary:
+      "Give an organization's key to a repository of its own: {until?}. Any agent that may write there has it while it works there. AccountKeys.View.",
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 230 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "DELETE",
+    path: "/account-keys/:key/repositories/:repoId",
+    accepts: [principal],
+    subrequests: 2,
+    summary: "Take it from a repository. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "PUT",
+    path: "/account-keys/passed/:name/agents/:agentId",
+    accepts: [principal, service(["mcp"], "keys")],
+    subrequests: 1,
+    summary:
+      "At an agent's home, by that agent on its own token: let one below it use the key it has by this name, {ownerId, until?, scope?}, for no longer than it may. 204. 404 no-such-key, 409 several-keys without `scope`.",
+    // Rows: 25 read and 5 written, at any size: its keys of the name, and the account noted for the one it goes to.
+    rows: { read: 35, written: 6 },
+  },
+  {
+    aspect: "account-keys",
+    method: "DELETE",
+    path: "/account-keys/passed/:name/agents/:agentId",
+    accepts: [principal, service(["mcp"], "keys")],
+    subrequests: 1,
+    summary: "And take back what it passed on (?scope=). 204.",
+    rows: { read: 20, written: 0 },
   },
   // org-codespaces: who may use codespaces on a repository here
   {

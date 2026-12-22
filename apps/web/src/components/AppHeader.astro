@@ -52,9 +52,9 @@ const full = me !== null;
 const drawerId = `nav-${crypto.randomUUID().slice(0, 8)}`;
 /**
  * Signed out, both ways in come back to this page (inside the island, Astro.url is the island's). From the page that
- * says a save didn't happen, back to its form: that page can't be opened again (pages/-/kept.astro).
+ * says a save didn't happen, back to its form: that page can't be opened again (pages/-/kept.astro, pages/-/unsure.astro).
  */
-const back = encodeURIComponent(Astro.locals.kept?.back ?? (path === Astro.url.pathname ? path + Astro.url.search : path));
+const back = encodeURIComponent(Astro.locals.kept?.back ?? Astro.locals.unsure?.sending.to ?? (path === Astro.url.pathname ? path + Astro.url.search : path));
 const unread = Astro.locals.unread ?? 0;
 // Signed out, "Get started" is offered only where someone can join by signing in (front.astro's
 // rule); on an invitation-only instance the header says Sign in alone. A page anyone may read (the

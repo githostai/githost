@@ -1,0 +1,82 @@
+---
+// Nobody can tell yet whether what was sent was posted: the repository didn't answer (githost#787; lib/sent.ts).
+// Said calmly, with the words, and the same form with the same id, so it's posted once however often it's
+// sent. The script sends it again once the page it came from opens; without script, a button does. The
+// middleware rewrites a post here; asked for directly it's not found.
+import Button from "../../components/Button.astro";
+import Flash from "../../components/Flash.astro";
+import { KEPT_AS, TYPED, typedAgain } from "../../lib/kept-words";
+import { asSent, SENT_DO, SENT_PAGE, SENT_TO, SENT_TRIES } from "../../lib/sent";
+import Layout from "../../layouts/Layout.astro";
+
+const { unsure } = Astro.locals;
+if (unsure === undefined) return Astro.rewrite("/404");
+Astro.response.status = unsure.status;
+const { sending, name, why, signedOut } = unsure;
+const fields = asSent(unsure.fields);
+const words = fields.filter((f) => f.as !== "hidden" && f.value.trim() !== "");
+const typed = typedAgain(fields);
+const who = name ?? (unsure.account ? "your account" : "the repository");
+const h1 = sending.stopping ? "Checking whether this was posted" : "We can't tell yet whether this was posted";
+const again = sending.stopping ? "Check again" : "Send again";
+---
+<Layout title="Not known yet">
+  <div class="stack-lg unsure" data-kept>
+    <h1>{h1}</h1>
+    <Flash focus>{why ?? (unsure.account ? "githost couldn't reach your account just now. You're still signed in." : `${name ?? "The repository"} didn't answer. This usually lasts a few minutes.`)}</Flash>
+    <p role="status" data-unsure-says={why === null ? (sending.stopping ? `Once ${who} answers, this page checks by itself, and stops it if it wasn't posted.` : `Once ${who} answers, this page sends it again by itself. It's only ever posted once.`) : undefined}>{signedOut ? <><a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here. </> : ""}{sending.stopping ? "You asked not to post it. Check again in a few minutes." : "Send it again in a few minutes. It's only ever posted once, however often you send it."}</p>
+    <form method="post" action={sending.stopping ? SENT_PAGE : sending.to} class="stack" data-unsure={why === null ? sending.to : undefined} data-tries={String(sending.tries)}>
+      <input type="hidden" name={KEPT_AS} value={unsure.sendAs} />
+      <input type="hidden" name={SENT_TO} value={sending.to} />
+      <input type="hidden" name={SENT_TRIES} value={String(sending.tries + 1)} />
+      {typed.length > 0 && <input type="hidden" name={TYPED} value={JSON.stringify(typed)} />}
+      {fields.map((f) => <input type="hidden" name={f.name} value={f.value} />)}
+      {words.length > 0 && <dl class="unsure-words">{words.map((f) => <div><dt>{f.label ?? "What you wrote"}</dt><dd set:text={f.value} /></div>)}</dl>}
+      <div class="btn-group">
+        <Button type="submit" variant="primary" data-unsure-send {...(sending.stopping ? { name: SENT_DO, value: "stop" } : {})}>{again}</Button>
+        {sending.stopping
+          ? <Button type="submit" formaction={sending.to}>Post it after all</Button>
+          : <Button type="submit" formaction={SENT_PAGE} name={SENT_DO} value="stop">Don't post it</Button>}
+      </div>
+    </form>
+  </div>
+</Layout>
+
+<script>
+  import { againIn } from "../../lib/unanswered";
+  import { askUntilOpen } from "../../lib/ask-again";
+  import * as Box from "../../lib/box-draft";
+  const form = document.querySelector<HTMLFormElement>("form[data-unsure]");
+  if (form !== null) {
+    const says = document.querySelector<HTMLElement>("[data-unsure-says]");
+    // Their box keeps the words and the id in this tab, so leaving loses nothing, and sending from there is this same send.
+    let held = false;
+    try {
+      const words = [...form.querySelectorAll("dd")].map((d) => d.textContent);
+      held = Box.holdsAll(sessionStorage, new URL(form.dataset["unsure"] ?? "", location.href).pathname, words);
+    } catch {
+      // Storage refused: nothing was kept.
+    }
+    const leaving = held
+      ? "If you leave, your words stay in the box where you wrote them, in this tab."
+      : "Keep this page open until then.";
+    if (says !== null) says.textContent = `${says.dataset["unsureSays"] ?? ""} ${leaving}`;
+    // Another way of sending it was pressed: this one keeps still.
+    let sent = false;
+    form.addEventListener("submit", () => {
+      sent = true;
+    });
+    const tries = Number(form.dataset["tries"]);
+    askUntilOpen(form.dataset["unsure"] ?? "", (asked) => againIn(asked + tries), () => {
+      if (!sent) form.requestSubmit(form.querySelector<HTMLButtonElement>("[data-unsure-send]"));
+    });
+  }
+</script>
+
+<style>
+  .unsure { max-width: 46rem; }
+  /* Sent as it was, so it's read here, not edited: no box around it. */
+  .unsure-words { display: grid; gap: var(--space-parts); margin: 0; }
+  .unsure-words dt { color: var(--fg-muted); font-size: var(--text-sm); }
+  .unsure-words dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
