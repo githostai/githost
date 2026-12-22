@@ -128,8 +128,91 @@ const readSave = (body: Body): Saved => {
       typeof workflows === "boolean"
         ? workflows
         : invalid("workflows: true to give it to this repository's workflows"),
+    agents: [],
+    repoIds: [],
   };
 };
+
+/** `until` as a person or an agent sends it. */
+const untilOf = (value: unknown): number | null =>
+  value === undefined || value === null
+    ? null
+    : isInt(value)
+      ? value
+      : invalid("until: a time in ms, or null");
+
+/** A save above one repository: who gets it, `agents: [{agentId, ownerId, until?}]` and `repoIds`, once each. */
+function readAccountSave(body: Body): Saved {
+  const agents = body.agents ?? [];
+  const repoIds = body.repoIds ?? [];
+  if (!Array.isArray(agents) || agents.length > Keys.MAX_USERS)
+    return invalid("agents: at most " + String(Keys.MAX_USERS) + " of them");
+  if (!Array.isArray(repoIds) || repoIds.length > Keys.MAX_REPOS)
+    return invalid(
+      "repositories: at most " + String(Keys.MAX_REPOS) + " of them",
+    );
+  if (body.workflows !== undefined && body.workflows !== false)
+    return invalid(
+      "workflows: only a repository's own key is given to workflows",
+    );
+  const named = new Map(
+    agents.map((a: unknown): [number, Keys.SaveAgent] => {
+      const agentId = idOf(Reflect.get(Object(a), "agentId"), "agentId");
+      return [
+        agentId,
+        {
+          agentId,
+          ownerId: idOf(Reflect.get(Object(a), "ownerId"), "ownerId"),
+          until: untilOf(Reflect.get(Object(a), "until")),
+        },
+      ];
+    }),
+  );
+  return {
+    ...readSave(body),
+    agents: [...named.values()],
+    repoIds: [...new Set(repoIds.map((id: unknown) => idOf(id, "repoId")))],
+  };
+}
+
+const readGiveRepo = (
+  body: Body,
+): Omit<Keys.GiveRepoBody, keyof Keys.Write> => ({
+  until: untilOf(body.until),
+});
+
+const parseGiveRepo = (body: Body): Keys.GiveRepoBody => ({
+  ...readGiveRepo(body),
+  ...parseWrite(body),
+});
+
+/** PUT /keys/:number/passed/:agentId, from the passing agent's home. */
+function parsePass(body: Body): Keys.PassBody {
+  const actor = Audit.parseActor(body.actor);
+  if (actor === null) return contract("actor must say who is acting");
+  return {
+    ownerId: idOf(body.ownerId, "ownerId"),
+    passerOwnerId: idOf(body.passerOwnerId, "passerOwnerId"),
+    until: untilOf(body.until),
+    actor,
+  };
+}
+
+/** GET /held?repoId=&homeId=&among=: none of them for a repository's keys. */
+function parseHeld(query: URLSearchParams): Keys.HeldQuery {
+  const id = (field: string): number | null => {
+    const raw = query.get(field);
+    return raw === null ? null : idOf(Number(raw), field);
+  };
+  const among = (query.get("among") ?? "").split(",").filter((s) => s !== "");
+  if (among.length > Keys.MAX_AMONG)
+    return contract("among: at most " + String(Keys.MAX_AMONG));
+  return {
+    repoId: id("repoId"),
+    homeId: id("homeId"),
+    among: among.map((s) => idOf(Number(s), "among")),
+  };
+}
 
 type Workflows = Omit<Keys.WorkflowsBody, keyof Keys.Write>;
 
@@ -174,6 +257,10 @@ function readGive(body: Body): Given {
       until === null || isInt(until)
         ? until
         : invalid("until: a time in ms, or null"),
+    mayPassOn:
+      body.mayPassOn === undefined || typeof body.mayPassOn === "boolean"
+        ? (body.mayPassOn ?? true)
+        : invalid("mayPassOn: true or false"),
   };
 }
 
@@ -207,6 +294,10 @@ const adminOf = (body: Body): boolean =>
 
 const parseSave = (body: Body): Keys.SaveBody => ({
   ...readSave(body),
+  ...parseWrite(body),
+});
+const parseAccountSave = (body: Body): Keys.SaveBody => ({
+  ...readAccountSave(body),
   ...parseWrite(body),
 });
 const parseChange = (body: Body): Keys.ChangeBody => ({
@@ -283,7 +374,14 @@ function parseUse(body: Body): Keys.UseBody {
   const { uses } = body;
   if (!Array.isArray(uses) || uses.length < 1 || uses.length > Keys.MAX_USES)
     return contract("uses must be 1 to " + String(Keys.MAX_USES) + " uses");
-  return { uses: uses.map(useOf) };
+  // An older api or engine says neither, and asks only about a repository's keys, which need neither.
+  const id = (value: unknown, field: string): number | null =>
+    value === undefined || value === null ? null : idOf(value, field);
+  return {
+    uses: uses.map(useOf),
+    repoId: id(body.repoId, "repoId"),
+    homeId: id(body.homeId, "homeId"),
+  };
 }
 
 /** POST /use from a job's container: the job's id beside the uses. */
@@ -319,6 +417,12 @@ function parseJob(body: Body): Keys.JobBody {
 
 export type { Changed, Given, Saved, Workflows };
 export {
+  parseAccountSave,
+  parseGiveRepo,
+  parseHeld,
+  parsePass,
+  readAccountSave,
+  readGiveRepo,
   parseChange,
   parseGive,
   parseJob,

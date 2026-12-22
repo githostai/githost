@@ -549,7 +549,7 @@ const keyStanding = {
   caller: { kind: "service", iss: "engine", purpose: "key", for: "agent" },
   body: null,
   status: 200,
-  answer: { may: true },
+  answer: { may: true, homeId: 101 },
   match: ["may"],
 } satisfies Fixture<null, Stop.KeyStanding>;
 
