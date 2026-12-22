@@ -463,6 +463,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "an environment's secrets, sealed as ci_secrets are: they are set again on the target",
   ci_reviews:
     "who waits at an environment and who approved: a job's, and a restored repository's jobs don't go on",
+  ci_review_asks:
+    "which reviewers were told that a run waits for them: as ci_reviews, over with the jobs it's for",
   ci_secrets_key:
     "the sealed-box key pair for Actions secrets, its private half sealed to this instance and repository: the target makes its own on first use",
 
