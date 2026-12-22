@@ -81,7 +81,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
       <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
-      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
+      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It first saves what your agents hadn't pushed from their repositories. Files they left anywhere else in their folders aren't saved, so look there before you delete them. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
@@ -295,7 +295,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
               )}
               <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
-              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it saves the agents' unpushed work first, then takes the computer off here too.</>}</span>
+              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it first saves what the agents hadn't pushed from their repositories, then takes the computer off here too. Files they left anywhere else in their folders aren't saved.</>}</span>
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}

@@ -21,7 +21,8 @@
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
 //! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
-//!   another's, for `/watch`; absent when it's cut short.
+//!   another's, for `/watch`; absent when it's cut short. `cloning` is true while a person's codespace waits for its
+//!   repository, and what's listed is their home.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -190,6 +191,10 @@ pub trait Machine: Send + Sync {
     fn computer(&self, session: Option<&str>) -> Option<Computer> {
         let _ = session;
         None
+    }
+    /// A person's codespace whose repository isn't there yet and may still come: until then `folder` is their home.
+    fn cloning(&self) -> bool {
+        false
     }
     /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
     /// everybody's in a machine of githost's.
@@ -775,7 +780,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     };
     let rel = h.param("path").unwrap_or("");
     match (h.method.as_str(), h.path.as_str()) {
-        ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel))),
+        ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel).map(|mut listing| {
+            if whose(&h).is_none() && door.machine.cloning() {
+                listing["cloning"] = true.into();
+            }
+            listing
+        }))),
         ("GET", "/file") => match read_file(&folder, rel, h.param("offset"), h.param("length")) {
             Ok((bytes, size, mtime)) => {
                 let digest = content_digest(&bytes);
@@ -2056,6 +2066,10 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
     let mut stack = vec![root.clone()];
     let mut seen = 0;
     let mut truncated = false;
+    // At the top of somebody's home, what starts with a dot is written by programs for themselves.
+    let home = std::env::var_os("HOME")
+        .and_then(|h| Path::new(&h).canonicalize().ok())
+        .is_some_and(|h| h == root);
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;
@@ -2065,6 +2079,9 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
             if seen > MAX_WALK {
                 truncated = true;
                 break;
+            }
+            if home && d == root && e.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
             }
             let Ok(m) = e.path().symlink_metadata() else {
                 continue;
@@ -3190,6 +3207,35 @@ mod tests {
         fn keeps(&self) -> Option<PathBuf> {
             Some(self.0.join("unsaved"))
         }
+    }
+
+    /// Its repository comes once `work` holds something.
+    struct Coming(PathBuf);
+    impl Machine for Coming {
+        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self.0.clone())
+        }
+        fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(Vec::new())
+        }
+        fn cloning(&self) -> bool {
+            !self.0.join("a.txt").exists()
+        }
+    }
+
+    #[test]
+    fn a_listing_says_while_the_repository_is_on_its_way() {
+        let d = tmp("coming");
+        let door = Door::new("k3y", Coming(d.to_path_buf())).unwrap();
+        let port = serve(door, address(false), 0).unwrap();
+        let ls = |target: &str| -> serde_json::Value {
+            serde_json::from_slice(&get(port, target).2).unwrap()
+        };
+        assert_eq!(ls("/ls")["cloning"], true);
+        // An agent's place there is its own folder, which waits for nothing.
+        assert!(ls("/ls?as=s1")["cloning"].is_null());
+        std::fs::write(d.join("a.txt"), "one").unwrap();
+        assert!(ls("/ls")["cloning"].is_null());
     }
 
     #[test]

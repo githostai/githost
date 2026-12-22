@@ -42,6 +42,8 @@ const adopted = (more: Partial<AdoptResult> = {}): AdoptResult => ({
   bytes: 120,
   duplicates: 0,
   commits: [],
+  fresh: [],
+  held: null,
   fastForward: true,
   tooLarge: false,
   headMissing: false,
