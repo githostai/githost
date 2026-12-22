@@ -5,8 +5,8 @@
  * as it described itself; what the computer said of itself and the three words githost-runner shows there; and
  * what to do next, at the sheet's foot. The states: waiting for the computer; the computer asking its
  * person there; ready for the yes here (Not this computer and Add this computer, the same size, only the
- * yes loud); added; not added; and a code that no longer works. A yes is only ever to what this page
- * showed: the words go back with it.
+ * yes loud); added; not added; and a code that no longer works. A yes is only ever to the computer that shows
+ * those words: they go back with it, as this page showed them or as its person typed them.
  *
  * Without script the page says what it waits for, with a link to look again; with it, it looks every few
  * seconds and loads again when the join moves on.
@@ -46,6 +46,11 @@ const c = view?.computer ?? null;
 // The computer as it described itself, wherever the page speaks of it.
 const name = c !== null && c.name !== "" ? c.name : "the computer";
 const words = c?.words?.join(" ") ?? "";
+/**
+ * githost shows no words to a browser a token opened (auth's Join.View): its person types the ones on the computer
+ * instead, so a yes still comes from somebody who has seen them. A wrong word ends the code.
+ */
+const typesWords = c !== null && c.words === null;
 // Not this computer, just pressed (lib/account/join.ts says "Not added. …"): the refused page, whatever the
 // join reads as now, and without the name if it's gone. "Not added yet." is a name to put right, said above.
 const pressedNo = said !== null && said.startsWith("Not added. ");
@@ -95,15 +100,15 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
         <div class="jc-head-main">
           <h2 id="jc-h" class="jc-h">{head.title}{st === "ready" && <> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label></>}</h2>
           {gone ? (
-            <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, or was made by someone else.</p>
+            <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, was made by someone else, or was given the wrong words.</p>
           ) : refused ? (
             <p class="jc-d">{byComputer ? `The person at ${name} answered no to githost-runner. ` : ""}Nothing on {name} changed, and this code can't be used again.{byPage ? ` githost-runner there says the same.` : ""} To add a computer, make a new code.</p>
           ) : st === "open" ? (
             <p class="jc-d">On the computer you're adding, run the command that came with this code. This page moves on by itself when the computer answers. A code is shown only once, when it's made, so if the command is lost, make a new code.</p>
           ) : st === "asking" ? (
-            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it. It shows three words with its question. If they're the same as these, answer yes there, and this page moves on. If not, answer no.</p>
+            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it. {typesWords ? <>It shows three words with its question. Answer yes there if you're at {name} and made this code yourself. This page then asks for the words.</> : <>It shows three words with its question. If they're the same as these, answer yes there, and this page moves on. If not, answer no.</>}</p>
           ) : st === "ready" ? (
-            <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so check the words below before you add it.</p>
+            <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so {typesWords ? "type the three words githost-runner shows there" : "check the words below"} before you add it.</p>
           ) : (
             <p class="jc-d">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. If Claude Code isn't signed in there, githost-runner opens the sign-in.</p>
           )}
@@ -135,7 +140,15 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       {st === "ready" && (
         <>
           <p class="jc-what">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. They run commands without asking first. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations. githost is also sent the names of files they've changed and not pushed, and how many lines changed. You can take it off at any time.</p>
-          <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
+          {typesWords ? (
+            <div class="field">
+              <label for="jc-typed">The three words on {name}</label>
+              <input id="jc-typed" name="words" form="jc-answer" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-typed-hint" />
+              <p class="hint" id="jc-typed-hint">You signed in here with a token, so githost doesn't show them on this page. Read them where githost-runner is running. A wrong word ends the code.</p>
+            </div>
+          ) : (
+            <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
+          )}
           <div class="field">
             <label for="jc-others">Who else can start agents on it</label>
             <input id="jc-others" name="others" form="jc-answer" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
@@ -155,8 +168,8 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       <form method="post" action={here} id="jc-answer" class="set-foot jc-foot">
         {/* Enter in the field above presses a form's first submit button, and neither answer is to be given by accident: this one does nothing. */}
         <button type="submit" disabled hidden></button>
-        <input type="hidden" name="words" value={words} />
-        <Button type="submit" name="action" value="refuse" size="lg">Not this computer</Button>
+        {!typesWords && <input type="hidden" name="words" value={words} />}
+        <Button type="submit" name="action" value="refuse" size="lg" formnovalidate>Not this computer</Button>
         {st === "ready" && <Button type="submit" variant="primary" name="action" value="add" size="lg">Add this computer</Button>}
       </form>
     )}

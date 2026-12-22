@@ -11,7 +11,7 @@ import type { Walk } from "./look.ts";
 type J = Record<string, unknown>;
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, context, base, shot, check, seed } = w;
   page.setDefaultTimeout(45_000);
   const main = async (): Promise<string> =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
@@ -166,4 +166,55 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: /^Remove computer/ }).click();
   await page.waitForLoadState("load");
   await four("runner-remove");
+
+  // 10. Signed in with a token, she's shown no words: she types the ones on the computer.
+  const signedIn = await fetch(`${base}/signin`, {
+    method: "POST",
+    headers: { origin: base },
+    body: new URLSearchParams({ name: "mara", token: seed.token }),
+    redirect: "manual",
+  });
+  const byToken = /githost_session=([^;]+)/.exec(
+    signedIn.headers.get("set-cookie") ?? "",
+  )?.[1];
+  check("mara signs in with her token", byToken !== undefined);
+  if (byToken === undefined) return;
+  await context.clearCookies();
+  await context.addCookies([
+    { name: "githost_session", value: byToken, url: base },
+  ]);
+  const fourth = await makeCode();
+  const fourthAsks = await answer(fourth.code);
+  await open(fourth.join);
+  await says(
+    "it says the words come after, and shows none",
+    /This page then asks for the words\./,
+  );
+  check("no words there", !(await main()).includes(fourthAsks.words));
+  await four("token-asking");
+  await fourthAsks.yes();
+  await open(fourth.join);
+  await says("it asks for the words", /You signed in here with a token/);
+  check("still no words there", !(await main()).includes(fourthAsks.words));
+  await four("token-ready");
+  await page.getByRole("button", { name: /^Not this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says("no needs no words", new RegExp(`You didn't add ${NAME}`));
+  const fifth = await makeCode();
+  const five = await answer(fifth.code);
+  await five.yes();
+  await open(fifth.join);
+  await page.getByLabel(/^The three words on /).fill(five.words);
+  await page.getByRole("button", { name: /^Add this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says("the words typed add it", new RegExp(`${NAME} is added`));
+  const sixth = await makeCode();
+  const six = await answer(sixth.code);
+  await six.yes();
+  await open(sixth.join);
+  await page.getByLabel(/^The three words on /).fill("not the words");
+  await page.getByRole("button", { name: /^Add this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says("a wrong word ends the code", /or was given the wrong words\./);
+  await four("token-wrong");
 }

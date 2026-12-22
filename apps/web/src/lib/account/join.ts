@@ -1,7 +1,7 @@
 // Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
-// takes these from a person signed in themselves (here) or on their own full-access token (the API, which is
-// never shown the words), never from a browser a token opened, and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").
+// takes these from a person signed in themselves (here) or on their own full-access token (the API, or a
+// browser it opened; neither is shown the words, so its yes brings them typed), and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").
 //
 // Bounds, in subrequests: each call 1 (auth). Adding one with other people named looks them up first, 2 at
 // most (the directory).
@@ -147,7 +147,7 @@ export type JoinPage =
 
 /**
  * A join's page, its presses and its poll: `?poll=1` answers `{state}` for the page's script, POST
- * `action=add` (with the words it showed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`, 404.
+ * `action=add` (with the words it showed or its person typed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`, 404.
  */
 export async function joinPage(
   s: Services,

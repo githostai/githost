@@ -1,12 +1,12 @@
 // Adding a computer with a code, at the account it will belong to
 // (docs/contributing/runners.md, "Joining a computer"). Whoever may add a computer makes the code and
 // says yes to the computer that answered it: signed in to githost themselves, or on their own full-access
-// token (docs/api/runners.md), or in an app they connected, never a fine-grained token or an agent's, and never in a browser
-// a token opened. The person at the computer says yes there. Only then does the computer collect a
+// token (docs/api/runners.md) or in a browser it opened, or in an app they connected, never a fine-grained token or an
+// agent's. The person at the computer says yes there. Only then does the computer collect a
 // credential, with the secret it answered with.
 //
 // What the three words protect holds on a token too: the page shows them beside the computer's terminal, so
-// a person says yes to the computer they're looking at. A token is shown none (JoinView), so its yes has to
+// a person says yes to the computer they're looking at. A token is shown none (JoinView), nor is a browser it opened, so its yes has to
 // bring them from the computer itself, and a wrong one ends the code: a code given away, or guessed at, adds
 // nobody's computer unseen.
 //
