@@ -18,6 +18,7 @@ import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   construct,
   makeWorld,
+  ownsRepos,
   principalSeal,
   sentTo,
   serviceSeal,
@@ -57,6 +58,7 @@ async function world(repoId: number | null = REPO): Promise<void> {
     repoView: { repo: { tenantId: ACCOUNTS.org, defaultBranch: "main" } },
     repoDown: false,
   });
+  await ownsRepos("org", [REPO]);
   await sql((s) => {
     CodespaceSql.insert(
       s,
@@ -329,6 +331,17 @@ describe("keeping its work once its person's access ended", () => {
         clones: [{ path: "/w", kept: { ref: "refs/heads/main", sha: "a" } }],
       }),
     ).toBe(422);
+    // Nor one git wouldn't take, or longer than a notice can say.
+    for (const bad of [
+      ref + "-a b",
+      ref + "-a\nb",
+      ref + "-" + "a".repeat(512),
+    ])
+      expect(
+        await kept(id, {
+          clones: [{ path: "/w", kept: { ref: bad, sha: "a" } }],
+        }),
+      ).toBe(422);
     // One that failed keeps it, its disk too, and its credential is good no more. This one is of the
     // person's own other repository: they hear it, by name and in githost's words, and the owners don't.
     expect(
@@ -396,13 +409,14 @@ describe("keeping its work once its person's access ended", () => {
         clones: [
           {
             path: "/workspaces/harbor",
-            repository: "octo-org/harbor",
+            repository: "acme/harbor",
             own: true,
             kept: { ref, sha: "c0ffee" },
           },
           {
             path: "/workspaces/a/harbor",
             repository: "acme/harbor",
+            own: true,
             kept: { ref: ref + "-a", sha: "beef" },
           },
           {
@@ -447,10 +461,10 @@ describe("keeping its work once its person's access ended", () => {
     expect(await savedThere(ref)).toEqual([
       {
         title:
-          "mona's access to octo-org/harbor ended, and the work they hadn't pushed from their codespace on it was saved there, at " +
+          "mona's access to octo-org/r33 ended, and the work they hadn't pushed from a codespace on it was saved to it at " +
           ref.slice("refs/heads/".length) +
-          ".",
-        url: "/octo-org/harbor/tree/" + ref.slice("refs/heads/".length),
+          " and 1 more branch.",
+        url: "/octo-org/r33/tree/" + ref.slice("refs/heads/".length),
       },
     ]);
     expect(await kept(id, { clones: [] })).toBe(204);

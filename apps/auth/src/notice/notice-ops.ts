@@ -215,33 +215,30 @@ function codespaceSave(
   const branch = n.ref.slice("refs/heads/".length);
   const lead =
     n.login +
-    "'s access to a repository of " +
-    entity.login +
+    "'s access to " +
+    (n.name === undefined
+      ? "a repository of " + entity.login
+      : entity.login + "/" + n.name) +
     " ended, and the work they hadn't pushed from a codespace on it ";
   if (n.kind === "saved") {
-    // Its codespace names the repository, so it's taken only as one of this account's.
-    const [owner, name] = n.repository?.split("/") ?? [];
-    const at =
-      name !== undefined && owner?.toLowerCase() === entity.login.toLowerCase()
-        ? "/" +
-          encodeURIComponent(entity.login) +
-          "/" +
-          encodeURIComponent(name)
-        : undefined;
     record(
       context,
       "codespace-save:" + n.ref + ":saved",
-      n.login +
-        "'s access to " +
-        (at === undefined || name === undefined
-          ? "a repository of " + entity.login
-          : entity.login + "/" + name) +
-        " ended, and the work they hadn't pushed from their codespace on it was saved there, at " +
+      lead +
+        "was saved to it at " +
         branch +
+        (n.more === undefined
+          ? ""
+          : " and " +
+            String(n.more) +
+            (n.more === 1 ? " more branch" : " more branches")) +
         ".",
-      at === undefined
+      n.name === undefined
         ? ownersPage(entity)
-        : at + "/tree/" + branch.split("/").map(encodeURIComponent).join("/"),
+        : "/" +
+            [entity.login, n.name, "tree", ...branch.split("/")]
+              .map(encodeURIComponent)
+              .join("/"),
       now,
     );
     return;
