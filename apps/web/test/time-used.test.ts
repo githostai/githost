@@ -16,7 +16,7 @@ const alone = (machineMs: number, ciSeconds: number) => ({
 
 void test("an agent's machine and CI are each said where it used some", () => {
   assert.deepEqual(timeUsedOf(alone(9.2 * HOUR, 42 * 60)), {
-    machine: "Machine up 9 hours",
+    machine: "machine up 9 hours",
     ci: "42 CI minutes",
     several: false,
     below: false,
@@ -27,7 +27,7 @@ void test("an agent's machine and CI are each said where it used some", () => {
   assert.equal(timeUsedOf(alone(0, 60))?.ci, "1 CI minute");
   assert.equal(
     timeUsedOf(alone(1.5 * HOUR, 0))?.machine,
-    "Machine up 90 minutes",
+    "machine up 90 minutes",
   );
   assert.equal(timeUsedOf(alone(1.5 * HOUR, 0))?.ci, null);
 });
@@ -45,7 +45,7 @@ void test("a lead's says that agents below it are in it, and from when it's coun
     since: 5,
   });
   assert.deepEqual(line, {
-    machine: "Machines up 1,240 hours in all",
+    machine: "1,240 machine hours",
     ci: null,
     several: true,
     below: true,

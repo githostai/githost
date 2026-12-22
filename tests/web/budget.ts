@@ -30,19 +30,23 @@ const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
+const LATE_FORK_FILE = "../components/repo/LateFork.astro";
 const ISLANDS = new Map([
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
+  ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
 
 /**
  * What a page may cost more on the same URL once there is more to show: a read it makes only when
  * something is there or past one page (who the new rows name, the totals past a full ref picker).
- * The worst case seeds over a hundred of everything, so a call per item is far past this.
+ * The worst case seeds over a hundred of everything, so a call per item is far past this. Three, for
+ * Notifications, which has several such reads, one call each: which of the asks' repositories are
+ * archived, what a read question asked, and the names of what waits on the reader.
  */
-const MORE_TO_SHOW = 2;
+const MORE_TO_SHOW = 3;
 
 /**
  * Each page's ceiling, by its file under apps/web/src/pages. A page not listed fails.
@@ -350,7 +354,7 @@ export const CEILINGS: Record<string, number> = {
   "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
-  "codespaces/terminals.astro": 5,
+  "codespaces/terminals.astro": 6, // a page of them and their repositories (3), whether a machine limit stops them (1), the shell's 2
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
@@ -419,6 +423,7 @@ export const CEILINGS: Record<string, number> = {
   [ISLAND_FILE]: 2,
   // "Spent on this" in an issue's sidebar (program #389): the shell's two, the issue's rows
   // (1), one readers ask per owner, at most 2, and the agents' names (2).
+  [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
@@ -683,6 +688,7 @@ export function budgetRecorder(pagesDir: string) {
           f !== "500.astro" &&
           f !== "-/refused.astro" &&
           f !== "-/unanswered.astro" &&
+          f !== LATE_FORK_FILE && // only when a comparison is slow (ui.test.ts)
           f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
           f !== "-/kept.astro" &&
           f !== "-/unsure.astro" &&

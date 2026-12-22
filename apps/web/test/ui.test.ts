@@ -1952,7 +1952,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 200);
     assert.match(
       await res.text(),
-      /<p class="ah-time"[^>]*><a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>Machines up 31 hours in all<\/a> · 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/p>/,
+      /<p class="ah-time"[^>]*>Since <time[^>]*>Dec 22<\/time>, with the agents below it: <a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>31 machine hours<\/a>, 42 CI minutes<\/p>/,
     );
   });
 
@@ -1963,7 +1963,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       html,
-      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until the codespace harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
     );
   });
 
@@ -3659,6 +3659,56 @@ void describe("server rendering", () => {
       await (await get("/acceptance/atlas")).text(),
       /Reading the README|LateFront/,
     );
+  });
+
+  void test("how a fork stands beside its parent comes after its page when it takes too long", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    /** The comparison answers after `ms`; below zero, it fails. */
+    const standing = async (ms: number): Promise<void> => {
+      await ns.get(ns.idFromName("r10")).fetch("https://repo/__standing", {
+        method: "PUT",
+        headers: { authorization: "Bearer test" },
+        body: String(ms),
+      });
+    };
+    const get = (path: string): Promise<Response> =>
+      fetch(base + path, { headers: { cookie: `githost_session=${SESSION}` } });
+    const island = async (page: string): Promise<string> => {
+      const at =
+        /fetch\("(\/_server-islands\/LateFork\?[^"]+)"/.exec(page)?.[1] ?? "";
+      assert.notEqual(at, "", "the page asks how it stands");
+      const res = await get(at);
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+    const stands = /2 commits ahead of<\/a>[\s\S]*?1 commit behind<\/a>/;
+    try {
+      const now = await (await get("/ada/notes")).text();
+      assert.match(now, stands);
+      assert.doesNotMatch(now, /LateFork|Comparing/);
+      await standing(2_500);
+      const began = Date.now();
+      const res = await get("/ada/notes");
+      const page = await res.text();
+      assert.equal(res.status, 200);
+      assert.ok(Date.now() - began < 2_400, "the page waited for it");
+      assert.match(page, /Comparing [\s\S]*?acceptance\/atlas<\/a>…/);
+      assert.doesNotMatch(page, stands);
+      const card = await island(page);
+      assert.match(card, stands);
+      assert.match(card, /name="back" value="\/ada\/notes"/);
+      await standing(-1);
+      assert.match(
+        await island(page),
+        /Couldn&#39;t read how main compares with acceptance\/atlas just now\.|Couldn't read how main compares with acceptance\/atlas just now\./,
+      );
+    } finally {
+      await standing(0);
+    }
   });
 
   void test("a commit that takes too long is said to be coming, and comes in the same answer", async () => {
