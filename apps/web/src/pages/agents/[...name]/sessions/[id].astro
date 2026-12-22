@@ -124,6 +124,9 @@ const off = offOf(s, read.runners);
 const offThere = asleepOff(s, off);
 // The agent's header says how this session stands: it's the one the agent is in.
 const inHeader = head.state.session === s.id;
+// Asked for and not begun: where it was sent says why it waits only a moment later, so the header is read again until
+// it begins. "Working" would otherwise stand over an agent that waits for its person (githost/program#474).
+const toBegin = inHeader && s.state === "starting";
 const newer = read.renewedBy ?? undefined;
 const older = read.older;
 // On somebody's own computer nothing renews a session (auth refuses it): its person started another conversation.
@@ -186,8 +189,9 @@ const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "de
 const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin}>
   <AgentHeader slot="header" {...head} tokens={null} level={2} />
+  {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {held !== null && <Flash title={`Asked ${runner ?? "its computer"} to start it.`} focus>{held.line}</Flash>}
@@ -318,6 +322,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     )}
   </div>
 </ProfileLayout>
+<script>
+  import { keepAsking } from "../../../../lib/live-ask";
+  const short = document.querySelector<HTMLElement>("[data-live-say]")?.dataset["liveSay"] ?? "It";
+  keepAsking(() => `${short} is now: ${document.getElementById("ah-state")?.textContent.trim() ?? ""}.`);
+</script>
 <style>
   .ss { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   /* The session's head: what it was for, then how it stands in one line. */
