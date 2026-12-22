@@ -83,6 +83,14 @@ void test("an agent waits and carries on by itself", () => {
   );
 });
 
+void test("a start held in a sleeping codespace says when the codespace can start, not that the agent goes on", () => {
+  strictEqual(
+    limitWords({ ...mine, kind: "cost" }, { as: "held", name: "harbor-3" })
+      .line,
+    "harbor-3 can't start. Your cloud machines have reached this month's limit. It can start on Nov 30 at 4:00 PM, or as soon as the limit is raised.",
+  );
+});
+
 void test("only whoever may raise it gets the link, and anyone else hears who can", () => {
   const said = (l: LimitSeen) => {
     const { link, who } = limitWords(l, { as: "agent" });

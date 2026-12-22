@@ -50,7 +50,12 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
  */
 type RunnerQueueBooted =
   /** `error`: how the container before this one failed, when it did: it may again. */
-  | { readonly kind: "up"; readonly error: string | null }
+  | {
+      readonly kind: "up";
+      readonly error: string | null;
+      /** This start called off a stop, so the machine that was up never went down. */
+      readonly stays?: true | undefined;
+    }
   | {
       readonly kind: "retry" | "refused";
       readonly error: string;
@@ -189,6 +194,15 @@ interface RunnerQueueHeld {
   full: { readonly waits: boolean; readonly changes: number } | undefined;
   /** A start was held or released since the send was last queued. */
   untold: boolean;
+  /** Whether a limit for the month keeps a codespace asleep, as held_state has it; undefined until first read. */
+  limited: boolean | null | undefined;
+  /**
+   * Whether its Tenant is asked that: `look` where a start may be held and nobody has asked, `asking` while the
+   * question is queued, which what's to be told of the starts waits for.
+   */
+  limit: "look" | "asking" | "none";
+  /** How many times the limit was lifted since this object started: an answer asked for before one is out of date. */
+  lifts: number;
   /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */
   runnerAt: number;
 }

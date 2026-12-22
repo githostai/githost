@@ -273,9 +273,9 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         {ready.length > 0 ? (
           <ul class="sheet hm-ready">
             {ready.map((it) => (
-              <li class="item-row hm-ask" data-live-key={`${it.kind} ${it.href}`}>
+              <li class:list={["item-row hm-ask", { "hm-read": it.read }]} data-live-key={`${it.kind} ${it.href}`}>
                 <div class="item-main">
-                  <a class="item-title" href={it.href}>{it.title}</a>
+                  <a class="item-title" href={it.href}>{it.title}{it.read && <span class="sr-only"> (read)</span>}</a>
                   {it.quote !== null && <blockquote class="hm-quote">{it.quote.author !== null && <><a href={accountPath(it.quote.author, it.quote.author.includes("/") ? "agent" : "user")}>{agentShown(it.quote.author, ownerOfLogin(it.quote.author))}</a>: </>}{statusWords(it.quote.quote)}</blockquote>}
                   <p class="meta-line facts-line"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
                 </div>
@@ -400,6 +400,9 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   /* Theirs to move: in ink, where the rest is muted. */
   .hm-yours { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* What an agent said to them: its own words, under what they're about. */
+  /* Read, and still waiting on them: quieter, as a read row in the Inbox is. */
+  .hm-read .item-title { font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .hm-read .hm-quote { color: var(--fg-muted); }
   .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }

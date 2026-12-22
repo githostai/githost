@@ -43,7 +43,8 @@ function isShut(sql: SqlStorage, repoId: number): boolean {
 /**
  * `PUT /codespaces/list/:accountId/:codespaceId` (S(auth, codespace-told), for its person): what it is
  * now. One on a public repository is its person's business alone unless it has a secret of the
- * organization's: it's kept, and its owners don't see it.
+ * organization's: it's kept, and its owners don't see it. A person's own Tenant keeps it too, though only an
+ * organization's is ever read: it's how the codespace's Account hears that its person's role changed.
  */
 function told(
   access: Tenant.ContextAccess,
@@ -52,8 +53,7 @@ function told(
   is: OrgCodespacesList.Told,
 ): void {
   requireTeller(access, accountId);
-  const { entity, sql, storage } = access.context;
-  if (entity.kind !== "Organization") return;
+  const { sql, storage } = access.context;
   storage.transactionSync(() => {
     OrgCodespacesListSql.put(
       sql,
