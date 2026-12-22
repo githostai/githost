@@ -7360,6 +7360,51 @@ describe("a session's run, for its supervisors", () => {
     expect(await toMaker()).toEqual(["mona/scout is out of Claude usage"]);
   });
 
+  it.each(["before", "after"])(
+    "a turn so quick it's over before its session is said to run, heard %s that, says it's back at work (githost#821)",
+    async (when) => {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await move(
+        moveOf(id, 2, "asleep", {
+          why: "failed: its last turn failed: API Error: 400 refused",
+          cause: "turn-refused",
+        }),
+      );
+      // Answered since the session slept, but nobody has woken it: an old turn, told late.
+      const slept = num(await newest(), "since");
+      expect(await turnAt(id, "late", slept + 1)).toBe(200);
+      expect(await newest()).toMatchObject({ stopCause: "turn-refused" });
+      const woken = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/session/wake",
+        null,
+      );
+      expect(woken.status, JSON.stringify(woken.body)).toBe(204);
+      // Three seconds go by before its runner says so.
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Session SET since = since - 3000, wokenAt = wokenAt - 3000 WHERE id = ?",
+          id,
+        );
+      });
+      const at = num(await newest(), "wokenAt") + 1;
+      const ran = (): Promise<void> => move(moveOf(id, 3, "running"));
+      if (when === "after") await ran();
+      expect(await newest()).toMatchObject({ stopCause: "turn-refused" });
+      expect(await turnAt(id, "quick", at)).toBe(200);
+      expect(await newest()).toMatchObject({
+        wakeRefused: null,
+        stopCause: null,
+      });
+      if (when === "before") await ran();
+      expect(await newest()).toMatchObject({ state: "running" });
+    },
+  );
+
   it("is queued for delivery to the home as it changes, not left for the next thing", async () => {
     await world();
     const id = await started();
@@ -8439,6 +8484,99 @@ describe("the wake check", () => {
     await gaveUp(late);
     expect((await live())?.wakeRefused).toBeNull();
     expect(await told()).toHaveLength(1);
+  });
+
+  it("tells its maker a wake was refused only once githost has given up, where trying again may help (#815)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const live = (): Promise<Session.Val | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT));
+    const told = async (): Promise<number> => {
+      await owedSent();
+      return (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      ).filter((m) => JSON.stringify(m.body).includes("the secrets chosen"))
+        .length;
+    };
+    const said = async (body: object): Promise<void> => {
+      const answer = await call(
+        AGENT,
+        await serviceSeal("auth", "inbox/wake", { for: AGENT }),
+        "POST",
+        "/session/heard",
+        { at: Date.now(), ...body },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    };
+    const refusal = {
+      why: "failed: the secrets chosen for it couldn't be read",
+      cause: "secrets-unread",
+    } as const;
+    // Refused, twice for the same reason, with another try coming each time: nobody is asked for anything.
+    const soon = Date.now() + 60_000;
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 3, "asleep", refusal));
+    expect(await live()).toMatchObject({
+      stopCause: "secrets-unread",
+      wakeAgainAt: soon,
+    });
+    await wakeCheck({ again: soon + 60_000 });
+    await move(moveOf(id, 4, "asleep", refusal));
+    expect(await told()).toBe(0);
+    // The last try, refused for that same reason again: now they hear, once, whatever says it's over.
+    await wakeCheck({});
+    await move(moveOf(id, 5, "asleep", refusal));
+    expect(await told()).toBe(1);
+    await said({ gaveUp: true });
+    expect(await told()).toBe(1);
+    // Something takes what waits: no try is coming any more.
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 6, "running"));
+    await said({});
+    expect((await live())?.wakeAgainAt).toBeNull();
+    await move(moveOf(id, 7, "asleep"));
+    // The time said for the next try goes by, and none comes, as where what waited was read.
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 8, "asleep", refusal));
+    const was = await told();
+    const pass = async (at: number): Promise<void> => {
+      await inAccount(AGENT, (c) => {
+        SessionOps.stillRefused(c, { session: id, at });
+      });
+    };
+    await pass(soon - 1);
+    expect(await told()).toBe(was);
+    await pass(soon);
+    expect(await told()).toBe(was + 1);
+    // The next try is judged and comes to no refusal of its own: what follows it is still looked at, at its new time.
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 9, "asleep", refusal));
+    await wakeCheck({ again: soon + 1 });
+    const looked = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ payload: string; scheduled: number }>(
+          "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/still-refused'",
+        )
+        .toArray()
+        .map((m) => [
+          (JSON.parse(m.payload) as { at: number }).at,
+          m.scheduled,
+        ]),
+    );
+    expect(looked).toContainEqual([soon + 1, soon + 1 + Ending.AGAIN_LATE_MS]);
+    // Only a person puts a full disk right, so they hear at the first refusal.
+    await wakeCheck({ again: soon });
+    await move(
+      moveOf(id, 10, "asleep", { why: "failed: disk", cause: "disk-full" }),
+    );
+    await owedSent();
+    expect(
+      JSON.stringify(
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+      ),
+    ).toContain("ran out of disk space");
   });
 
   it("writes nothing more for a turn its plugin already reported", async () => {

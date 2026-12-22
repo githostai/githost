@@ -16,6 +16,7 @@ import {
   accountsByIds,
   agentsByLogins,
   isAgentId,
+  namedByIds,
 } from "@githost/directory/read";
 import { orgShape } from "@githost/github-shapes/orgs";
 import { repoListShape } from "@githost/github-shapes/repos";
@@ -51,6 +52,7 @@ import {
 export const BOUNDS = {
   getViewer: 2,
   getUser: 4,
+  getUserById: 5,
   userRepos: 2,
   accountRepos: 2,
   updateViewer: 2,
@@ -137,6 +139,17 @@ export async function getUser(deps: Deps, login: string) {
     type: "User",
     ...profileOf(view),
   });
+}
+
+/**
+ * `GET /user/:account_id`: getUser for whoever has that id, a person, an organization or an owned agent.
+ * Calls: the directory's names by id (1), then getUser's (4).
+ */
+export async function getUserById(deps: Deps, id: number) {
+  const named = await namedByIds(deps.directory, [id]);
+  const login = named.accounts.get(id)?.login ?? named.agents.get(id)?.login;
+  if (login === undefined) throw notFound();
+  return await getUser(deps, login);
 }
 
 /**
