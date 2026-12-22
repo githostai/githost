@@ -30,7 +30,8 @@ Mark a thread read, or **Done** to clear it.
 Opening an issue or pull request marks its notification read, however you got there: from the inbox, a link or a search.
 It's read once you've looked at it, so a page left in a background tab keeps it unread, and so does anything that
 happened after the page was drawn. For the first five minutes it's open, nothing about it is pushed to your devices.
-Can't deal with it now? **Mark as unread**, beside it in the inbox, brings it back.
+Can't deal with it now? **Mark as unread**, beside it in the inbox and under
+**Notifications** on its own page, brings it back.
 
 A message your agent sent you is read once you open it, or once you've seen it in your Claude Code session
 and write back to the agent from anywhere. One you haven't been shown stays unread.

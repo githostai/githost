@@ -6946,6 +6946,23 @@ mod keepalive_tests {
         addr
     }
 
+    /// Connections that arrive together are each read at once, whatever the others are waiting for:
+    /// a short clone never waits for a long one to finish before the engine has seen it.
+    #[test]
+    fn a_burst_of_connections_is_read_at_once() {
+        for _ in 0..20 {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let addr = server.server_addr().to_ip().unwrap();
+            let mut clients: Vec<TcpStream> = (0..32).map(|_| TcpStream::connect(addr).unwrap()).collect();
+            for c in &mut clients {
+                c.write_all(b"GET / HTTP/1.1\r\nHost: e\r\n\r\n").unwrap();
+            }
+            // None is answered, so every connection stays open.
+            let held: Vec<_> = std::iter::from_fn(|| server.recv_timeout(std::time::Duration::from_secs(5)).unwrap()).take(clients.len()).collect();
+            assert_eq!(held.len(), clients.len(), "requests read while none is answered");
+        }
+    }
+
     /// One response's status, its body read by its length, so the next starts where it ends.
     fn response(r: &mut BufReader<TcpStream>) -> u16 {
         let mut line = String::new();
