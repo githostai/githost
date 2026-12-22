@@ -438,6 +438,7 @@ impl Door {
     }
 
     /// githost ends an ssh connection, for `why`: whether a shell was open on it (`Terminals::end_ssh`).
+    #[cfg(unix)]
     pub fn end_ssh(&self, connection: &crate::ssh_shell::Connection, why: &str) -> bool {
         self.terminals.end_ssh(connection.id(), why)
     }
