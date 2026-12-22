@@ -81,8 +81,7 @@ const asking = (what: string, name: string): string => {
 const theirs = ((): string => {
   const stops = busy === 1 ? "The agent working there stops now, and its conversation is kept." : `The ${String(busy)} agents working there stop now, and their conversations are kept.`;
   if (ask !== "stop") return `${stops} ${busy === 1 ? "It" : "They"} can carry on when you let agents work here again.`;
-  const again = `when you start ${of.length === 1 ? (only?.displayName ?? "it") : busy === 1 ? "its codespace" : "their codespaces"} again`;
-  return busy === 1 ? `${stops} It goes on from where it was ${again}, or ask it for something. Nothing else wakes it.` : `${stops} They go on from where they were ${again}, or ask them for something. Nothing else wakes them.`;
+  return busy === 1 ? `${stops} It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.` : `${stops} Each goes on from where it was when you let it, or ask it for something. Until then they wait, even if you open their ${of.length === 1 ? "codespace" : "codespaces"}.`;
 })();
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;

@@ -76,9 +76,10 @@ their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
 settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
-conversations are kept. In one you put to sleep, they go on from where they were when you start it again, or
-ask one of them for something. Nothing else wakes them, not even a build they were waiting for. One that fell
-asleep by itself still wakes for that.
+conversations are kept. In one you put to sleep, each agent waits until you let it go on or ask it for
+something. Opening the codespace doesn't set it going, so you can look at what it did first, and neither does a
+build it was waiting for. The codespace says who is waiting, with a way to let each go on. In one that fell
+asleep by itself, agents still wake for news.
 
 To act on several at once, choose **Select**, tick them, and start them, let agents work in them, put them
 to sleep or delete them together.
