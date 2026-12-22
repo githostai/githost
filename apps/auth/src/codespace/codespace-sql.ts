@@ -16,6 +16,7 @@ import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import migration0011 from "../../migrations/codespace/0011-locked.sql";
 import migration0012 from "../../migrations/codespace/0012-let-go.sql";
 import migration0013 from "../../migrations/codespace/0013-crashes.sql";
+import migration0014 from "../../migrations/codespace/0014-agents-read.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -47,12 +48,22 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 11, name: "locked", sql: migration0011 },
   { aspect: "codespace", version: 12, name: "let-go", sql: migration0012 },
   { aspect: "codespace", version: 13, name: "crashes", sql: migration0013 },
+  {
+    aspect: "codespace",
+    version: 14,
+    name: "agents-read",
+    sql: migration0014,
+  },
 ];
 
+// Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
+// by RunnerPlacement's index.
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
+  "(SELECT count(*) FROM Account a CROSS JOIN RunnerPlacement p WHERE p.accountId = a.accountId " +
+  "AND p.runnerId = Codespace.id) AS agents, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";

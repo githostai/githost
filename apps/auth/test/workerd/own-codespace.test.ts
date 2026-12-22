@@ -178,6 +178,54 @@ const foundThere = (at: number): MachineUnpushed => {
   };
 };
 
+describe("who is at work in a codespace", () => {
+  it("is each agent whose live session is there, until it ends or moves", async () => {
+    await world();
+    const [harbor, plan] = [await made("harbor"), await made("plan")];
+    const seen = await inPerson(({ sql }) => {
+      const idOf = (name: string): string =>
+        CodespaceSql.select(sql, name)?.id ?? "";
+      const place = (agentId: number, name: string): void => {
+        RunnerSql.place(sql, {
+          accountId: ACCOUNTS.person,
+          agentId,
+          runnerId: idOf(name),
+          since: 1,
+        });
+      };
+      const now = (): readonly (number | undefined)[] => [
+        CodespaceSql.select(sql, harbor)?.agents,
+        CodespaceSql.select(sql, plan)?.agents,
+      ];
+      const out = [now()];
+      place(901, harbor);
+      place(902, harbor);
+      out.push(now());
+      place(902, plan);
+      out.push(now());
+      RunnerSql.unplace(sql, ACCOUNTS.person, 901);
+      out.push(now());
+      return out;
+    });
+    expect(seen).toEqual([
+      [0, 0],
+      [2, 0],
+      [1, 1],
+      [0, 1],
+    ]);
+    // The list says the same.
+    const list = await get(
+      await principalSeal("person", "session"),
+      "/codespaces",
+    );
+    expect(list.body).toMatchObject({
+      codespaces: expect.arrayContaining([
+        expect.objectContaining({ name: plan, agents: 1 }),
+      ]),
+    });
+  });
+});
+
 describe("whose a codespace is", () => {
   it("is its person's to read, on a session or a full token", async () => {
     await world();
@@ -366,6 +414,11 @@ describe("whose a codespace is", () => {
         // What the made-with trigger names of the credential aspect's Token, whose own migrations run first.
         sql.exec(
           "CREATE TABLE Token (tokenId TEXT, kind TEXT, revokedAt INTEGER, madeWithId TEXT)",
+        );
+        // And what the count of agents there reads.
+        sql.exec(
+          "CREATE TABLE Account (accountId INTEGER); " +
+            "CREATE TABLE RunnerPlacement (accountId INTEGER, runnerId TEXT)",
         );
         // 0003, and whatever came after it.
         for (const m of CodespaceSql.migrations)

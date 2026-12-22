@@ -98,7 +98,6 @@ void describe("a codespace's row", () => {
       "gitAt = 5",
       "repoId = NULL",
       "ref = NULL",
-      "agents = -1",
       "standingBy = 2",
     ])
       throws(() => {

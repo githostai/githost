@@ -273,7 +273,7 @@ interface CodespaceVal extends CodespaceSettings {
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
   readonly choice: number;
-  /** How many agents are placed there now. */
+  /** How many agents have a live session there now. */
   readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
