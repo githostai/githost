@@ -5231,9 +5231,9 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(after).toMatchObject({
       id,
       message: "Try the smaller file.",
-      goal: before.goal as unknown,
+      goal: field(before, "goal"),
     });
-    expect(Number(after.goalVersion)).toBe(Number(before.goalVersion) + 1);
+    expect(num(after, "goalVersion")).toBe(num(before, "goalVersion") + 1);
   });
 
   it("takes a new goal the start gives", async () => {

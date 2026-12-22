@@ -1953,7 +1953,7 @@ async function startSession(
     first === undefined && !anotherModel
       ? body
       : { ...body, fresh: true, resume: false },
-    { budget, limit, asked: true, first: first?.id },
+    { budget, limit, asked: true, first: first?.id, stopped: anotherModel },
     null,
     now,
     key,
@@ -2076,6 +2076,8 @@ async function startAs(
     readonly asked: boolean;
     /** The session a message began, whose place it takes while that one hasn't come up (startSession). */
     readonly first?: string | undefined;
+    /** The session renewed is one something stopped: woken meanwhile, it's at work, and this isn't to end its turn. */
+    readonly stopped?: boolean | undefined;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2276,6 +2278,7 @@ async function startAs(
     if (live?.id !== was.first) throw busy();
     if (live.state !== "starting") throw begunAsWritten(agent.login);
   }
+  if (was.stopped === true && live?.state !== "asleep") throw busy();
   if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
   const ref = { accountId, id: newSessionId() };
