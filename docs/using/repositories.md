@@ -33,8 +33,8 @@ Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git
 
 ### With files already in it
 
-A new repository is empty unless you ask for more. On **New repository**, open **Start from a template, a license
-or a .gitignore**:
+A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a
+license, a .gitignore or a template**:
 
 - **A README, a .gitignore and a license** go in together, as its first commit. The README has the repository's
   name and description, and a license that names its holder names the repository's owner.

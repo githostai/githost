@@ -102,7 +102,7 @@ export default async function walk(w: Walk): Promise<void> {
     "the three choices are one closed line",
     !(await page.locator("#repo-license").isVisible()) &&
       (await fold.innerText()) ===
-        "Start from a template, a license or a .gitignore",
+        "Start with a README, a license, a .gitignore or a template",
   );
   await looks("new");
   await fold.click();
@@ -200,8 +200,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/new`);
   await fold.click();
   check(
-    "it's not offered under another owner's name, and can be typed",
-    (await page.locator("#repo-templates option").count()) === 0,
+    "templates of an organization of hers are offered under her own name",
+    (await page.locator("#repo-templates option").count()) === 2,
   );
   await page.locator("#repo-template").fill("harbor/closed-starter");
   await page.locator("#repo-name").fill("opened");
@@ -227,7 +227,7 @@ export default async function walk(w: Walk): Promise<void> {
   check("and it's made", await arrived(), await words());
   await page.goto(`${base}/new?owner=harbor`);
   check(
-    "harbor's templates are offered under harbor",
+    "and under harbor",
     (await page.locator("#repo-templates option").count()) === 2,
   );
   await page.goto(`${base}/new?template_owner=harbor&template_name=nowhere`);

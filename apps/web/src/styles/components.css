@@ -259,6 +259,10 @@ legend {
 :where(input[type="radio"]) {
   accent-color: var(--bg-accent-emphasis);
 }
+/* A tick box, a radio or an icon keeps its size beside words that wrap. */
+:where(input:is([type="checkbox"], [type="radio"]), .octicon) {
+  flex-shrink: 0;
+}
 
 /* ---- Checkbox. Drawn, not the platform's: at night the platform fills an unchecked box gray,
    which reads as disabled. An unchecked box is the surface with the control stroke; checked, it

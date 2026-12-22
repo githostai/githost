@@ -8,7 +8,7 @@
 // /new?template_owner=…&template_name=…, GitHub's address, is the form with its template chosen.
 //
 // Subrequests: the owners (2), the template named (2, or 4 under an old name), the templates offered
-// (2, not where one is named); creating, at most 5 more (new-repo.ts).
+// (at most 5, not where one is named); creating, at most 5 more (new-repo.ts).
 import Icon from "../components/Icon.astro";
 import Button from "../components/Button.astro";
 import Flash from "../components/Flash.astro";
@@ -16,13 +16,14 @@ import PageHeader from "../components/PageHeader.astro";
 import Layout from "../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { GITIGNORE_NAMES, LICENSES } from "@githost/rest/starters";
-import { createRepository, owners as ownersOf, templateNamed, templatesOf, type Start, type Template } from "../lib/account/new-repo";
+import { createRepository, placesOf, templateNamed, templatesOf, type Start, type Template } from "../lib/account/new-repo";
 import { newRepoPath, repoPath } from "../lib/format";
 
 const { services, me } = Astro.locals;
 if (!me || me.kind === "admin") return Astro.rewrite("/404");
 
-const owners = await ownersOf(services, me.name);
+const places = await placesOf(services, me.name);
+const { owners } = places;
 let owner = Astro.url.searchParams.get("owner") ?? me.name;
 let name = "";
 let description = "";
@@ -89,8 +90,8 @@ if (Astro.request.method === "POST") {
   }
 }
 if (!owners.includes(owner)) owner = me.name;
-// Names to choose from; the form does without them where they can't be read.
-const offered = template === null ? await templatesOf(services, me.name, owner).catch(() => []) : [];
+// Names to choose from.
+const offered = template === null ? await templatesOf(services, me.name, places.orgs, owner) : [];
 const starts = typed !== "" || readme || gitignore !== "" || license !== "";
 const featured = LICENSES.filter((l) => l.featured);
 const others = LICENSES.filter((l) => !l.featured);
@@ -150,13 +151,13 @@ const others = LICENSES.filter((l) => !l.featured);
         </>
       ) : (
         <details class="form-more" open={starts}>
-          <summary>Start from a template, a license or a .gitignore</summary>
+          <summary>Start with a README, a license, a .gitignore or a template</summary>
           <div class="nr-start">
             <div class="field">
               <label for="repo-template">Template <span class="hint">(optional)</span></label>
               <input id="repo-template" name="template" type="text" class="mono" list="repo-templates" autocomplete="off" spellcheck="false" placeholder="owner/name" value={typed} aria-describedby="repo-template-hint" />
               <datalist id="repo-templates">{offered.map((t) => <option value={t} />)}</datalist>
-              <span class="hint" id="repo-template-hint">A repository marked as a template. Its files are copied, and nothing else is added to them.</span>
+              <span class="hint" id="repo-template-hint">{offered.length > 0 ? "Choose one of yours or your organizations', or type another's owner and name." : "A repository marked as a template, by its owner and name."} Its files are copied, and nothing else is added to them.</span>
             </div>
             <label class="nr-check nr-every">
               <input type="checkbox" name="every_branch" checked={everyBranch} />

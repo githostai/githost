@@ -33,7 +33,8 @@ const action = `${repoPath(name)}/starting`;
   ) : (
     <>
       <h2 id="starting-h">The files from <a href={repoPath(from.name)}>{from.name}</a> couldn't be copied</h2>
-      <p>{because} The repository is yours either way, and it's empty.</p>
+      <p>{because}</p>
+      <p>Trying again copies them as you, with your own access. The repository is there either way, and it's empty.</p>
       <form method="post" action={action} class="starting-ways">
         <Button type="submit" variant="primary" name="do" value="again">Try again</Button>
         <Button type="submit" name="do" value="empty">Start empty</Button>
