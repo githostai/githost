@@ -296,7 +296,7 @@ working, so go on at step 4.
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
+5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
    through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
@@ -330,7 +330,7 @@ every one, and ends the live ones itself, except these:
   computer. Its owner hears at once, in their Inbox, which computer it is and where its key was found.
   The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
-  **Settings › Runners**.
+  **Settings › Computers**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.
 - **One-time codes,** a connected app's (`ghc_`) and an agent's browser sign-in (`ghb_`), aren't ended: each

@@ -154,7 +154,7 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/actions/runs/12", "Read headers"],
   ["/acceptance/atlas/actions/runs/13", "Fix the docs link"],
   ["/acceptance/atlas/actions/jobs/22", "test"],
-  ["/settings/runners", "Runners"],
+  ["/settings/runners", "Computers"],
   ["/settings/runners/r1", "laptop"],
   ["/orgs/acceptance/settings/runners", "Runners"],
   ["/orgs/acceptance/agents", "Acceptance"],
@@ -5163,7 +5163,7 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
     for (const [path, title] of [
-      ["/settings/runners", "Runners belong to ada"],
+      ["/settings/runners", "These computers belong to ada"],
       ["/settings/tokens", "ada manages these tokens"],
     ] as const) {
       const r = await asAgent(path);
