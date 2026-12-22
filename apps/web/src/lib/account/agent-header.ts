@@ -351,6 +351,7 @@ export function waitsFor(
     AgentHead,
     | "halted"
     | "unavailable"
+    | "canAct"
     | "short"
     | "state"
     | "stateKnown"
@@ -365,6 +366,8 @@ export function waitsFor(
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
+  if (h.state.unbegun === true)
+    return `${h.short} hasn't been started yet. It reads this once ${h.canAct ? "you start it" : "it's started"}.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
     return h.state.next === "wait"

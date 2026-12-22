@@ -556,3 +556,21 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
   // Its sessions let go since, it did run.
   assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
 });
+
+void test("an agent nobody has started reads what's sent once it's started, and says who can do that (githost#755)", () => {
+  const head = headerOf(
+    facts({ neverRan: true }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  const unbegun = { ...head, state: { ...head.state, unbegun: true as const } };
+  assert.equal(
+    waitsFor({ ...unbegun, canAct: true }),
+    "scout hasn't been started yet. It reads this once you start it.",
+  );
+  assert.equal(
+    waitsFor({ ...unbegun, canAct: false }),
+    "scout hasn't been started yet. It reads this once it's started.",
+  );
+});
