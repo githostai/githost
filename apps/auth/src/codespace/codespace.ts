@@ -308,6 +308,8 @@ interface CodespaceVal extends CodespaceSettings {
    * hasn't built it, or the deploy it was made on lacked it. Null: it runs what was asked, or nothing was.
    */
   readonly imageMissing: ImageAsked | null;
+  /** The branch its repository's clone was on when somebody last looked, else the one it was made on; null: on none. */
+  readonly branch: string | null;
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
   /**
@@ -667,6 +669,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
       on !== null && (on.image === null || setup?.imageMissing === true)
         ? on.imageAsked
         : null,
+    branch: row.gitAt === null ? (row.gitRef ?? on?.ref ?? null) : row.gitRef,
     git:
       row.gitAt === null
         ? null

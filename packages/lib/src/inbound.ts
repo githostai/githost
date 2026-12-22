@@ -370,11 +370,6 @@ interface InboundRunnerCodespaceMessage {
   readonly folders?: AgentFolders | undefined;
   /** It just stopped with nobody asking: said once. */
   readonly crash?: MachineCrash | undefined;
-  /**
-   * Always null, and read by nobody: repo deploys before auth, and an auth from before program#474 dropped it
-   * refuses a message without it. Goes once githost.ai runs an auth that doesn't ask.
-   */
-  readonly sandbox: null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;

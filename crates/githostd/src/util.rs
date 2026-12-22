@@ -81,6 +81,13 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// The time in milliseconds, as githost's pages have it.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 pub fn rand_bytes<const N: usize>() -> [u8; N] {
     // The system's own source, as /dev/urandom is on a Mac and Linux, on Windows too.
     let mut b = [0u8; N];

@@ -34,8 +34,8 @@ type ViewItem =
     }
   | {
       /**
-       * The other way, from an agent's home to a Tenant it's a member of: it has retired, for good,
-       * so its membership there ends. Applied only from the home recorded for it.
+       * The other way, from an agent's home to a Tenant it has a place at: it has retired, for good, so its
+       * membership and its roles there end. Applied only from the home recorded for it.
        */
       readonly kind: "retired";
       readonly accountId: number;

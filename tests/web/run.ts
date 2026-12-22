@@ -5998,9 +5998,9 @@ jobs:
       );
       const shown = await b.get(r.location!);
       expect(
-        shown.html.includes("Merged") &&
-          shown.html.includes("data-focus-on-load"),
-        "outcome not shown",
+        /<p class="mb-merged"[^>]*data-focus-on-load/.test(shown.html) &&
+          !shown.html.includes(as),
+        "the merged card isn't where the focus goes, or a notice says it again",
       );
     },
   );
@@ -17578,9 +17578,27 @@ jobs:
       });
       const n = String(pull.number);
       const at = `/ada/after-merge/pull/${n}`;
-      const file = await b.get(
-        `/ada/after-merge/blob/notes/notes.md?to_pull=${n}`,
+      // Edited on the pull request's branch: the page after the commit says which pull request it's in.
+      const editor = "/ada/after-merge/edit?ref=notes&path=notes.md";
+      const open = await b.get(editor);
+      const held = (k: string): string =>
+        new RegExp(`name="${k}" value="([^"]*)"`).exec(open.html)?.[1] ?? "";
+      const saved = await b.post(editor, {
+        base: held("base"),
+        eol: held("eol"),
+        name: "notes.md",
+        content: "More notes\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+      });
+      expect(
+        saved.status === 303 &&
+          said(saved, "done").startsWith("Committed ") &&
+          outcome(saved).get("to_pull") === n,
+        `the commit doesn't lead on to its pull request: ${saved.status} ${saved.location ?? ""}`,
       );
+      const file = await b.get(saved.location!);
       expect(
         file.status === 200 && file.html.includes(`href="${at}"`),
         `the file's page doesn't lead to its pull request: ${file.status}`,

@@ -63,6 +63,7 @@ import {
 } from "./rows-of.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
+import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import type * as Waiting from "../src/tenant/waiting/waiting.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
@@ -1233,7 +1234,7 @@ describe("ingest", () => {
       name,
     });
     // A type this deploy can't classify — a newer producer's event. parseEvent returns null for it.
-    // It might narrow someone's authority (an account/grant, revoke, retire or delete we can't read),
+    // It might narrow someone's authority (an account/standing, revoke, retire or delete we can't read),
     // so the stream stops here rather than acking past it and leaving the old, wider authority standing.
     const unreadable = (seq: number): Unreadable => ({
       type: "repo/from-a-newer-deploy",
@@ -1336,7 +1337,7 @@ describe("ingest", () => {
   it("denies an agent on an unreadable grant and carries on past it", async () => {
     const t = tenantName("person");
     const stream = { kind: "account" as const, id: A.agent };
-    // A grant we can't read, but whose agent id we can (account/grant carries accountId): the agent is
+    // A standing we can't read, but whose agent id we can (account/standing carries accountId): the agent is
     // denied (its grant reads as none until one applies) and the stream carries on, rather than stalling
     // everything behind it. buildWorld left A.agent acked at 2.
     const badGrant = (seq: number): Unreadable => ({
@@ -5015,7 +5016,7 @@ describe("lists", () => {
     expect(await agentRow()).toMatchObject({ limitedBy: null });
   });
 
-  it("caps an organization's agent by no one, as GET /reach/role doesn't: an organization holds no role of its own (githost#694)", async () => {
+  it("holds an organization's agent to the member who started it, as GET /reach/role does, and to no one where nobody did (githost#694, #698)", async () => {
     const o = tenantName("org");
     const repo = String(REPOS.orgRepo);
     // An agent of another organization, as the directory has it: this Tenant holds no row for it, nor its chain.
@@ -5054,22 +5055,43 @@ describe("lists", () => {
         "/accept",
       as("stranger"),
     );
-    const answer = await ok(
-      o,
-      "GET",
-      "/reach/people?repoId=" + repo,
-      as("person"),
-    );
-    const people: unknown = Reflect.get(Object(answer), "people");
-    // The organization has no role here, and takes nothing away: the agent writes, as its requests do.
-    expect(
-      Array.isArray(people)
+    const row = async (): Promise<unknown> => {
+      const answer = await ok(
+        o,
+        "GET",
+        "/reach/people?repoId=" + repo,
+        as("person"),
+      );
+      const people: unknown = Reflect.get(Object(answer), "people");
+      return Array.isArray(people)
         ? people.find((p) => Reflect.get(Object(p), "accountId") === A.agent)
-        : undefined,
-    ).toMatchObject({
+        : undefined;
+    };
+    // The organization has no role here, and takes nothing away: the agent writes, as its requests do.
+    expect(await row()).toMatchObject({
       role: "write",
       sources: [{ kind: "direct", role: "write" }],
       limitedBy: null,
+    });
+    // One a member of that organization started is held to them, though nothing in this Tenant names them: with no
+    // role on a private repository they leave it none, as its own requests find (githost#698).
+    const STARTER = 88_123;
+    await addAccount(env.directory, { id: STARTER, login: "starter" });
+    onTestFinished(async () => {
+      await env.directory
+        .prepare("UPDATE agents SET maker_id = NULL WHERE id = ?")
+        .bind(A.agent)
+        .run();
+    });
+    await env.directory
+      .prepare("UPDATE agents SET maker_id = ? WHERE id = ?")
+      .bind(STARTER, A.agent)
+      .run();
+    expect(await row()).toMatchObject({
+      role: null,
+      sources: [{ kind: "direct", role: "write" }],
+      person: STARTER,
+      limitedBy: { accountId: STARTER, role: null },
     });
   });
 
@@ -5212,6 +5234,63 @@ describe("lists", () => {
       expect(told).not.toHaveBeenCalled();
     } finally {
       told.mockRestore();
+    }
+  });
+
+  it("names who changed an agent's role when the organization keeps no name of them, and tells another owner's agent and its person (githost#674)", async () => {
+    // A member, and another owner's agent: the organization's own table has neither.
+    const GUEST = 2 ** 40 + 77;
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
+    await addAccount(env.directory, { id: A.stranger, login: "hubot" });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, 'guest', 'guest', ?2)",
+      )
+      .bind(GUEST, A.stranger)
+      .run();
+    const delivered = vi.spyOn(InboxClient, "deliver").mockResolvedValue();
+    try {
+      const told = async (accountId: number, by: number) => {
+        delivered.mockClear();
+        await runInDurableObject(
+          env.TenantDomain.getByName(tenantName("org")),
+          async (instance: TenantDomain) => {
+            const context = instance.initContext(directoryReads(env.directory));
+            if (context === undefined) throw new Error("no context");
+            await ReachAgentToldOps.tell(context, {
+              type: "told/agent-role",
+              repoId: REPOS.orgRepo,
+              accountId,
+              from: null,
+              to: "write",
+              by,
+              at: 1,
+            });
+          },
+        );
+        return delivered.mock.calls.map(([, to, line]) => ({
+          to: to.accountId,
+          title: line.subject.title,
+          reach: line.reach ?? null,
+        }));
+      };
+      const own = await told(A.orgAgent, A.member);
+      expect(own.map((l) => l.to)).toEqual([A.orgAgent, A.person]);
+      for (const line of own) expect(line.title).toMatch(/^Lisa gave /);
+      // Another owner's agent: its person hears of it too, by the agent's name.
+      const guest = await told(GUEST, A.member);
+      expect(guest.map((l) => [l.to, l.reach])).toEqual([
+        [GUEST, "send"],
+        [A.stranger, null],
+      ]);
+      expect(guest[0]?.title).toMatch(/^Lisa gave you Write in /);
+      expect(guest[1]?.title).toMatch(/^Lisa gave guest Write in /);
+      // Given by its own person, who is above it: it looks now, and nobody else is told.
+      const byItsOwn = await told(GUEST, A.stranger);
+      expect(byItsOwn.map((l) => [l.to, l.reach])).toEqual([[GUEST, "now"]]);
+      expect(byItsOwn[0]?.title).toMatch(/^hubot gave you Write in /);
+    } finally {
+      delivered.mockRestore();
     }
   });
 
@@ -19046,6 +19125,48 @@ describe("a person's agent that retires", () => {
     ]);
     await drain(home, org);
     expect(await isMember()).toEqual([]);
+  });
+
+  it("leaves an organization's repository it had a role on, though it's no member there (githost#698)", async () => {
+    const org = tenantName("org");
+    const home = tenantName("person");
+    await ownedBy(mine, A.person);
+    await deliver(home, { kind: "account", id: mine }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: mine,
+        login: "mine",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "mine",
+      },
+      standingEvent(2, mine, 0),
+    ]);
+    await ok(
+      org,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(mine),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    await drain(org, home);
+    const rows = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT role FROM access WHERE account_id = ?", mine)
+            .toArray(),
+      );
+    expect(await rows()).toEqual([{ role: "write" }]);
+    await deliver(home, { kind: "account", id: mine }, [
+      { type: "account/retired", seq: 3, at: 0, accountId: mine },
+      standingEvent(4, mine, 1, "ended"),
+    ]);
+    await drain(home, org);
+    expect(await rows()).toEqual([]);
   });
 });
 

@@ -78,7 +78,6 @@ function messageOf(
       unpushed: row?.unpushed ?? null,
       folders: CodespaceSql.selectFolders(context.sql),
       ...(crash === undefined ? {} : { crash }),
-      sandbox: null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };
