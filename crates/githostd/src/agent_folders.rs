@@ -32,7 +32,7 @@ pub struct Folder {
     pub retired: bool,
     /// When the look began, ms: whatever is written during it counts as changed since.
     pub looked_at: i64,
-    /// None where nobody looked, since the agent has a session here and may be changing it.
+    /// None where nobody looked: the agent has a session here that may be changing it, as any but one asleep may.
     pub found: Option<Found>,
 }
 

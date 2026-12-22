@@ -275,6 +275,8 @@ export const UNHEARD = "Not getting messages";
 
 /** It has never had a session: made, perhaps with a goal set, and nobody has started it. */
 export const NOT_STARTED = "Not started";
+/** Stopped, to whoever isn't told by whom or why. */
+export const UNAVAILABLE = "Not available";
 
 /** An asleep agent's state and word by what starts it again: funds, its Claude usage, or a person. */
 const AGAINST: Readonly<

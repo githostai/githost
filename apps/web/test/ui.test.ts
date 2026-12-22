@@ -1031,6 +1031,18 @@ void describe("server rendering", () => {
     assert.match(page, /href="\/agents\/acceptance\/tidy\?confirm=take#take"/);
     // Nothing starts it until it answers to somebody.
     assert.doesNotMatch(page, /Start it again…/);
+    assert.doesNotMatch(page, /has nothing to do yet/);
+    // One who may not know why is told who does.
+    const member = await (
+      await fetch(`${base}${at}`, {
+        headers: { cookie: `githost_session=${AGENT_SESSION}` },
+      })
+    ).text();
+    assert.match(
+      member,
+      /An <a href="\/orgs\/acceptance\/people"[^>]*>owner of acceptance<\/a> can see why\./,
+    );
+    assert.doesNotMatch(member, /hopper is no longer in acceptance/);
     assert.match(
       page,
       /tidy reads this once somebody has taken tidy over and started it\./,
@@ -1209,7 +1221,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       without,
-      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
+      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends once this budget is gone\.[\s\S]*value="unbudget"/,
     );
     // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
     const fundForm = async () =>
@@ -7997,14 +8009,23 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     // However many agents (lib/account/spoke.ts), and what a row asked her in a comment, 2
-    // (lib/account/asked-in.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 20);
+    // (lib/account/asked-in.ts), and what's asked of her in her Inbox, 3 (lib/home/ready.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 23);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
     assert.match(
       mine,
       /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[\s\S]*?Waiting for you</,
+    );
+    // One whose question only her Inbox has waits there too, with where it asked (githost#157).
+    const waiting = mine.slice(
+      mine.indexOf('id="day-asking"'),
+      mine.indexOf('id="day-0"'),
+    );
+    assert.match(
+      waiting,
+      /id="a-builder-1"[\s\S]*?class="sr-asks"[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
     );
     // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
     const asking = rowOf(mine, "/agents/ada/new-hand");

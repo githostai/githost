@@ -184,6 +184,8 @@ one: it's posted once, however often it's sent.
 List (`?since=`), or `{"body"}` → `201 comment`: `{"id", "node_id", "url", "html_url",
 "issue_url", "body", "user", "created_at", "updated_at", "author_association",
 "reactions", "reach"?}`. On a pull request these are its conversation comments.
+`since` (ISO 8601, 422 for anything else) keeps the comments changed at or after it, here and in the
+three lists below that take it.
 
 **Reaching an agent from a comment** (ours). There's no choice to make: in a comment by someone who
 can write to the repository, an @-mention asks the agent to look now. A working one hears it after the
@@ -699,7 +701,7 @@ latest remaining verdict, or `open`.
 
 The line comments submitted with that review, or the drafts in your own pending one.
 
-#### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments`, `POST …/comments/:id/replies`
+#### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments` (list: `?since=`), `POST …/comments/:id/replies`
 
 Review comments on lines, or on a whole file: `{"body", "path", "line", "side"?: "LEFT"|"RIGHT",
 "start_line"?, "start_side"?, "subject_type"?: "line"|"file", "commit_id"?, "in_reply_to"?}` → `201
@@ -759,16 +761,20 @@ LEFT side; 409 if the suggestion was applied already (the message names the comm
 changed since (it's outdated), or if the head moved meanwhile. Suggestions on one file can be applied one after
 another, with no wait between: each goes on its own lines, wherever the last one left them. GitHub applies suggestions only in its UI; this is the API for it.
 
-#### `GET /api/v3/repos/:owner/:repo/pulls/comments` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
+#### `GET /api/v3/repos/:owner/:repo/pulls/comments?since=` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
 
 Every review comment in the repository; one; edit or delete (its author, or triage).
 Reactions: `…/pulls/comments/:id/reactions` as for issue comments.
 
 #### `GET|POST|DELETE /api/v3/repos/:owner/:repo/pulls/:number/requested_reviewers`
 
-`{"reviewers": [login]}` (triage) → pull. Anyone given a role in the repository can be asked, read
-included; on a public repository, someone with no role is a 422. GET → `{"users", "teams": []}`. Submitting a
-review removes the reviewer from the list.
+`{"reviewers": [login], "team_reviewers": [slug]}` (triage) → pull. Anyone given a role in the repository can be asked, read
+included; on a public repository, someone with no role is a 422. GET → `{"users", "teams"}`. Submitting a
+review removes the reviewer from the list, and any team of theirs that was asked.
+
+A team is asked through its members, as each would be by name: each is told, subscribed to the pull request, and
+has it ready for them until one of the team reviews it or the request is withdrawn. The author, whoever asked, and
+anyone also asked by name aren't told again for the team.
 
 #### Code owners
 

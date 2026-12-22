@@ -114,9 +114,10 @@ const stands = standsAfter(sentence);
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .goal-plain { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; }
-  /* Under what it's for, as one block with it: it takes back most of the column's gap. Its own, so a row
-     after it (Its work, which takes back the gap under the goal) isn't moved with it. */
-  .goal-line:not(.goal-call) { margin-block-start: calc(var(--space-parts) - var(--gap-section)); }
+  /* Under what it's for, as one block with it: it takes back most of the column's gap. Without that line it
+     keeps the whole gap, or it would touch the tabs. Its own, so a row after it (Its work, which takes back the gap
+     under the goal) isn't moved with it. */
+  :global(.wf ~ #goal) > .goal-line:not(.goal-call) { margin-block-start: calc(var(--space-parts) - var(--gap-section)); } /* global: what it's for, and the page's place for the goal, are drawn outside this component */
   .goal-line > summary {
     display: flex;
     gap: var(--space-inline);

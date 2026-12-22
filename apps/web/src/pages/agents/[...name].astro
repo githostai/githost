@@ -744,7 +744,7 @@ const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
-const idleNew = tab === "overview" && canAct && a !== null && !gone && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
+const idleNew = tab === "overview" && canAct && a !== null && !gone && a.stopped === null && a.halt === null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
 const mayCarry = asPerson && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);
@@ -949,7 +949,7 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        <p>Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
+        <p>Until {short} is started again, {short} does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
         <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
@@ -964,7 +964,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
+        <p>{short} does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;

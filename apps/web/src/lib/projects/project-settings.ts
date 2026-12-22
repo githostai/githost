@@ -192,7 +192,10 @@ export async function settingsWrite(
     );
     const done =
       action === "visibility"
-        ? `${now.title} is now ${now.public ? "public" : "private"}.`
+        ? `${now.title} is now ${now.public ? "public" : "private"}.` +
+          (now.public || now.listed
+            ? ""
+            : " Only those with access can open it. Its name and description may still show in lists for a few minutes. githost keeps trying until they're gone, so there's nothing you need to do.")
         : action === "state"
           ? now.closedAt === null
             ? `${now.title} is open again.`

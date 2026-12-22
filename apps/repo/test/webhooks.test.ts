@@ -2155,7 +2155,7 @@ describe("a repository's own settings", () => {
       try {
         tell(WRITER, 9000);
       } finally {
-        sql.exec = exec;
+        Reflect.deleteProperty(sql, "exec");
       }
       rows = {
         read: cursors.reduce((n, c) => n + c.rowsRead, 0),

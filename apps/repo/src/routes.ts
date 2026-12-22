@@ -172,11 +172,12 @@ const ALARM_BUDGETS = {
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
   InboxDomain: 10 * (1 + FOUND_RETRIES),
   /**
-   * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, auto-archive's
-   * counts 1, and the found() retry of the alarm's one Reads (it has no queue: the whole alarm is one
+   * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, the people
+   * auto-archive's filter names 1, the directory told what it may not have (projects-ops.ts relist) 1,
+   * and the found() retry of the alarm's one Reads (it has no queue: the whole alarm is one
    * unit).
    */
-  ProjectDomain: 2 + FOUND_RETRIES,
+  ProjectDomain: 3 + FOUND_RETRIES,
   /**
    * A page of its audit log's copies to the owner's Tenant (keys-audit.ts) 1, what a home hasn't heard of its
    * agents' keys (keys-homes.ts) 1, and how one ask ended (keys-asks-tell.ts): each person told, their home, who said

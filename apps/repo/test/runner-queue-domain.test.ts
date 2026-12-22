@@ -9,6 +9,7 @@
 // generated id could make: those two rows are written directly.
 import type { CannotStart } from "@githost/lib/cannot-start";
 import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -7047,11 +7048,19 @@ describe("a person's own codespace", () => {
     await later(0);
     await ok(CS, "POST", "/revoke", auth, { deleted: "person" });
     await later(0);
+    const began = Date.now() - 60_000;
+    /** As it was said, its times since this test began as 0. */
+    const timeless = (d: DeletedWith | undefined): unknown =>
+      JSON.parse(JSON.stringify(d ?? null), (_k, v: unknown) =>
+        typeof v === "number" && v > began ? 0 : v,
+      );
     const why = "its codespace was deleted";
     const cause = "codespace-deleted";
     const nothing = { commits: 0, files: 0, stashes: 0 };
     expect(
-      f.sent.map((m) => [m.session, m.why, m.cause, m.deleted]).toSorted(),
+      f.sent
+        .map((m) => [m.session, m.why, m.cause, timeless(m.deleted)])
+        .toSorted(),
     ).toEqual([
       [
         "asleep-1",
@@ -7059,7 +7068,7 @@ describe("a person's own codespace", () => {
         cause,
         {
           why: "person",
-          at: expect.any(Number),
+          at: 0,
           found: { ...nothing, lookedAt: 7, commits: 1, loose: 1, whole: true },
         },
       ],
@@ -7069,7 +7078,7 @@ describe("a person's own codespace", () => {
         undefined,
         {
           why: "person",
-          at: expect.any(Number),
+          at: 0,
           found: { ...nothing, lookedAt: 7, commits: 2, loose: 0, whole: true },
         },
       ],
@@ -7079,21 +7088,16 @@ describe("a person's own codespace", () => {
         cause,
         {
           why: "person",
-          at: expect.any(Number),
+          at: 0,
           found: {
             ...nothing,
-            lookedAt: expect.any(Number),
+            lookedAt: 0,
             loose: 0,
             whole: true,
           },
         },
       ],
-      [
-        "unseen-1",
-        why,
-        cause,
-        { why: "person", at: expect.any(Number), found: null },
-      ],
+      ["unseen-1", why, cause, { why: "person", at: 0, found: null }],
     ]);
     expect(JSON.stringify(f.sent)).not.toContain("diary");
   });

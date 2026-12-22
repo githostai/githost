@@ -119,9 +119,13 @@ a ref reaches some or they expire.
 **Sizes.** A blob's or a tree's request is at most 6 MiB, about 4 MiB of content in Base64; 413 past
 it. Push larger files with git.
 
-### `GET /api/v3/repos/{owner}/{repo}/commits?sha=<ref>&path=<path>&per_page=30&page=1`
+### `GET /api/v3/repos/{owner}/{repo}/commits?sha=<ref>&path=<path>&since=<iso>&until=<iso>&author=<login or email>&committer=<login or email>&per_page=30&page=1`
 
 GitHub commit objects, newest first, filtered by `path` to the commits that changed it.
+`since` and `until` keep those committed at or between those times (ISO 8601, 422 for anything
+else), and `author` and `committer` those of a login or an email address. One request
+looks through 20,000 commits for them, so in a longer history a page can hold fewer than `per_page`,
+or none, and still have a `Link: rel="next"`: only a page without one is the last.
 `per_page` is at most 100. Follow the `Link: rel="next"` header: it carries a cursor, so each
 page costs the same. A bare `page=N` works while it lies within one request's walk, and is
 422 beyond that.
