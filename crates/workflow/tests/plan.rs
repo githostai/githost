@@ -538,6 +538,31 @@ fn a_call_to_another_repository_is_named_whole_and_never_inherits_secrets_from_a
 }
 
 #[test]
+fn a_called_job_run_again_without_its_file_says_why_and_so_does_what_reads_its_outputs() {
+    let again = |again: &str| {
+        let mut r = Run::calling(
+            "  a:\n    uses: ./.github/workflows/shared.yml\n    with: {target: x}\n    secrets: inherit\n  b: {needs: a, runs-on: ubuntu-latest, steps: [{run: 'echo ${{ needs.a.outputs.url }}'}]}\n  c: {runs-on: ubuntu-latest, steps: [{run: x}]}\n",
+            &[(SHARED, SHARED_SRC)],
+        );
+        r.step();
+        for key in ["a / build", "a / ship", "b", "c"] {
+            r.done(key, "success", json!({}));
+        }
+        for key in [again, "c"] {
+            r.set(key, json!({"state": "waiting", "conclusion": null}));
+        }
+        r.calls = json!([{"path": SHARED, "why": "it's gone"}]);
+        r.step()
+    };
+    for (key, why) in [("a / ship", "it's gone"), ("b", "the outputs of a can't be read again: it's gone")] {
+        let o = again(key);
+        assert_eq!(ended(&o), [(key, "failure")]);
+        assert_eq!(o.end[0].error.as_deref(), Some(why));
+        assert_eq!(ready(&o), ["c"], "the run's other jobs go on");
+    }
+}
+
+#[test]
 fn a_call_that_cant_be_made_says_why() {
     // The calling job ends failed at its turn, saying why; the run's other jobs go on.
     let start = |jobs: &str, others: &[(&str, &str)]| {
@@ -566,4 +591,15 @@ fn a_call_that_cant_be_made_says_why() {
     assert!(r.step().end[0].error.as_deref().unwrap().contains("Unexpected input 'colour'"));
     let mut r = Run::calling("  a:\n    uses: ./.github/workflows/shared.yml\n    secrets: inherit\n", &[(SHARED, SHARED_SRC)]);
     assert!(r.step().end[0].error.as_deref().unwrap().contains("Input 'target' is required"));
+}
+
+#[test]
+fn a_called_jobs_matrix_comes_from_its_inputs_and_says_when_it_cant() {
+    // As GitHub's own basic-validation.yml has it, single quotes and all.
+    let theirs = "on:\n  workflow_call:\n    inputs: {systems: {type: string, default: \"['ubuntu-latest']\"}}\njobs:\n  build:\n    runs-on: ${{matrix.systems}}\n    strategy: {fail-fast: false, matrix: {systems: \"${{fromJson(inputs.systems)}}\"}}\n    steps: [{run: x}]\n";
+    let call = |with: &str| Run::calling(&format!("  c:\n    uses: ./{SHARED}\n{with}"), &[(SHARED, theirs)]);
+    assert_eq!(ready(&call("").step()), ["c / build (ubuntu-latest)"]);
+    let o = call("    with: {systems: nope}\n").step();
+    assert_eq!(ended(&o), [("c / build", "failure")]);
+    assert!(o.end[0].error.as_ref().unwrap().contains("fromJSON: invalid JSON \"nope\""), "{o:?}");
 }

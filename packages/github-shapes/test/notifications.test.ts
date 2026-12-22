@@ -425,7 +425,6 @@ void describe("the summary", () => {
           {
             kind: "unblocked" as const,
             number: 718,
-            title: "Blocker",
             how: "closed" as const,
           },
         ],
@@ -433,11 +432,11 @@ void describe("the summary", () => {
     };
     assert.equal(
       changeWords(facts, undefined, 1),
-      "Nothing blocks this now: #718 “Blocker” closed from ana",
+      "Nothing blocks this now: #718 closed from ana",
     );
     assert.equal(
       changeWords(facts),
-      "Nothing blocks this now: #718 “Blocker” closed, mentioned in #718 “Blocker” from ana",
+      "Nothing blocks this now: #718 closed, mentioned in #718 “Blocker” from ana",
     );
   });
   void it("names where a reference was written by its number and title, and the other repository by name", () => {
@@ -478,6 +477,18 @@ void describe("the summary", () => {
     assert.equal(
       s("assign", [{ kind: "assigned", on: true }]),
       "Assigned to you",
+    );
+    assert.equal(
+      notificationSummary(
+        {
+          reason: "assign",
+          type: "Issue",
+          actor: { login: "ana", type: "User", template: "Bug report" },
+          change: { by: ["ana"], items: [{ kind: "assigned", on: true }] },
+        },
+        "ana",
+      ),
+      "Assigned to you by the Bug report template",
     );
     assert.equal(
       s("comment", [{ kind: "comments", count: 1 }], ["ana", "bo"]),
@@ -651,6 +662,45 @@ void describe("watches", () => {
 });
 
 void describe("deliveryShape", () => {
+  void it("says an issue template assigned it, not whoever filed the issue", () => {
+    const line = (template?: string) =>
+      deliveryShape(
+        {
+          deliveryId: "0123456789ab",
+          more: 0,
+          threads: [
+            {
+              ...thread,
+              reason: "assign",
+              actor: {
+                accountId: 8,
+                kind: "User",
+                ownerId: null,
+                ...(template === undefined ? {} : { template }),
+              },
+              change: {
+                by: [8],
+                items: [{ kind: "assigned", on: true }],
+                text: "assigned to you",
+              },
+              repo: { repoId: 42 },
+              reach: "send",
+              relation: "reader",
+            },
+          ],
+        },
+        {
+          origin: ORIGIN,
+          repository: () => "octo/cat",
+          people: lookup,
+        },
+      )?.lines[0]?.change;
+    assert.equal(
+      line("Bug report"),
+      "assigned to you by the Bug report template",
+    );
+    assert.equal(line(), "assigned to you by ana");
+  });
   void it("links a commit's line to its page by the repository's name, not its id", () => {
     const d = deliveryShape(
       {

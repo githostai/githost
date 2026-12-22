@@ -139,8 +139,19 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "site-admin")],
     subrequests: 0,
     summary:
-      "Whether this account is a site administrator: the row, read for another Account's administrator check (the seal never says).",
-    rows: { read: 10, written: 0 },
+      "Whether this account is a site administrator: the row, read for another Account's administrator check (the seal never says). `acts` also asks that it's live, and with `?token=` that the token of its own still works: what a stand-in's token rests on (githost#747).",
+    rows: { read: 12, written: 0 },
+  },
+  {
+    aspect: "account",
+    method: "POST",
+    path: "/site-admin/tokens",
+    accepts: [service(["auth"], "site-admin")],
+    subrequests: 0,
+    summary:
+      "At a site administrator's own Account: {accountId, login, tokenId, expiresAt, cause}, a token they made for a stand-in, kept in their audit log (githost#747).",
+    // The entry, and its copy queued for their home.
+    rows: { read: 15, written: 12 },
   },
   {
     aspect: "credential",
@@ -149,6 +160,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [raw],
     // An agent's owner, asked for a lease of its shared bucket and asked once more when that
     // lease is spent at once (RateLimitOps.chargeShared): once per 200 requests, two at most.
+    // A stand-in's asks the administrator who made it (standInToken), and is a person's, so never those two.
     subrequests: 2,
     summary:
       "A raw token (the bearer) to a principal seal for `aud`, charging the request's meter.",
@@ -171,7 +183,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/sessions",
     accepts: [raw],
-    subrequests: 0,
+    // A stand-in's token asks the administrator who made it (1).
+    subrequests: 1,
     // The session, and its entry in the audit log with the copy for its home (removal.test.ts).
     rows: { read: 30, written: 22 },
     summary: "Sign in with a full personal token: a web session.",
@@ -221,6 +234,29 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "credential",
+    method: "GET",
+    path: "/web-sessions",
+    accepts: [principal],
+    subrequests: 0,
+    // At most 100 they signed in to and a page of 10 that tokens opened, by TokenSignedIn and TokenOpened, each
+    // with its opener's row.
+    rows: { read: 300, written: 0 },
+    summary:
+      "The browsers signed in as this person (githost#762): `signedIn`, those they signed in to (the newest 100), and `opened`, a page of those their tokens opened, newest first (?after= the last answer's `next`). Each by its own id, with the user-agent and rough place of its sign-in, when it signed in and was last used, and the provider, link or token that let it in. `x-githost-session`, the asking browser's session by its hash, marks it `current`. The person alone, signed in, on a full-access token or in an app they connected; 403 anyone else, their agents and an administrator included.",
+  },
+  {
+    aspect: "credential",
+    method: "DELETE",
+    path: "/web-sessions/:id",
+    accepts: [principal],
+    subrequests: 0,
+    // The session's row and its audit entry, with the copy for its home.
+    rows: { read: 30, written: 22 },
+    summary:
+      "Sign one of this person's browsers out: its web session goes, and nothing else ends. In their audit log. Who may is who GET /web-sessions answers; 404 `not-signed-in` for one that isn't theirs or has signed out.",
+  },
+  {
+    aspect: "credential",
     method: "DELETE",
     path: "/credentials",
     // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
@@ -265,7 +301,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 3,
     summary:
-      "Make a fine-grained token, shown once. A person's: only themselves, signed in, on a full-access token or in an app they connected (403 for a fine-grained token, and for anyone else). An agent's: itself, its person owner, an owner of its organization (1), or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: only themselves, signed in, on a full-access token or in an app they connected (403 for a fine-grained token, and for anyone else). An agent's: itself, its person owner, an owner of its organization (1), or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422). A stand-in's full-access token, a site administrator themselves, signed in or on their full-access token (their Account, 1): it ends in 7 days at most, and is in both their audit logs (theirs at their Account, 1).",
     // The writes are the token and its indexes (17, two of them what made it: madeWithId's index finds what its revoke
     // ends), its audit entry and, for one that expires, the wake at its end: 27 W with all of them, over the system
     // suite. It also reads each live token once, to hold the account to its cap: 14 R.
@@ -287,7 +323,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tokens/full",
     accepts: [raw],
-    subrequests: 0,
+    // A stand-in's token asks the administrator who made it (1), and is refused.
+    subrequests: 1,
     summary:
       "A person's full-access token, shown once, on the text of their own web session or full-access token: {name, expires}. 403 for a fine-grained token or anyone else's; it always ends (422 for never).",
     // Measured over the API suite: 14 R and 21 W, and in its fixture 28 R and 29 W. The writes are the token, its
@@ -311,7 +348,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/device/approve",
     accepts: [raw],
-    subrequests: 3,
+    // One more on a stand-in's browser, for the administrator who made its token (standInToken).
+    subrequests: 4,
     summary:
       "web's /login/device approves a code {code, repositories}: on the person's own web session, signed in or opened by their full-access token, gh's token is made here (DEVICE_PERMISSIONS, 90 days) and held sealed in the grant (signin D1: the read and the approval, 2) for the poll to take once; charged to the person (1). A grant gone meanwhile revokes the token and is 404.",
     // The token gh's grant holds, made here as POST /tokens makes one; measured over auth's tests
@@ -1201,7 +1239,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose answer this is, or `no-access`. 404 to anyone but the person.",
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose no this is, or `no-access`; a yes adds `setupUnasked`, whether its setup runs without asking them: the repository is theirs or an organization's they're a member of, and no fork. 404 to anyone but the person.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -1244,7 +1282,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. `setup` is true, false, or `if-yours`: only where GET /codespaces/use says `setupUnasked`. Asked first: whether a limit for the month refuses a start (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `over-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",
@@ -1284,7 +1322,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1526,6 +1564,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 4 },
     summary:
       "{ask, version}: change what's asked. 409 `proposal-changed` when it isn't at that version, 409 `proposal-pressed` once started.",
+  },
+  {
+    aspect: "proposal",
+    method: "DELETE",
+    path: "/proposals/:id",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "Given up: whoever may press it, themselves. What its start made stays theirs. 409 `proposal-pressed` while its steps are going, unless it waits for its pull request, and once it's started.",
   },
   {
     aspect: "proposal",
@@ -1843,9 +1891,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/machine/wake",
     accepts: [principal, service(FRONTS, "machine")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Wake an asleep agent's machine for a visit, not the agent (program#394): by GET /machine's rule (an administrator's check never: chain membership 1), its runner's queue gets an `open` job (1), which boots its container and serves githostd's door without starting a session. 202.",
+      "Wake an asleep agent's machine for a visit, not the agent (program#394): by GET /machine's rule (an administrator's check never: chain membership 1), 403 `over-limit` when a limit for the month refuses it (its payer's Tenant, 1), its runner's queue gets an `open` job (1), which boots its container and serves githostd's door without starting a session. 202.",
     // mayRun's check and the session it wakes, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 0 },
   },
@@ -1898,9 +1946,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespace/start",
     accepts: [principal, service(FRONTS, "machine")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "GitHub's codespace start: GET /machine's rule (2), 404 while it has no codespace, then POST /machine/wake's (an `open` job, 1) and its codespace, Starting until its runner says it's up. 409 `no-machine` with no live session.",
+      "GitHub's codespace start: GET /machine's rule (2), 404 while it has no codespace, then POST /machine/wake's (whether a limit for the month refuses it, 1; an `open` job, 1) and its codespace, Starting until its runner says it's up. 403 `over-limit` past one, 409 `no-machine` with no live session.",
     // Measured: 30 R and 3 W with a delivery pending; its transition's event 3 W more when none is.
     rows: { read: 34, written: 6 },
   },
@@ -2419,7 +2467,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`).",
+      "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`), and then which yes that is, for its parts to name.",
   },
   {
     aspect: "transcript",
@@ -2431,7 +2479,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A machine's session: its person still in the organization (1), and their answer (1), first.
     subrequests: 8,
     summary:
-      "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
+      "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put) and only under the yes that stands, as `yes` names it (else `changed`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
     // A runner's turn whose plugin hasn't reported since the session came up marks it unheard
     // (session-ops.ts turnUnheard, #470): the session row, the agent's state, its home told and
     // the unheard message queued, about 12 rows read and 6 written. That happens once per run, and
@@ -2637,6 +2685,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Usage against the plan, with plans on (404 off): the payer's Tenant's GET /usage (1), after its reader rule: itself, an org's member (whichMembers, 1), one of its agents' Accounts (auth `plan`), or an administrator (1), on their credential. At an agent: itself, its person owner, an owner of its organization (1) or an administrator (1), then its payer's Account (1).",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "plan",
+    method: "GET",
+    path: "/machines/limit",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "Why no agent or codespace of this account's starts on githost's machines now, {limit}, or {limit: null}: the plan's minutes or what its machines may cost, whose, when it lifts and whether the caller may raise it, from the payer's Tenant (GET /usage/machines, 1). A person's: their own alone. An agent's: whoever may read its sessions, its owner's limit; for an organization's agent its Tenant first says what the caller is there (1 or 2). The numbers and the page to raise it only to whoever may raise it. 404 to anyone else.",
+    rows: { read: 25, written: 0 },
   },
   {
     aspect: "plan",
@@ -3326,9 +3384,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/service/accounts",
     accepts: [service(["web", "api", "mcp"], "create")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
+      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. A stand-in (`standIn`, a person nobody signs in as) has its row in signin first (D1, 1). An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
   },
   {
     aspect: "oauth",

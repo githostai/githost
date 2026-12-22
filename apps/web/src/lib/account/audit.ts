@@ -93,6 +93,7 @@ const WHAT: Readonly<Record<string, string>> = {
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
+  "workflow-calls": "whether other repositories may call its workflows",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
@@ -138,7 +139,8 @@ const WHY: Readonly<Record<string, string>> = {
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "token-ended": "as the token it was added with ended",
-  "maker-token-revoked": "as the token it was made with was revoked",
+  "maker-token-revoked": "as the token or app it was made with was revoked",
+  "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
   "stopped-above": "with everyone it works with",
@@ -229,6 +231,7 @@ const FIELD: Readonly<Record<string, string>> = {
   repositories: "Repositories",
   full: "Access",
   allotted: "Budget",
+  recorded: "Recorded",
   shutOut: "Shut out",
   givenBy: "Given by",
   givenAt: "Given",
@@ -387,10 +390,19 @@ function valueWords(
   if (v === null) return k === "refs" || k === "paths" ? "all" : "none";
   if (typeof v === "boolean") return v ? "yes" : "no";
   // A moment: the page writes it in the reader's zone.
-  if (typeof v === "number" && (k.endsWith("At") || k === "until"))
+  if (
+    typeof v === "number" &&
+    (k.endsWith("At") ||
+      k === "until" ||
+      (what === "funds" && k === "recorded"))
+  )
     return { at: v };
-  // Who gave or saved what stood (a key's `givenBy`): an account.
-  if (typeof v === "number" && k.endsWith("By")) return named(v);
+  // Who gave or saved what stood (a key's `givenBy`), or whose budget money moved between: an account.
+  if (
+    typeof v === "number" &&
+    (k.endsWith("By") || (what === "funds" && k === "from"))
+  )
+    return named(v);
   // The agents a page of a withdrawal reached (role-below), by name.
   if (k === "accounts" && Array.isArray(v))
     return v.length === 0
@@ -449,6 +461,12 @@ const ENDINGS = [
   { field: "revokedAt", ended: "revoked" },
 ] as const;
 
+/** Whether a budget went down: its `from` is then where the money went back to. */
+const lowered = (before: Audit.State | null, after: Audit.State): boolean =>
+  typeof before?.["allotted"] === "number" &&
+  typeof after["allotted"] === "number" &&
+  after["allotted"] < before["allotted"];
+
 /**
  * The fields that moved between two states, in the order the later one has them. Where the whole of
  * it was given or taken (one side is none), only its limits show: the role is in the sentence, and
@@ -494,10 +512,22 @@ function changesOf(
       )
       // The commit says which register.ts it is.
       .filter((k) => what !== "mods" || (k !== "file" && k !== "declared"))
+      // Where a budget's money came from, when that's another budget: its ledger's own words for the row aren't
+      // a reader's.
+      .filter(
+        (k) =>
+          what !== "funds" ||
+          (k !== "kind" &&
+            k !== "entry" &&
+            (k !== "from" || after[k] !== null)),
+      )
       // A rule's branches are in its sentence.
       .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
       .map((k) => ({
-        name: fieldName(k, what),
+        name:
+          what === "funds" && k === "from" && lowered(before, after)
+            ? "Returned to"
+            : fieldName(k, what),
         before: before === null ? "—" : valueWords(k, before[k], named, what),
         after:
           k === "repos" && Array.isArray(after[k])
@@ -605,6 +635,10 @@ function sentenceOf(
         : `${by} stopped ${whose} codespace on ${r.on}`;
     case "block":
       return made ? `${by} blocked ${who}` : `${by} unblocked ${who}`;
+    case "workflow-calls":
+      return after?.["allowed"] === true
+        ? `${by} let the owner's other repositories call ${r.on}'s workflows`
+        : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
@@ -682,6 +716,8 @@ function sentenceOf(
     case "sign-in":
       if (after?.["link"] === "used")
         return `${by} signed in on the web with a link a token made`;
+      if (typeof before?.["session"] === "string")
+        return `${by} signed out one of ${whose} browsers`;
       if (made) return `${by} made a link to sign in to ${whose} account`;
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`

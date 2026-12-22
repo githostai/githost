@@ -11,6 +11,7 @@ import migration0006 from "../../../migrations/runner-queue/codespace/0006-keep.
 import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpushed.sql";
 import migration0008 from "../../../migrations/runner-queue/codespace/0008-stopped.sql";
 import migration0009 from "../../../migrations/runner-queue/codespace/0009-crashes.sql";
+import migration0010 from "../../../migrations/runner-queue/codespace/0010-locked.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -28,6 +29,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 7, name: "unpushed", sql: migration0007 },
   { aspect: "codespace", version: 8, name: "stopped", sql: migration0008 },
   { aspect: "codespace", version: 9, name: "crashes", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "locked", sql: migration0010 },
 ];
 
 interface CodespaceVal {
@@ -36,10 +38,11 @@ interface CodespaceVal {
   readonly wantedAt: number | null;
   /** When its person stopped it, ms, while that holds; null: it isn't stopped, or fell asleep by itself. */
   readonly stoppedAt: number | null;
+  /** Whether it's locked (auth's codespace.ts), and when it last stopped being, ms. */
+  readonly locked: boolean;
+  readonly unlockedAt: number | null;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
-  /** Why Claude Code's sandbox can't start there, in its own words; null: it runs, or githostd hasn't said. */
-  readonly sandboxRefused: string | null;
   /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
   readonly standingBy: boolean;
   readonly choice: number;
@@ -57,21 +60,23 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly idleMinutes: number;
       readonly wantedAt: number | null;
       readonly stoppedAt: number | null;
+      readonly locked: number;
+      readonly unlockedAt: number | null;
       readonly signedIn: number | null;
-      readonly sandboxRefused: string | null;
       readonly standingBy: number;
       readonly choice: number;
       readonly setup: string | null;
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
     ? undefined
     : {
         ...row,
+        locked: row.locked === 1,
         signedIn: row.signedIn === null ? null : row.signedIn === 1,
         standingBy: row.standingBy === 1,
         setup:
@@ -149,6 +154,16 @@ function setStopped(sql: SqlStorage, at: number | null): void {
   else sql.exec("UPDATE codespace SET stopped_at = ? WHERE k = 1", at);
 }
 
+/** It's locked; or isn't any more, from `at`. */
+function setLocked(sql: SqlStorage, locked: boolean, at: number): void {
+  if (locked) sql.exec("UPDATE codespace SET locked = 1 WHERE k = 1");
+  else
+    sql.exec(
+      "UPDATE codespace SET locked = 0, unlocked_at = ? WHERE k = 1",
+      at,
+    );
+}
+
 function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
   sql.exec("UPDATE codespace SET signed_in = ? WHERE k = 1", signedIn ? 1 : 0);
 }
@@ -162,10 +177,6 @@ function setUnpushed(sql: SqlStorage, unpushed: MachineUnpushed | null): void {
     "UPDATE codespace SET unpushed = ? WHERE k = 1",
     unpushed === null ? null : JSON.stringify(unpushed),
   );
-}
-
-function setSandboxRefused(sql: SqlStorage, why: string | null): void {
-  sql.exec("UPDATE codespace SET sandbox_refused = ? WHERE k = 1", why);
 }
 
 /** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
@@ -220,7 +231,7 @@ export {
   selectKeep,
   setCrashes,
   setKeep,
-  setSandboxRefused,
+  setLocked,
   setSignedIn,
   setStanding,
   setStopped,

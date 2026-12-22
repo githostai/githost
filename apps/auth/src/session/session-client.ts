@@ -10,7 +10,7 @@ import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Credential from "../credential/credential.ts";
-import type * as Runner from "../runner/runner.ts";
+import * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
 /** `POST /session`: start the agent's session. */
@@ -275,7 +275,8 @@ async function getLastRan(
     "/session/ran",
     null,
   );
-  return response.json<{ readonly ran: Runner.LastRan | null }>();
+  const { ran } = await response.json<{ readonly ran: unknown }>();
+  return { ran: Runner.ranFrom(ran) ?? null };
 }
 
 /**
@@ -721,13 +722,24 @@ async function appendTranscriptText(
   ref: Account.Ref,
   session: string,
   text: string,
-  q: { readonly start: number; readonly final: boolean },
+  /** `yes`: which yes of its person's it's sent under (MachineAsked's). */
+  q: {
+    readonly start: number;
+    readonly final: boolean;
+    readonly yes: string | undefined;
+  },
 ): Promise<Session.TranscriptAppended> {
   const response = await Client.callAccountText(
     access,
     ref,
     "POST",
-    "/transcripts/" + segment(session) + query(q),
+    "/transcripts/" +
+      segment(session) +
+      query({
+        start: q.start,
+        final: q.final,
+        ...(q.yes === undefined ? {} : { yes: q.yes }),
+      }),
     text,
   );
   return response.json<Session.TranscriptAppended>();

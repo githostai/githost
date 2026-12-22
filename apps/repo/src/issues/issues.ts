@@ -376,6 +376,22 @@ interface IssueCreate {
   readonly milestone?: number | null | undefined;
   /** Its issue type, by name or id (triage; dropped for others, as labels are). */
   readonly type?: IssueTypeRef | null | undefined;
+  /**
+   * The issue template it was written from, by its file's name in `.github/ISSUE_TEMPLATE/`. For a
+   * filer without triage the repository sets the labels, assignees and type that file names
+   * (issues-from-template.ts); with triage they've chosen their own, and it says nothing.
+   */
+  readonly template?: string | undefined;
+}
+
+/** What an issue template set on an issue as it was opened, by somebody who may not: all of it known here. */
+interface IssueFromTemplate {
+  /** The template's name, which the timeline gives as who did it. */
+  readonly name: string;
+  readonly labels: readonly LabelVal[];
+  /** Each may be assigned here. */
+  readonly assignees: readonly Repo.AccountId[];
+  readonly type: IssueTypeRef | null;
 }
 
 /** PATCH /issues/:n. Title and body: the author or triage. The rest: triage. */
@@ -594,11 +610,15 @@ type IssueEventData =
   | {
       readonly event: "labeled" | "unlabeled";
       readonly label: { readonly name: string; readonly color: string };
+      /** Set by the issue template of this name, as the issue was opened: the event has no actor. */
+      readonly template?: string;
     }
   | {
       readonly event: "assigned" | "unassigned";
       readonly assignee: Repo.AccountId;
       readonly handedFrom?: IssueHandedFrom;
+      /** As a label's. */
+      readonly template?: string;
     }
   | {
       readonly event: "milestoned" | "demilestoned";
@@ -713,6 +733,8 @@ type IssueEventData =
         | "issue_type_removed";
       readonly typeName: string | null;
       readonly fromName: string | null;
+      /** As a label's. */
+      readonly template?: string;
     }
   | {
       /**
@@ -976,6 +998,39 @@ interface IssueTexts {
   readonly texts: readonly { readonly number: number; readonly body: string }[];
 }
 
+/** How many issues and comments one reactors read takes: a page of them. */
+const MAX_REACTED = 100;
+
+/** How many people one reactors read may be asked for one reaction, over all it's asked of. */
+const MAX_REACTORS = 1000;
+
+/** How many people one reactors read names in all, over every reaction: what one read of names takes. */
+const MAX_REACTORS_NAMED = 2000;
+
+/** What a reactors read asks: who reacted to each issue and comment, `most` people a reaction (0: the caller's own alone). */
+interface IssueReactorsAsk {
+  readonly issues: readonly number[];
+  readonly comments: readonly number[];
+  readonly most: number;
+}
+
+/** Who left one reaction on one thing: the first of them, in the order they reacted. */
+interface IssueReactorsVal extends IssueReacted {
+  readonly people: readonly {
+    readonly account: Repo.AccountId;
+    readonly at: Repo.Millis;
+  }[];
+}
+
+/**
+ * GET /issues/reactors: who reacted to a page's issues and comments, each reaction that has any
+ * (MAX_REACTORS_NAMED people in all, so fewer than were asked on a busy page), and which of them are the caller's own.
+ */
+interface IssueReactors {
+  readonly items: readonly IssueReactorsVal[];
+  readonly mine: readonly IssueReacted[];
+}
+
 /**
  * GET /issues/link-facts: which of a page's `#n` references exist here, and which are pull
  * requests, so a body's autolinks render in one read (with the directory's and the engine's).
@@ -1090,6 +1145,50 @@ interface Similar {
 }
 
 /** A Markdown issue template (`.github/ISSUE_TEMPLATE/<file>`): what it starts an issue with. */
+/** What every field of an issue form that's filled in has. */
+interface IssueFormAsked {
+  /** Its name in the form: its id, or its label made into one. Unique there. */
+  readonly key: string;
+  /** What a link names it by (`?<id>=`); null where the form gives it none. */
+  readonly id: string | null;
+  /** Its question, on one line: the issue's heading over its answer. */
+  readonly label: string;
+  /** Markdown; "" for none. */
+  readonly description: string;
+  readonly required: boolean;
+}
+
+/** One field of a YAML issue form (issue-forms.ts), in the form's order. */
+type IssueFormField =
+  /** Text shown in the form, and left out of the issue. Markdown. */
+  | { readonly type: "markdown"; readonly text: string }
+  | (IssueFormAsked & {
+      readonly type: "input" | "textarea";
+      readonly placeholder: string;
+      /** What it starts with; "" for nothing. */
+      readonly value: string;
+      /** The fewest characters an answer has; 0 for any. */
+      readonly minLength: number;
+      /** The language a textarea's answer is written as code in; "" for Markdown. */
+      readonly render: string;
+    })
+  | (IssueFormAsked & { readonly type: "upload" })
+  | (IssueFormAsked & {
+      readonly type: "dropdown";
+      readonly options: readonly string[];
+      readonly multiple: boolean;
+      /** The option chosen to begin with, from 0; null for none. */
+      readonly chosen: number | null;
+    })
+  | (IssueFormAsked & {
+      readonly type: "checkboxes";
+      /** Each label is Markdown. */
+      readonly options: readonly {
+        readonly label: string;
+        readonly required: boolean;
+      }[];
+    });
+
 interface IssueTemplate {
   /** Its file's name in the folder, as `?template=` names it. */
   readonly file: string;
@@ -1101,8 +1200,14 @@ interface IssueTemplate {
   readonly assignees: readonly string[];
   /** The issue type it asks for, by name; null for none. */
   readonly type: string | null;
-  /** The text it starts with, after its front matter. */
+  /** The text it starts with, after its front matter; "" for a YAML form, whose fields make the text. */
   readonly body: string;
+  /** A YAML form's fields; null for a Markdown template. */
+  readonly form: {
+    /** The file's blob: another once the form is changed. */
+    readonly version: string;
+    readonly fields: readonly IssueFormField[];
+  } | null;
 }
 
 /** A link the chooser offers in place of an issue (config.yml `contact_links`). */
@@ -1114,8 +1219,8 @@ interface IssueContactLink {
 
 /**
  * GET /issues/templates: what the New issue page offers, read at the default branch's tip. `single` is
- * a lone ISSUE_TEMPLATE.md (the older form), used when the folder offers none. `forms` are the folder's
- * YAML issue forms, not offered; `wrong` names each file left out and why.
+ * a lone ISSUE_TEMPLATE.md (the older form), used when the folder offers none. `wrong` names each file
+ * left out and why.
  */
 interface IssueTemplates {
   readonly commit: string | null;
@@ -1124,7 +1229,6 @@ interface IssueTemplates {
   /** config.yml's `blank_issues_enabled`: true unless it says false. */
   readonly blank: boolean;
   readonly links: readonly IssueContactLink[];
-  readonly forms: readonly string[];
   readonly wrong: readonly { readonly file: string; readonly why: string }[];
   /** The folder held more than was looked through. */
   readonly more: boolean;
@@ -1153,8 +1257,13 @@ export type {
   Restorable,
   IssueDeleted as Deleted,
   IssueTexts as Texts,
+  IssueReactors as Reactors,
+  IssueReactorsAsk as ReactorsAsk,
+  IssueReactorsVal as ReactorsVal,
   IssueTemplate as Template,
   IssueTemplates as Templates,
+  IssueFromTemplate as FromTemplate,
+  IssueFormField as FormField,
   IssueContactLink as ContactLink,
   Finished,
   FinishedItem,
@@ -1257,6 +1366,9 @@ export {
   MAX_LABEL_NAME,
   MAX_LINK_NUMBERS,
   MAX_TEXTS,
+  MAX_REACTED,
+  MAX_REACTORS,
+  MAX_REACTORS_NAMED,
   MAX_SUB_DEPTH,
   TYPES_HELD_MS,
   MAX_SUB_ISSUES,

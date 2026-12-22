@@ -3,6 +3,7 @@
 import { agentPath, ownCodespacePath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
+import { onMachine } from "@githost/auth/machine";
 import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
@@ -11,9 +12,10 @@ import {
   heldWords,
   neverTaken,
   type HeldWords,
-} from "../where.ts";
+} from "@githost/lib/held-words";
 import {
   agentState,
+  atRest,
   offOf,
   restingSince,
   type AgentState,
@@ -37,6 +39,8 @@ export interface HeaderFacts extends Pick<
   | "uses"
 > {
   readonly goal: object | null;
+  /** It has never had a session here, one since let go included; false where that isn't the viewer's to know. */
+  readonly neverRan: boolean;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
   readonly unavailable: boolean;
@@ -45,6 +49,8 @@ export interface HeaderFacts extends Pick<
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`, as its home's row says it); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** Its computer went offline under it, from the same list; null for none. */
+  readonly lost: Session.Lost | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"
@@ -55,6 +61,8 @@ export interface HeaderFacts extends Pick<
 export interface AgentHead {
   /** Why it's resting, said beside "Done for now" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
+  /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
+  readonly wroteBack: { readonly login: string; readonly at: number } | null;
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -134,6 +142,8 @@ function waking(
   sentAt: number | null,
 ): AgentState | null {
   if (live === undefined || live.state !== "asleep") return null;
+  // On a person's own machine with no runner, nothing githost does wakes it: what's sent waits there.
+  if (onMachine(live.runner)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
   // after you've written to it, it never reads as done for now.
   const wokenAt =
@@ -189,7 +199,7 @@ export function headerOf(
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
   const state =
-    !gone && halt === null
+    !gone && halt === null && a.lost === null
       ? waking(live, budget, at.now, at.sentAt ?? null)
       : null;
   const acts = sessions !== null && !isSelf && !retired;
@@ -205,6 +215,12 @@ export function headerOf(
     fundedAt: at.fundedAt,
     now: at.now,
     off: offOf(live, runners),
+    offMine: runners.some(
+      (r) => r.id === live?.runner && r.owner === viewer.login,
+    ),
+    lost: a.lost,
+    // With a goal and no session ever, it hasn't started: never "Not running", as if it had been (githost#583).
+    unstarted: a.goal !== null && a.neverRan,
   });
   const head = {
     login,
@@ -278,25 +294,35 @@ export function headerOf(
   };
   // Said only between turns, asleep or still up, and the header saying so ("Done for now", never
   // Waking or a stop): a turn under way has moved past the rest it last said.
-  const between =
-    head.state.state === "done" &&
-    (sessions?.compact.state === "asleep" || restingSince(live) !== null);
+  const rested =
+    sessions?.compact.state === "asleep" || restingSince(live) !== null;
+  const between = atRest(head.state) && head.state.lost === undefined && rested;
   const until =
-    head.state.at === null
-      ? null
-      : head.state === state
-        ? head.state.at + WAKING_MS
-        : null;
-  if (!between) return { ...head, resting: null, until };
+    head.state.lost !== undefined
+      ? head.state.lost.movesAt
+      : head.state.at === null
+        ? null
+        : head.state === state
+          ? head.state.at + WAKING_MS
+          : null;
+  const wroteBack =
+    rested && head.state.live && a.resting?.kind === "waiting"
+      ? a.resting.wroteBack
+      : null;
+  if (!between) return { ...head, resting: null, wroteBack, until };
   // It said whose answer it can't go on without: that, never "Done for now".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
     resting: a.resting,
+    wroteBack,
     until,
     state:
       asking === null
-        ? head.state
+        ? // Their words wait for it, so it isn't done for now, and nothing says it's at work on them.
+          wroteBack === null
+          ? head.state
+          : { ...head.state, state: "waiting", label: undefined, at: null }
         : {
             ...head.state,
             state: "asking",
@@ -315,7 +341,13 @@ export function headerOf(
 export function waitsFor(
   h: Pick<
     AgentHead,
-    "halted" | "unavailable" | "short" | "state" | "stateKnown" | "held"
+    | "halted"
+    | "unavailable"
+    | "short"
+    | "state"
+    | "stateKnown"
+    | "held"
+    | "wroteBack"
   >,
 ): string | null {
   if (h.halted) return `${h.short} reads it when it's started again.`;
@@ -325,11 +357,19 @@ export function waitsFor(
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
+  // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
-    return `${h.short} reads it once it's funded.`;
+    return h.state.next === "wait"
+      ? `${h.short} reads it once its Claude usage is back.`
+      : `${h.short} reads it once it's funded.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
+  if (h.state.lost !== undefined)
+    return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
   if (!h.stateKnown || h.state.why !== null) return null;
+  // Answered, and not yet read: this goes with it.
+  if (h.state.state === "waiting" && h.wroteBack !== null)
+    return `${h.short} hasn't read that answer yet. It reads this with it.`;
   if (h.state.state === "running")
     return `${h.short} reads this after the step it's on.`;
   if (h.state.state === "starting")

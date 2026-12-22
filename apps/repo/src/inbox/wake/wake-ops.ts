@@ -220,6 +220,39 @@ function causeOf(
   return undefined;
 }
 
+/**
+ * What each other account did last on a waiting line, and when: what they wrote there that the agent hasn't
+ * heard, their message, or their closing it with no words. A label, an assignment or a new title says nothing.
+ */
+function wroteOn(
+  r: SlotsSql.WaitingRow,
+  self: number,
+): readonly Inbound.WakeWrote[] {
+  const number = subjectOf(parseText(r.subject))?.number;
+  const on =
+    r.repoId === null || number === undefined
+      ? null
+      : { repoId: r.repoId, number };
+  if (on === null && r.reason !== "message") return [];
+  const seen = SlotsSql.heldOf(r.seen);
+  const now = SlotsSql.heldOf(r.now);
+  const last = new Map<number, number>();
+  const says = (by: number, at: number): void => {
+    if (by !== self && at > (last.get(by) ?? 0)) last.set(by, at);
+  };
+  for (const [k, [value]] of Object.entries(now)) {
+    const w = seen[k]?.[0] === value ? undefined : wroteOf(k, value);
+    if (w !== undefined) says(w.by, w.at);
+  }
+  // The line names only its newest event's actor, so someone's closing it counts until another acts there.
+  const to = now.state?.[0];
+  const closed = (to === "closed" || to === "merged") && seen.state?.[0] !== to;
+  const actor = stored(r.actor, actorOf);
+  if (actor !== undefined && (r.reason === "message" || closed))
+    says(actor.accountId, r.newestAt);
+  return [...last].map(([by, at]) => ({ by, at, on }));
+}
+
 const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
   Inbound.isWakeAsked(v) ? v : undefined;
 
@@ -237,6 +270,8 @@ function waiting(context: Ctx.Context): {
   readonly count: number;
   /** The newest of it that its owner or someone in its chain addressed to it. */
   readonly asked: Inbound.WakeAsked | undefined;
+  /** What each of them wrote last, in each conversation, newest first (≤ WAKE_WROTE). */
+  readonly wrote: readonly Inbound.WakeWrote[];
   readonly reasons: string[];
   /** When the newest waiting line's event happened. */
   readonly newest: number;
@@ -253,6 +288,7 @@ function waiting(context: Ctx.Context): {
   // oldest of what was still unheard when it did.
   const caused: { readonly row: SlotsSql.WaitingRow; readonly by: number }[] =
     [];
+  const wrote: Inbound.WakeWrote[] = [];
   let asked: Inbound.WakeAsked | undefined;
   let newest = 0;
   for (const r of rows) {
@@ -261,6 +297,7 @@ function waiting(context: Ctx.Context): {
     for (const id of causes) authors.add(id);
     const by = causes.find((id) => id !== self);
     if (by !== undefined) caused.push({ row: r, by });
+    wrote.push(...wroteOn(r, self));
     const a = stored(r.asked, askedIn);
     if (a !== undefined && (asked === undefined || a.at > asked.at)) asked = a;
     reasons.add(r.reason);
@@ -286,19 +323,21 @@ function waiting(context: Ctx.Context): {
     also,
     count: caused.length,
     asked,
+    wrote: wrote.toSorted((a, b) => b.at - a.at).slice(0, Inbound.WAKE_WROTE),
     reasons: [...reasons].toSorted(),
     newest,
   };
 }
 
 /** What a wake names of what woke it, as its message carries it. */
-type Named = Pick<Inbound.WakeMessage, "from" | "also" | "count">;
+type Named = Pick<Inbound.WakeMessage, "from" | "also" | "count" | "wrote">;
 
 /** What a wake names of what woke it: `also` and `count` only when there are others. */
 const namedOf = (w: ReturnType<typeof waiting>): Named => ({
   ...(w.from === undefined ? {} : { from: w.from }),
   ...(w.also.length === 0 ? {} : { also: w.also }),
   ...(w.count > 1 ? { count: w.count } : {}),
+  ...(w.wrote.length === 0 ? {} : { wrote: w.wrote }),
 });
 
 const NEWEST = "n:";
@@ -694,10 +733,22 @@ function refused(
 
 /**
  * Why a message to the agent won't be taken up now, as auth last told it (githost#200): a key of the
- * causes table, or undefined while it will be (1 R).
+ * causes table, or what holds it on a person; nothing while it will be (1 R). Only
+ * that person hears which of their machines it's on. What they send it themselves lets it go on in a
+ * codespace they stopped (codespace-ops.ts asked), so that waits for nothing.
  */
-function waits(context: Ctx.Kept): string | undefined {
-  return WakeSql.selectWaits(context.sql)?.cause ?? undefined;
+function waits(
+  context: Ctx.Kept,
+  senderId: number,
+): Pick<Inbox.MessageAnswer, "waits" | "waitsOn"> {
+  const row = WakeSql.selectWaits(context.sql);
+  if (row === undefined || row.cause === null) return {};
+  const theirs = row.personId === senderId;
+  if (row.cause === "codespace-stopped" && theirs) return {};
+  return {
+    waits: row.cause,
+    ...(row.machine === null || !theirs ? {} : { waitsOn: row.machine }),
+  };
 }
 
 /** `session` went asleep at `at` on `runner`: its credential is refused until it runs again. In a transaction. */

@@ -104,7 +104,7 @@ A replayed event applies as of now, after what its stream delivered since. A gra
 
 `GET /api/v3/orgs/:org/audit-log?per_page=&after=&what=&why=` (GitHub's route) is for the
 organization's owners, on a session or a token for every repository with `administration: read`,
-and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, newest first, who
+and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, by when each happened and the latest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
 teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
 agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
@@ -402,6 +402,9 @@ session starts on it. Whoever may start the agent sets it; the agent never sets 
 | `POST …/goal/claim`              | `{evidence?, version?}`: the agent says it's done. `evidence` is up to 5 of `{kind, ref}`, where `kind` is `pull_request`, `check_run`, `deployment` or `comment`. |
 | `POST …/goal/calls`              | `{verdict, reason, version?}`: `done` or `not_yet`, always with a reason.                                                                                          |
 | `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                      |
+
+The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
+until somebody starts it.
 
 Saying it's done doesn't finish a goal. The goal's `state` becomes `says_done`, whoever set it gets a
 message with the evidence, and they call it. `done` leaves the agent with no goal. `not_yet` keeps it, and

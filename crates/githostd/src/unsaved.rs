@@ -4,6 +4,7 @@
 //!
 //! One file for each, under the person's id: `<by>/<sha-256 of the path>/<tab>.json` for unsaved words, one for each
 //! tab, since a laptop's and a phone's are different words and neither may take the other's place; and `saved.json`.
+//! Those in an agent's folder in a person's codespace are the same, under `agents/<sha-256 of that folder>/`.
 //! Text is kept exactly as it was sent. What isn't UTF-8 can't be: a page doesn't edit it.
 //!
 //! **It's apart by person, through githost.** Every program on the machine runs as one user, so an agent there can
@@ -74,6 +75,14 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// A path as one name in a folder.
+pub fn name(path: &Path) -> String {
+    Sha256::digest(path.as_os_str().as_encoded_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// One person's, in `root`.
 pub struct Kept {
     dir: PathBuf,
@@ -87,11 +96,7 @@ impl Kept {
     }
 
     fn file(&self, path: &str) -> PathBuf {
-        let name: String = Sha256::digest(path.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        self.dir.join(name)
+        self.dir.join(name(Path::new(path)))
     }
 
     fn tab(&self, path: &str, tab: &str) -> Result<PathBuf, Refused> {

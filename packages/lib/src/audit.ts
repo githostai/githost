@@ -27,7 +27,7 @@ interface AuditThrough {
     | "browser"
     | "connector"
     | "keep";
-  /** A token's id; a keep's codespace (keep), so what was kept of it can be found. */
+  /** A token's id; a connected app's connection; a keep's codespace, so what was kept of it can be found. */
   readonly id: string | null;
   readonly session: string | null;
 }
@@ -82,8 +82,10 @@ type AuditWhy =
   | "program-started"
   /** A computer added with a person's token, ended as the token did (githost#549). */
   | "token-ended"
-  /** A token made with a token, ended after it from the queue, as that one's revoke did; `act` is the revoke's. */
+  /** A token made with a token or through a connected app, ended after it from the queue; `act` is that one's revoke. */
   | "maker-token-revoked"
+  /** A stand-in's token whose maker no longer acts as a site administrator: not one now, or revoked (githost#747). */
+  | "maker-not-admin"
   /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
   | "adder-gone"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
@@ -266,6 +268,8 @@ type AuditWhat =
   | "computer-use"
   /** A computer offered to a repository's workflows, `who` the workflows, `on` the computer. */
   | "computer-workflows"
+  /** Whether the owner's other repositories may call this one's workflows (githost#578), `on` it: `{allowed}`. */
+  | "workflow-calls"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
   /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
@@ -501,7 +505,9 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
           ? c.credential.id
           : c.credential.kind === "keep"
             ? c.credential.codespace
-            : null,
+            : c.credential.kind === "connector"
+              ? (c.credential.connection ?? null)
+              : null,
       session: c.session,
     },
     login: c.login,

@@ -31,6 +31,7 @@ import {
   logged,
   PIECE_BYTES,
   Shipper,
+  Unreached,
   shipId,
   maskKnown,
   scrub,
@@ -279,19 +280,30 @@ function world(opts: {
   const closed = new Set<string>();
   const held = copyOf(RUN.session);
   const sent: { session: string; text: string }[] = [];
+  let answer = opts.answer;
+  let yeses = 1;
   const state = {
-    answer: opts.answer,
+    get answer(): Heard["transcripts"] {
+      return answer;
+    },
+    /** As githost does, each yes after another answer has a mark of its own. */
+    set answer(now) {
+      if (now === "githost" && answer !== "githost") yeses++;
+      answer = now;
+    },
     earlier: opts.earlier ?? true,
     final: false,
     rules: "clear" as Rules,
     refuse: undefined as string | undefined,
   };
+  const mark = (): string | undefined =>
+    answer === "githost" ? "yes" + String(yeses) : undefined;
   const kept = new Map<string, unknown>();
   const enc = new TextEncoder();
   const githostBytes = (session: string): number =>
     enc.encode(copyOf(session).join("")).byteLength;
   const dock: Dock = {
-    append: async (session, offset, text, last) => {
+    append: async (session, offset, text, last, yes) => {
       sent.push({ session, text });
       // What's sent is what githost keeps of it, byte for byte: its copy of the rule is this one's.
       const bytes = enc.encode(text);
@@ -301,6 +313,7 @@ function world(opts: {
       );
       if (state.refuse !== undefined) return { refused: state.refuse };
       if (state.answer !== "githost") return { refused: "not-chosen" };
+      if (text !== "" && yes !== mark()) return { refused: "changed" };
       // Closed by its last piece: more only of what was kept here, once that's chosen too.
       if (closed.has(session) && !state.earlier) return { refused: "closed" };
       const have = githostBytes(session);
@@ -312,6 +325,7 @@ function world(opts: {
         bytes: githostBytes(session),
         final: closed.has(session),
         earlier: state.earlier,
+        yes: mark(),
       };
     },
     size: async () => file.byteLength,
@@ -339,6 +353,7 @@ function world(opts: {
   const heard = (): Heard => ({
     transcripts: state.answer,
     earlier: state.earlier,
+    yes: mark(),
   });
   return {
     dock,
@@ -1233,7 +1248,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
     assert.ok(!w.sent.some((c) => c.text.includes("of the yes")));
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was kept on the computer.",
+      "This conversation began earlier. What was said before this was kept on the computer.",
     ]);
   });
 
@@ -1290,7 +1305,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.equal(w.githost(), say("a") + KEPT_BEFORE + say("c"));
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
     assert.deepEqual(notes(w.githost()), [
-      "What was said here, while it wasn't shared, was kept on the computer.",
+      "What was said here was kept on the computer.",
     ]);
   });
 
@@ -1354,8 +1369,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
         say("two"),
     );
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
-      "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+      "This conversation began earlier. What was said before this was sent later, and is at the end.",
+      "Sent later: what follows was said earlier.",
       "That's the end of what was sent later.",
     ]);
     // Once, however often it's asked.
@@ -1384,10 +1399,10 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.equal(w.githost(), KEPT_BEFORE + say("one") + KEPT_BEFORE);
     // githost takes LATE_FROM and the first span, then doesn't answer, and the person unticks it.
     const append = w.dock.append.bind(w.dock);
-    w.dock.append = async (session, offset, text, last) =>
+    w.dock.append = async (session, offset, text, last, yes) =>
       text.includes("kept two")
         ? undefined
-        : await append(session, offset, text, last);
+        : await append(session, offset, text, last, yes);
     w.state.earlier = true;
     w.write(say("mid"));
     await ship.ship(N1);
@@ -1428,8 +1443,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       r.kind === "note" && r.kept !== undefined ? [r.text] : [],
     );
     assert.deepEqual(kept, [
-      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
-      "What was said here, while it wasn't shared, was sent later, and is at the end.",
+      "This conversation began earlier. What was said before this was sent later, and is at the end.",
+      "What was said here was sent later, and is at the end.",
     ]);
   });
 
@@ -1444,8 +1459,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await ship.ship(N1);
     w.state.earlier = true;
     const append = w.dock.append.bind(w.dock);
-    w.dock.append = async (session, offset, text, last) =>
-      text === "" ? await append(session, offset, text, last) : undefined;
+    w.dock.append = async (session, offset, text, last, yes) =>
+      text === "" ? await append(session, offset, text, last, yes) : undefined;
     w.write(say("after"));
     await ship.ship(N1);
     assert.equal(w.githost(), KEPT_BEFORE);
@@ -1776,6 +1791,267 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     }
   });
 
+  /** Every ask fails, or every answer to one, until it's `back`: githost can't be reached. */
+  const unreachable = (w: ReturnType<typeof world>): { back: () => void } => {
+    const append = w.dock.append.bind(w.dock);
+    w.dock.append = async () => undefined;
+    return {
+      back: () => {
+        w.dock.append = append;
+      },
+    };
+  };
+  const asks = async (): Promise<void> => {
+    await new Promise((r) => setTimeout(r, 5));
+  };
+
+  void test("what's said under a no githost couldn't be asked about stays, though they say yes again before its turn ends (#657)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("shared"));
+    await ship.ship(N1);
+    w.state.answer = "machine";
+    const out = unreachable(w);
+    await ship.hear(N1, true, forever);
+    await asks();
+    w.write(say("under no"));
+    out.back();
+    w.state.answer = "githost";
+    // The turn's end, and one more: the yes isn't the one it was sent under.
+    await ship.ship(N1);
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("shared"));
+    await ship.hear(N1, true, forever);
+    w.write(say("after"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("shared") + KEPT_BEFORE + say("after"));
+    assert.ok(!w.sent.some((c) => c.text.includes("under no")));
+  });
+
+  void test("githost out of reach is said once in plain words, and again only after something got through", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const logged: string[] = [];
+    w.dock.log = (text) => void logged.push(text);
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const append = w.dock.append.bind(w.dock);
+    const cut = async (): Promise<void> => {
+      w.dock.append = () =>
+        Promise.reject(
+          new Unreached(
+            'Error: $.mcp.call: no connected MCP tool "append_transcript" on a server named "githost"',
+          ),
+        );
+      w.write(say("cut off"));
+      await ship.ship(N1);
+      await ship.ship(N1);
+    };
+    await cut();
+    const words =
+      "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now";
+    assert.deepEqual(logged, [words]);
+    w.dock.append = append;
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("cut off"));
+    await cut();
+    assert.deepEqual(logged, [words, words]);
+  });
+
+  void test("a no and a yes between githost's answer and the text it lets go: the text isn't taken (#657)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("shared"));
+    await ship.ship(N1);
+    w.write(say("in doubt"));
+    const append = w.dock.append.bind(w.dock);
+    let flips = 1;
+    w.dock.append = async (...a) => {
+      const r = await append(...a);
+      if (a[2] === "" && flips-- > 0) {
+        w.state.answer = "machine";
+        w.state.answer = "githost";
+      }
+      return r;
+    };
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("shared"));
+    await ship.hear(N1, true, forever);
+    w.write(say("after"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("shared") + KEPT_BEFORE + say("after"));
+  });
+
+  void test("a conversation begun while githost couldn't be reached keeps what was said, where the yes isn't the one last heard here (#657)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    await begin(w, new Shipper(w.dock), "n2", RUN);
+    const start = {
+      nativeId: "n1",
+      path: PATH,
+      size: 0,
+      at: NOW,
+      stood: marks(w),
+    };
+    // Nothing here hears the no, nor that it was taken back.
+    w.state.answer = "machine";
+    w.write(say("under no"));
+    w.state.answer = "githost";
+    const ship = new Shipper(w.dock);
+    open = "n1";
+    await ship.begun(start, RUN, w.heard(), true);
+    await ship.ship(N1);
+    assert.equal(w.githost(), "");
+    await ship.hear(N1, true, forever);
+    w.write(say("after"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), KEPT_BEFORE + say("after"));
+  });
+
+  void test("a window come back to keeps what was said there under a no it never heard (#657, #725)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    const start = {
+      nativeId: "n1",
+      path: PATH,
+      size: 0,
+      at: NOW,
+      stood: marks(w),
+    };
+    open = "n1";
+    await ship.begun(start, RUN, w.heard());
+    w.write(say("shared"));
+    await ship.ship(N1);
+    w.state.answer = "machine";
+    w.write(say("under no"));
+    w.state.answer = "githost";
+    // come_back answers with the yes that stands now.
+    const back = new Shipper(w.dock);
+    await back.begun(start, RUN, w.heard(), true);
+    await back.ship(N1);
+    assert.equal(w.githost(), say("shared"));
+    await back.hear(N1, true, forever);
+    w.write(say("after"));
+    await back.ship(N1);
+    assert.equal(w.githost(), say("shared") + KEPT_BEFORE + say("after"));
+  });
+
+  void test("a conversation opened again under another yes keeps what it hadn't sent (#657)", async () => {
+    for (const same of [true, false]) {
+      const w = world({ answer: "githost", earlier: false });
+      const first = new Shipper(w.dock);
+      await begin(w, first, "n1", RUN);
+      w.write(say("shared"));
+      await first.ship(N1);
+      const out = unreachable(w);
+      if (!same) w.state.answer = "machine";
+      w.write(say("unsent"));
+      await first.ship(N1);
+      out.back();
+      w.state.answer = "githost";
+      const next = new Shipper(w.dock);
+      await begin(w, next, "n1", RUN);
+      w.write(say("after"));
+      await next.ship(N1);
+      assert.equal(
+        w.githost(),
+        say("shared") + (same ? say("unsent") : KEPT_BEFORE) + say("after"),
+      );
+    }
+  });
+
+  void test("one that ended under a no nothing here heard keeps it, and closes (#657)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const first = new Shipper(w.dock);
+    await begin(w, first, "n1", RUN);
+    w.write(say("shared"));
+    await first.ship(N1);
+    const out = unreachable(w);
+    w.state.answer = "machine";
+    w.write(say("under no"));
+    await first.ended(N1);
+    await first.ship(N1);
+    out.back();
+    w.state.answer = "githost";
+    await new Shipper(w.dock).catchUp(N2, ADA);
+    assert.equal(w.githost(), say("shared") + KEPT_BEFORE);
+    assert.equal(w.state.final, true);
+  });
+
+  void test("a no taken back before the next message costs nothing, unless githost answers too late or a turn is running (#657)", async () => {
+    const soon = "soon";
+    const late = "late";
+    const running = "running";
+    for (const how of [soon, late, running]) {
+      const w = world({ answer: "githost", earlier: false });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, "n1", RUN);
+      w.write(say("shared"));
+      await ship.ship(N1);
+      w.state.answer = "machine";
+      w.state.answer = "githost";
+      await ship.hear(
+        N1,
+        how !== running,
+        how === late ? Promise.resolve() : forever,
+      );
+      // The message doesn't wait, so it's written before githost answers.
+      w.write(say("next"));
+      await asks();
+      await ship.ship(N1);
+      assert.equal(
+        w.githost(),
+        say("shared") + (how === soon ? say("next") : ""),
+        how,
+      );
+      await ship.hear(N1, true, forever);
+      w.write(say("after"));
+      await ship.ship(N1);
+      assert.equal(
+        w.githost(),
+        say("shared") +
+          (how === soon ? say("next") : KEPT_BEFORE) +
+          say("after"),
+        how,
+      );
+    }
+  });
+
+  void test("a githost that takes no text under the yes it names isn't asked forever", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const append = w.dock.append.bind(w.dock);
+    w.dock.append = async (...a) =>
+      a[2] === "" ? await append(...a) : { refused: "changed" };
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("said"));
+    await ship.ship(N1);
+    assert.ok(w.sent.length < 10);
+    // Nothing is given up: it goes once githost takes it.
+    w.dock.append = append;
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("said"));
+  });
+
+  void test("a githost that names no yes is sent nothing", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const append = w.dock.append.bind(w.dock);
+    w.dock.append = async (...a) => {
+      const r = await append(...a);
+      return r !== undefined && "bytes" in r ? { ...r, yes: undefined } : r;
+    };
+    const ship = new Shipper(w.dock);
+    await ship.begun({ nativeId: "n1", path: PATH, size: 0, at: NOW }, RUN, {
+      transcripts: "githost",
+      earlier: false,
+      yes: undefined,
+    });
+    await ship.hear(N1, true, forever);
+    w.write(say("said"));
+    await ship.ship(N1);
+    assert.deepEqual(new Set(w.sent.map((c) => c.text)), new Set([""]));
+  });
+
   void test("a conversation that ended just before the next session began isn't passed over", async () => {
     const w = world({ answer: "unasked", earlier: false });
     const first = new Shipper(w.dock);
@@ -1811,9 +2087,9 @@ void describe("the plugin's log", () => {
   void test("doesn't say githost twice: Claude Code puts the plugin's name in front", () => {
     assert.equal(
       logged(
-        "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+        "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
       ),
-      "transcript kept on this machine until you choose on githost (Ready for you)",
+      "transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
     );
     assert.equal(logged("githost delivery x: y"), "githost delivery x: y");
   });

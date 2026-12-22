@@ -108,6 +108,8 @@ export default async function walk(w: Walk): Promise<void> {
       message: { content: [{ type: "text", text }] },
     }) + "\n";
 
+  /** The computer's plugin is one from before a yes was named: it asks, and sends, without it. */
+  let oldPlugin = false;
   /** A Claude Code session on the computer: its own conversation file, and the agent's MCP connection. */
   const open = async (name: string) => {
     const nativeId = crypto.randomUUID();
@@ -115,6 +117,19 @@ export default async function walk(w: Walk): Promise<void> {
     const live = await agentSession(base, tidewater);
     const $: Host = {
       ...live.host,
+      mcp: {
+        ...live.host.mcp,
+        call: (server, tool, args) =>
+          live.host.mcp.call(
+            server,
+            tool,
+            oldPlugin && args !== undefined && "yes" in args
+              ? Object.fromEntries(
+                  Object.entries(args).filter(([k]) => k !== "yes"),
+                )
+              : args,
+          ),
+      },
       fs: {
         ...live.host.fs,
         stat: async (p: string) => ({ size: statSync(p).size }),
@@ -316,9 +331,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
   await page.getByText("B: said after the yes").waitFor();
-  await page
-    .getByText("This conversation began before it was shared.")
-    .waitFor();
+  await page.getByText("This conversation began earlier.").waitFor();
   await four("session-sent");
 
   // 4. Its own choice, on its page: only on the computer for tidewater alone, while the computer
@@ -384,11 +397,59 @@ export default async function walk(w: Walk): Promise<void> {
     bFollowed.text,
   );
 
-  // 5. No again: nothing more goes, and what went stays.
+  // The plugin there is too old: githost takes nothing from it, and the page says so and how to update it
+  // (githost#752), until a new one sends.
+  const old = "The rest of this conversation isn't here.";
+  oldPlugin = true;
+  await b.say("B: said on the old plugin");
+  check(
+    "from a plugin too old, nothing is taken",
+    !(await transcript(seed.token, b.s.session)).text.includes(
+      "on the old plugin",
+    ),
+  );
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  const stale = await main();
+  check(
+    "its page says why, and how to update it",
+    stale.includes(old) &&
+      stale.includes(
+        `The githost plugin on ${COMPUTER} is too old to send it.`,
+      ) &&
+      stale.includes("claude plugin update githost@githost") &&
+      !stale.includes("new words appear"),
+    stale.slice(0, 2000),
+  );
+  await four("session-old-plugin");
+  oldPlugin = false;
+  await b.say("B: said on the new plugin");
+  await page.reload();
+  check(
+    "from a new one it goes on, and the page says nothing of it",
+    (await transcript(seed.token, b.s.session)).text.includes(
+      "B: said on the new plugin",
+    ) && !(await main()).includes(old),
+  );
+
+  // 5. No again, with the old plugin back: nothing more goes, what went stays, and nobody is told to
+  // update a plugin for words they've chosen to keep.
+  oldPlugin = true;
+  await b.say("B: said on the old plugin again");
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  check(
+    "an old plugin again, and the page says so again",
+    (await main()).includes(old),
+  );
   await page.goto(computerPage);
   await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
   await page.waitForLoadState();
   await b.say("B: said after the second no");
+  oldPlugin = false;
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  check(
+    "after a no, the page doesn't ask for an update",
+    !(await main()).includes(old),
+  );
   const bAfter = await transcript(seed.token, b.s.session);
   check(
     "a second no sends nothing more",

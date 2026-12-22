@@ -326,6 +326,8 @@ describe("usage", () => {
         used: 1_050_000_000,
         included: GB,
         refusedAt: 1_100_000_000,
+        setBy: "plan",
+        until: null,
         page: "https://githost.test/settings/billing",
       });
       // Nothing was held by the refusal.
@@ -939,13 +941,28 @@ describe("usage", () => {
           "so new CI runs are refused until January 1 (UTC). Upgrade to run sooner. " +
           "Jobs already running finish; pushes, clones and the API keep working.",
       );
-      // An agent's container is refused alike, from the same minutes.
-      expect(thrown(() => UsageOps.containerAdmit(sql, NOW)).message).toBe(
-        "mona has used 1100 minutes (agents' containers and CI) in December, past 1100 " +
-          "(the Free plan includes 1000), so agents' containers and new CI runs are refused " +
-          "until January 1 (UTC). Upgrade to run sooner. Agents already running finish their " +
-          "turn; pushes, clones and the API keep working.",
-      );
+      // An agent's or a codespace's machine is refused alike, from the same minutes.
+      expect(UsageOps.machineMinutesRefusal(sql, NOW)).toMatchObject({
+        status: 403,
+        type: "over-limit",
+        message:
+          "mona has used 1100 minutes of machine time and CI in December, past 1100 " +
+          "(the Free plan includes 1000), so no agent or codespace starts on githost's machines " +
+          "until January 1 (UTC). Upgrade to run sooner. What's already running goes on, and " +
+          "nothing saved is lost.",
+        planLimit: {
+          code: "ci_minutes_limit",
+          account: "mona",
+          setBy: "plan",
+          used: 1100,
+          included: 1000,
+          refusedAt: 1100,
+          until: Date.UTC(2027, 0, 1),
+        },
+      });
+      expect(
+        UsageOps.machineMinutesRefusal(sql, Date.UTC(2027, 0, 1)),
+      ).toBeNull();
       // A new period starts fresh.
       expect(
         UsageOps.ciAdmit(sql, { repoId: 1 }, Date.UTC(2027, 0, 1)),

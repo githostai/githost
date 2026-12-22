@@ -8,7 +8,7 @@
  *
  * @example <Time at={c.author.at} />
  */
-import { clock, iso, lasting, longDate, moment, momentDay, relative, relativeWords, timeOfDay } from "../lib/format";
+import { clock, dayAndTime, iso, lasting, longDate, moment, momentDay, relative, relativeWords, timeOfDay } from "../lib/format";
 interface Props {
   /** Milliseconds since the epoch. */
   at: number;
@@ -19,8 +19,9 @@ interface Props {
   /** "moment": the moment written out ("Dec 15, 2026, 10:02 AM PST"), where it's the page's subject. */
   /** "clock": the time of day ("10:02 AM PST"), for a moment within the hour or so. */
   /** "time": the time of day alone ("10:02 AM"), under a heading that says its day; the zone is in its title. */
+  /** "day-time": the day and the time of day ("Dec 31 at 4:00 PM"), for a moment days off that a sentence turns on. */
   /** "lasting": how long it has gone on ("for 14 hours"), for a state that still holds. */
-  format?: "relative" | "lasting" | "long" | "words" | "date" | "moment" | "clock" | "time";
+  format?: "relative" | "lasting" | "long" | "words" | "date" | "moment" | "clock" | "time" | "day-time";
 }
 const { at, verb, format = "relative" } = Astro.props;
 const text =
@@ -31,6 +32,7 @@ const text =
   : format === "lasting" ? lasting(at)
   : format === "words" ? relativeWords(at)
   : format === "date" ? momentDay(at)
+  : format === "day-time" ? dayAndTime(at)
   : relative(at);
 const title = verb === undefined ? moment(at) : `${verb} ${moment(at)}`;
 ---

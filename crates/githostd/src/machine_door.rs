@@ -20,7 +20,8 @@
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
-//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`.
+//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
+//!   another's, for `/watch`; absent when it's cut short.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -73,7 +74,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   `{ports: [{port, program, since}], stopped: [{port, program, crashed, agent}]}`, `since` when the program
+//!   started, and `stopped` the apps that ended as their `agent` last went to sleep. On a person's own computer,
 //!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
@@ -188,6 +190,12 @@ pub trait Machine: Send + Sync {
     fn computer(&self, session: Option<&str>) -> Option<Computer> {
         let _ = session;
         None
+    }
+    /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
+    /// everybody's in a machine of githost's.
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
     }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
@@ -740,7 +748,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports);
+        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }
@@ -795,7 +803,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             })
         }
         ("PUT", "/file") => {
-            let kept = kept_of(door, &h);
+            let kept = kept_of(door, &h, &folder);
             let over = kept.as_ref().and_then(|_| text_of(&folder, rel));
             let r = write_file(&folder, rel, &h, &mut r);
             if matches!(r, Ok(Saved::Kept(_))) {
@@ -829,11 +837,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         }
         ("PUT", "/commit") => commit(door, &folder, rel, &h, &mut r, &mut w),
         ("GET" | "PUT", "/draft") => {
-            let Some(kept) = kept_of(door, &h) else {
-                return w.write_all(&plain(
-                    404,
-                    "unsaved words are kept for somebody named, in the machine's own folder",
-                ));
+            let Some(kept) = kept_of(door, &h, &folder) else {
+                return w.write_all(&plain(404, "unsaved words are kept for somebody named"));
             };
             w.write_all(&match draft(&kept, rel, &h, &mut r) {
                 Ok(v) => json_answer(&v),
@@ -1035,6 +1040,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
     }
     let rd = std::fs::read_dir(&dir).map_err(|e| (500, e.to_string()))?;
     let mut entries = Vec::new();
+    let mut names = Vec::new();
     let mut truncated = false;
     for e in rd.flatten() {
         if entries.len() >= MAX_ENTRIES {
@@ -1057,6 +1063,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         } else {
             "file"
         };
+        names.push((e.file_name().to_string_lossy().into_owned(), kind == "dir"));
         let mut v = serde_json::json!({
             "name": e.file_name().to_string_lossy(),
             "type": kind,
@@ -1071,7 +1078,11 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         entries.push(v);
     }
     entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(serde_json::json!({ "entries": entries, "truncated": truncated }))
+    let mut listing = serde_json::json!({ "entries": entries, "truncated": truncated });
+    if !truncated {
+        listing["names"] = crate::watch::names_tag(names).into();
+    }
+    Ok(listing)
 }
 
 /// The branch a work tree has checked out, from its HEAD alone.
@@ -1194,13 +1205,15 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
     }
 }
 
-/// What's kept for the person this call is by. Only for the machine's own folder: one path in an agent's session's
-/// folder is another file, and its words would be taken for this one's.
-fn kept_of(door: &Door, h: &Head) -> Option<crate::unsaved::Kept> {
+/// What's kept for the person this call is by. An agent's session's folder has its own, apart from the machine's:
+/// one path in each is another file. It's by the folder and not by the session, since the folder is the agent's and
+/// stays while its sessions come and go, and words left in it are there when its person comes back.
+fn kept_of(door: &Door, h: &Head, folder: &Path) -> Option<crate::unsaved::Kept> {
+    let mut root = door.machine.keeps()?;
     if whose(h).is_some() {
-        return None;
+        root = root.join("agents").join(crate::unsaved::name(folder));
     }
-    crate::unsaved::Kept::of(&door.machine.keeps()?, h.header("x-githost-by")?)
+    crate::unsaved::Kept::of(&root, h.header("x-githost-by")?)
 }
 
 /// The whole of a file a page could edit.
@@ -2048,7 +2061,9 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
                 continue;
             };
             if m.is_dir() {
-                if !SKIP.iter().any(|s| e.file_name() == *s) {
+                // The runner's own folder, at the top, is nobody's work.
+                let own = d == root && e.file_name() == crate::ended::RUNNERS_OWN;
+                if !own && !SKIP.iter().any(|s| e.file_name() == *s) {
                     stack.push(e.path());
                 }
             } else if m.is_file() {
@@ -3139,8 +3154,10 @@ mod tests {
 
     struct Keeping(PathBuf);
     impl Machine for Keeping {
-        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
-            Ok(self.0.join("work"))
+        fn folder(&self, session: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self
+                .0
+                .join(if session.is_some() { "agent" } else { "work" }))
         }
         fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
             Ok(Vec::new())
@@ -3223,6 +3240,30 @@ mod tests {
         let (_, v) = call("GET", "/draft?path=a.txt&saved=1", "7", "", "");
         assert_eq!(v["text"], "mine");
         assert_eq!(std::fs::read_dir(d.join("work")).unwrap().count(), 1);
+
+        // Beside an agent, in its folder: the same path there is another file, so its words are apart, and they're
+        // there still when the agent has gone on in another session.
+        std::fs::create_dir(d.join("agent")).unwrap();
+        std::fs::write(d.join("agent/a.txt"), "one").unwrap();
+        let theirs = "/draft?path=a.txt&tab=t1&as=s1";
+        assert_eq!(call("PUT", theirs, "7", "", &words).0, 200);
+        assert_eq!(
+            call("GET", "/draft", "7", "", "").1["drafts"],
+            serde_json::json!([])
+        );
+        let (_, v) = call("GET", "/draft?path=a.txt&tab=t1&as=s2", "7", "", "");
+        assert_eq!(v["text"], "one\r\nmine");
+        assert_eq!(
+            call("GET", "/draft?as=s1", "8", "", "").1["drafts"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            call("PUT", "/file?path=a.txt&tab=t1&as=s2", "7", &seen, "b").0,
+            200
+        );
+        assert_eq!(call("GET", theirs, "7", "", "").0, 404, "saved");
+        let (_, v) = call("GET", "/draft?path=a.txt&saved=1", "7", "", "");
+        assert_eq!(v["text"], "mine");
     }
 
     #[test]
@@ -3304,6 +3345,8 @@ mod tests {
             "a refused write leaves no temporary file"
         );
 
+        std::fs::create_dir_all(d.join(".xdg/state")).unwrap();
+        std::fs::write(d.join(".xdg/state/lock"), "1").unwrap();
         let used = door.last_activity();
         let (s, _, body) = get(port, "/lately?within=600");
         assert_eq!(s, 200);
@@ -3319,7 +3362,12 @@ mod tests {
             paths.contains(&"a/b/new.txt") && paths.contains(&"log.txt"),
             "{paths:?}"
         );
-        assert!(!paths.iter().any(|p| p.contains(".git")), "{paths:?}");
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.contains(".git") || p.contains(".xdg")),
+            "{paths:?}"
+        );
 
         let (s, h, body) = get(port, "/tar?path=a");
         assert_eq!(s, 200);

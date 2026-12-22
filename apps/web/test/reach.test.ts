@@ -137,22 +137,31 @@ void test("a mention asks it to look now, and the line says what that does", () 
   // Stopped or out of budget, a mention can't reach it now.
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
-    "ines/planner is stopped. It reads this when ines starts it again.",
+    "ines/planner is stopped. It reads this when you start it again.",
   );
 });
 
 void test("stopped and out of budget: Start it… and Fund it… only for its person or chain", () => {
   assert.equal(
     words("ines/planner", read({ state: "stopped", manage: true }), null),
-    "ines/planner is stopped. It reads this when ines starts it again. Start it…",
+    "ines/planner is stopped. It reads this when you start it again. Start it…",
   );
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
-    "ines/planner is stopped. It reads this when ines starts it again.",
+    "ines/planner is stopped. It reads this when you start it again.",
   );
   assert.equal(
     words("ines/ledger-bot", read({ state: "exhausted", funder: "pat" }), null),
     "ines/ledger-bot is out of budget. It reads this once pat funds it.",
+  );
+  // Someone else's agent: it names who starts it.
+  assert.equal(
+    words(
+      "pat/planner",
+      read({ login: "pat/planner", owner: "pat", state: "stopped" }),
+      null,
+    ),
+    "pat/planner is stopped. It reads this when pat starts it again.",
   );
 });
 
@@ -295,11 +304,11 @@ void test("an assignment: read, on its way, or what it waits for, and nothing to
   // It won't start by itself: said at once.
   assert.equal(
     line({ state: "stopped", halted: true, manage: true }),
-    " is stopped. It reads this when ines starts it again. Start it…",
+    " is stopped. It reads this when you start it again. Start it…",
   );
   assert.equal(
     line({ state: "exhausted" }),
-    " is out of budget. It reads this once ines funds it.",
+    " is out of budget. It reads this once you fund it.",
   );
   assert.match(
     line({
@@ -311,7 +320,7 @@ void test("an assignment: read, on its way, or what it waits for, and nothing to
         machine: { name: "studio-1", display_name: "studio" },
       },
     }) ?? "",
-    /^ isn't running yet\. Held since you stopped studio\. .* Open it…$/,
+    /^ isn't running yet\. studio was put to sleep, so it waits for you there\. .* Open it…$/,
   );
   assert.equal(
     line({
@@ -372,4 +381,44 @@ void test("an issue asks about the agents assigned it, until each says it's on i
   assert.deepEqual(ask([], []), [{ login: "ines/scout", event: undefined }]);
   // It took it itself.
   assert.deepEqual(ask([], [assigned(3, "2026-12-21T10:00:00Z", scout)]), []);
+});
+
+void test("a pull request: assigned or asked to review, each asked about by itself", () => {
+  const scout = { login: "ines/scout", type: "Bot" } as User;
+  const ines = { login: "ines", type: "User" } as User;
+  const at = Date.parse("2026-12-21T10:00:00Z");
+  const events = [
+    {
+      id: 4,
+      actor: ines,
+      event: "review_requested",
+      created_at: "2026-12-21T10:00:00Z",
+      commit_id: null,
+      requested_reviewer: scout,
+    },
+  ];
+  assert.deepEqual(
+    assignedAgents({ assignees: [scout], review: true, events, said: [] }),
+    [{ login: "ines/scout", event: { id: 4, at } }],
+  );
+  assert.deepEqual(assignedAgents({ assignees: [scout], events, said: [] }), [
+    { login: "ines/scout", event: undefined },
+  ]);
+  const goal = { repo: "acme/atlas", number: 11, title: "T" };
+  const say = (review: boolean) =>
+    assignedPieces(
+      "ines/scout",
+      read({ goal, read: { at: null, session: null } }),
+      pull,
+      "ines",
+      5_000,
+      review,
+    )
+      ?.map((p) => p.text)
+      .join("");
+  assert.equal(say(false), " is working on this pull request.");
+  assert.equal(
+    say(true),
+    " is working on T #11. It reads this after the step it's on.",
+  );
 });

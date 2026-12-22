@@ -20,6 +20,7 @@ import RunsOnFields from "../agents/RunsOnFields.astro";
 import { repoPath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
 import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
+import type { InCodespaces } from "@githost/lib/held-words";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
@@ -35,6 +36,8 @@ interface Props {
   runners: readonly Runner[];
   /** The viewer's own codespaces, where it's their own agent (program#474). */
   codespaces: readonly WhereCodespace[];
+  /** What a start in any of them would do now; null where it isn't the viewer's own agent. */
+  inCodespaces: InCodespaces | null;
   /** Where the viewer makes a codespace of their own and comes back here; null where none is offered. */
   newCodespace: string | null;
   /** Whether it could run in githost's containers now; null where that can't be read here. */
@@ -64,7 +67,7 @@ interface Props {
   action: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -73,7 +76,7 @@ const unset = containers && state === "none";
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}'s`;
-const choices = whereChoices({ runners, codespaces, claude, maySet, whose, starting: true });
+const choices = whereChoices({ runners, codespaces, inCodespaces, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
@@ -123,7 +126,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
       <span class="hint" id="start-message-hint">{first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
     </div>
-    <details class="sf-goal" open={roles !== null || (values !== null && values.goal !== "")}>
+    <details class="form-more" open={roles !== null || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
@@ -146,7 +149,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     ) : chosen !== null && (
       <>
         <input type="hidden" name="where" value={chosen} />
-        {chosen !== ON_GITHOST && <p class="sf-plain">It runs {choices[0]!.label.replace(/^On /, "on ")}. <span class="sf-detail">{choices[0]!.detail}</span></p>}
+        {chosen !== ON_GITHOST && <p class="sf-plain">It runs {choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())}. <span class="sf-detail">{choices[0]!.detail}</span></p>}
       </>
     )}
 
@@ -225,8 +228,6 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-not-named { margin: 0; padding-inline-start: var(--space-parts); display: grid; gap: var(--space-pair); }
   .sf-self { margin: var(--space-inline) 0 0; padding-inline: var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-kept { margin-top: var(--space-inline); }
-  .sf-goal > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
-  .sf-goal[open] > summary { margin-bottom: var(--space-inline); }
   .sf-detail { color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
   .sf-amount > input { flex: 1; min-width: 0; }

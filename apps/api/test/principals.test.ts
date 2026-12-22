@@ -1,6 +1,6 @@
 // Making people, organizations and agents over REST: each call on the caller's seal, and auth
 // deciding who may. What auth decides is tested in auth; here, what api sends and answers.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MADE_ACCOUNT_ID, claimAt, fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
 
@@ -577,13 +577,18 @@ describe("POST /api/v3/admin/users/:username/authorizations", () => {
     });
   });
 
-  it("refuses making someone else's, an administrator's, another person's or an agent's call alike, before Account", async () => {
-    const w = fakeWorld();
+  it("asks for anyone else's on the caller's seal, and answers auth's refusal", async () => {
     for (const [who, login] of [
       ["admin", "acceptance-agents"],
       ["person", "mona"],
       ["agent", "mona"],
     ] as const) {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/tokens"
+            ? { status: 403, body: { type: "forbidden", message: "no" } }
+            : undefined,
+      });
       const r = await call(
         w,
         "POST",
@@ -591,8 +596,32 @@ describe("POST /api/v3/admin/users/:username/authorizations", () => {
         { auth: "Bearer " + w.accounts[who].token, body: {} },
       );
       expect(r.status).toBe(403);
+      expect(w.sent.filter((s) => s.path === "/tokens/full")).toEqual([]);
+      const asked = w.sent.find((s) => s.path === "/tokens");
+      expect(asked?.authorization).not.toContain(w.accounts[who].token);
+      expect(asked?.body).toMatchObject({ full: true, repositories: "all" });
     }
-    expect(w.sent.filter((s) => s.path === "/tokens/full")).toEqual([]);
+  });
+
+  it("ends a stand-in's every token, and nobody else's", async () => {
+    const path = "/api/v3/admin/users/acceptance-agents/authorizations";
+    for (const standIn of [true, false]) {
+      const w = fakeWorld({
+        account: (s) =>
+          s.method === "GET" && s.path === "/"
+            ? { status: 200, body: { accountId: 9, type: "User", standIn } }
+            : s.path === "/credentials"
+              ? { status: 200, body: { ended: {} } }
+              : undefined,
+      });
+      const r = await call(w, "DELETE", path, {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(standIn ? 204 : 403);
+      expect(w.sent.filter((s) => s.path === "/credentials")).toHaveLength(
+        standIn ? 1 : 0,
+      );
+    }
   });
 
   it("refuses an organization 422, no such login 404 and a stranger 401, before Account", async () => {
@@ -691,5 +720,41 @@ describe("an organization's placeholder agents", () => {
     ).toBe(422);
     expect((await at("octo-org", { name: "x", grant: null })).status).toBe(422);
     expect((await at("mona", { name: "x" })).status).toBe(404);
+  });
+});
+
+/** `w`, with auth's Worker answering `ms` after it's asked. */
+function slowAuth(
+  w: ReturnType<typeof fakeWorld>,
+  ms: number,
+): ReturnType<typeof fakeWorld> {
+  const { AuthService } = w.bindings;
+  return {
+    ...w,
+    bindings: {
+      ...w.bindings,
+      AuthService: {
+        ...AuthService,
+        fetch: (...args: Parameters<typeof AuthService.fetch>) => {
+          vi.setSystemTime(Date.now() + ms);
+          return AuthService.fetch(...args);
+        },
+      },
+    },
+  };
+}
+
+describe("a slow auth", () => {
+  it("is believed: its seal is judged by the clock once it answers, not by when it was asked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const w = slowAuth(fakeWorld(), 20_000);
+      const r = await call(w, "GET", "/api/v3/user", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      expect(r.status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

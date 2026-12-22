@@ -16,9 +16,16 @@ import {
   type ReactNode,
 } from "react";
 import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
-import { heldWords } from "../lib/where";
+import {
+  type LimitSeen,
+  type LimitWords,
+  limitWords,
+} from "../lib/limit-words";
+import { heldWords } from "@githost/lib/held-words";
 import {
   type AgentThere,
+  answeredBy,
+  type Computer,
   folderOf,
   isOwn,
   limitedAtOf,
@@ -34,7 +41,7 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
-import { notLive, refusedMs } from "../lib/live-page";
+import { notLive, paceMs, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
@@ -42,6 +49,7 @@ import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
+import { useSeen } from "./workspace/useSeen.ts";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -67,6 +75,8 @@ interface Props {
   locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
+  /** One's own codespace: the limit its account had reached as the page was read. */
+  limited?: LimitSeen | undefined;
   /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
   crashes?: readonly MachineCrash[] | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
@@ -74,6 +84,14 @@ interface Props {
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
 }
+
+/** A limit reached for the month, on a codespace that's still running. */
+const LimitNote = ({ words }: { words: LimitWords }): ReactNode => (
+  <p className="mc-note mc-limit">
+    {words.line} {words.who}
+    {words.link !== null && <a href={words.link.href}>{words.link.text}</a>}
+  </p>
+);
 
 /** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
 const isDown = (whose: Whose, r: MachineRefusal): boolean =>
@@ -86,6 +104,8 @@ interface Opened {
   readonly now: number;
   /** When the month's machine time is, or will be, used up (limitedAtOf). */
   readonly limitedAt: number | null;
+  /** The computer of its person's it's on; undefined on a machine of githost's. */
+  readonly computer: Computer | undefined;
 }
 
 /**
@@ -136,14 +156,18 @@ export default function Machine(props: Props): ReactNode {
       lately,
       now: Date.now(),
       limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
+      computer: answeredBy(res.headers),
     };
   }, [whose]);
 
+  /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
+  const wakes = useRef(0);
   const wake = useCallback(
     async (evenIfLocked: boolean) => {
       // Said at once: the request is on its way, and a press that shows nothing reads as broken.
       setTick(0);
       setState({ kind: "waking", since: Date.now() });
+      wakes.current += 1;
       const res = await fetch(
         machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
         { method: "POST", credentials: "same-origin" },
@@ -275,12 +299,17 @@ export default function Machine(props: Props): ReactNode {
     standIn !== undefined &&
     (state.kind === "arriving" ||
       state.kind === "waking" ||
+      state.refusal.kind === "limit" ||
       down(state.refusal))
   )
     return (
       <div className="mc">
         <div className="mc-strip">
-          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+          <a
+            className="mc-back"
+            href={back}
+            aria-label={`${short}, back to ${backTo}`}
+          >
             <span
               className="mark critter square"
               style={{ "--size": "28px" } as React.CSSProperties}
@@ -297,7 +326,11 @@ export default function Machine(props: Props): ReactNode {
           <h1 className="mc-title">Your codespace</h1>
           <span className="mc-state">
             <span className="mc-dot off" aria-hidden="true" />
-            {state.kind === "refused" ? "not running" : "starting"}
+            {state.kind !== "refused"
+              ? "starting"
+              : state.refusal.kind === "limit"
+                ? "asleep"
+                : "not running"}
           </span>
         </div>
         <div className="mc-with">
@@ -312,6 +345,17 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
+            limit={
+              state.kind === "refused" && state.refusal.kind === "limit"
+                ? props.limited === undefined
+                  ? { line: state.refusal.line, link: null, who: null }
+                  : limitWords(props.limited, {
+                      as: "asleep",
+                      name: short,
+                      ...(wakes.current > 1 ? { again: true } : {}),
+                    })
+                : undefined
+            }
             onStart={() => void wake(false)}
           />
         </div>
@@ -742,6 +786,7 @@ function Starting({
     waking: false,
     standingBy: held.held !== "not-standing-by",
     signedIn: held.held !== "sign-in",
+    full: held.held === "full",
   });
   return (
     <>
@@ -786,9 +831,15 @@ async function refusalBody(res: Response): Promise<{
   }
 }
 
-/** Whether the open machine is still up: asleep or stopped under the page, or on its way back. */
+/** Whether the open machine is still up: asleep or stopped under the page, out of reach, or on its way back. */
 type Up =
   | { readonly kind: "up" }
+  /** On a computer of its person's that isn't connected, since `since`: nothing here can wake it. */
+  | {
+      readonly kind: "offline";
+      readonly computer: Computer | undefined;
+      readonly since: number;
+    }
   | { readonly kind: "down"; readonly failed?: string | undefined }
   | { readonly kind: "starting"; readonly since: number };
 
@@ -804,13 +855,19 @@ const START_MS = 180_000;
 function useStanding(
   whose: Whose,
   first: number | null,
+  arrivedOn: Computer | undefined,
   onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
   /** What to say while the page can't hear how things stand, and may show what's old. */
   readonly stale: string | undefined;
-  /** How many times it has come back since the page opened. */
+  /** How many times it has come back, or gone to another machine, since the page opened: with none of its terminals. */
   readonly starts: number;
+  /** The computer it's on now, undefined on a machine of githost's, and whether it has moved under the page. */
+  readonly on: {
+    readonly computer: Computer | undefined;
+    readonly moved: boolean;
+  };
   readonly limit: {
     readonly stopsAt: number;
     readonly stopped: boolean;
@@ -823,6 +880,7 @@ function useStanding(
   const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
+  const [on, setOn] = useState({ computer: arrivedOn, moved: false });
   /** Looks in a row that weren't answered. */
   const [missed, setMissed] = useState(0);
   useEffect(() => {
@@ -838,8 +896,11 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
-      // One that says the machine is down is an answer too.
-      if (res?.ok === true || (r !== undefined && isDown(whose, r)))
+      // One that says the machine is down or its computer offline is an answer too.
+      if (
+        res?.ok === true ||
+        (r !== undefined && (r.kind === "offline" || isDown(whose, r)))
+      )
         setMissed(0);
       else setMissed((n) => n + 1);
       if (res?.status === 429)
@@ -847,12 +908,21 @@ function useStanding(
       if (res?.ok === true) {
         void res.body?.cancel();
         setAt(limitedAtOf(res.headers));
-        if (up.kind !== "up") {
+        const computer = answeredBy(res.headers);
+        const moved = computer?.id !== on.computer?.id;
+        if (moved) setOn({ computer, moved: true });
+        // Back from offline on the same computer, its terminals may have gone on running: each joins its own again.
+        if (moved || up.kind === "down" || up.kind === "starting")
           setStarts((n) => n + 1);
-          setUp({ kind: "up" });
-        }
+        if (up.kind !== "up") setUp({ kind: "up" });
       } else if (r !== undefined) {
         if (r.kind === "access-ended") onShut(r.kind);
+        else if (r.kind === "offline")
+          setUp((had) =>
+            had.kind === "offline"
+              ? had
+              : { kind: "offline", computer: r.computer, since: Date.now() },
+          );
         else if (isDown(whose, r))
           setUp((had) =>
             had.kind === "down" ||
@@ -869,7 +939,11 @@ function useStanding(
       },
       Math.max(
         until - Date.now(),
-        up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
+        up.kind === "starting"
+          ? 2_000
+          : up.kind === "offline"
+            ? paceMs(Date.now() - up.since)
+            : limitLookMs(at, Date.now()),
       ),
     );
     const seen = (): void => {
@@ -885,7 +959,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, until, up.kind, onShut]);
+  }, [whose, at, looked, until, up, on, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
@@ -915,6 +989,7 @@ function useStanding(
             ? notLive(undefined)
             : undefined,
     starts,
+    on,
     limit:
       at === null || at > looked
         ? null
@@ -924,6 +999,49 @@ function useStanding(
           },
     start,
   };
+}
+
+/** What an open page says while the computer it's on isn't connected: there's nothing to press here that brings it back. */
+function WentOffline({
+  computer,
+}: {
+  computer: Computer | undefined;
+}): ReactNode {
+  const name = computer?.name ?? "your computer";
+  return (
+    <div className="mc-note mc-down">
+      <p>
+        <b>{computer?.name ?? "Your computer"} is offline.</b> What you have
+        open stays as it is, and what you typed is kept. This page goes on by
+        itself once {name} is awake and githost-runner is running there.
+      </p>
+      {computer !== undefined && (
+        <a className="btn btn-sm" href={runnersPath(null, computer.id)}>
+          {computer.name} in Settings
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** What an open page says once its agent has gone on somewhere else: what's shown is from there now. */
+function Moved({
+  short,
+  to,
+}: {
+  short: string;
+  to: Computer | undefined;
+}): ReactNode {
+  const place = to?.name ?? "a machine of githost's";
+  return (
+    <p className="mc-note">
+      <b>
+        {short} is on {place} now.
+      </b>{" "}
+      The files and terminals here are the ones there. What you typed and hadn't
+      saved is kept.
+    </p>
+  );
 }
 
 /** Who waits, and goes on waiting once it's started, when the line with their choices shows (HeldLine). */
@@ -948,7 +1066,7 @@ function WentDown({
 }: {
   whose: Whose;
   short: string;
-  up: Exclude<Up, { kind: "up" }>;
+  up: Extract<Up, { kind: "down" | "starting" }>;
   /** Agents there whose work waits, since its person stopped it. Starting it here leaves them waiting. */
   held: readonly AgentThere[];
   onStart: () => void;
@@ -1008,32 +1126,42 @@ function Open({
   now,
   pushes,
   imageMissing,
+  limited,
   crashes = [],
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
+  computer: arrivedOn,
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
-  const { up, stale, starts, limit, start } = useStanding(
+  const { up, stale, starts, on, limit, start } = useStanding(
     whose,
     limitedAtFirst,
+    arrivedOn,
     onShut,
   );
   const here = useWhoIsHere(
     whose.codespace,
     agents,
     `${String(starts)} ${up.kind}`,
+    whose.as,
   );
+  const itself = here.agents.find((a) => a.session === whose.as);
+  const trouble = itself?.trouble ?? null;
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  useSeen();
+  const [atSession, setAtSession] = useState(false);
   const following = useFollowing({
     whose,
+    atSession,
     short,
-    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
+    to: whose.agent ?? itself?.login,
+    trouble: trouble !== null || up.kind === "offline",
     mark: (
       <span
         className="mark critter square"
@@ -1045,6 +1173,11 @@ function Open({
     workspace,
     root,
   });
+  /**
+   * In an agent's place, how the agent is. What keeps it from working or hearing leads, since the machine doesn't know
+   * it; then as its machine says, or as githost knew it until the machine has said.
+   */
+  const how = trouble ?? following.how ?? itself?.state ?? "";
   const face = (
     <span
       className="mark critter square"
@@ -1069,7 +1202,11 @@ function Open({
         </span>
         {codespaceName === undefined ? (
           <h1 className="mc-title">
-            {whose.agent !== undefined ? "Its machine" : "Your codespace"}
+            {on.computer !== undefined
+              ? `on ${on.computer.name}`
+              : whose.agent !== undefined
+                ? "Its machine"
+                : "Your codespace"}
           </h1>
         ) : (
           // The same file names are in both, so whose folder this is shows at every width.
@@ -1078,15 +1215,28 @@ function Open({
             {folderOf(whose, short)}
           </h1>
         )}
+        {/* In an agent's place, how the agent is: its codespace runs, or the page says below that it doesn't. */}
         <span className="mc-state">
           <span
-            className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
+            className={
+              up.kind !== "up" || stale !== undefined
+                ? "mc-dot off"
+                : trouble !== null
+                  ? "mc-dot trouble"
+                  : whose.as === undefined || how === "awake"
+                    ? "mc-dot"
+                    : "mc-dot off"
+            }
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? "running"
-            : up.kind === "starting"
-              ? "starting"
+            ? whose.as !== undefined
+              ? how
+              : stale === undefined
+                ? "running"
+                : "last seen running"
+            : up.kind === "starting" || up.kind === "offline"
+              ? up.kind
               : limit?.stopped === true
                 ? "stopped"
                 : "not running"}
@@ -1102,26 +1252,45 @@ function Open({
         )}
       </div>
       <div role="status">
-        {limit !== null && (
+        {limit !== null && limited?.kind === "cost" && (
+          <LimitNote
+            words={limitWords(
+              limited,
+              limit.stopped
+                ? { as: "asleep", name: codespaceName ?? short }
+                : { as: "running", sleepsAt: limit.stopsAt },
+            )}
+          />
+        )}
+        {limit !== null && limited?.kind !== "cost" && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
               ? "The machine has stopped, with its work saved."
-              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
-            It can open again when the month turns, or when whoever runs this
-            githost raises the limit.
+              : `The machine saves its work and stops at about ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, so push anything you'll need.`}{" "}
+            It can open again when the month turns, or when the limit is raised.
           </p>
         )}
-        {stale !== undefined && <p className="mc-note">{stale}</p>}
-        {up.kind !== "up" && limit?.stopped !== true && (
-          <WentDown
-            whose={whose}
-            short={codespaceName ?? short}
-            up={up}
-            held={held}
-            onStart={start}
+        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+          <LimitNote
+            words={limitWords(limited, { as: "running", sleepsAt: null })}
           />
         )}
+        {stale !== undefined && <p className="mc-note">{stale}</p>}
+        {up.kind === "offline" && <WentOffline computer={up.computer} />}
+        {up.kind === "up" && on.moved && (
+          <Moved short={short} to={on.computer} />
+        )}
+        {(up.kind === "down" || up.kind === "starting") &&
+          limit?.stopped !== true && (
+            <WentDown
+              whose={whose}
+              short={codespaceName ?? short}
+              up={up}
+              held={held}
+              onStart={start}
+            />
+          )}
       </div>
       {isOwn(whose) && (
         <div role="status">
@@ -1161,7 +1330,16 @@ function Open({
           lately={lately}
           now={now}
           pushes={pushes === true}
-          stopped={up.kind !== "up"}
+          reach={
+            stale !== undefined
+              ? "unheard"
+              : up.kind === "up" || up.kind === "offline"
+                ? up.kind
+                : "stopped"
+          }
+          held={held.map((a) => a.login)}
+          asking={following.asking}
+          onSession={setAtSession}
           starts={starts}
         />
         {following.words}

@@ -68,6 +68,7 @@ import type { Services } from "../services/request";
 import type { AccountRepo } from "../users";
 import { orgRepos } from "./orgs";
 import { listPlaces } from "./runners";
+import type { InCodespaces } from "@githost/lib/held-words";
 import type { WhereCodespace } from "../where";
 import { goalOfKey } from "../sessions";
 import type { WriteTo } from "./write-to";
@@ -524,6 +525,10 @@ export interface AgentProfile {
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
+  readonly lost: Session.Lost | null;
+  /** It has never had a session here, one since let go included. */
+  readonly neverRan: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -548,6 +553,8 @@ export interface AgentProfile {
   readonly runners: readonly Runner[];
   /** The viewer's own codespaces, where it's the viewer's own agent: a start can go to one (program#474). */
   readonly codespaces: readonly WhereCodespace[];
+  /** What a start in any of those would do now. */
+  readonly inCodespaces: InCodespaces | null;
   /** Its live tokens, where the viewer may manage them; null otherwise. */
   readonly tokens: readonly ShownCredential[] | null;
   /** When its last token ended, if it's paused for that (on the overview, to who sees its tokens). */
@@ -977,7 +984,7 @@ async function profileOf(
   };
   const [
     page,
-    { runners, codespaces },
+    { runners, codespaces, inCodespaces },
     repos,
     feedRead,
     belowRead,
@@ -1001,11 +1008,12 @@ async function profileOf(
       ): {
         readonly runners: Runner[];
         readonly codespaces: readonly WhereCodespace[];
+        readonly inCodespaces: InCodespaces | null;
       } => {
         // Another owner's runners aren't the viewer's to list: the page names a runner by id.
         // Only a refusal (403, 404): a seal refused at a changeover (401) is the page's error.
         if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-          return { runners: [], codespaces: [] };
+          return { runners: [], codespaces: [], inCodespaces: null };
         throw e;
       },
     ),
@@ -1417,6 +1425,9 @@ async function profileOf(
       return name !== undefined && reads(name) ? name : undefined;
     }),
     machineHeld: list?.held ?? null,
+    lost: list?.lost ?? null,
+    neverRan:
+      list !== null && list.sessions.length === 0 && list.prunedBefore === null,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
@@ -1540,6 +1551,7 @@ async function profileOf(
           },
     runners,
     codespaces,
+    inCodespaces,
     tokens: tokens === null ? null : liveTokens(tokens, Date.now()),
     pausedSince:
       tokens === null || account.revokedAt !== null
@@ -1729,6 +1741,8 @@ export type AgentAct =
   | {
       readonly kind: "start";
       readonly runner: string | null;
+      /** False: now, wherever else it may, without waiting for a computer that has just gone offline. */
+      readonly wait?: false;
       readonly goal: Goal | null;
       readonly message: string | null;
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
@@ -1781,9 +1795,11 @@ export interface Acted {
   readonly left: number | null;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
-  readonly place: "computer" | "codespace" | null;
+  readonly place: Session.View["place"];
   readonly overflowed: "offline" | "full" | "removed" | null;
   readonly waits: Session.StartWaits | null;
+  /** The computer or codespace it went to; null where auth doesn't say. */
+  readonly on: Session.On | null;
 }
 
 /**
@@ -1934,6 +1950,7 @@ export async function agentAct(
     place: null,
     overflowed: null,
     waits: null,
+    on: null,
   };
   switch (act.kind) {
     case "fund": {
@@ -1976,6 +1993,9 @@ export async function agentAct(
           model: act.model,
           effort: act.effort,
           ...(act.kind === "start" ? { role: act.role } : {}),
+          ...(act.kind === "start" && act.wait === false
+            ? { wait: false }
+            : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.
@@ -1988,6 +2008,7 @@ export async function agentAct(
         place: started.place,
         overflowed: started.overflowed ?? null,
         waits: started.waits ?? null,
+        on: started.on ?? null,
       };
     }
     case "carry":

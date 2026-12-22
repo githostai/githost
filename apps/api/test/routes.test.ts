@@ -325,6 +325,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     "/api/v3/admin/users/mona",
     undefined,
   ],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username/authorizations",
+    "/api/v3/admin/users/mona/authorizations",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",
@@ -486,6 +492,12 @@ const CODESPACES_CALLS: readonly (readonly [
     "/api/v3/user/codespaces/:codespace_name",
     "/api/v3/user/codespaces/harbor-abcdefgh23456789",
     undefined,
+  ],
+  [
+    "PATCH",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
+    { display_name: "harbor", machine: "standard-2" },
   ],
   [
     "POST",
@@ -1273,6 +1285,18 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     R_ + "/actions/variables/:name",
     PIN_ + "/actions/variables/REGION",
     undefined,
+  ],
+  [
+    "GET",
+    R_ + "/actions/permissions/access",
+    PIN_ + "/actions/permissions/access",
+    undefined,
+  ],
+  [
+    "PUT",
+    R_ + "/actions/permissions/access",
+    PIN_ + "/actions/permissions/access",
+    { access_level: "none" },
   ],
   [
     "GET",
@@ -5475,6 +5499,8 @@ describe("each route's subrequest bound", () => {
         CALLER + O.createOwnCodespace,
       "DELETE /api/v3/user/codespaces/:codespace_name":
         CALLER + O.deleteOwnCodespace,
+      "PATCH /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.changeOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
       "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
@@ -5491,7 +5517,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/user/codespaces/:codespace_name/stop":
         CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
-        CALLER + B.codespaceMachines,
+        CALLER + Math.max(B.codespaceMachines, O.getOwnCodespace),
     });
   });
 
@@ -5764,6 +5790,8 @@ describe("each route's subrequest bound", () => {
       "GET /actions/jobs/:job_id/logs/live": CALLER + Ci.BOUNDS.getJobLogsLive,
       "GET /actions/runs/:run_id/logs": CALLER + 2,
       "GET /actions/runs/:run_id/attempts/:attempt_number/logs": CALLER + 2,
+      "GET /actions/permissions/access": CALLER + 2,
+      "PUT /actions/permissions/access": CALLER + 2,
       "GET /actions/permissions/artifact-and-log-retention": CALLER + 2,
       "GET /actions/caches": CALLER + 2,
       "DELETE /actions/caches": CALLER + 2,

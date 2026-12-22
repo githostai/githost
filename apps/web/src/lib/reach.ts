@@ -16,7 +16,7 @@ import {
   repoPath,
   sessionPath,
 } from "./format.ts";
-import { heldOnWords } from "./where.ts";
+import { heldOnWords } from "@githost/lib/held-words";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =
@@ -84,8 +84,13 @@ export const MAX_ROWS = 5;
 export const MAX_READS = 8;
 
 /** The read's URL for an agent, for a repository. */
-export const reachUrl = (login: string, repo: string, issue?: number): string =>
-  `/-/read/reach?${new URLSearchParams({ agent: login, repo: fullName(repo), ...(issue === undefined ? {} : { issue: String(issue) }) })}`;
+export const reachUrl = (
+  login: string,
+  repo: string,
+  issue?: number,
+  review = false,
+): string =>
+  `/-/read/reach?${new URLSearchParams({ agent: login, repo: fullName(repo), ...(issue === undefined ? {} : { issue: String(issue) }), ...(review ? { review: "1" } : {}) })}`;
 
 /** The repository's full name, `owner/name`: the page's handle is the bare name for acceptance's. */
 const fullName = (repo: string): string => repoPath(repo).slice(1);
@@ -212,13 +217,13 @@ export function statePieces(
       break;
     case "stopped":
       p.push({
-        text: ` is stopped. It reads this when ${r.owner} starts it again.`,
+        text: ` is stopped. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it again.`,
       });
       if (r.manage) p.push(...startIt(login));
       break;
     case "exhausted":
       p.push({
-        text: ` is out of budget. It reads this once ${r.funder} funds it.`,
+        text: ` is out of budget. It reads this once ${r.funder === viewer ? "you fund" : `${r.funder} funds`} it.`,
       });
       if (r.manage) p.push(...fundIt(login));
       break;
@@ -236,8 +241,8 @@ export function statePieces(
 export const COMING_MS = 60_000;
 
 /**
- * Whether an agent has read the issue it was assigned, as pieces after its name (githost#756): when it read
- * it, or when it will, or what that waits for. Null where there's nothing to say: the viewer is outside, or
+ * Whether an agent has read the issue or pull request it was assigned, or asked to `review`, as pieces after
+ * its name (githost#756): when it read it, or when it will, or what that waits for. Null where there's nothing to say: the viewer is outside, or
  * the agent took the issue itself. `since`: how long ago it was assigned, in ms.
  */
 export function assignedPieces(
@@ -246,6 +251,7 @@ export function assignedPieces(
   here: ReachHere,
   viewer: string,
   since: number,
+  review = false,
 ): Piece[] | null {
   if (r.state === "uncertain" || r.read === undefined || r.read === null)
     return null;
@@ -308,8 +314,17 @@ export function assignedPieces(
       ...(r.manage ? startIt(login) : []),
     ];
   // Started on it, it has it, whatever it has read since.
-  if (r.goal !== null && goalIsHere(r.goal, here))
-    return [{ text: " is working on this issue." }];
+  if (
+    !review &&
+    r.goal !== null &&
+    r.goal.number === here.number &&
+    fullName(r.goal.repo) === fullName(here.repo)
+  )
+    return [
+      {
+        text: ` is working on this ${here.kind === "pull" ? "pull request" : "issue"}.`,
+      },
+    ];
   return statePieces(login, r, here, viewer);
 }
 

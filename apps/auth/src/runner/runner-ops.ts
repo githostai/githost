@@ -108,13 +108,10 @@ function parsePickBody(body: unknown): Runner.PickBody {
 /** Where the agent last ran, in a pick's body. */
 function parseRan(ran: unknown): Runner.LastRan | null {
   if (ran === undefined || ran === null) return null;
-  if (!AccountOps.isRecord(ran)) throw invalid("ran: an object or null");
-  const { runner, place } = ran;
-  if (typeof runner !== "string" || runner.length > MAX_RUNNER_ID)
-    throw invalid("ran.runner: a runner's id");
-  if (place !== null && place !== "computer" && place !== "codespace")
-    throw invalid("ran.place: computer, codespace or null");
-  return { runner, place };
+  const last = Runner.ranFrom(ran);
+  if (last === undefined || last.runner.length > MAX_RUNNER_ID)
+    throw invalid("ran: {runner, onGithost}, or null");
+  return last;
 }
 
 /** Who a role asks for at an organization: its owners, or any member. */
@@ -288,7 +285,7 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
   );
   return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
-    .flatMap(({ runner, live }) => {
+    .flatMap(({ runner, live, placed }) => {
       const c = records.get(runner.id);
       // One that doesn't open, even for its person: nothing starts there.
       return c === undefined || Codespace.shutBy(c) !== undefined
@@ -300,10 +297,10 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
               displayName: c.displayName,
               capacity: runner.capacity,
               live,
+              placed,
               standingBy: c.standingBy,
               state: c.state,
               signedIn: c.signedIn,
-              sandboxRefused: c.sandboxRefused,
             },
           ];
     });
@@ -1156,7 +1153,7 @@ function pickContainer(
       createdBy: body.by,
       createdAt: now,
     });
-  return Runner.pickedOf({ runner, live: 0 }, now, {
+  return Runner.pickedOf({ runner, live: 0, placed: 0 }, now, {
     runnerId: runner.id,
     ownerType: type,
     name: runner.name,
@@ -1391,10 +1388,7 @@ async function pickRunner(
     kept(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
   // Its person starting an agent there themselves, just now: githost starting one again in their name
   // (a wake, going on after a stop, a move) isn't, nor is a mod's start or an agent's (program#474).
-  const ownAct = (load: Runner.Load): boolean =>
-    body.asked === true &&
-    load.runner.kind === "codespace" &&
-    load.runner.createdBy === body.by;
+  const ownAct = (load: Runner.Load): boolean => isOwnAct(body, load);
   // Where else it could go now, for a start that would wait: said so its person can choose (githost#583).
   const withOthers = (at: Runner.Pick): Runner.Pick => {
     if (!at.picked || (at.online && at.live < at.capacity)) return at;
@@ -1438,7 +1432,9 @@ async function pickRunner(
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
     if (ownAct(named)) offer(context, named.runner.id, now);
-    return withOthers(Runner.pickedOf(named, now));
+    return withOthers(
+      heldIfStopped(context, body, named, Runner.pickedOf(named, now)),
+    );
   }
   // The computer a person chose: a start waits for it, and says so at once.
   const conversation = loadOf(body.resumes ?? null);
@@ -1483,11 +1479,39 @@ async function pickRunner(
   }
   // A start its person makes brings their own codespace up, by the place they chose or the conversation it
   // holds as much as by its name; anyone else's waits for them (program#474).
-  if (pick.picked) {
-    const at = loadOf(pick.id);
-    if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
-  }
-  return pick.picked && overflows ? { ...pick, overflows } : withOthers(pick);
+  const at = pick.picked ? loadOf(pick.id) : undefined;
+  if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
+  if (pick.picked && overflows) return { ...pick, overflows };
+  return withOthers(
+    at === undefined ? pick : heldIfStopped(context, body, at, pick),
+  );
+}
+
+/** Whether this start is a codespace's person starting an agent there themselves, just now. */
+function isOwnAct(body: Runner.PickBody, load: Runner.Load): boolean {
+  return (
+    body.asked === true &&
+    load.runner.kind === "codespace" &&
+    load.runner.createdBy === body.by
+  );
+}
+
+/**
+ * `pick` at `load`, saying it waits where that's a codespace its person stopped: only their own act lets an
+ * agent go on there (program#474), so whoever else starts one hears that it waits for them.
+ */
+function heldIfStopped(
+  context: Account.Context,
+  body: Runner.PickBody,
+  load: Runner.Load,
+  pick: Runner.Pick,
+): Runner.Pick {
+  return pick.picked &&
+    load.runner.kind === "codespace" &&
+    !isOwnAct(body, load) &&
+    CodespaceSql.selectStopped(context.sql).has(load.runner.id)
+    ? { ...pick, waits: "stopped" }
+    : pick;
 }
 
 /**
@@ -1537,6 +1561,14 @@ function pickCodespace(
     !Runner.isOnline(left, now);
   const picked = Runner.pickedOf(load, now);
   if (!picked.picked) return picked;
+  // Somebody still has to sign in, or let agents work there, before being stopped matters.
+  const held =
+    to.state === "ready" || to.state === "full"
+      ? heldIfStopped(context, body, load, picked)
+      : picked;
+  const waits =
+    (held.picked ? held.waits : undefined) ??
+    (to.state === "ready" ? undefined : to.state);
   const others = codespaces
     .filter(
       (c) => c.id !== to.at.id && InCodespaces.standing([c]).state === "ready",
@@ -1545,8 +1577,12 @@ function pickCodespace(
     .map(({ id, name }) => ({ id, name, kind: "codespace" as const }));
   return {
     ...picked,
-    ...(to.state === "ready" ? { wakes: to.wakes } : { waits: to.state }),
-    ...(to.state !== "ready" && own ? { others } : {}),
+    ...(waits !== undefined
+      ? { waits }
+      : to.state === "ready"
+        ? { wakes: to.wakes }
+        : {}),
+    ...(waits !== undefined && own ? { others } : {}),
     ...(moved ? { moved: "offline" as const } : {}),
   };
 }
@@ -1572,8 +1608,7 @@ function ranOn(
   ran: Runner.LastRan | null,
 ): Place.Ran | null {
   if (ran === null) return null;
-  if (ran.place !== null)
-    return ran.place === "codespace" ? "githost" : "computer";
+  if (ran.onGithost !== null) return ran.onGithost ? "githost" : "computer";
   const { accountId } = context.entity;
   return RunnerSql.selectByAgent(context.sql, accountId, agentId)?.id ===
     ran.runner

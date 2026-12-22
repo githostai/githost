@@ -18,7 +18,7 @@ import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -86,6 +86,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
+  readonly answeredAt?: number | undefined;
 }
 
 /**
@@ -294,7 +296,7 @@ interface SessionView {
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
+  /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -409,6 +411,11 @@ interface SessionStartBody {
   /** Resume the last stopped session's conversation, if it can. */
   readonly resume: boolean;
   /**
+   * False: asleep on a computer that went offline or that its person stopped, it doesn't wait for it, and starts now
+   * wherever else it may (githost#237). Left out, it waits first, unless `runner` names somewhere.
+   */
+  readonly wait?: boolean | undefined;
+  /**
    * In githost's own container: its size from this start on (lib's agent-size.ts). Left out, it keeps
    * the size it has, the smallest for a new one. Refused for a start on a computer.
    */
@@ -459,9 +466,10 @@ type SessionShort = "offline" | "full";
 
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
- * to finish, a sign-in to Claude, or its person to let agents work there again.
+ * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
+ * codespace, to let this one go on.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits;
+type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -751,6 +759,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** What each of those who wrote to it wrote last, of what waits: whom it asked may be among them. */
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
   readonly at: number;
@@ -1008,23 +1018,30 @@ interface TranscriptCheckBody {
 
 /**
  * Why a part isn't taken. `not-chosen`: the agent's own session on a person's machine, whose person
- * hasn't said its transcripts go to githost (requirements §7); it stays on the machine.
+ * hasn't said its transcripts go to githost (requirements §7); it stays on the machine. `changed`: it
+ * names another yes than the one that stands, or none (githost/githost#657).
  */
 type TranscriptRefusal =
   | "closed"
   | "too-big"
   | "no-session"
   | "not-chosen"
+  | "changed"
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
 /**
  * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
  * person's machine, `earlier` says whether what was said there before the person's yes may go too
- * (githost/githost#479); a runner's sends all of it, and has none.
+ * (githost/githost#479), and `yes` which yes it is, for the parts to name; a runner's sends all of it,
+ * and has neither.
  */
 type TranscriptCheck =
-  | { readonly ok: true; readonly earlier?: boolean | undefined }
+  | {
+      readonly ok: true;
+      readonly earlier?: boolean | undefined;
+      readonly yes?: string | undefined;
+    }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
@@ -1080,11 +1097,16 @@ interface TranscriptPage {
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
   readonly final: boolean;
+  /**
+   * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
+   * githost to take what it sends (githost/githost#752).
+   */
+  readonly pluginOld: boolean;
 }
 
 /**
  * Where a session's whole transcript stands (GET /transcripts/:session/whole, program#390): ready to
- * read (its bytes from `from` to `to`; `objectKey` null when it has none), or being assembled, `done`
+ * read (its bytes from `from` to `to`, of a transcript that ends at `now`; `objectKey` null when it has none), or being assembled, `done`
  * of `of` bytes so far, or failed.
  */
 type TranscriptWholeState =
@@ -1093,6 +1115,7 @@ type TranscriptWholeState =
       readonly objectKey: string | null;
       readonly from: number;
       readonly to: number;
+      readonly now: number;
       readonly final: boolean;
     }
   | {
@@ -1451,8 +1474,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
-    place:
-      row.place === "codespace" || row.place === "computer" ? row.place : null,
+    place: isPlace(row.place) ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1640,6 +1662,8 @@ type SessionStateRow = {
   readonly toldWaits: string | null;
   /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
   readonly linkTold: string | null;
+  /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
+  readonly machineAsk: string | null;
 };
 
 /**

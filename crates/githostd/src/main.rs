@@ -216,8 +216,9 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         Ok(Some(l)) => l,
         Ok(None) => die(format!(
             "githost-runner is running with {}. Stop it first (Ctrl-C where it runs), then run \
-             `githost-runner leave` again",
-            home.display()
+             {} again",
+            home.display(),
+            config::command(home, "leave")
         )),
         Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
     };
@@ -266,8 +267,10 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         }
         eprintln!(
             "\nThis computer is still on githost, and nothing of githost-runner's was taken off it. Push \
-             that work to githost from each folder above, then run `githost-runner leave` again. Or run \
-             `githost-runner leave --without-saving` to leave it where it is and go anyway."
+             that work to githost from each folder above, then run {} again. Or run \
+             {} to leave it where it is and go anyway.",
+            config::command(home, "leave"),
+            config::command(home, "leave --without-saving")
         );
         stay(lock);
     }
@@ -285,10 +288,12 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             println!("this computer was already off {host}")
         }
         Err(e) if !without_saving => {
+            let leave = config::command(home, "leave");
+            let without = config::command(home, "leave --without-saving");
             eprintln!(
                 "\nNot leaving: couldn't take this computer off githost ({e}).\nIts sessions are \
-                 ended, and nothing of githost-runner's was taken off it. Run `githost-runner leave` again once \
-                 {host} can be reached. Or run `githost-runner leave --without-saving`, which leaves \
+                 ended, and nothing of githost-runner's was taken off it. Run {leave} again once \
+                 {host} can be reached. Or run {without}, which leaves \
                  without telling githost, then remove the computer at {computers}."
             );
             stay(lock);
@@ -298,18 +303,31 @@ fn leave(home: &std::path::Path, without_saving: bool) {
 
     // What githostd put on the computer, but the agents' folders.
     let state = githostd::trust::state_file();
-    match githostd::trust::forget(&state, &root, ours) {
-        Ok(githostd::trust::Outcome::Trusted { .. }) if ours => println!(
+    match githostd::trust::forget_for_good(
+        &state,
+        &root,
+        ours,
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(30),
+    ) {
+        Ok(githostd::trust::Forgotten::Gone) if ours => println!(
             "Claude Code no longer trusts {} or keeps anything about the folders in it (in {})",
             root.display(),
             state.display()
         ),
-        Ok(githostd::trust::Outcome::Trusted { .. }) => println!(
+        Ok(githostd::trust::Forgotten::Gone) => println!(
             "Claude Code no longer trusts {} or the folders in it (in {})",
             root.display(),
             state.display()
         ),
-        Ok(githostd::trust::Outcome::Already) => {}
+        Ok(githostd::trust::Forgotten::PutBack) => eprintln!(
+            "githost-runner: Claude Code still trusts {}: another Claude Code open here keeps putting that \
+             back. To take it out, close every Claude Code, then delete the folder's entry, and any for \
+             folders in it, from `projects` in {}",
+            root.display(),
+            state.display()
+        ),
+        Ok(githostd::trust::Forgotten::Nothing) => {}
         Err(e) => eprintln!(
             "githost-runner: couldn't take {} out of Claude Code's settings: {e}",
             root.display()
@@ -762,11 +780,12 @@ fn status(home: &std::path::Path) {
 
 /// What a person who stopped it is told: that its agents stopped with it, or which didn't.
 fn said_stopped(home: &std::path::Path) {
-    match runner::State::saved(home).still_running() {
+    match runner::State::saved(home).still_running(home) {
         Some(said) => println!("\n{said}"),
         None => println!(
             "githost-runner stopped. Agents can't work on this computer until you run \
-             `githost-runner` again; those that were at work here carry on then."
+             {} again; those that were at work here carry on then.",
+            config::command(home, "")
         ),
     }
 }
@@ -822,10 +841,11 @@ fn main() {
             // On a computer, whoever types this wants to set the computer up.
             let cfg = joined(&home);
             println!(
-                "This computer is already set up{}. Run `githost-runner`.",
+                "This computer is already set up{}. Run {}.",
                 cfg.account
                     .map(|a| format!(", for {a}"))
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                config::command(&home, "")
             );
         }
         Asked::Status => status(&home),

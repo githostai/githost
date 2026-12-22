@@ -471,6 +471,7 @@ const WHO: Account.WhoAmI = {
     revokedAt: null,
     retiredAt: null,
     placeholder: false,
+    standIn: false,
   },
   session: {
     id: "0123456789abcdef0123",
@@ -644,6 +645,7 @@ function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
             setAt: 0,
             version: 2,
             claim: null,
+            started: true,
           },
     lastCall: null,
     met: null,
@@ -803,7 +805,7 @@ function accountAnswer(s: Sent): Answer {
             stands: {
               login: "mona/scout",
               state: "stopping",
-              ending: { since: 1_700_000_000_000, place: "codespace" },
+              ending: { since: 1_700_000_000_000, place: "githost" },
               working: true,
               outside: false,
               own: null,
@@ -877,6 +879,7 @@ function accountAnswer(s: Sent): Answer {
         text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
         final: false,
+        pluginOld: false,
       } satisfies Session.TranscriptPage,
     };
   if (s.path.startsWith("/budget?"))
@@ -5431,7 +5434,24 @@ describe("the supervisor tools", () => {
     expect(
       await said({ wakeRefused: "Its budget is spent.", stopCause: "budget" }),
     ).toMatch(
-      /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
+      /^scout is asleep, and writing to it won't wake it until it's funded: its budget is spent\./,
+    );
+    // A message is enough by itself for one that never answered, and not where something is wrong first (githost#464).
+    expect(
+      await said({
+        wakeRefused: "It hasn't answered since it was last started.",
+        stopCause: "unanswered",
+      }),
+    ).toMatch(
+      /^scout is asleep, and wakes when someone writes to it: it hasn't answered since it was last started\./,
+    );
+    expect(
+      await said({
+        wakeRefused: "There's no secret for its model.",
+        stopCause: "no-key",
+      }),
+    ).toMatch(
+      /^scout is asleep: there's no secret for its model\. Once that's put right, writing to it wakes it\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
@@ -6945,11 +6965,12 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               body: {
                 session: "0123456789abcdef0123",
                 transcripts: "githost",
+                yes: "ab12",
                 again: false,
               },
             }
           : s.method === "PUT"
-            ? { status: 200, body: { have: 8 } }
+            ? { status: 200, body: { ok: true, earlier: false, yes: "ab12" } }
             : s.path.startsWith("/transcripts/")
               ? { status: 200, body: { bytes: 16, final: false } }
               : { status: 204, body: null },
@@ -6965,6 +6986,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     expect(said).toMatchObject({
       session: "0123456789abcdef0123",
       transcripts: "githost",
+      yes: "ab12",
       again: false,
       agent_id: w.accounts.agent.principal.id,
     });
@@ -6973,6 +6995,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       session: "0123456789abcdef0123",
       offset: 8,
       text: '{"b":2}\n',
+      yes: "ab12",
     });
     expect(at(appended.body, "result", "structuredContent")).toEqual({
       bytes: 16,
@@ -6980,10 +7003,15 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     });
     const asked = await callTool(w, token, "append_transcript", {
       session: "0123456789abcdef0123",
-      offset: 0,
+      offset: 16,
       text: "",
     });
-    expect(at(asked.body, "result", "structuredContent")).toEqual({ have: 8 });
+    expect(at(asked.body, "result", "structuredContent")).toEqual({
+      bytes: 16,
+      final: false,
+      earlier: false,
+      yes: "ab12",
+    });
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
       how: "ended",
@@ -6991,7 +7019,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     const sent = w.repoCalls();
     expect(sent.map((s) => [s.to, s.method, s.path])).toEqual([
       ["account", "POST", "/session/machine"],
-      ["account", "POST", "/transcripts/0123456789abcdef0123?start=8"],
+      ["account", "POST", "/transcripts/0123456789abcdef0123?start=8&yes=ab12"],
       ["account", "PUT", "/transcripts/0123456789abcdef0123"],
       ["account", "POST", "/session/machine/end"],
     ]);

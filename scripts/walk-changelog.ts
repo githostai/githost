@@ -342,6 +342,41 @@ export default async function walk(w: Walk): Promise<void> {
       el: ".choose",
       window: 780,
     });
+    // Added after the chooser's picture, which shows the two templates alone.
+    await put(
+      "failed-release.yml",
+      `name: A release failed
+description: One that stopped, or had to be rolled back
+title: "Release failed: "
+labels: [bug]
+body:
+  - type: input
+    id: which
+    attributes:
+      label: Which release?
+    validations:
+      required: true
+  - type: dropdown
+    id: how-far
+    attributes:
+      label: How far did it get?
+      options: [Oregon only, Frankfurt too, Everywhere]
+    validations:
+      required: true
+  - type: checkboxes
+    id: done
+    attributes:
+      label: What have you done so far?
+      options:
+        - label: Rolled it back
+        - label: Told the team
+`,
+    );
+    await cut(
+      "issue-form",
+      "/harbor/host/issues/new?template=failed-release.yml&which=Monday%27s&how-far=Oregon+only",
+      { el: "form.new-issue > .stack", window: 780 },
+    );
   });
 
   await part("a Project", async () => {

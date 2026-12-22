@@ -36,8 +36,10 @@ The lead needs somewhere to run, with Claude to run on. The page offers what you
   ([which credential an agent uses](../using/agents.md#which-claude-credential-an-agent-uses)). Nothing of yours has to stay on.
 - **On a computer of yours:** [set it up](../using/agents.md#set-up-a-computer-to-run-agents), and agents use the Claude Code
   signed in there.
+- **In your codespaces:** any of your own where you've let agents work, with the Claude signed in there.
 
-If you have neither yet, the page says so and takes you to set one up. What you wrote is there when you come back.
+If it has nowhere to run yet, the page says what's missing and takes you to set it up. Nothing is made until that's done, and what
+you wrote is there when you come back.
 
 ## The first minutes
 
@@ -47,6 +49,15 @@ its guesses marked as guesses. If one is wrong, say so in the box below. The lea
 Once you've pressed **Start** you can close the page: everything is made without it. If githost can't make something, such as a lead
 whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
 nothing is made twice.
+
+### Where changes go in by pull request
+
+If your repository's default branch takes changes only by pull request, githost opens one with the files, in your name. It says to
+whoever reviews it what the files are and what merging it starts. **Your program starts by itself once it's merged**: the page says
+what the merge still needs, and you can close it meanwhile. Your lead works from what was merged, so a reviewer can change the files
+first.
+
+If it's closed instead, nothing starts. Reopen it and press **Go on**, or give the program up.
 
 ## Make it yours
 

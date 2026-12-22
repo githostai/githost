@@ -209,6 +209,17 @@ async function promoteItem(
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
+/** `DELETE /issues/:n`: an admin deletes the issue; it's restorable until the window ends. */
+async function deleteIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "DELETE", issuePath(number))
+  ).json<Issues.Deleted>();
+}
+
 /** `GET /issues/:n/deleted`: who deleted it, when, and until when it can come back. */
 async function readDeleted(
   access: CollabAccess,
@@ -255,22 +266,26 @@ async function lockIssue(
   else await callRepo(access, repoId, "DELETE", issuePath(number) + "/lock");
 }
 
-/** `GET /issues/:n/assigned/:id`: whether that agent has read its newest assignment to it; null where none was kept. */
-async function getAssigned(
+/** `GET /issues/:n/handed/:id[?review=1]`: whether that agent has read the newest time it was handed it; null where none was kept. */
+async function getHanded(
   access: CollabAccess,
   repoId: number,
   number: number,
+  handed: "assigned" | "review",
   agentId: number,
 ): Promise<Issues.MentionHeard | null> {
-  const { assigned } = await (
+  const { heard } = await (
     await callRepo(
       access,
       repoId,
       "GET",
-      issuePath(number) + "/assigned/" + String(agentId),
+      issuePath(number) +
+        "/handed/" +
+        String(agentId) +
+        (handed === "review" ? "?review=1" : ""),
     )
-  ).json<{ readonly assigned: Issues.MentionHeard | null }>();
-  return assigned;
+  ).json<{ readonly heard: Issues.MentionHeard | null }>();
+  return heard;
 }
 
 /** `PUT /issues/:n/subscription`: the caller subscribes (`manual`) or unsubscribes itself. */
@@ -1220,6 +1235,27 @@ async function issueTexts(
   ).json<Issues.Texts>();
 }
 
+/** `GET /issues/reactors`: who reacted to each of these issues and comments. */
+async function reactors(
+  access: CollabAccess,
+  repoId: number,
+  ask: Issues.ReactorsAsk,
+): Promise<Issues.Reactors> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/reactors" +
+        query({
+          issues: ask.issues,
+          comments: ask.comments,
+          most: ask.most,
+        }),
+    )
+  ).json<Issues.Reactors>();
+}
+
 /** `GET /issues/versions`: a thing's history, newest first. */
 async function listVersions(
   access: CollabAccess,
@@ -1262,6 +1298,7 @@ async function deleteRevision(
 
 export type { CollabAccess, Mentions, Method };
 export {
+  deleteIssue,
   readDeleted,
   restoreIssue,
   purgeIssue,
@@ -1276,9 +1313,10 @@ export {
   issueTemplates as templates,
   finishedIssues as finished,
   issueTexts as texts,
+  reactors,
   openIssue as open,
   getIssue as get,
-  getAssigned,
+  getHanded,
   readIssuePage as page,
   editIssue as edit,
   promoteItem as promote,

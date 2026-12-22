@@ -22,6 +22,21 @@ async function getPlanUsage(
   return response.json<Plan.Usage>();
 }
 
+/** `GET /machines/limit`: why nothing of the account's starts on githost's machines now, or null. */
+async function getMachineLimit(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Plan.MachineLimitNow> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/machines/limit",
+    null,
+  );
+  return response.json<Plan.MachineLimitNow>();
+}
+
 /** `PUT /plan`: set the plan; answers once its Tenant has the limits. */
 async function setPlan(
   access: Client.AccountAccess,
@@ -129,6 +144,7 @@ async function listNotices(
 }
 
 export {
+  getMachineLimit,
   getPlanUsage,
   setPlan,
   getBilling,

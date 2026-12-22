@@ -186,8 +186,9 @@ impl Config {
     /// computer of its own (`OWN`).
     pub fn load(home: &Path) -> Result<Config, String> {
         let read = |p: &Path| -> Result<serde_json::Map<String, serde_json::Value>, String> {
-            let raw = std::fs::read(p)
-                .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
+            let raw = std::fs::read(p).map_err(|e| {
+                format!("{}: {e} (run {} first)", p.display(), command(home, "join"))
+            })?;
             serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))
         };
         let p = home.join("config.json");
@@ -318,7 +319,8 @@ impl Config {
 
     /// The container, where it's one agent's own machine: Claude is reached through githost, the agent's home
     /// is saved outside, and githostd exits when there's nothing to do. None on a person's computer and in
-    /// their codespace, where the Claude sign-in is the person's: nothing that asks this may touch it.
+    /// their codespace, where the Claude sign-in is the person's: nothing that asks this may touch it. Their
+    /// `git` and `gh` are there too, so a repository's setup sent with an agent's start isn't run there.
     pub fn agents_machine(&self) -> Option<&Container> {
         self.container.as_ref().filter(|c| !c.codespace)
     }
@@ -375,6 +377,33 @@ pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
                 found(&own, here)
             }
         })
+}
+
+/// `githost-runner <cmd>`, for a person to type about the computer whose home is `home`. It says `--home` where
+/// it would be about another one without.
+pub fn command(home: &Path, cmd: &str) -> String {
+    let meant = chosen(None, &crate::util::here(), false);
+    command_given(home, cmd, &meant)
+}
+
+/// `command`, where the command alone would be about the computer whose home is `meant`.
+fn command_given(home: &Path, cmd: &str, meant: &Path) -> String {
+    let mut said = "githost-runner".to_string();
+    if !cmd.is_empty() {
+        said += &format!(" {cmd}");
+    }
+    if home != meant {
+        let home = home.display().to_string();
+        let plain = |c: char| c.is_alphanumeric() || "/\\:._-".contains(c);
+        said += &if home.chars().all(plain) {
+            format!(" --home {home}")
+        } else if cfg!(windows) {
+            format!(" --home \"{home}\"")
+        } else {
+            format!(" --home '{}'", home.replace('\'', r"'\''"))
+        };
+    }
+    format!("`{said}`")
 }
 
 /// What makes a project's githost-runner a computer of its own: never taken from the person's settings.
@@ -503,13 +532,33 @@ pub fn runner_token(home: &Path, container: bool) -> Result<String, String> {
     }
     let p = home.join("runner-token");
     let t = std::fs::read_to_string(&p)
-        .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
+        .map_err(|e| format!("{}: {e} (run {} first)", p.display(), command(home, "join")))?;
     Ok(t.trim().to_string())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_to_type_names_the_computer_its_about() {
+        let usual = Path::new("/h/.githost-runner");
+        let said = |home: &str, cmd| command_given(Path::new(home), cmd, usual);
+        assert_eq!(said("/h/.githost-runner", ""), "`githost-runner`");
+        assert_eq!(
+            said("/h/.githost-runner", "leave"),
+            "`githost-runner leave`"
+        );
+        assert_eq!(
+            said("/h/org", "leave"),
+            "`githost-runner leave --home /h/org`"
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            said("/h/an org's", ""),
+            r"`githost-runner --home '/h/an org'\''s'`"
+        );
+    }
 
     #[test]
     fn a_computers_page_is_its_owners() {

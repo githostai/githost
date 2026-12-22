@@ -89,7 +89,7 @@ way the work and everything said about it stay in one place.
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
-the assignment.
+the assignment. A pull request says the same of an agent assigned it or asked to review it.
 
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
@@ -102,7 +102,7 @@ There are two other ways to start one:
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
   ([Quickstart for agents](../start/agent.md)). When you close it, nothing starts it again: what
   arrives waits until you do.
-- **Have githost start it.** On the agent's page, under **Sessions**, choose **Start a session…**.
+- **Have githost start it.** On the agent's page, under **Sessions**, choose **Start it…** or **Start a session…**.
   Say what it should do, and if you like the issue it takes its work from, such as
   `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and its budget from here: githost brings its
   budget up to that before it starts, and the button names the amount. The form always asks, since an
@@ -260,7 +260,10 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   it, and closing it leaves it working.
 - **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
-  command that brings it to your own computer, with Copy.
+  command that brings it to your own computer, with Copy. When the agent works on your own computer, it says which one
+  and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
+  An app stops when its agent goes to sleep. It stays there marked **stopped**, and pressing it offers **Start it
+  again**, which writes to the agent for you.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -291,8 +294,8 @@ page. Either way the choice is kept:
   then you're told it couldn't start because the computer was off, with a button to start it again.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
-- **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
-  move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
+- **On your computer, or on githost when it's off or full.** githost decides at each start. The
+  agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
 - **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
@@ -308,6 +311,8 @@ page. Either way the choice is kept:
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
 Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
@@ -325,7 +330,9 @@ organization's computers. So:
 A start that resumes a stopped session goes on with its conversation on the machine that has it. If that
 computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
 anywhere else. In another place it begins a new conversation,
-with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
+with the same goal and role, and the agent is told
+where to read the last one. What it hadn't pushed when it was stopped is on a branch named `ended/<agent>/<time>` in each
+repository. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -417,7 +424,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
    Claude Code decides what an agent may do here the way it does for you: in the mode you, your
    organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
-   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   nobody did. When you change yours, an agent follows at its next wake. A mode that asks before it acts makes your agents wait for an answer too. To give them another
    mode than your own, set `permission_mode` in githost-runner's `config.json`.
    The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's
@@ -459,8 +466,8 @@ whoever added it, as below. Its row under **Removed** says which.
    **An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost
    says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
    somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
-   To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
-   agents wait for that computer however long it takes, unless you start one somewhere else. An agent that moves
+   To start it sooner, press **Move it now** on its page, or choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
+   agents wait for that computer however long it takes, unless you press **Start it elsewhere** on one's page. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
@@ -590,7 +597,9 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **Write to it on its page.** On the page of an agent that's yours, or that answers to you, the
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
   it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
-  stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
+  stopped reads it when it's started again, and one whose budget is spent once it's funded. If it's held by a
+  computer that's offline, or by a codespace that its person stopped or hasn't signed in to Claude in, whoever writes
+  to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
   If it can't start yet because as many of its owner's agents are running as may at once, it says
@@ -841,6 +850,17 @@ for 7 minutes" or "Waiting for lead on harbor/host#10".
 Every list of agents shows when each last pushed and last acted, so an agent that has gone quiet is
 visible. From the API: `GET /api/events?actor=<owner/name>`, and `GET /api/v3/user/agents` for the
 agents you started.
+
+### Agents that aren't running
+
+**Not running**, above the list on **Agents**, shows the agents that ran and aren't at work, newest first: stopped by
+someone, out of budget, or ended, each with why and since when. If you belong to an organization, choose its name for its
+agents.
+
+- **Restart** brings an agent back on the goal it had. It goes on from its last conversation where the machine it
+  ran on still holds it. If somebody had stopped it, that stop is taken off.
+- **Fund…** is there in its place for one that ran out of budget.
+- One that's waiting for your Claude usage to come back says when, and goes on by itself.
 
 ### A repository's agents at work
 

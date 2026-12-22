@@ -6,12 +6,15 @@
 // token and an agent are refused.
 import { actsAsPerson } from "@githost/lib/claims";
 import * as Audit from "@githost/lib/audit";
+import { noCodespaceWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import { reservedAgentName, validAgentName } from "../account/names.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as InCodespaces from "../place/in-codespaces.ts";
 import * as PlaceOps from "../place/place-ops.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import { signInRequired } from "../route-guard.ts";
 import * as Proposal from "./proposal.ts";
 import * as ProposalSql from "./proposal-sql.ts";
@@ -334,6 +337,36 @@ function change(
 }
 
 /**
+ * Whether the lead has somewhere to run, asked before anything is made: its first session is the start's last step, and
+ * a place refused there leaves a repository, an issue and a lead with nowhere to work. A place that would only have the
+ * session wait is fine. An organization's computers are its own object's to judge, as the lead is made.
+ */
+function requireSomewhere(
+  access: Account.ContextAccess,
+  { place, repository }: Proposal.Plan,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  if (repository.ownerId !== accountId) {
+    if (place.place === "codespaces")
+      throw invalid(
+        "Codespaces are a person's own, and an organization's agents don't run in them. Choose where else it runs",
+      );
+    return;
+  }
+  PlaceOps.requirePlaceable(access, place, accountId);
+  if (place.place !== "codespaces") return;
+  // As the lead's own first start would be sent (runner-ops.ts pickCodespace).
+  const to = InCodespaces.standing(RunnerOps.codespacesOf(context));
+  if (to.state === "none" || to.state === "not-standing-by")
+    throw new HttpError({
+      status: 422,
+      type: "no-codespace",
+      message: noCodespaceWords(to.state === "none" ? null : to.at.displayName),
+    });
+}
+
+/**
  * PUT /proposals/:id/plan: the press, and pressing again. The first freezes the plan. A later one may
  * change what hasn't been made yet, such as a name that was taken. It queues the steps, in the transaction that
  * keeps the plan; one whose steps are going already, or are done, is answered as it is.
@@ -375,7 +408,13 @@ function press(
       );
     }
     const state = Proposal.stateOf(p, now);
-    if (state === "started" || state === "starting") return viewOf(p, now);
+    if (state === "started" || state === "starting") {
+      // It waits for its pull request, and somebody who sees it merged asks: its one queued step is brought forward.
+      const start = ProposalSql.selectStart(context.sql, accountId, id);
+      if (Proposal.waitsForPull(p) && start !== undefined)
+        ProposalSteps.askNow(context, { id, act: start.cause.act });
+      return viewOf(p, now);
+    }
     if (state === "expired") throw expired();
     if (p.plan === null && p.client !== null && p.version !== body.version)
       throw changed(
@@ -388,6 +427,7 @@ function press(
           "This start has already made " + what + ", so that can't change here",
         );
     }
+    if (p.made.agentId === undefined) requireSomewhere(access, plan);
     const started = ProposalSql.press(
       context.sql,
       accountId,
@@ -401,9 +441,36 @@ function press(
   });
 }
 
+/**
+ * DELETE /proposals/:id: given up, or never wanted. Its person's, as the press is. What a start made stays theirs, a
+ * pull request still open included. One whose steps are going isn't given up under them, unless it only waits.
+ */
+function giveUp(access: Account.ContextAccess, id: string, now: number): void {
+  const accountId = requirePresser(access);
+  const { context } = access;
+  context.storage.transactionSync(() => {
+    const p = found(access, accountId, id);
+    const state = Proposal.stateOf(p, now);
+    if (
+      state === "started" ||
+      (state === "starting" && !Proposal.waitsForPull(p))
+    )
+      throw new HttpError({
+        status: 409,
+        type: "proposal-pressed",
+        message:
+          state === "started"
+            ? "This one has started. Stop its lead instead"
+            : "This one is being started now, so it can't be given up",
+      });
+    ProposalSql.remove(context.sql, accountId, id);
+  });
+}
+
 export {
   change,
   create,
+  giveUp,
   get,
   parseAsk,
   parseChange,

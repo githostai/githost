@@ -580,7 +580,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     c !== undefined &&
     s[3] === "authorizations"
   )
-    return await post(() => PrincipalsOps.postImpersonationToken(call, c));
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteImpersonationTokens(call, c)
+      : await post(() => PrincipalsOps.postImpersonationToken(call, c));
   if (s.length === 2 && a === "admin" && b === "organizations")
     return await post(() => PrincipalsOps.postAdminOrganization(call));
   if (a === "notifications")
@@ -1819,6 +1821,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       if (routing.request.method === "PUT")
         return await CiOps.putLogRetention(call, b, c);
       return await get(() => CiOps.getLogRetention(call, b, c));
+    }
+    if (
+      tail.length === 3 &&
+      tail[0] === "actions" &&
+      tail[1] === "permissions" &&
+      tail[2] === "access"
+    ) {
+      if (routing.request.method === "PUT")
+        return await CiOps.putAccess(call, b, c);
+      return await get(() => CiOps.getAccess(call, b, c));
     }
     if (
       tail[0] === "check-runs" ||

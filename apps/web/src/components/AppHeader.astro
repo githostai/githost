@@ -199,17 +199,22 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       Unsaved.sweep(sessionStorage, login);
       keepBoxes(sessionStorage, login);
       Write.sweep(sessionStorage, login);
-      if (committed) {
-        url.searchParams.delete("committed");
+      // Said for the boxes above, with nothing to show: off the address.
+      const quiet = url.searchParams.get("done") === "";
+      if (quiet) url.searchParams.delete("done");
+      if (committed) url.searchParams.delete("committed");
+      if (committed || quiet) {
         history.replaceState(history.state, "", url);
       }
     }
-    out?.addEventListener("submit", () => {
-      Box.clear(sessionStorage);
-      Unsaved.clear(sessionStorage);
-      Write.clear(sessionStorage);
-      Draft.signedOut(sessionStorage);
-    });
+    // Every way out on the page: this menu's, and Settings › Sign-in methods' own.
+    for (const way of document.querySelectorAll("form[data-signout]"))
+      way.addEventListener("submit", () => {
+        Box.clear(sessionStorage);
+        Unsaved.clear(sessionStorage);
+        Write.clear(sessionStorage);
+        Draft.signedOut(sessionStorage);
+      });
     // Only where there's something to clear: an open channel can keep a page out of the back cache.
     if (
       Draft.holds(sessionStorage) ||

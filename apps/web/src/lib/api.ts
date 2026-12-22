@@ -14,8 +14,6 @@ export interface Me {
   name: string;
   kind: Kind;
   admin: boolean;
-  /** Whether this is the person themselves: a person's web session, signed in or opened by their full-access token; false for an agent's. Display only. */
-  signedIn?: boolean;
   /** Present on a host with plans: the Plan settings page exists. */
   plans?: boolean;
   /** Present where Stripe billing is configured too: plans can be bought (docs/api/billing.md "Billing"). */
@@ -489,7 +487,12 @@ export interface CiRun {
   /** Ours: why its jobs get no secrets and a read-only token; null when they have them. */
   no_secrets: string | null;
   /** The reusable workflows its latest attempt calls in repositories on github.com, at the commits they were read at. */
-  called: readonly { readonly uses: string; readonly commit: string }[];
+  called: readonly {
+    readonly uses: string;
+    readonly commit: string;
+    /** Read from a repository here, not github.com. */
+    readonly here: boolean;
+  }[];
   /** A finished run's re-run that hasn't reached a runner (githost's): queued, or refused and why. */
   rerun_waiting?: {
     state: "pending" | "refused" | "failed";

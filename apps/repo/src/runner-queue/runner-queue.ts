@@ -51,6 +51,11 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly start: boolean;
   /** With `start` or `press`: what their Stop held goes on too. Left out, it stays held. */
   readonly letGo?: boolean | undefined;
+  /**
+   * Whether it's locked: until it isn't, nothing brings its machine up but what githost keeps of it. Left out, it
+   * is as it was: an auth deployed before this repo doesn't say. The deploy after makes it required.
+   */
+  readonly locked?: boolean | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;
   /** What they just pressed about that; left out, nothing. */
@@ -368,6 +373,8 @@ interface Job {
   readonly message?: string | undefined;
   /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
   readonly moved_from?: JobMovedFrom | undefined;
+  /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
+  readonly stopped_on?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -661,8 +668,6 @@ interface Report {
    * can't be read, so nobody knows. Absent: not a codespace.
    */
   readonly unpushed?: MachineUnpushed | null | undefined;
-  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
-  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

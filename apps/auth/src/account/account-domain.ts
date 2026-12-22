@@ -45,9 +45,11 @@ import * as ConnectorDomain from "../connector/connector-domain.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
 import * as CredentialDomain from "../credential/credential-domain.ts";
+import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as NoticeSql from "../notice/notice-sql.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
@@ -391,15 +393,23 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /verify/front":
         return await CredentialDomain.postVerifyFront(access, request);
       case "POST /sessions":
-        return await CredentialDomain.postSessions(access);
+        return await CredentialDomain.postSessions(access, request);
       case "POST /sessions/oidc":
-        return await CredentialDomain.postSessionsOidc(access);
+        return await CredentialDomain.postSessionsOidc(access, request);
       case "POST /browser/code":
         return await CredentialDomain.postBrowserCode(access, request);
       case "POST /browser/sessions":
         return await CredentialDomain.postBrowserSessions(access, request);
       case "DELETE /sessions/current":
         return await CredentialDomain.deleteSessionCurrent(access);
+      case "GET /web-sessions":
+        return CredentialDomain.getWebSessions(
+          access,
+          request,
+          url.searchParams,
+        );
+      case "DELETE /web-sessions/:id":
+        return CredentialDomain.deleteWebSession(access, params["id"] ?? "");
       case "DELETE /credentials":
         return await CredentialDomain.deleteCredentials(access);
       case "GET /tokens":
@@ -719,6 +729,9 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      case "DELETE /proposals/:id":
+        ProposalOps.giveUp(access, params["id"] ?? "", Date.now());
+        return AccountOps.json({});
       case "PUT /proposals/:id/plan":
         return AccountOps.json(
           ProposalOps.press(
@@ -992,7 +1005,20 @@ class AccountDomain extends DurableObject<Env> {
       case "DELETE /connector/grants/:id":
         return ConnectorDomain.deleteGrant(access, params["id"] ?? "");
       case "GET /site-admin":
-        return AccountOps.json({ siteAdmin: context.entity.siteAdmin });
+        return AccountOps.json(
+          CredentialOps.siteAdminView(
+            context,
+            url.searchParams.get("token"),
+            Date.now(),
+          ),
+        );
+      case "POST /site-admin/tokens":
+        AccountOps.recordStandInToken(
+          context,
+          AccountOps.parseStandInToken(await AccountOps.readJson(request)),
+          Date.now(),
+        );
+        return new Response(null, { status: 204 });
       case "PUT /site-admin":
         return AccountOps.json(
           await AccountOps.putSiteAdmin(
@@ -1003,6 +1029,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /plan/usage":
         return AccountOps.json(await PlanOps.usageView(access));
+      case "GET /machines/limit":
+        return AccountOps.json(await MachineLimitOps.now(access));
       case "PUT /plan":
         return AccountOps.json(
           await PlanOps.setPlan(

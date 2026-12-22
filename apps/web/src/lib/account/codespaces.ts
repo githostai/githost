@@ -46,7 +46,7 @@ export interface OwnCodespace {
   /** When it's deleted for age; null while it's up. */
   readonly expiresAt: number | null;
   readonly standingBy: boolean;
-  /** How many agents have a place there now. */
+  /** How many agents are there now, asleep or at work. */
   readonly agents: number;
   /** Those held since its person stopped it, waiting until they let them go on. */
   readonly held: HeldAgents;
@@ -257,7 +257,7 @@ export async function ownCodespace(
 
 /** Whether the viewer may make a codespace on a repository now; a no in words, saying who decided. */
 export type MayUse =
-  | { readonly may: true }
+  | Extract<Codespace.Use, { may: true }>
   | {
       readonly may: false;
       readonly said: string;

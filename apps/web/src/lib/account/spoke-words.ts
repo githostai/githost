@@ -2,7 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
-import { heldWords, type Held } from "../where.ts";
+import { heldWords, type Held } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -76,8 +76,8 @@ export interface WithMe {
   readonly last: (RowMessage & { readonly heardAt: number | null }) | null;
   /** The first message it sent the viewer after that. Nothing says it's an answer. */
   readonly next: RowMessage | null;
-  /** Where it waits for the viewer, the newest message it sent them: what it asked. */
-  readonly asked: RowMessage | null;
+  /** Where it waits for the viewer, the newest message it sent them: what it asked, by its id. */
+  readonly asked: (RowMessage & { readonly id: string }) | null;
 }
 
 /**
@@ -115,6 +115,7 @@ export function heldAsk(asks: Spoke["asks"]): {
     waking: false,
     standingBy: r.standingBy ?? true,
     signedIn: r.signedIn ?? true,
+    full: false,
     stopped: r.stopped,
   });
   const held: Held | null =

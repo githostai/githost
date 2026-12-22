@@ -1643,23 +1643,25 @@ if (transcriptRounds > 0)
   });
 // lead hears everything written to it: it takes each delivery and acknowledges it, as githost's plugin does, and
 // once more at the day's end (lines written in the last two seconds aren't offered yet).
+const takeDeliveries = async (t: string): Promise<void> => {
+  for (let i = 0; i < 20; i++) {
+    const { delivery } = (await call(
+      "GET",
+      "/api/v3/notifications?wait=0",
+      t,
+    )) as { delivery?: { id: string } | null };
+    if (delivery === undefined || delivery === null) return;
+    await call(
+      "POST",
+      `/api/v3/notifications/deliveries/${encodeURIComponent(delivery.id)}/ack`,
+      t,
+    );
+  }
+};
 const hears = (m: number, name: string) =>
   at(m, `${name} hears its deliveries`, async () => {
     await new Promise((done) => setTimeout(done, 3_000));
-    const t = await asAgent(name);
-    for (let i = 0; i < 20; i++) {
-      const { delivery } = (await call(
-        "GET",
-        "/api/v3/notifications?wait=0",
-        t,
-      )) as { delivery?: { id: string } | null };
-      if (delivery === undefined || delivery === null) return;
-      await call(
-        "POST",
-        `/api/v3/notifications/deliveries/${encodeURIComponent(delivery.id)}/ack`,
-        t,
-      );
-    }
+    await takeDeliveries(await asAgent(name));
   });
 for (const m of [25, 1]) hears(m, "lead");
 // routes-tests takes once and no more: an Inbox that was listened to and then isn't is what makes a running session
@@ -2287,25 +2289,95 @@ function coming(): void {
 
 if (MORNING) morning();
 
+// ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
+// left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
+// one of mara's was started on her own laptop, which is off.
+const USAGE_BACK_MS = 3 * 3_600_000;
+function held(): void {
+  const usage: readonly (readonly [string, string, string])[] = [
+    [
+      "tide-check",
+      P,
+      "Comparing the tide tables with last year's: three harbors done, two to go.",
+    ],
+    [
+      "buoy-names",
+      "lead",
+      "Giving every buoy one name across the docs. Half the pages are done.",
+    ],
+  ];
+  usage.forEach(([name, by, said], i) => {
+    const member = mate(name, by, "asleep");
+    crewLive.push(member);
+    at(130 - i, `make ${name}`, () => makeCrewmate(name, by, 6, false));
+    at(125 - i, `start ${name}`, () => start(member));
+    at(35 - i, `${name} says what it's on`, async () => {
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text: said,
+      });
+    });
+    at(25 - i, `${name} is out of Claude usage`, async () => {
+      await R("POST", `/sessions/${String(sessions.get(name))}/state`, {
+        state: "asleep",
+        status: "waiting",
+        cause: "limit",
+        until: Date.now() + USAGE_BACK_MS,
+      });
+    });
+  });
+  // Her own computer and her own agent: an organization's computer that's off is nobody's to turn on.
+  let hers = "";
+  at(14, "join mara's own laptop and make night-build", async () => {
+    const laptop = await joinComputer(BASE, {
+      session: maraSession,
+      name: "mara-laptop",
+      capacity: 2,
+    });
+    hers = laptop.id;
+    const made = await call("POST", "/api/v3/user/agents", maraToken, {
+      name: "night-build",
+    });
+    who.set("night-build", {
+      login: `${P}/night-build`,
+      token: String(made.token),
+    });
+  });
+  at(13, "start night-build on it, turned off", async () => {
+    await call("POST", `/api/v3/users/${P}/night-build/sessions`, maraToken, {
+      runner: hers,
+    });
+  });
+}
+if (MORNING) held();
+
 // runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
 // lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
 // session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
 /** A tool's answer: its structured content. */
 async function mcpTool(token: string, name: string, args: J): Promise<J> {
-  const r = await fetch(BASE + "/mcp", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
+  const ask = (): Promise<Response> =>
+    fetch(BASE + "/mcp", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+  let r = await ask();
+  // Too soon: again when githost says, as `call` does.
+  for (let n = 0; r.status === 429 && n < 5; n++) {
+    await r.body?.cancel();
+    const wait = Math.min(Number(r.headers.get("retry-after") ?? "10"), 60);
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    r = await ask();
+  }
   const t = await r.text();
   if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
     throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);
@@ -2330,8 +2402,12 @@ at(6, "runner-cloud asks mara", async () => {
     asks: true,
   });
   const session = String(sessions.get("runner-cloud"));
-  const until = Date.now() + 60_000;
+  // The lists say it asks once it has been between turns for 45 s (RESTING_TOLD_MS), so this takes about that long.
+  const until = Date.now() + 240_000;
   for (let turn = 0; ; turn++) {
+    // It goes on taking what's sent to it, as its plugin does: with something untaken for a minute it reads unheard,
+    // and the lists no longer say what it asked.
+    await takeDeliveries(t);
     // A turn's end, as the plugin has it: idle now, then what it waits on.
     await mcpTool(t, "report_usage", {
       session,
@@ -2379,20 +2455,21 @@ at(6, "runner-cloud asks mara", async () => {
         maraToken,
       ),
     );
-    const waits = rows.some(
-      (a) =>
+    const row = rows.find(
+      (a): a is J =>
         typeof a === "object" &&
         a !== null &&
         "login" in a &&
-        a.login === login("runner-cloud") &&
-        "waiting_for" in a &&
-        a.waiting_for !== null,
+        a.login === login("runner-cloud"),
     );
-    if (waits) {
+    if (row !== undefined && (row.waiting_for ?? null) !== null) {
       console.error("seed-team: runner-cloud waits for mara's answer");
       return;
     }
-    if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
+    if (Date.now() > until)
+      throw new Error(
+        `runner-cloud waits on nobody: its turn ended on ${JSON.stringify(ended).slice(0, 900)}, and its row is ${JSON.stringify({ run: row?.run, waiting_for: row?.waiting_for, stop: row?.stop })}`,
+      );
     await new Promise((done) => setTimeout(done, 2_000));
   }
 });
