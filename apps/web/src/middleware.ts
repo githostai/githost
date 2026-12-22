@@ -614,8 +614,9 @@ const handle = async (
       ctx.locals.retryPath = path + ctx.url.search;
       return status("/429");
     }
-    // Charged; a public repository's page, from the cache-enabled entrypoint, shown once repo's
-    // beacon says public (two calls, asked together, no Durable Object on a hit). Not public, missing or failing: rendered here.
+    // Charged; a repository's page from the cache-enabled entrypoint: its 404 or redirect as it comes,
+    // anything else once repo's beacon says public (two calls, asked together, no Durable Object on a
+    // hit). No answer, or neither: rendered here.
     if (cacheable && repoPage) {
       const env = await boundEnv();
       const pages = pagesEntrypoint(

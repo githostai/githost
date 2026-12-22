@@ -43,6 +43,8 @@ function ports(shown: boolean | Error): StrangerPorts & {
   };
 }
 
+const AT = "https://githost.example/acme/x";
+
 void describe("strangers' pages", () => {
   void it("reads a repository page's owner and name, and nothing else's", () => {
     deepStrictEqual(repositoryOf("/acme/tools"), {
@@ -87,30 +89,71 @@ void describe("strangers' pages", () => {
   void it("renders here when the beacon doesn't say public, or fails: the page made beside it is dropped", async () => {
     for (const shown of [false, new Error("repo down")]) {
       const p = ports(shown);
-      strictEqual(
-        await viaPages(
-          "/acme/secret",
-          "https://githost.example/acme/secret",
-          p,
-        ),
-        null,
-      );
+      strictEqual(await viaPages("/acme/x", AT, p), null);
       deepStrictEqual(p.spent, ["beacon", "pages"]);
     }
-    // One that fails before the beacon answers is nobody's error, unless it was to be shown.
-    const failing = (shown: boolean): StrangerPorts => ({
-      ...ports(shown),
-      pages: () => Promise.reject(new Error("no page")),
-    });
-    const at = "https://githost.example/acme/secret";
-    strictEqual(await viaPages("/acme/secret", at, failing(false)), null);
-    await rejects(viaPages("/acme/secret", at, failing(true)), /no page/);
     const p = ports(true);
     strictEqual(
       await viaPages("/acme", "https://githost.example/acme", p),
       null,
     );
     deepStrictEqual(p.spent, []);
+  });
+
+  void it("passes a 404 or a redirect on as soon as it's there, whatever the beacon says", async () => {
+    const never = Promise.withResolvers<boolean>().promise;
+    const none = (): Promise<Response> =>
+      Promise.resolve(new Response("nothing here", { status: 404 }));
+    for (const beacon of [
+      never,
+      Promise.resolve(false),
+      Promise.resolve(true),
+    ]) {
+      const res = await viaPages("/acme/x", AT, {
+        ...ports(false),
+        beacon: () => beacon,
+        pages: none,
+      });
+      deepStrictEqual([res?.status, await res?.text()], [404, "nothing here"]);
+      const sent = await viaPages("/acme/x", AT, {
+        ...ports(false),
+        beacon: () => beacon,
+        pages: () => Promise.resolve(new Response(null, { status: 303 })),
+      });
+      strictEqual(sent?.status, 303);
+    }
+  });
+
+  void it("waits for the page's 404 when the beacon says it isn't public, and not when it has no answer", async () => {
+    const page = Promise.withResolvers<Response>();
+    let done = false;
+    const res = viaPages("/acme/x", AT, {
+      ...ports(false),
+      pages: () => page.promise,
+    }).then((r) => {
+      done = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    strictEqual(done, false);
+    page.resolve(new Response(null, { status: 404 }));
+    strictEqual((await res)?.status, 404);
+    const making = {
+      pages: () => Promise.withResolvers<Response>().promise,
+    };
+    strictEqual(
+      await viaPages("/acme/x", AT, { ...ports(new Error("down")), ...making }),
+      null,
+    );
+  });
+
+  void it("fails with the page only when it was to be shown", async () => {
+    const failing = (shown: boolean): StrangerPorts => ({
+      ...ports(shown),
+      pages: () => Promise.reject(new Error("no page")),
+    });
+    strictEqual(await viaPages("/acme/x", AT, failing(false)), null);
+    await rejects(viaPages("/acme/x", AT, failing(true)), /no page/);
   });
 
   void it("reads the beacon as public only when it says exactly that", async () => {
@@ -125,7 +168,7 @@ void describe("strangers' pages", () => {
     strictEqual(await beaconSays(answer(true, { public: false })), false);
     strictEqual(await beaconSays(answer(true, { public: "yes" })), false);
     strictEqual(await beaconSays(answer(true, null)), false);
-    strictEqual(await beaconSays(answer(false, { public: true })), false);
+    strictEqual(await beaconSays(answer(false, { public: true })), undefined);
   });
 
   void it("keeps a cached render only when it's a 200 page that sets no cookie", () => {

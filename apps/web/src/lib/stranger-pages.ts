@@ -32,8 +32,8 @@ export const RENDER_HEADER = "x-githost-cached-render";
 
 /** What a forward needs: repo's beacon, the cached entrypoint, and the page's Budget. */
 export interface StrangerPorts {
-  /** Whether repo's visibility beacon says `owner/name` is public (through RepoService). */
-  beacon(owner: string, name: string): Promise<boolean>;
+  /** Whether repo's visibility beacon says `owner/name` is public (through RepoService); undefined: no answer. */
+  beacon(owner: string, name: string): Promise<boolean | undefined>;
   /** The page rendered by `Pages`, from Workers Caching when kept. */
   pages(url: string): Promise<Response>;
   spend(what: string): void;
@@ -50,11 +50,15 @@ export function repositoryOf(
 }
 
 /**
- * A stranger's page of a public repository, from `Pages`: the beacon (one call) and the forward (one),
- * asked together, since both wait for a repository nobody has opened for a while to wake (githost#796).
- * Nothing of the page is passed on before the beacon says public. Null when it doesn't (private, missing,
- * failing): what `Pages` made is dropped, a stranger's own view either way, and the caller renders here,
- * uncached, where the page's own read decides (a private repository is a 404).
+ * A stranger's page of a repository, from `Pages`: the beacon (one call) and the page (one), asked
+ * together, since both wait for a repository nobody has opened for a while to wake (githost#796). A
+ * repository's 404 comes from the same place as its page, as soon as it's there, and so does a redirect:
+ * they're never kept, and all anyone signed out would get. Any other page is passed on only once the
+ * beacon says public.
+ *
+ * Null when the beacon says it isn't public and the page is something else, or when the beacon has no
+ * answer: what `Pages` made is dropped, and the caller renders here, uncached, where the page's own read
+ * decides.
  */
 export async function viaPages(
   path: string,
@@ -64,22 +68,32 @@ export async function viaPages(
   const repo = repositoryOf(path);
   if (repo === null) return null;
   ports.spend("beacon");
-  const said = ports.beacon(repo.owner, repo.name).catch(() => false);
+  const said = ports.beacon(repo.owner, repo.name).catch(() => undefined);
   ports.spend("pages");
   const page = ports.pages(url);
-  // Dropped or not, a page that fails before the beacon answers is handled.
-  page.catch(() => undefined);
-  if (await said) return await page;
-  void page.then((res) => res.body?.cancel()).catch(() => undefined);
-  return null;
+  const fresh = page.then(
+    (res) =>
+      res.status === 404 || (res.status >= 300 && res.status < 400)
+        ? res
+        : null,
+    () => null,
+  );
+  const shown = said.then((is) => {
+    if (is === true) return page;
+    return is === false ? fresh : null;
+  });
+  const out = await Promise.race([fresh.then((res) => res ?? shown), shown]);
+  if (out === null)
+    void page.then((res) => res.body?.cancel()).catch(() => undefined);
+  return out;
 }
 
-/** The beacon's JSON, read as "public" only when it says so exactly. */
+/** The beacon's JSON, read as "public" only when it says so exactly; undefined when it failed. */
 export async function beaconSays(res: {
   readonly ok: boolean;
   json(): Promise<unknown>;
-}): Promise<boolean> {
-  if (!res.ok) return false;
+}): Promise<boolean | undefined> {
+  if (!res.ok) return undefined;
   const body: unknown = await res.json();
   return (
     typeof body === "object" &&
