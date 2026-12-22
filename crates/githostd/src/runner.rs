@@ -12214,9 +12214,7 @@ mod tests {
         std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
         assert_eq!(why("ann/fay", saw), "changed");
         assert!(folder.join("notes/a.txt").exists());
-        // githost hears what's in it now, so they can say yes to that. Looked at in a later millisecond, as
-        // `saw` is one.
-        std::thread::sleep(Duration::from_millis(2));
+        // githost hears what's in it now, so they can say yes to that.
         r.look_again("ann/fay");
         let told = r.folders_owed().unwrap();
         assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");
