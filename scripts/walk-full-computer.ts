@@ -48,11 +48,21 @@ export default async function walk(w: Walk): Promise<void> {
     path: string,
     body?: unknown,
   ): Promise<unknown> => call(method, `/api/runner${path}`, attic.token, body);
+  /** The sessions it runs: one its report leaves out is taken for gone. */
+  const running = new Map<string, string>();
   /** As its githost-runner says every minute that it's there. */
   const inTouch = (): Promise<unknown> =>
-    computer("POST", "/report", { sessions: [], folders: [], budgets: true });
+    computer("POST", "/report", {
+      sessions: [...running].map(([session, agent]) => ({
+        session,
+        agent,
+        state: "running",
+      })),
+      folders: [],
+      budgets: true,
+    });
   /** The computer takes the start of `session` and runs it. */
-  const runs = async (session: string): Promise<boolean> => {
+  const runs = async (session: string, agent: string): Promise<boolean> => {
     for (let n = 0; n < 20; n++) {
       const job = field(await computer("POST", "/jobs/take"), "job");
       if (field(job, "session") === session) {
@@ -61,6 +71,7 @@ export default async function walk(w: Walk): Promise<void> {
           native_id: crypto.randomUUID(),
           workdir: "/srv/harbor/agents",
         });
+        running.set(session, agent);
         return true;
       }
       await page.waitForTimeout(500);
@@ -80,7 +91,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await inTouch();
   const first = await start("paint-lines");
-  check("the first agent runs there", await runs(first));
+  check("the first agent runs there", await runs(first, "mara/paint-lines"));
   const second = await start("map-tiles");
 
   const rowOf = async (name: string): Promise<string> => {
@@ -124,8 +135,12 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("page");
 
   // A place there: it's taken by the one that waited, and nothing says it waits any more.
-  await computer("PUT", `/sessions/${first}/state`, { state: "asleep" });
-  check("the one that waited runs once there's room", await runs(second));
+  await computer("POST", `/sessions/${first}/state`, { state: "asleep" });
+  running.delete(first);
+  check(
+    "the one that waited runs once there's room",
+    await runs(second, "mara/map-tiles"),
+  );
   const works = await rowSaying("map-tiles", /\bworking\b/i);
   check(
     "its row says it's at work then",
