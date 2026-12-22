@@ -5,6 +5,25 @@ import { refused } from "../src/runner/pick-refused.ts";
 
 const none = { picked: false, why: "none" } as const;
 
+void test("a start in a codespace that's shut is told why (githost#851)", () => {
+  const said = (shut: "access-ended" | "locked") =>
+    refused(
+      { picked: false, why: "shut", name: "harbor", shut },
+      "mona/child",
+      "mona",
+      "harbor",
+    );
+  assert.equal(said("locked").type, "codespace-shut");
+  assert.match(
+    said("locked").message,
+    /signed out everywhere.*Put harbor back/,
+  );
+  assert.match(
+    said("access-ended").message,
+    /^Your access to the repository of harbor ended/,
+  );
+});
+
 void test("an agent with nowhere to start another is told whom to ask, and for what", () => {
   assert.equal(
     refused(none, "mona/child", "mona/lead", null).message,

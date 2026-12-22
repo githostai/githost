@@ -5,6 +5,7 @@
 //
 // Its machine is started for a job, as an agent's is, and also because its person wants it up
 // (`wanted_at`), with nothing to run.
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type { OpenedClaims } from "@githost/lib/claims";
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
@@ -43,11 +44,17 @@ function want(context: Ctx.Context, now: number): void {
 /**
  * Whether it's locked, as its person's Account says each time it says anything. Locked, nobody waits for it to
  * come up, and the ends that wait for its machine wait on, but for the stops of what isn't running (boot-actor.ts).
- * Unlocked, each has its bound from now, as if it had just been asked.
+ * Unlocked, each has its bound from now, as if it had just been asked. `shut`: why, which a start held there says.
  */
-function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
+function setLocked(
+  context: Ctx.Context,
+  locked: boolean,
+  shut: CodespaceShut | null,
+  now: number,
+): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
+    CodespaceSql.setShut(sql, shut);
     if (CodespaceSql.select(sql)?.locked === locked) return;
     CodespaceSql.setLocked(sql, locked, now);
     if (locked) unwant(context);

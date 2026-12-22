@@ -72,7 +72,7 @@ export const EMPTY_KEY: KeyTyped = {
 };
 
 /** Before a repository's name where the form that gives a key offers agents and repositories together. */
-export const IN = "in:";
+export const IN = "Any agent working in ";
 
 const MAX_KEY = 8 * 1024;
 

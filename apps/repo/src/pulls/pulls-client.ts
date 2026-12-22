@@ -219,18 +219,27 @@ async function submitReview(
   ).json<Sends.Answered<Pulls.ReviewVal>>();
 }
 
-/** `GET /pulls/:n/reviews/pending`: the caller's own. */
+/** `GET /pulls/:n/reviews/pending`: the caller's own; with `placedAt`, the head their page draws, each draft where its lines are there. */
 async function pendingReview(
   access: CollabAccess,
   repoId: number,
   number: number,
+  placedAt: string | null = null,
 ): Promise<Pulls.PendingReviewVal> {
   return (
-    await callRepo(access, repoId, "GET", pullPath(number) + "/reviews/pending")
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      pullPath(number) + "/reviews/pending" + query({ placed_at: placedAt }),
+    )
   ).json<Pulls.PendingReviewVal>();
 }
 
-/** `POST /pulls/:n/reviews/pending/comments`. Mentions and reach are asked at submit. */
+/**
+ * `POST /pulls/:n/reviews/pending/comments`: one draft, into the caller's pending review, which it starts
+ * where there's none. Mentions and reach are asked at submit.
+ */
 async function addPendingComment(
   access: CollabAccess,
   repoId: number,
@@ -238,8 +247,9 @@ async function addPendingComment(
   comment: Omit<
     Pulls.ReviewCommentCreate,
     "mentions" | "mentionedTeams" | "reach"
-  >,
-): Promise<Pulls.PendingReviewVal> {
+  > &
+    Sends.Carries,
+): Promise<Sends.Answered<{ readonly commentId: number }>> {
   return (
     await callRepo(
       access,
@@ -248,7 +258,7 @@ async function addPendingComment(
       pullPath(number) + "/reviews/pending/comments",
       comment,
     )
-  ).json<Pulls.PendingReviewVal>();
+  ).json<Sends.Answered<{ readonly commentId: number }>>();
 }
 
 /**
@@ -355,8 +365,8 @@ async function submitPending(
     readonly mentions?: readonly number[];
     readonly mentionedTeams?: readonly string[];
     readonly reach?: WireReach;
-  },
-): Promise<Pulls.ReviewVal> {
+  } & Sends.Carries,
+): Promise<Sends.Answered<Pulls.ReviewVal>> {
   return (
     await callRepo(
       access,
@@ -365,7 +375,7 @@ async function submitPending(
       pullPath(number) + "/reviews/pending/events",
       submit,
     )
-  ).json<Pulls.ReviewVal>();
+  ).json<Sends.Answered<Pulls.ReviewVal>>();
 }
 
 /** `DELETE /pulls/:n/reviews/pending`. */

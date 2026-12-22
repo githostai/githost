@@ -236,7 +236,7 @@ const reviewComments = {
     }),
   ),
 };
-const pending = page.pending === null ? null : pendingOf(page.pending, who, Date.now(), page.pull.head.oid);
+const pending = page.pending === null ? null : pendingOf(page.pending, who, Date.now());
 const win = windowOf(page.timeline, who, { origin: Astro.url.origin, here: place, readable: data.readable, sources: data.sources }, data.html.comments, page.viewer, (id) => {
   const r = byId.get(id);
   return r === undefined ? undefined : asEntry(r);

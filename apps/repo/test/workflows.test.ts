@@ -4276,8 +4276,9 @@ describe("githost-mod-runs' consumer", () => {
       "/push-hooks/calls/end",
     ]);
     expect(unrecorded.came).toEqual(["retry 70"]);
+    // One this code can't read may be a newer version's: it's kept for the code that can.
     expect((await deliver(1, BEGAN, down, { kind: "other" })).came).toEqual([
-      "ack",
+      "retry 10",
     ]);
   });
 });

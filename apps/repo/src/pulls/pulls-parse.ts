@@ -149,8 +149,8 @@ function parseLineComment(body: unknown): Pulls.ReviewCommentCreate {
 }
 
 /**
- * POST /pulls/:n/reviews/pending/comments: one comment, or `{comments: [...], review?}`, 1 to 100
- * of them, to the pending review `review` if it's given.
+ * POST /pulls/:n/reviews/pending/comments with `{comments: [...], review?}`: 1 to 100 of them, to the
+ * pending review `review` if it's given. One alone is parseLineComment's.
  */
 function parsePendingComments(body: unknown): {
   readonly comments: readonly Pulls.ReviewCommentCreate[];
@@ -158,8 +158,6 @@ function parsePendingComments(body: unknown): {
 } {
   const b = Parse.record(body);
   const comments = b["comments"];
-  if (comments === undefined)
-    return { comments: [lineComment(body, "comment")], reviewId: undefined };
   const review = b["review"];
   if (
     review !== undefined &&
