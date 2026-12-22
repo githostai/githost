@@ -2355,6 +2355,8 @@ function revokeToken(
   tokenId: string,
   now: number,
   actor: Audit.Actor,
+  /** What it follows from, when nobody pressed for it; the audit log says it. */
+  from?: Audit.From,
 ): boolean {
   const ref = { accountId: context.entity.accountId, tokenId };
   const token = CredentialSql.select(context.sql, ref);
@@ -2367,7 +2369,7 @@ function revokeToken(
   // One act: the token, the codespaces that it and all that came from it made, and the first page of what came from
   // it: tokens, and connected apps.
   const act = crypto.randomUUID();
-  const made = AuditActs.act(context, { actor, now, act }, () => {
+  const made = AuditActs.act(context, { actor, now, act, from }, () => {
     CredentialSql.revoke(context.sql, ref, now);
     CodespaceActOps.lock(
       context,
