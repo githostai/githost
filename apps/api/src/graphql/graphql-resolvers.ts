@@ -802,6 +802,11 @@ function repoKeyOf(r: GraphqlRepo): RefNode["repo"] {
   return { id: r.dir.id, owner: r.dir.owner, name: r.dir.name };
 }
 
+interface RepoNamed {
+  readonly owner: string;
+  readonly name: string;
+}
+
 /** A branch, or a tag where `refs` lists one. */
 class RefNode {
   readonly __typename = "Ref";
@@ -816,6 +821,7 @@ class RefNode {
   private readonly rule: () => Promise<Pulls.Standing["rule"]>;
   /** Where it points, where `refs` listed it; else the opened repository its tip is read in. */
   private readonly at: RefPoint | GraphqlRepo | undefined;
+  private readonly fork: () => Promise<RepoNamed | undefined>;
   constructor(
     ctx: GraphqlContext,
     repo: RefNode["repo"],
@@ -824,8 +830,12 @@ class RefNode {
     rule: () => Promise<Pulls.Standing["rule"]> = () => Promise.resolve(null),
     prefix = "refs/heads/",
     at?: RefPoint | GraphqlRepo,
+    /** The fork a pull request into this branch comes from: `compare` finds it by its owner. */
+    fork: () => Promise<RepoNamed | undefined> = () =>
+      Promise.resolve(undefined),
   ) {
     this.ctx = ctx;
+    this.fork = fork;
     this.repo = repo;
     this.name = name;
     this.rule = rule;
@@ -868,22 +878,21 @@ class RefNode {
           requiredApprovingReviewCount: rule.approvals,
         };
   }
-  /** `compare`: this branch as the base, against another of the repository's branches. */
+  /**
+   * `compare`: this branch as the base, against another of the repository's branches, or
+   * `owner:branch` in its fork network, as `gh pr update-branch` names a fork's. An owner alone means
+   * their repository of the same name, unless the pull request this was reached from comes from
+   * another of theirs.
+   */
   async compare({ headRef }: { readonly headRef: string }) {
-    const at = headRef.indexOf(":");
-    if (
-      at >= 0 &&
-      headRef.slice(0, at).toLowerCase() !== this.repo.owner.toLowerCase()
-    )
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "comparing with a branch of another repository isn't served",
-      );
-    const c = await this.ctx.data.compare(
-      this.repo,
-      this.name,
-      headRef.slice(at + 1),
-    );
+    const [owner = "", branch, more] = headRef.split(":");
+    let head = headRef;
+    if (branch !== undefined && more === undefined) {
+      const fork = await this.fork();
+      if (fork?.owner.toLowerCase() === owner.toLowerCase())
+        head = `${fork.owner}:${fork.name}:${branch}`;
+    }
+    const c = await this.ctx.data.compare(this.repo, this.name, head);
     return {
       aheadBy: c.ahead_by,
       behindBy: c.behind_by,
@@ -2543,6 +2552,10 @@ class PullRequestNode extends Conversation {
       async () => (await this.standing()).rule,
       undefined,
       this.scope,
+      async () => {
+        const p = await this.pull();
+        return p.names.repos.get(p.value.head.repoId);
+      },
     );
   }
   async baseRefName(): Promise<string> {

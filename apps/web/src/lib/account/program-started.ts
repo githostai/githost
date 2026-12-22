@@ -3,7 +3,7 @@
 // lead has written, the page says only that it's starting or reading.
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 8 (the proposal; the issue, the session, the budget and the goal together;
-// the comments' HTML 3), or 4 while the start waits for its pull request (the proposal; that pull request and what stands before
+// the comments' HTML 3), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import * as ProposalClient from "@githost/auth/proposal-client";
@@ -69,7 +69,7 @@ export interface StartedGoal {
 
 export interface StartedPage {
   readonly proposal: Proposal.View;
-  /** While its files wait to be merged; null when they don't, or when it can't be read now. */
+  /** While its files wait to be merged, or it stopped since they were closed; null otherwise, or when it can't be read now. */
   readonly pull: FilesPull | null;
   /** Null while the start's steps are still going, or stopped partway. */
   readonly now: {
@@ -165,7 +165,10 @@ function heardBy(
   return { toLead: m !== undefined, heardAt: m?.heard?.at ?? null };
 }
 
-/** The pull request a start waits for (2 calls), and, once it's merged or closed, the start asked to look at once (1). */
+/**
+ * The pull request a start waits for (2 calls), and, once it's merged or closed, the start asked to look at once (1). One
+ * that stopped is only read: going on is its person's to say.
+ */
 async function filesPull(
   s: Services,
   me: { readonly id: number },
@@ -189,7 +192,8 @@ async function filesPull(
         ? "closed"
         : "open";
   // The start looks for itself in a while either way: where this can't have it look sooner, that's all that's lost.
-  if (state !== "open") await goOn(s, me, proposal);
+  if (state !== "open" && proposal.state === "starting")
+    await goOn(s, me, proposal);
   return {
     number,
     state,
@@ -228,7 +232,8 @@ export async function startedPage(
     sessionId === undefined
   ) {
     const waits =
-      proposal.state === "starting" && made.commit === undefined
+      made.commit === undefined &&
+      (proposal.state === "starting" || proposal.stopped?.at === "closed")
         ? made.pull
         : undefined;
     return {

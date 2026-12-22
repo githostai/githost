@@ -10,13 +10,14 @@
 // another process may still be sending alone for two minutes after its last use (BUSY_MS). The
 // plugin's own test moves it the same way ("what an earlier session left goes from the next session").
 import {
+  appendFileSync,
+  closeSync,
   mkdirSync,
   openSync,
   readSync,
+  readdirSync,
   statSync,
   writeFileSync,
-  appendFileSync,
-  closeSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -140,6 +141,13 @@ export default async function walk(w: Walk): Promise<void> {
       fs: {
         ...live.host.fs,
         stat: async (p: string) => ({ size: statSync(p).size }),
+        // Still for a while, as if each were written a minute ago.
+        list: async (p: string) =>
+          readdirSync(p).map((name) => ({
+            name,
+            size: statSync(join(p, name)).size,
+            mtimeMs: Date.now() - 60_000,
+          })),
         read: async (p: string, o: { offset?: number; length?: number }) => {
           const fd = openSync(p, "r");
           try {
@@ -179,6 +187,33 @@ export default async function walk(w: Walk): Promise<void> {
       appendFileSync(path, line(text));
       await s.shipper.ship(s.id);
     };
+    // The agent hands part of its job to a subagent, which answers; its call's id.
+    const helped = async (text: string): Promise<string> => {
+      const id = `toolu_${crypto.randomUUID()}`;
+      const entry = (content: unknown): string =>
+        JSON.stringify({
+          type: "assistant",
+          timestamp: new Date().toISOString(),
+          message: { content: [content] },
+        }) + "\n";
+      appendFileSync(
+        path,
+        entry({ type: "tool_use", id, name: "Agent", input: { prompt: text } }),
+      );
+      const folder = join(dir, nativeId, "subagents");
+      mkdirSync(folder, { recursive: true });
+      const file = join(folder, `agent-${id}`);
+      writeFileSync(
+        `${file}.jsonl`,
+        line(text) + entry({ type: "text", text }),
+      );
+      writeFileSync(
+        `${file}.meta.json`,
+        JSON.stringify({ toolUseId: id, finished: true }),
+      );
+      await s.shipper.ship(s.id);
+      return id;
+    };
     // The agent opens a picture with Read: its call, and what it's shown.
     const looks = async (media_type: string, data: string): Promise<void> => {
       const id = `toolu_${crypto.randomUUID()}`;
@@ -206,7 +241,7 @@ export default async function walk(w: Walk): Promise<void> {
       );
       await s.shipper.ship(s.id);
     };
-    return { $, s, say, looks, close: () => live.client.close() };
+    return { $, s, say, helped, looks, close: () => live.client.close() };
   };
 
   // 1. Before any answer: nothing leaves.
@@ -311,13 +346,14 @@ export default async function walk(w: Walk): Promise<void> {
   const b = await open("the next session");
   await b.say("B: said while the answer was no");
   await b.looks("image/gif", UNDER_NO);
+  const helpedUnderNo = await b.helped("B: helped while the answer was no");
   check(
     "after a no, nothing is sent",
     (await transcript(seed.token, b.s.session)).text === "",
   );
 
-  // A yes to the words alone, as every one given before the question named pictures (githost/githost#764):
-  // the page's old form didn't send `pictures`. The page offers them, and the offer adds them.
+  // A yes to the words alone, as every one given before the question named pictures and subagents
+  // (githost/githost#764, #612): the page's old form didn't send them. The page offers them, and the offer adds them.
   const wordsOnly = await page.request.post(computerPage, {
     form: { answer: "githost" },
     headers: { origin: base },
@@ -325,23 +361,65 @@ export default async function walk(w: Walk): Promise<void> {
   check("a yes to the words alone is taken", wordsOnly.ok());
   await page.goto(computerPage);
   check(
-    "it says pictures stay on the computer",
+    "it says pictures and subagents' work stay on the computer",
     (await main()).includes(
-      "The pictures your agents look at stay on the computer.",
+      "The pictures your agents look at, and what their subagents do, stay on the computer.",
     ),
   );
   await four("computer-words-only");
-  await page.getByRole("button", { name: "Send pictures too" }).click();
+  // What a subagent does under that yes stays, and the conversation says so where it would be, with the way to
+  // change it (githost/githost#612).
+  await b.say("B: said under a yes to the words alone");
+  await b.helped("B: helped under a yes to the words alone");
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  // Its script runs first: what's opened sooner opens with nothing asked.
+  await page
+    .locator("astro-island[ssr]:has(.tx-steps)")
+    .waitFor({ state: "detached" });
+  await page.locator(".tx-steps > details > summary").last().click();
+  await page
+    .locator(".tx-step > details > summary", {
+      hasText: "B: helped under a yes to the words alone",
+    })
+    .click();
+  const choose = page.getByRole("link", {
+    name: "Choose whether subagents' work comes to githost",
+  });
+  await choose.waitFor();
+  await four("session-subagent-stays");
+  await choose.click();
+  await page.waitForLoadState();
+  check(
+    "a subagent's work that stays says so on the spot, and links to the computer's page",
+    page.url() === computerPage,
+    page.url(),
+  );
+  await page
+    .getByRole("button", { name: "Send pictures and subagents' work too" })
+    .click();
   await page.waitForLoadState();
   check(
     "one press adds them, and the offer goes",
     (await main()).includes(
-      `The pictures your agents look at on ${COMPUTER} from your next message on go to githost too.`,
+      `The pictures your agents look at on ${COMPUTER}, and what their subagents do, go to githost too from your next message on.`,
     ) &&
       (await page
-        .getByRole("button", { name: "Send pictures too" })
+        .getByRole("button", { name: "Send pictures and subagents' work too" })
         .count()) === 0,
   );
+  // One given before it named subagents, but after pictures: only they're offered.
+  await page.request.post(computerPage, {
+    form: { answer: "githost", pictures: "1" },
+    headers: { origin: base },
+  });
+  await page.goto(computerPage);
+  check(
+    "a yes that covers pictures is offered subagents' work alone",
+    (await page
+      .getByRole("button", { name: "Send subagents' work too" })
+      .count()) === 1,
+  );
+  await four("computer-no-subagents");
   await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
   await page.waitForLoadState();
 
@@ -364,6 +442,7 @@ export default async function walk(w: Walk): Promise<void> {
   await four("computer-yes");
   await b.say("B: said after the yes");
   await b.looks("image/png", AFTER_YES);
+  const helpedAfterYes = await b.helped("B: helped after the yes");
   const bNow = await transcript(seed.token, b.s.session);
   check(
     "after a yes, what was said while it was no stays on the computer",
@@ -399,6 +478,29 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "and an agent outside its chain can't read it",
     (await picture(lantern, AFTER_YES)).status === 404,
+  );
+  // So is what a subagent did after the yes, and not what one did before it (githost/githost#612).
+  const helper = (token: string, call: string): Promise<Response> =>
+    api(
+      token,
+      "GET",
+      `/api/v3/users/mara/tidewater/sessions/${b.s.session}/transcript/subagents/${call}`,
+    );
+  const did = await helper(seed.token, helpedAfterYes);
+  check(
+    "what a subagent did after the yes is on githost, and that it finished",
+    did.status === 200 &&
+      did.headers.get("x-githost-subagent-state") === "finished" &&
+      (await did.text()).split("B: helped after the yes").length === 3,
+    did.status,
+  );
+  check(
+    "what one did while the answer was no isn't",
+    (await helper(seed.token, helpedUnderNo)).status === 404,
+  );
+  check(
+    "and an agent outside its chain can't read it",
+    (await helper(lantern, helpedAfterYes)).status === 404,
   );
   const later = new Shipper({
     ...dock(b.$),

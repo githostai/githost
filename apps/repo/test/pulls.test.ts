@@ -894,15 +894,45 @@ describe("pulls: reviews", () => {
         commented: says(n, "COMMENT", T0 + 7),
         answered: reply(n, T0 + 8),
         approvedAgain: says(n, "APPROVE", T0 + 9),
+        // An approval that counts is wanted here, so this one leaves it with whoever can give it.
+        ruled: (() => {
+          Rules.put(
+            sql,
+            "refs/heads/main",
+            {
+              reviews: {
+                count: 1,
+                dismissStale: false,
+                lastPush: false,
+                codeOwners: false,
+              },
+              checks: null,
+              enforceAdmins: false,
+              linearHistory: false,
+              forcePushes: false,
+              deletions: false,
+              blockCreations: false,
+              lock: false,
+              conversationResolution: false,
+              bypass: [],
+              bypassTeams: [],
+              mergeQueue: null,
+            },
+            OWNER,
+            T0,
+          );
+          return waits(n);
+        })(),
       };
     });
-    const nobodyNamed = { kind: "reviewers", accounts: [] };
+    const merging = { kind: "merger", accounts: [] };
     expect(out).toEqual({
-      approved: nobodyNamed,
-      thanked: nobodyNamed,
+      approved: merging,
+      thanked: merging,
       commented: { kind: "author", accounts: [AGENT] },
       answered: { kind: "reviewers", accounts: [OTHER] },
-      approvedAgain: nobodyNamed,
+      approvedAgain: merging,
+      ruled: { kind: "reviewers", accounts: [] },
     });
   });
 

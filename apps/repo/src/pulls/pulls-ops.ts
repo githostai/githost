@@ -19,6 +19,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
 import type * as Events from "../events/events.ts";
 import type * as Issues from "../issues/issues.ts";
+import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesXref from "../issues/issues-xref.ts";
 import { MENTIONS_MAX } from "../issues/issues-parse.ts";
@@ -164,7 +165,8 @@ interface WaitingFacts {
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
- * and until the next push, or a review comment of theirs, its giver has no review left to give.
+ * and until the next push, or a review comment of theirs, its giver has no review left to give. Where
+ * the base wants no approval and nobody else is asked, the next step after it is merging.
  */
 function waitingOn(
   access: Repo.ContextAccess,
@@ -245,6 +247,13 @@ function waitingOn(
       ...IssuesSql.selectCommenters(sql, number, author, since, other),
     ].filter((id) => !approved.has(id)),
   ]);
+  if (
+    accounts.size === 0 &&
+    approved.size > 0 &&
+    pull.decision === "none" &&
+    !PullsChecks.wantsApproval(sql, pull.baseRef)
+  )
+    return { kind: "merger", accounts: [] };
   return { kind: "reviewers", accounts: [...accounts].sort((a, b) => a - b) };
 }
 
@@ -324,7 +333,8 @@ function authorsMove(
   if (isAgentId(issue.authorId)) return null;
   if (row.decision === "changes_requested")
     return waits.kind === "author" ? "changes" : null;
-  return row.decision === "approved" && WRITERS.has(issue.authorRelation)
+  return (row.decision === "approved" || waits.kind === "merger") &&
+    WRITERS.has(issue.authorRelation)
     ? "approved"
     : null;
 }
@@ -860,7 +870,9 @@ function baseDeleted(
 
 /**
  * PATCH /pulls/:n. Title, body and state through the issue part's rules (the author or triage);
- * base, draft and maintainer edits: the author or write. Prior values are kept as versions.
+ * base and draft: the author or write. Letting the base's maintainers push to the branch is the author's
+ * alone, since it opens their fork; taking that back is also anyone's who may write here, and the
+ * fork's owner's. Prior values are kept as versions.
  */
 function editPull(
   access: Repo.ContextAccess,
@@ -880,14 +892,27 @@ function editPull(
       patch.base?.repoId === here && patch.base.ref === row.baseRef
         ? undefined
         : patch.base;
-    if (
-      (asked !== undefined ||
-        patch.draft !== undefined ||
-        patch.maintainerCanModify !== undefined) &&
-      !own &&
-      !IssuesOps.atLeast(acting, "write")
-    )
+    const writes = own || IssuesOps.atLeast(acting, "write");
+    if ((asked !== undefined || patch.draft !== undefined) && !writes)
       forbidden("only the author or someone with write access can change this");
+    // One it has already asks for nothing.
+    const maintainers =
+      patch.maintainerCanModify === (row.maintainersAct !== null)
+        ? undefined
+        : patch.maintainerCanModify;
+    if (maintainers === true && !own)
+      forbidden(
+        "only the pull request's author can let maintainers push to its branch",
+      );
+    if (
+      maintainers === false &&
+      !writes &&
+      ForksSql.selectForkOwner(context.sql, row.headRepoId) !==
+        acting.actor.accountId
+    )
+      forbidden(
+        "only the author, the fork's owner or someone with write access can change this",
+      );
     if (
       row.mergedAt !== null &&
       (asked !== undefined || patch.state !== undefined)
@@ -950,18 +975,15 @@ function editPull(
         now,
       );
     }
-    const maintainers =
-      patch.maintainerCanModify !== undefined &&
-      patch.maintainerCanModify !== (row.maintainerCanModify !== 0);
-    if (maintainers)
+    if (maintainers !== undefined)
       PullsSql.update(context.sql, {
         number: edit.number,
-        maintainerCanModify: patch.maintainerCanModify,
+        maintainers: maintainers ? acting.act : null,
       });
     // The issue part's edits touch it themselves; an edit that changes nothing doesn't.
     if (
       base !== undefined ||
-      maintainers ||
+      maintainers !== undefined ||
       (patch.draft !== undefined && patch.draft !== (row.draft !== 0))
     )
       touch(access, edit.number, now);

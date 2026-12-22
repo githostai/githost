@@ -417,6 +417,8 @@ export interface Pull {
     gone?: boolean | undefined;
   };
   base: { ref: string; sha: string | null };
+  /** Its author lets whoever can write to the base push to its branch, in its fork. */
+  maintainer_can_modify: boolean;
   /** Why this repository has no copy of a fork's head, as a sentence: the pull request needs its fork. */
   head_not_copied?: string | null;
   draft: boolean;
@@ -881,7 +883,7 @@ function globMatch(pattern: string, ref: string): boolean {
   return re.test(ref);
 }
 
-const sentence = (s: string) => {
+export const sentence = (s: string): string => {
   const t = s.charAt(0).toUpperCase() + s.slice(1);
   return /[.!?]$/.test(t) ? t : `${t}.`;
 };

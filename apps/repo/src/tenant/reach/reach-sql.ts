@@ -662,6 +662,24 @@ function isShutOutAnywhere(sql: SqlStorage, accountId: number): boolean {
   );
 }
 
+/**
+ * Whether an agent's own rows reach every repository here: "all of" them, with none kept from it, none
+ * where a row of its own decides instead, and no withdrawal under way.
+ */
+function agentReachesAll(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM agent_all al WHERE al.account_id = ?1 " +
+          "AND NOT EXISTS (SELECT 1 FROM shut_out WHERE account_id = ?1) " +
+          "AND NOT EXISTS (SELECT 1 FROM access WHERE account_id = ?1) " +
+          "AND NOT EXISTS (SELECT 1 FROM withdrawals)",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
 // ---- members and base ----
 
 type MemberRow = {
@@ -3297,6 +3315,7 @@ export {
   chainRankOn,
   publicRankOn,
   isShutOut,
+  agentReachesAll,
   isShutOutAnywhere,
   listShutOut,
   shutOut,

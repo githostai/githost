@@ -10837,7 +10837,10 @@ jobs:
           made.html,
         );
       const tok = secret?.[1] ?? secret?.[2];
-      expect(tok?.startsWith("ghp_") === true, "the new token isn't shown");
+      expect(
+        tok?.startsWith("github_pat_") === true,
+        "the new token isn't shown",
+      );
       const as = (path: string) =>
         fetch(`${BASE}${path}`, {
           headers: { authorization: `Bearer ${tok}` },
@@ -10919,7 +10922,7 @@ jobs:
           })
         ).html,
       );
-      expect(narrow.startsWith("ghp_"), "no fine-grained token");
+      expect(narrow.startsWith("github_pat_"), "no fine-grained token");
       const agents = "/api/v3/orgs/e2e-full/agents";
       const refused = await as(narrow, agents, { name: "narrow-made" });
       expect(refused.status === 403, `fine-grained: ${refused.status}`);
@@ -11290,7 +11293,8 @@ jobs:
       };
       const check = await me.post(page, form);
       expect(
-        check.html.includes('id="check-h"') && !check.html.includes("ghp_"),
+        check.html.includes('id="check-h"') &&
+          !check.html.includes('id="new-token"'),
         `not read back first: ${check.status}`,
       );
       let v = await audit(`${page} (check)`, check.html);
@@ -11298,7 +11302,7 @@ jobs:
       const shown = await me.post(page, { ...form, checked: "1" });
       const byPage =
         /id="new-token"[^>]*value="([^"]+)"/.exec(shown.html)?.[1] ?? "";
-      expect(byPage.startsWith("ghp_"), `no token: ${shown.status}`);
+      expect(byPage.startsWith("github_pat_"), `no token: ${shown.status}`);
       const paged = await as(byPage, "POST", agents, {
         name: "paged",
         ...works,
