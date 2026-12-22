@@ -73,7 +73,7 @@ async function named(
     if (p !== undefined) projects.add(p);
     for (const id of AuditSql.accountIds(l.entry))
       // A deleted one's name stays gone, though the directory may still have it for a moment.
-      if (!l.names.some((n) => n.id === id) && !l.deleted.includes(id))
+      if (!l.names.some((n) => n.id === id) && l.deleted?.includes(id) !== true)
         unnamed.add(id);
     for (const id of AuditSql.teamIds(l.entry))
       if (!l.teams.some((n) => n.id === id)) teams.add(id);

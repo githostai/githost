@@ -1324,20 +1324,13 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     isNullableString(v["workdir"]) &&
     (v["kept"] === null ||
       (Array.isArray(v["kept"]) && v["kept"].every(isKeptWork))) &&
-    (v["until"] === undefined ||
-      v["until"] === null ||
+    (v["until"] === null ||
       (typeof v["until"] === "number" && Number.isSafeInteger(v["until"]))) &&
-    (v["remoteControlUrl"] === undefined ||
-      isNullableString(v["remoteControlUrl"])) &&
-    (v["remoteControlLink"] === undefined ||
-      v["remoteControlLink"] === null ||
+    isNullableString(v["remoteControlUrl"]) &&
+    (v["remoteControlLink"] === null ||
       remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
-    (v["asking"] === undefined ||
-      v["asking"] === null ||
-      sessionAskingOf(v["asking"]) !== undefined) &&
-    (v["ran"] === undefined ||
-      v["ran"] === null ||
-      ranOnOf(v["ran"]) !== undefined) &&
+    (v["asking"] === null || sessionAskingOf(v["asking"]) !== undefined) &&
+    (v["ran"] === null || ranOnOf(v["ran"]) !== undefined) &&
     (v["incident"] === undefined ||
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
