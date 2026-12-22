@@ -163,6 +163,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         text: '{"type":"user"}\n',
         next: 16,
         final: false,
+        pluginOld: false,
       } satisfies Session.TranscriptPage,
     };
   if (path === "/browser/code")

@@ -1073,6 +1073,11 @@ interface TranscriptPage {
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
   readonly final: boolean;
+  /**
+   * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
+   * githost to take what it sends (githost/githost#752).
+   */
+  readonly pluginOld: boolean;
 }
 
 /**

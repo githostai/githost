@@ -178,6 +178,8 @@ const mine: string | undefined = !keptThere || me === null || me.kind === "agent
   : owner === me.name && runner !== null
     ? runner
     : (await listMachines(services)).find((m) => m.machineId === machineId)?.name;
+// githost takes nothing more from a plugin older than it needs, and that plugin says nothing where it runs.
+const pluginOld = deleted === null && read.transcript?.pluginOld === true;
 const keptOn = mine ?? runner ?? "the computer it ran on";
 // Only once it has one: a session that hasn't begun has nothing to delete.
 const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "" && !keptThere;
@@ -284,6 +286,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     <section aria-labelledby="tx-h" class="ss-conv">
       <h2 id="tx-h" class="sr-only">Conversation</h2>
+      {pluginOld && (
+        <Flash variant="attention" live={false} class="ss-old" title={keptThere ? "This conversation isn't here." : "The rest of this conversation isn't here."}>
+          githost's plugin on {keptOn} is too old to send it. To update it, run these there, then open the conversation again:
+          <pre tabindex="0"><code>claude plugin marketplace update githost{"\n"}claude plugin update githost@githost</code></pre>
+          If a repository turns the plugin on, run them in its folder. What's said until then stays on that computer.
+        </Flash>
+      )}
       {deleted !== null ? (
         <p class="ss-deleted">{deleted.by === me?.name ? "You" : deleted.by} deleted this transcript for good{deleted.at !== null && <> <Time at={deleted.at} /></>}. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
       ) : first === null ? (
@@ -294,7 +303,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         </p>
       ) : neverStarted && first.rows.length === 0 ? (
         <p class="empty">It didn't start, so there's no conversation.</p>
-      ) : keptThere ? (
+      ) : keptThere && pluginOld ? null : keptThere ? (
         <p class="tx-empty">
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
@@ -342,6 +351,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-path { overflow-wrap: anywhere; }
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-inline); }
+  .ss-old { margin-block-end: var(--space-4); }
+  .ss-old pre { margin-block: var(--space-2); overflow-x: auto; }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }

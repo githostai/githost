@@ -1847,6 +1847,7 @@ async function sessionRoutes(
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
           final: false,
+          pluginOld: false,
         }),
       );
     // s3's first page is cut mid-line, as auth cuts a page at a character.
@@ -1857,10 +1858,22 @@ async function sessionRoutes(
           text: '{"type":"summary","summary":"Read the issue."}\n{"type":',
           next: 55,
           final: false,
+          pluginOld: false,
         }),
       );
+    // s12's computer has a plugin too old for githost to take more from.
+    const pluginOld = id === "s12";
+    const text = pluginOld
+      ? '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Before the update."}]}}\n'
+      : "";
     return json(
-      JSON.stringify({ from: 0, text: "", next: null, final: id === "s1" }),
+      JSON.stringify({
+        from: 0,
+        text,
+        next: null,
+        final: id === "s1",
+        pluginOld,
+      }),
     );
   }
   if (method === "GET" && path === "/budget")

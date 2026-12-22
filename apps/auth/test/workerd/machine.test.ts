@@ -115,9 +115,10 @@ async function append(
   start: number,
   text: string,
   final = false,
-  yes?: string,
+  /** Null: a plugin that names none. */
+  yes?: string | null,
 ): Promise<unknown> {
-  const under = yes ?? (await yesNow(session)) ?? "";
+  const under = yes === null ? null : (yes ?? (await yesNow(session)) ?? "");
   return (
     await call(
       AGENT,
@@ -128,8 +129,7 @@ async function append(
         "?start=" +
         String(start) +
         (final ? "&final=true" : "") +
-        "&yes=" +
-        under,
+        (under === null ? "" : "&yes=" + under),
       text,
     )
   ).body;
@@ -574,6 +574,25 @@ describe("an agent's session on a person's own machine", () => {
     // Text under no yes, or one never given.
     expect(await append(session, held, LINE, false, "")).toEqual(changed);
     expect(await append(session, held, LINE, false, "ab12")).toEqual(changed);
+
+    // From a plugin too old to name one, and its readers hear so until a newer one sends (#752).
+    const old = async (): Promise<unknown> =>
+      (
+        (
+          await call(
+            AGENT,
+            await person(),
+            "GET",
+            "/transcripts/" + session,
+            null,
+          )
+        ).body as { pluginOld: boolean }
+      ).pluginOld;
+    expect(await old()).toBe(false);
+    expect(await append(session, held, LINE, false, null)).toEqual(changed);
+    expect(await old()).toBe(true);
+    await takes(first);
+    expect(await old()).toBe(false);
 
     // Choosing earlier conversations, or not, is no no.
     await machine("githost", true);
