@@ -389,6 +389,7 @@ async function askFor(
     ],
     (personId) => mayGive(access, personId),
   );
+  await AsksTell.tellHome(env, scope, asked.ask, sent.told, entity.repoId);
   await KeysClient.told(keys, home, asked.ask.id, sent);
   return answer(sent);
 }

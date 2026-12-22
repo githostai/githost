@@ -47,6 +47,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
+import * as WaitingSql from "../waiting/waiting-sql.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
@@ -1113,6 +1114,7 @@ function applyEvent(
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
       ReachSql.deleteAgentKeys(sql, e.accountId);
+      WaitingSql.dropKeys(sql, e.accountId);
       // The audit log keeps the id, and no longer says whose it was.
       AuditSql.removeNames(
         sql,
@@ -1160,6 +1162,7 @@ function applyEvent(
       // It stays retired: no key reaches it again, so it holds nobody above it to the rule on replacing
       // tokens. A revoked agent can be restored, and keeps its rows.
       ReachSql.deleteAgentKeys(sql, e.accountId);
+      WaitingSql.dropKeys(sql, e.accountId);
       ReachOps.retired(context, e.accountId, Date.now());
       // Revoked before: it's over already.
       retiredLeaves(context, e.accountId, e.at);

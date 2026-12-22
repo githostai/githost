@@ -517,6 +517,21 @@ const readyFor = (
         .map((row) => row.ask),
   );
 
+/** The asks for a key an agent's home says it waits on. */
+const waitsFor = (
+  ownerId: number,
+  agentId: number,
+): Promise<readonly string[]> =>
+  runInDurableObject(tenantOf(ownerId), (_t: unknown, state) =>
+    state.storage.sql
+      .exec<{ ask: string }>(
+        "SELECT ask FROM key_asked WHERE agent_id = ? ORDER BY ask",
+        agentId,
+      )
+      .toArray()
+      .map((row) => row.ask),
+  );
+
 export type { Agent, Answered };
 export {
   BEARER,
@@ -558,4 +573,5 @@ export {
   use,
   useOf,
   versions,
+  waitsFor,
 };

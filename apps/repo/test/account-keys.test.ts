@@ -30,6 +30,7 @@ import {
   OWNER,
   person,
   readyFor,
+  waitsFor,
   save as saveInRepo,
   give as giveInRepo,
   sealOf,
@@ -765,6 +766,9 @@ describe("an agent asks whoever it belongs to for a key", () => {
       ),
     );
     expect(await readyFor(OWNER, 0)).toEqual(["key"]);
+    expect(await waitsFor(OWNER, agent.id)).toEqual([
+      "a" + String(OWNER) + "." + String(asked.id),
+    ]);
     // Again while it's open: the same people, and nobody is told twice.
     expect((await askFor(agent, "SHIP_ONE")).body).toMatchObject({
       id: asked.id,
@@ -804,6 +808,7 @@ describe("an agent asks whoever it belongs to for a key", () => {
       },
     ]);
     expect(await readyFor(OWNER, 0)).toEqual([]);
+    expect(await waitsFor(OWNER, agent.id)).toEqual([]);
     expect(await ok(at(OWNER, "GET", path))).toMatchObject({
       ask: { id: asked.id },
       over: { by: OWNER, given: true },

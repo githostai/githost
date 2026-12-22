@@ -1722,6 +1722,15 @@ async function statusSinceOfAgent(
   ).json<Status.Since>();
 }
 
+/** `PUT /waiting/key` (repo `authorize`), at the agent's home: a key it asked for, or that the ask is over. */
+async function tenantWaitsForKey(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Waiting.Key,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/waiting/key", body);
+}
+
 /** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
@@ -2949,6 +2958,7 @@ export {
   statusesAroundAgent as statusesAround,
   statusesBesideAgent as statusesBeside,
   waitingOfAgent as waiting,
+  tenantWaitsForKey as waitsForKey,
   tenantReposByName as reposByName,
   shownTenantRepos as shownRepos,
   tenantAgentsWithRole as withRole,
