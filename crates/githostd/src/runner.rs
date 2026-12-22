@@ -673,6 +673,15 @@ const ENDING_WAIT: Duration = Duration::from_secs(15 * 60);
 /// than ENDING_WAIT.
 const LAST_WORDS_WAIT: Duration = Duration::from_secs(5 * 60);
 
+/// How an end waits for githost to take the last of its session.
+#[derive(Clone, Copy)]
+enum Waits {
+    /// Where it is: until then, or LAST_WORDS_WAIT from when it's asked.
+    Here(Option<Instant>),
+    /// Never where it is: what githost can't take yet is left for the next time the end is asked for, until then.
+    NextTry(Instant),
+}
+
 /// What became of something sent to githost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Took {
@@ -8625,17 +8634,16 @@ impl Runner {
     /// its transcript. Its token stays valid until githost has this job's ack. The answer says how
     /// it ended (`crate::cause::Report`): `completed`, for `cause`.
     fn end(&self, session: &str, cause: Cause, why: &str) -> Res<serde_json::Value> {
-        self.end_until(session, cause, why, None)
+        self.end_until(session, cause, why, Waits::Here(None))
     }
 
-    /// `end`, or with `asked_since`, one that never waits for githost: what it can't take yet is left for the next
-    /// time it's asked for, until LAST_WORDS_WAIT from the first.
+    /// `end`, waiting for githost to take the last of the session as `waits` says.
     fn end_until(
         &self,
         session: &str,
         cause: Cause,
         why: &str,
-        asked_since: Option<Instant>,
+        waits: Waits,
     ) -> Res<serde_json::Value> {
         let s = self
             .state
@@ -8665,6 +8673,16 @@ impl Runner {
             return Ok(json!({ "unanswered": LEFT_TO_NEXT, "swept": swept }));
         };
         let uncounted = self.count_rest(&s);
+        // Before its work is saved, which each try would do again, on one more branch where it has changes.
+        if let Waits::NextTry(until) = waits
+            && Instant::now() < until
+        {
+            let subagents = self.send_subagents(&s, true);
+            let conversation = self.upload_transcript(&s, false);
+            if uncounted.is_err() || [subagents, conversation].contains(&Took::NotYet) {
+                return Ok(json!({ "unanswered": LEFT_UNSENT, "swept": swept }));
+            }
+        }
         self.nothing_now(&s);
         // What it started while it was being ended: the first sweep had already looked.
         swept.extend(sweep::sweep(
@@ -8713,10 +8731,13 @@ impl Runner {
             // What of it may leave this machine is known once it's all been looked at.
             self.upload_transcript(&s, false);
         }
-        let wait = LAST_WORDS_WAIT.min(ENDING_WAIT.saturating_sub(began.elapsed()));
-        let last = match asked_since {
-            Some(since) => self.last_words(&s, uncounted, since + LAST_WORDS_WAIT, false),
-            None => self.last_words(&s, uncounted, Instant::now() + wait, true),
+        let last = match waits {
+            Waits::NextTry(until) => self.last_words(&s, uncounted, until, false),
+            Waits::Here(until) => {
+                let until = until
+                    .unwrap_or_else(|| (Instant::now() + LAST_WORDS_WAIT).min(began + ENDING_WAIT));
+                self.last_words(&s, uncounted, until, true)
+            }
         };
         let Some((uncounted, unsent)) = last else {
             return Ok(json!({ "unanswered": LEFT_UNSENT, "swept": swept }));
@@ -9774,7 +9795,7 @@ impl Runner {
                                 &sid,
                                 Cause::Stopped,
                                 "ended: githost doesn't expect it to run",
-                                Some(since),
+                                Waits::NextTry(since + LAST_WORDS_WAIT),
                             )
                             .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
                         if v["ok"] == json!(true) {
@@ -10718,7 +10739,8 @@ impl Runner {
         let running: Vec<Session> = self
             .sessions()
             .into_iter()
-            .filter(|s| s.state == "running" && !s.cut)
+            // One githostd stopped itself was being ended, and still is: the job comes again.
+            .filter(|s| s.state == "running" && !s.cut && !s.stopped_here)
             .collect();
         if running.is_empty() {
             return;
@@ -10813,6 +10835,8 @@ impl Runner {
         let mut unsaved = Vec::new();
         let mut told = Vec::new();
         let env = self.base_env();
+        // One wait for all of them: whatever githost can't take, it's the same outage.
+        let until = Instant::now() + LAST_WORDS_WAIT;
         for s in self.sessions() {
             let login = &s.agent.login;
             let folder = s.workdir.display();
@@ -10834,7 +10858,12 @@ impl Runner {
                 continue;
             }
             let v = self
-                .end(&s.session, Cause::Stopped, LEFT_WHY)
+                .end_until(
+                    &s.session,
+                    Cause::Stopped,
+                    LEFT_WHY,
+                    Waits::Here(Some(until)),
+                )
                 .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
             if v["ok"] != json!(true) {
                 let why = v["error"]
