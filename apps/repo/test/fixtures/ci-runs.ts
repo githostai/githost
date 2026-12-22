@@ -54,6 +54,7 @@ const run: Ci.RunVal = {
   canceled: null,
   approved: null,
   noSecrets: null,
+  called: [],
   dispatch: null,
   pulls: [1],
   createdAt: AT,

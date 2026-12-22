@@ -690,6 +690,11 @@ interface EndedBody {
    */
   readonly failed?: boolean | undefined;
   /**
+   * A person's codespace that stopped with nobody asking, and when its disk was last saved, ms (null: never): its
+   * next start is from there. A stop its person asked for has none, though it may have a `cut`.
+   */
+  readonly crash?: { readonly savedAt: number | null } | undefined;
+  /**
    * When the container started and ended, in ms: its minutes, charged once to its owner's minutes
    * (CI's), keyed by its start. Absent from an engine that doesn't say: nothing is charged.
    */

@@ -260,6 +260,12 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   }
   const presses = pressed && refused === null;
   if (!keeping(context) && (presses || !ends)) {
+    // Up for somebody, or for an agent: one that dies is started again (codespace-ops.ts ended).
+    if (
+      context.entity.kind === "codespace" &&
+      CodespaceSql.selectCrashes(sql) === null
+    )
+      CodespaceSql.setCrashes(sql, 0);
     if (!(await placed(context, runnerId, ownerId, machine))) return;
     letStart(context);
   }

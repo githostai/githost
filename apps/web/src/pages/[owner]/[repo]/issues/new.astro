@@ -7,6 +7,7 @@ import { withLeftOut } from "../../../../lib/mentions";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
+import IssueForm from "../../../../components/collab/IssueForm.astro";
 import IssueLabel from "../../../../components/collab/IssueLabel.astro";
 import SideChoice from "../../../../components/collab/SideChoice.astro";
 import Who from "../../../../components/Who.astro";
@@ -27,6 +28,7 @@ import { addOpened, linkedOpen, MAX_ADDED_TO } from "../../../../lib/projects/re
 import { addOpenedTo } from "../../../../lib/projects/project-write";
 import { backAsked, backPairs, placeName, viewBack } from "../../../../lib/projects/view-back";
 import { repoPage } from "../../../../lib/repo/page";
+import { answersAsText, issueBody, postedAnswers, shownMarkdown, startAnswers, wrongAnswers, type Answers } from "../../../../lib/repo/issue-form";
 import { choosePath, chooses, readTemplates } from "../../../../lib/repo/issue-templates";
 import * as IssuesClient from "@githost/repo/issues-client";
 
@@ -95,10 +97,18 @@ const asks = posted === undefined && from === undefined && !more ? Astro.url.sea
 const LINK_FIELDS = ["template", "title", "body", "labels", "assignees"] as const;
 const linked = asks !== undefined && LINK_FIELDS.some((k) => asks.has(k));
 const plain = asks !== undefined && !linked;
-const templates = asks !== undefined ? await readTemplates(s, found.repoId) : null;
+// A YAML form is drawn from its file, and its answers are read by it: a post of one, and the next of
+// Create more, read the templates too (1).
+const postedForm = posted?.get("form");
+const formFile = typeof postedForm === "string" ? postedForm : more && fromAt !== undefined ? (fromAt.get("template") ?? "") : "";
+const templates = asks !== undefined || formFile !== "" ? await readTemplates(s, found.repoId) : null;
 if (plain && chooses(templates) && (asks.get("blank") !== "1" || !templates.blank)) return Astro.redirect(choosePath(name), 303);
 const templateFile = asks?.get("template") ?? "";
-const template = templateFile === "" ? undefined : templates?.templates.find((x) => x.file === templateFile);
+const template = templateFile === "" && formFile === "" ? undefined : templates?.templates.find((x) => x.file === (formFile || templateFile) && (formFile === "" || x.form !== null));
+const form = template?.form ?? undefined;
+const answers: Answers = form === undefined ? new Map() : posted === undefined ? startAnswers(form.fields, asks) : postedAnswers(form.fields, posted);
+let wrong: ReadonlyMap<string, string> = new Map();
+if (asks === undefined && posted === undefined && template !== undefined) values = { ...values, title: template.title };
 const unknownTemplate = templateFile !== "" && template === undefined && templates !== null;
 if (asks !== undefined) {
   const listed = (k: "labels" | "assignees"): string[] => (asks.get(k) ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "").slice(0, 100);
@@ -114,12 +124,12 @@ if (asks !== undefined) {
 }
 
 if (posted !== undefined) {
-  const form = posted;
+  const sent = posted;
   const text = (k: string) => {
-    const v = form.get(k);
+    const v = sent.get(k);
     return typeof v === "string" ? v : "";
   };
-  const all = (k: string) => form.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
+  const all = (k: string) => sent.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
   // A milestone's choice carries its title after its number ("7 Beta"), so one ticked and then
   // searched out of the list is still named when the form is drawn again.
   const [milestone = "", ...titled] = text("milestone").split(" ");
@@ -127,13 +137,21 @@ if (posted !== undefined) {
   values = { title: text("title").trim(), body: text("body"), labels: all("label").join(", "), assignees: all("assignee"), milestone, type: text("type"), projects: [...new Set(all("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0) };
   // Find (components/collab/SideChoice.astro): the form drawn again with the list searched, the draft kept.
   finding = text("find") !== "";
+  // The form is gone, or couldn't be read: what was answered is text in the plain form's box.
+  const formGone = formFile !== "" && form === undefined;
+  if (formGone) values = { ...values, body: answersAsText(sent) };
+  if (form !== undefined && !finding) wrong = wrongAnswers(form.fields, answers);
   if (finding) {
     // Nothing is opened: the lists below are searched and the form is drawn again.
-  } else if (values.title === "") error = "Give the issue a title.";
+  } else if (formGone) error = `${templates === null ? "The issue form couldn't be read" : "This repository no longer has that issue form"}, so your answers are in the description below. Check them, then open the issue.`;
+  else if (form !== undefined && text("form_version") !== form.version) error = "The repository changed this form while you were filling it in. Check your answers, then open the issue.";
+  else if (wrong.size > 0) error = wrong.size === 1 ? "One answer needs another look." : `${wrong.size} answers need another look.`;
+  else if (values.title === "") error = "Give the issue a title.";
   else if (values.projects.length > MAX_ADDED_TO) error = `Choose at most ${MAX_ADDED_TO} projects.`;
   else {
     const labels = values.labels.split(",").map((l) => l.trim()).filter((l) => l !== "");
     const milestone = Number(values.milestone) || undefined;
+    if (form !== undefined) values = { ...values, body: issueBody(form.fields, answers) };
     try {
       const number = await openIssue(s, { repoId: found.repoId, full: repo.name }, { title: values.title, body: values.body, labels, assignees: values.assignees, milestone, type: values.type === "" ? undefined : values.type });
       // Started from a Project, that one adds it in its place (unless unticked here), apart from the rest.
@@ -154,12 +172,14 @@ if (posted !== undefined) {
         for (const id of values.projects) again.append("project", String(id));
         if (values.milestone !== "") again.set("milestone", `${values.milestone} ${milestoneTitle}`.trim());
         if (values.type !== "") again.set("type", values.type);
+        if (form !== undefined) again.set("template", formFile);
         return Astro.redirect(`${Astro.url.pathname}?${again.toString()}`, 303);
       }
       if (back !== undefined) return Astro.redirect(back, 303);
       // The new issue is the answer: only who its text named and didn't tell is worth a line above it.
+      // `done` with no words still lets go of what this page kept as it was typed (AppHeader takes it off).
       const told = withLeftOut("", repo.name, values.body).trim();
-      return Astro.redirect(told === "" ? issuePath(name, number) : `${issuePath(name, number)}?${new URLSearchParams({ done: told })}`, 303);
+      return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ done: told })}`, 303);
     } catch (e) {
       error = failure(e);
     }
@@ -195,6 +215,10 @@ const types = data[3];
 if (values.type !== "" && !types.some((t) => t.name === values.type)) values = { ...values, type: "" };
 // The Project it was started from is offered too, linked or not.
 const projects = from === undefined || data[4].some((p) => p.id === from.project.id) ? data[4] : [from.project, ...data[4]];
+// What a form says in Markdown, rendered in one call (1); as written where it can't be.
+const formHtml = form === undefined ? [] : await s.code().then((code) => code.markdown(name, { docs: shownMarkdown(form.fields) })).then((r) => r.html, () => []);
+// What's typed is kept for the template it was typed in, so one's title never fills another's.
+const keepAs = (box: string) => (template === undefined ? box : `${template.file}:${box}`);
 const owner = name.split("/")[0] ?? name;
 // An agent of the repository's owner reads by its own name ("walker", not "githost/walker").
 const shown = (u: User) => (kindOf(u) === "agent" ? agentShown(u.login, owner) : u.login);
@@ -220,14 +244,22 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
         <div class="stack">
           <div class="field">
             <label for="title">Title</label>
-            <input id="title" name="title" data-keep="title" type="text" required maxlength="1024" value={values.title} autocomplete="off" />
+            <input id="title" name="title" data-keep={keepAs("title")} type="text" required maxlength="1024" value={values.title} autocomplete="off" />
             <SimilarIssues client:idle input="title" endpoint={`${repoPath(name)}/similar`} repoBase={repoPath(name)} />
           </div>
-          <div class="field">
-            <label for="body">Description</label>
-            <MarkdownBox><textarea id="body" name="body" data-keep="body" rows="14" aria-describedby="body-hint">{values.body}</textarea></MarkdownBox>
-            <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
-          </div>
+          {template !== undefined && form !== undefined ? (
+            <>
+              <input type="hidden" name="form" value={template.file} />
+              <input type="hidden" name="form_version" value={form.version} />
+              <IssueForm file={template.file} fields={form.fields} answers={answers} wrong={wrong} html={formHtml} />
+            </>
+          ) : (
+            <div class="field">
+              <label for="body">Description</label>
+              <MarkdownBox><textarea id="body" name="body" data-keep={keepAs("body")} rows="14" aria-describedby="body-hint">{values.body}</textarea></MarkdownBox>
+              <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
+            </div>
+          )}
           {!can.can_label.ok && <p class="hint">{can.can_label.why}</p>}
           <div class="btn-group">
             <Button type="submit" variant="primary">Open issue</Button>

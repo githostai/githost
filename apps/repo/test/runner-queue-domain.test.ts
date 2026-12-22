@@ -94,6 +94,8 @@ interface Fakes {
   placesFull: boolean;
   placesAway: boolean;
   placeAsks: { holds: boolean; wants: boolean }[];
+  /** What else happens while an ask for a place is under way. */
+  asksPlace: (() => Promise<void>) | undefined;
   /** The machine the last ask for a place named. */
   machineAsked: unknown;
 }
@@ -126,6 +128,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     admits: [],
     placesFull: false,
     placesAway: false,
+    asksPlace: undefined,
     placeAsks: [],
     machineAsked: undefined,
   };
@@ -154,6 +157,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     get machineAsked() {
       return f.machineAsked;
+    },
+    get asksPlace() {
+      return f.asksPlace;
+    },
+    set asksPlace(v: (() => Promise<void>) | undefined) {
+      f.asksPlace = v;
     },
     get placesAway() {
       return f.placesAway;
@@ -246,6 +255,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async askPlace(_tenantId, holder, ask) {
         f.placeAsks.push({ holds: ask.holds, wants: ask.wants });
         f.machineAsked = ask.machine;
+        await f.asksPlace?.();
         if (f.placesAway) return undefined;
         return {
           granted: ask.wants && !f.placesFull ? [holder] : [],
@@ -4216,6 +4226,122 @@ describe("a person's own codespace", () => {
     // Settings alone say nothing.
     await putOk();
     expect(f.machines).toHaveLength(3);
+  });
+
+  it("starts again once by itself when it stopped with nobody asking, and says when its files are from", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    let start = Date.now() - 60 * 60_000;
+    const up = async (): Promise<void> => {
+      await later(0);
+      await takeOne();
+      await report();
+      expect(states(f).at(-1)).toBe("Available");
+    };
+    const dies = async (
+      ran: number,
+      crash: boolean,
+      failed = true,
+    ): Promise<void> => {
+      start += 1;
+      await ok(CS, "POST", "/ended", seal, {
+        ...(crash
+          ? { cut: "exit 137", failed, crash: { savedAt: start + 5 } }
+          : {}),
+        ran: { start, from: start, to: start + ran },
+      });
+    };
+    await up();
+    await dies(40 * 60_000, true);
+    expect(f.machines.at(-1)).toMatchObject({
+      state: "Failed",
+      why: null,
+      crash: { at: start + 40 * 60_000, savedAt: start + 5 },
+    });
+    // By itself, and told once.
+    await up();
+    expect(f.boots).toHaveLength(2);
+    expect(f.machines.filter((m) => "crash" in m)).toHaveLength(1);
+    // Again soon after, without an error of its own: it's left, saying why.
+    await dies(60_000, true, false);
+    expect(f.machines.at(-1)).toMatchObject({
+      state: "Failed",
+      why: "it stopped unexpectedly, and did again soon after githost started it",
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(2);
+    // Its person starts it: that's a new row of them.
+    await putOk({ start: true });
+    await up();
+    await dies(60_000, true);
+    await up();
+    expect(f.boots).toHaveLength(4);
+    // A stop somebody asked for starts nothing.
+    await dies(60_000, false);
+    expect(states(f).at(-1)).toBe("Shutdown");
+    await later(0);
+    expect(f.boots).toHaveLength(4);
+    // One that comes as it dies is the last word.
+    await putOk({ start: true });
+    await up();
+    let stops = 0;
+    f.asksPlace = async () => {
+      if (stops++ === 0)
+        await (await enter("down", A.person, A.person)).body?.cancel();
+    };
+    await dies(40 * 60_000, true);
+    await later(0);
+    expect(stops).toBe(1);
+    expect(f.boots).toHaveLength(5);
+    // Up only to hand its work over, nobody is there to start it again for.
+    f.asksPlace = undefined;
+    const kept = await call(
+      CS,
+      "PUT",
+      "/codespace/keep",
+      acting("codespace", A.person),
+      {
+        id: "k-1",
+        ref: "refs/heads/ended/mona/harbor-3/20261221T000000Z",
+        token: "t",
+        author: { name: "mona", email: "mona@example.com" },
+      },
+    );
+    expect(kept.status).toBe(204);
+    await up();
+    expect(f.boots).toHaveLength(6);
+    await dies(60_000, true);
+    expect(f.machines.at(-1)).toMatchObject({ state: "Failed", why: null });
+    await later(0);
+    expect(f.boots).toHaveLength(6);
+  });
+
+  it("stays asleep after stopping with nobody asking, once the month's limit lets it start no more", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report();
+    f.minutesRefused = "The month's minutes are used up";
+    const start = Date.now() - 60 * 60_000;
+    await ok(CS, "POST", "/ended", seal, {
+      cut: "exit 137",
+      failed: true,
+      crash: { savedAt: start + 5 },
+      ran: { start, from: start, to: start + 40 * 60_000 },
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    // Told of the crash, then that it's asleep, which isn't a failure of its own.
+    expect(f.machines.slice(-2)).toMatchObject([
+      { state: "Failed", crash: { savedAt: start + 5 } },
+      { state: "Shutdown", why: null },
+    ]);
+    // Its person starts it once they may.
+    f.minutesRefused = null;
+    await putOk({ start: true });
+    await later(0);
+    expect(f.boots).toHaveLength(2);
   });
 
   it("says whether it went down at the month's limit", async () => {

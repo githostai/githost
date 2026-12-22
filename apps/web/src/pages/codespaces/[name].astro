@@ -60,7 +60,7 @@ const standIn = shut ? undefined : await standInOf(services, codespace);
       <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a><a class="btn" href={agentPath(away)}>{awayName}'s page</a></div>
     </section>
   ) : agent === undefined ? (
-    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} agents={agents} limited={limit} />
+    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} agents={agents} limited={limit} />
   ) : (
     <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} back={home} backTo={short} mark={mark} limited={limit} />
   )}
