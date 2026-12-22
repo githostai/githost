@@ -397,6 +397,17 @@ async function keyGiven(
   });
 }
 
+/** `POST /session/key-declined`: the agent's ask for a key was answered with a no (auth `runner-queue/moved`). */
+async function keyDeclined(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.KeyDeclinedMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/key-declined", {
+    json: body,
+  });
+}
+
 /** `POST /session/runner-key`: what became of one in its running machine (auth `runner-queue/moved`). */
 async function runnerKey(
   access: Client.AccountAccess,
@@ -1041,6 +1052,7 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyDeclined,
   keyGiven,
   runnerKey,
   runnerBack,

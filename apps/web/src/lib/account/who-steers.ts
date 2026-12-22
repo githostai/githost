@@ -36,6 +36,48 @@ export interface Steerer {
   readonly more: boolean;
 }
 
+/** Who can direct an agent, as its ask for a key names them: people first, then agents, nearest first in each. */
+export interface Directors {
+  /** Everyone above it but the viewer, by login. */
+  readonly others: readonly string[];
+  /** The viewer is above it too. */
+  readonly viewer: boolean;
+}
+
+/**
+ * Who's above the agent `login`, without their tokens (3 calls). Null when it can't be read, since what it's for can
+ * be said without names.
+ */
+export async function whoDirects(
+  s: Services,
+  login: string,
+): Promise<Directors | null> {
+  try {
+    const dir = await s.directory();
+    s.budget.spend("directory agents by login");
+    const id = (await agentsByLogins(dir, [login])).get(
+      login.toLowerCase(),
+    )?.id;
+    if (id === undefined) return null;
+    const { chain } = await onAccount(s, "auth tree", (a) =>
+      AgentsClient.getTree(a, { accountId: id }),
+    );
+    s.budget.spend("directory names by id");
+    const names = await namedByIds(dir, [...chain]);
+    const rest = chain.filter((x) => x !== s.viewerId);
+    return {
+      others: [
+        ...rest.map((x) => names.accounts.get(x)?.login),
+        ...rest.map((x) => names.agents.get(x)?.login),
+      ].filter((x) => x !== undefined),
+      viewer: rest.length < chain.length,
+    };
+  } catch (e) {
+    if (e instanceof HttpError) return null;
+    throw e;
+  }
+}
+
 /** Everyone above the agent `login`, nearest first; null when there's no such agent. */
 export async function whoSteers(
   s: Services,

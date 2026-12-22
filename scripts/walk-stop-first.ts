@@ -171,7 +171,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "it comes back saying both are stopping",
     after.includes(
-      "The 2 sessions on cedar are stopping, pushing their work. Remove cedar once they've ended.",
+      "The 2 sessions on cedar were asked to stop, and push their work first. When they've ended, you can remove cedar below.",
     ),
     after,
   );

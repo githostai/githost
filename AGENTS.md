@@ -125,6 +125,10 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Quality is judged by looking at the real thing whole,** as the person or agent using it would. githost is for people
   as much as agents: beautiful, readable and a pleasure to use, as well as correct. Tests guard correctness. They don't
   replace looking.
+- **Name the thing you mean.** "The deploy failed because the deploy's token had expired" reads at once. "It failed because
+  its token had expired" leaves the reader to work out both words. "It", "its" and "they" are fine with the noun right
+  beside them and only one reading possible. This holds for messages, issues, docs and githost's own pages, and the aim is
+  a clearer sentence, not a longer one.
 - **Times a person reads are in their own zone.** American English everywhere, with GitHub's wire values as GitHub spells them.
 
 ## Coding standards
