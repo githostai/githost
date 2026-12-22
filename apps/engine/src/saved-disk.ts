@@ -186,19 +186,14 @@ class SavedDisk {
     );
   }
 
-  /** How the codespace was deleted, once it is. One deleted before this was kept has `true`, and so no reason. */
+  /** How the codespace was deleted, once it is. */
   #forgotten(): LetGo | undefined {
-    const { kv, now } = this.#ports;
-    const at = kv.get<LetGo | true>(FORGOTTEN);
-    return at === true ? { why: undefined, at: now() } : at;
+    return this.#ports.kv.get<LetGo>(FORGOTTEN);
   }
 
-  /** What the list is owed. A disk owed before the reason was kept is its id alone, and so has none. */
+  /** What the list is owed. */
   #owed(): readonly Owed[] {
-    const { kv, now } = this.#ports;
-    return (kv.get<(Owed | string)[]>(OWED) ?? []).map((one) =>
-      typeof one === "string" ? { id: one, why: undefined, at: now() } : one,
-    );
+    return this.#ports.kv.get<Owed[]>(OWED) ?? [];
   }
 
   #owe(ids: readonly string[], { why, at }: LetGo): void {

@@ -94,6 +94,14 @@ interface RoleAnswer {
    */
   readonly blocked: boolean;
   /**
+   * The principal or a link of its chain is an agent kept out of this repository (shut_out): a no that no
+   * pull request's author gets past (repo/can.ts throughPull). Absent in an answer from code that
+   * predates the field: no.
+   */
+  readonly shutOut?: boolean | undefined;
+  /** An organization owns or pays for it. Absent in an answer from code that predates the field: not known. */
+  readonly org?: boolean | undefined;
+  /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
    * one, and as the topmost agent if none was. An agent a person made counts as itself.

@@ -9655,6 +9655,7 @@ async function beginOrLeave(
     answer: transcripts,
     earlier,
     pictures,
+    subagents,
     yes,
   } = await MachineOps.askPerson(access, asked, askedId, body.machine);
   // After the await: what the record holds now decides.
@@ -9667,13 +9668,18 @@ async function beginOrLeave(
     if (ifFree && holdsElsewhere(live, same)) return undefined;
     if (live !== undefined && !Machine.onMachine(live.runner)) throw busy();
     const keep = (session: string): void => {
-      MachineSql.upsertSessionMachine(sql, accountId, {
-        session,
-        machineId: body.machine.id,
-        name: body.machine.name,
-        transcripts,
-        askedId,
-      });
+      MachineSql.upsertSessionMachine(
+        sql,
+        accountId,
+        {
+          session,
+          machineId: body.machine.id,
+          name: body.machine.name,
+          transcripts,
+          askedId,
+        },
+        subagents,
+      );
     };
     if (live !== undefined && same(live)) {
       if (live.state === "asleep") wokenOnMachine(context, live, now);
@@ -9743,7 +9749,7 @@ async function beginOrLeave(
   });
   return begun === undefined
     ? undefined
-    : { ...begun, transcripts, earlier, pictures, yes };
+    : { ...begun, transcripts, earlier, pictures, subagents, yes };
 }
 
 /**

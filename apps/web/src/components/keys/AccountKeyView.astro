@@ -1,0 +1,73 @@
+---
+/**
+ * One key kept for a person's agents or an organization's: who has it, what used it and where, where it may go,
+ * and the key itself. What's being changed opens in place (`open`), and so does a question (`asking`). The
+ * default slot is the form that gives it to an agent.
+ *
+ * @example <AccountKeyView list="/settings/keys" key={key} did={undefined} … />
+ */
+import { messagesPath } from "../../lib/format";
+import type { AccountKey } from "../../lib/keys-held";
+import { whoHas } from "../../lib/keys-held";
+import type { KeyProblems, KeyTyped } from "../../lib/keys-form";
+import { firstProblem } from "../../lib/keys-form";
+import type { KeyUses as Uses } from "../../lib/repo/keys";
+import Button from "../Button.astro";
+import Flash from "../Flash.astro";
+import PageHeader from "../PageHeader.astro";
+import KeyHolders from "./KeyHolders.astro";
+import KeyItself from "./KeyItself.astro";
+import KeyStyles from "./KeyStyles.astro";
+import KeyUses from "./KeyUses.astro";
+import KeyWhere from "./KeyWhere.astro";
+import KeyWhy from "./KeyWhy.astro";
+
+interface Props {
+  /** The list's page. */
+  list: string;
+  held: AccountKey;
+  /** The record, when it's asked for. */
+  uses: Uses | null;
+  open: "where" | "key" | "about" | "give" | undefined;
+  asking: "remove" | { readonly agent: number } | { readonly repository: number } | undefined;
+  typed: KeyTyped;
+  about: string;
+  problems: KeyProblems;
+  /** What just happened, in words. */
+  did: { readonly title: string; readonly text: string; readonly tell?: string | undefined } | undefined;
+  /** Somebody changed it while the viewer had it open, so nothing was saved. */
+  stale?: boolean;
+}
+const { list, held, uses, open, asking, typed, about, problems, did, stale = false } = Astro.props;
+const here = `${list}/${String(held.number)}`;
+const focus = firstProblem(problems);
+const has = whoHas(held, Date.now());
+const loses = has.agents.flatMap((h) => [h, ...h.passedTo]).map((h) => h.login ?? "an agent that's gone");
+const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses), ...has.repositories.map((r) => `agents in ${r.name ?? "a repository you can't open"}`)];
+---
+<p class="key-meta key-up"><a href={list}>Keys</a></p>
+<PageHeader title={held.name} mono>
+  <Fragment slot="description">{held.about === "" ? <span class="muted">Nobody has said what it's for.</span> : held.about}{open !== "about" && <> <a href={`${here}?edit=about#about`}>Change<span class="sr-only"> what it's for</span></a></>}</Fragment>
+</PageHeader>
+<div class="stack-lg">
+  {did !== undefined && <Flash variant="success" title={did.title} focus>{did.text}{did.tell !== undefined && <Button slot="actions" size="sm" href={`${messagesPath(did.tell)}#write`} aria-label={`Message ${did.tell}`}>Message it</Button>}</Flash>}
+  {stale && <Flash variant="attention" focus>{held.changed.byViewer ? "You changed this key somewhere else while you had it open here." : `${held.changed.by ?? "Someone"} changed this key while you had it open.`} Nothing of yours was saved. This is how it is now.</Flash>}
+  {open === "about" && (
+    <form method="post" action={here} class="set-sheet key-form" id="about">
+      <input type="hidden" name="was" value={held.name} /><input type="hidden" name="version" value={String(held.version)} />
+      <div class="set-body">
+        <div class="field">
+          <label for="key-about">What it's for</label>
+          <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={about} data-focus-on-load />
+        </div>
+        <KeyWhy id="key-form-why" why={problems.form} />
+      </div>
+      <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="about">Save</Button></div>
+    </form>
+  )}
+  <KeyHolders here={here} held={held} taking={typeof asking === "object" ? asking : undefined} giving={open === "give"} record={uses === null && held.lastUsed !== null ? `${here}?uses=1#uses` : undefined}><slot /></KeyHolders>
+  {uses !== null && <KeyUses here={here} lastUsedAt={held.lastUsed?.at ?? null} uses={uses} />}
+  <KeyWhere here={here} name={held.name} version={held.version} where={held.where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
+  <KeyItself here={here} held={held} open={open === "key"} removing={asking === "remove"} inUse={!has.nobody} problems={problems}>{has.nobody ? "Nobody has it." : `${new Intl.ListFormat("en").format(lose)} ${lose.length === 1 && loses.length === 1 ? "has it now, and its" : "have it now, and their"} next use of this key fails.`}{held.agents.flatMap((h) => h.instead.map((k) => ` ${h.login ?? "An agent that's gone"} keeps ${k.of === undefined ? "another" : `${k.of}'s`} ${held.name}.`))}</KeyItself>
+</div>
+<KeyStyles />

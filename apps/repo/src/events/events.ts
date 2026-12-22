@@ -206,11 +206,7 @@ type CollabEventType =
   // Provenance (provenance-http.ts): a session attached to commits by API, its own audit trail.
   | "provenance.session_attached"
   // Spend (spend-ops.ts tellSpent): the budget an agent worked on an issue here from is used up.
-  | "budget.spent"
-  // Overlaps (overlaps-ops.ts recordFound): a push made its branch newly share paths with others' open
-  // work: one row per push, naming the first of them and how many more (rows from before 2026-12-19
-  // were one per pair, with no `more`).
-  | "overlap.found";
+  | "budget.spent";
 
 type EventType = ShellEventType | CollabEventType;
 

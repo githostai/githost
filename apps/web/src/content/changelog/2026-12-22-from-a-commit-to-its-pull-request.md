@@ -1,8 +1,8 @@
 ---
 title: "Go from a commit to its pull request"
 date: "2026-12-22"
-order: 4
-added: "2026-12-22T11:22:18Z"
+order: 8
+added: "2026-12-22T12:55:44Z"
 docs:
   label: "Read without cloning"
   href: "/docs/using/repositories#read-without-cloning"

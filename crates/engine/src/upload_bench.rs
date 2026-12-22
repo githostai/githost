@@ -270,6 +270,88 @@ fn upload_bench() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// A shallow clone's memory (githost/githost#797), from a warm cache: GITHOST_BENCH_DEPTH commits
+/// deep (default 1) of HEAD, or with GITHOST_BENCH_UNSHALLOW=1 the rest of the history for a client
+/// holding HEAD at depth 1. GITHOST_BENCH_AT_ONCE of them are built together (default 1). The most
+/// anonymous memory over what the process held before is said apart for the count (the walk and the
+/// trees) and for the write, since a fetch's permit is topped up between them. One case a process:
+/// memory an earlier build freed can stay the allocator's.
+#[test]
+#[ignore = "a benchmark: GITHOST_BENCH_REPO names the repository"]
+fn shallow_bench() {
+    let src = std::env::var_os("GITHOST_BENCH_REPO").map(PathBuf::from).expect("GITHOST_BENCH_REPO: a repository's git dir");
+    let number = |n: &str, or: u32| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
+    let (depth, at_once) = (number("GITHOST_BENCH_DEPTH", 1), number("GITHOST_BENCH_AT_ONCE", 1));
+    let unshallow = number("GITHOST_BENCH_UNSHALLOW", 0) == 1;
+    let root = std::env::var_os("GITHOST_BENCH_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("shallow-bench-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let remote = root.join("remote");
+    let keys = store_packs(&src, &remote);
+    let url = gateway(remote, Net { rtt: Duration::ZERO, mbps: None }, Default::default());
+    let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+    let head = std::process::Command::new("git").arg("--git-dir").arg(&src).args(["rev-parse", "HEAD"]).output().unwrap();
+    let head = ObjectId::from_hex(String::from_utf8(head.stdout).unwrap().trim().as_bytes()).unwrap();
+    let make = || {
+        let mut s = spec(&[head]);
+        if unshallow {
+            s.common = vec![head];
+            s.client_shallow = [head].into();
+        }
+        s
+    };
+    let deepen = crate::Deepen::Depth(if unshallow { i32::MAX as u32 } else { depth });
+    let view = View::of(&cfg, "r", &keys).unwrap();
+    let held = crate::flight::objects_in(&view.objects().join("pack"));
+    drop(view.odb().unwrap());
+    let before = status_kb("RssAnon:");
+    let t = Instant::now();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let (runs, samples) = std::thread::scope(|s| {
+        let sampler = s.spawn(|| {
+            let mut all = Vec::new();
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                all.push((t.elapsed(), status_kb("RssAnon:")));
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            all
+        });
+        let runs: Vec<_> = (0..at_once)
+            .map(|_| {
+                s.spawn(|| {
+                    let db = view.odb().unwrap();
+                    let spec = make();
+                    let shallow = crate::shallow_walk(&db, &spec, &deepen).unwrap();
+                    let walked = t.elapsed();
+                    let mut built = Built::default();
+                    let mut sink = Sink { started: t, bytes: 0, first: None };
+                    write_pack(&db, &spec, Some(&shallow), &mut sink, &mut built).unwrap();
+                    (walked, sink.first.unwrap_or_default(), sink.bytes, built.to_string())
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|r| r.join().unwrap())
+            .collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        (runs, sampler.join().unwrap())
+    });
+    // Until the first build's first byte every build counts; after it, at least one writes.
+    let first = runs.iter().map(|r| r.1).min().unwrap_or_default();
+    let most = |f: &dyn Fn(Duration) -> bool| samples.iter().filter(|(at, _)| f(*at)).map(|(_, kb)| kb.saturating_sub(before)).max().unwrap_or(0) >> 10;
+    let what = if unshallow { "unshallow".to_owned() } else { format!("depth {depth}") };
+    eprintln!(
+        "shallow bench: {what}, {at_once} at once, of {held} objects: count {} MiB, write {} MiB over {} MiB before; shallow walk {:?}, first byte {first:?}, {} MB, all in {:?}; {}",
+        most(&|at| at < first),
+        most(&|at| at >= first),
+        before >> 10,
+        runs[0].0,
+        runs[0].2 / 1_000_000,
+        t.elapsed(),
+        runs[0].3
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// A file read at the tip on a cold engine, by range (by_range.rs) and then by a fill, each on an
 /// empty cache: GITHOST_BENCH_PATH names the file (default `crates/engine/src/main.rs`).
 #[test]

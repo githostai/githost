@@ -771,7 +771,7 @@ async function getPicture(
 
 /**
  * `PUT /transcripts/:session/subagents/:call?state=`: what a subagent did, its conversation's lines the
- * body, in place of what was there (its runner).
+ * body, in place of what was there (its runner, or its agent on a person's own machine).
  */
 async function putSubagent(
   access: Client.AccountStreamAccess,
@@ -780,6 +780,8 @@ async function putSubagent(
   call: string,
   state: Session.SubagentState,
   bytes: Uint8Array,
+  /** On a person's machine: which yes of its person's it's sent under (MachineAsked's). */
+  yes?: string,
 ): Promise<Session.SubagentTaken> {
   const response = await Client.callAccountBytes(
     access,
@@ -789,7 +791,7 @@ async function putSubagent(
       segment(session) +
       "/subagents/" +
       segment(call) +
-      query({ state }),
+      query({ state, ...(yes === undefined ? {} : { yes }) }),
     bytes,
   );
   return response.json<Session.SubagentTaken>();
