@@ -2107,6 +2107,7 @@ async function startAs(
       message: "A renewed session stays on its runner",
     });
   if (inCodespace !== undefined) {
+    if (stoppedIn === undefined) throw busy();
     if (runner === inCodespace.runner) {
       // The one it's in: it goes on there where this is its person's word that it may, or waits for that. Something
       // new to do can't go with it, as for any live session.
