@@ -7112,7 +7112,7 @@ void describe("server rendering", () => {
       /Removed:<\/strong> the roles of ada\/builder-1, ada\/ledger-bot and ada\/x-sync \(brought by ada\)/,
     );
     assert.match(turningOff, /roles an administrator gave agents/);
-    assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
+    assert.match(turningOff, /Stop it, and remove 3 agents' roles/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         action: "writers-no",

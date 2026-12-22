@@ -117,9 +117,9 @@ export default async function walk(w: Walk): Promise<void> {
   });
   let computer = "";
   await ready("ines may start agents on mara's computer", async () => {
-    await page.goto(`${base}/settings/runners`);
+    await page.goto(`${base}/orgs/harbor/settings/runners`);
     computer =
-      (await links("/settings/runners/")).find((h) =>
+      (await links("/runners/")).find((h) =>
         /runners\/(?!computers|new)[^/?#]+$/.test(h),
       ) ?? "";
     if (computer === "") throw new Error("no computer is listed");
@@ -163,7 +163,10 @@ export default async function walk(w: Walk): Promise<void> {
       check(`${path} opens`, false, r?.status());
       continue;
     }
-    const asks = (await links("confirm=")).map((h) => new URL(h, page.url()));
+    // Transfer asks once it's been told to whom, so its link opens a form.
+    const asks = (await links("confirm="))
+      .map((h) => new URL(h, page.url()))
+      .filter((u) => u.searchParams.get("confirm") !== "transfer");
     console.log(`page ${path}: ${String(asks.length)} questions linked`);
     for (const ask of asks) {
       // One of each kind a page has: the second label asks as the first did.
@@ -176,6 +179,8 @@ export default async function walk(w: Walk): Promise<void> {
   check("a page's worth of questions was read", seen.size > 15, seen.size);
 
   async function question(ask: URL, n: string): Promise<void> {
+    // First as a person on a phone gets it: the question in view, with nothing scrolled by hand.
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(ask.href);
     const box = page.locator("main .confirm").first();
     if ((await box.count()) === 0) {
@@ -183,8 +188,19 @@ export default async function walk(w: Walk): Promise<void> {
       return;
     }
     await page.waitForTimeout(300);
+    const [top, bottom] = await page.evaluate<[number, number]>(
+      `(() => { const r = document.querySelector("main .confirm-head").getBoundingClientRect(); return [r.top, r.bottom]; })()`,
+    );
+    check(`${n}: a phone opens on the question`, top >= 0 && bottom <= 844, {
+      top,
+      bottom,
+    });
+    check(
+      `${n}: no paragraph of it is empty`,
+      (await page.locator("main .confirm p:empty").count()) === 0,
+    );
     const q = await page.evaluate<Question>(
-      `(() => { const b = document.querySelector("main .confirm"); const act = b.querySelector(".confirm-acts button[name=action]") ?? b.querySelector(".confirm-acts button"); const t = (e) => (e?.innerText ?? "").replace(/\\s+/g, " ").trim(); return { title: t(b.querySelector(".confirm-title")), text: [...b.querySelectorAll(".confirm-text, .confirm-facts li")].map(t).join(" / "), button: t(act), red: !b.classList.contains("confirm-neutral"), held: b.contains(document.activeElement), cancels: [...b.querySelectorAll(".confirm-acts a")].filter((a) => t(a) === "Cancel").length }; })()`,
+      `(() => { const b = document.querySelector("main .confirm"); const act = b.querySelector(".confirm-acts > button") ?? b.querySelector(".confirm-acts button"); const t = (e) => (e?.innerText ?? "").replace(/\\s+/g, " ").trim(); return { title: t(b.querySelector(".confirm-title")), text: [...b.querySelectorAll(".confirm-text, .confirm-facts li")].map(t).join(" / "), button: t(act), red: !b.classList.contains("confirm-neutral"), held: b.contains(document.activeElement), cancels: [...b.querySelectorAll(".confirm-acts a")].filter((a) => t(a) === "Cancel").length }; })()`,
     );
     console.log(
       `${n} ${q.red ? "red  " : "plain"} ${ask.pathname}${ask.search}\n     ${q.title}\n     ${q.text}\n     [${q.button}] [Cancel]`,
@@ -207,9 +223,10 @@ export default async function walk(w: Walk): Promise<void> {
           height: width === 390 ? 844 : 900,
         });
         await page.emulateMedia({ colorScheme });
-        await box.evaluate(
-          `(b) => { b.scrollIntoView({ block: "center", behavior: "instant" }); }`,
+        await page.evaluate(
+          `document.querySelector("main .confirm").scrollIntoView({ block: "center", behavior: "instant" })`,
         );
+        await page.waitForTimeout(100);
         const wide = await page.evaluate<number>(
           "document.documentElement.scrollWidth - innerWidth",
         );
