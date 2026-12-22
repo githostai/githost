@@ -72,6 +72,12 @@ impl<'a> LineDiff<'a> {
     pub(crate) fn hunks(&self) -> std::io::Result<String> {
         crate::rawdiff::hunks(&self.diff, &self.input)
     }
+
+    /// What changed, in order: which lines of the old text became which of the new one.
+    pub(crate) fn changes(&self) -> Vec<crate::lines::Hunk> {
+        let at = |r: std::ops::Range<u32>| r.start as usize..r.end as usize;
+        self.diff.hunks().map(|h| (at(h.before), at(h.after))).collect()
+    }
 }
 
 /// The diff of `input`'s lines with all whitespace taken out of each, slid by the real lines'
