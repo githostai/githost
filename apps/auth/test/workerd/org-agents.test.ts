@@ -1958,7 +1958,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       sql.exec("DELETE FROM Session WHERE id GLOB 'newer-*'");
     });
     await new Promise((r) => setTimeout(r, 5));
-    // It changes hands, and its first person's conversation is resumed on their computer.
+    // It changes hands, and its first person's conversation is resumed.
     const adopted = await call(
       made.id,
       await signedIn("stranger"),
@@ -1967,23 +1967,37 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       { creatorId: ACCOUNTS.stranger },
     );
     expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    // The first person's token ended with that, so the new one makes the agent another.
+    const token = text(
+      (await call(made.id, await signedIn("stranger"), "POST", "/tokens", FINE))
+        .body,
+      "token",
+    );
     await new Promise((r) => setTimeout(r, 5));
-    const read = async (session: string): Promise<number> =>
-      (
-        await call(
-          made.id,
-          await signedIn("stranger"),
-          "GET",
-          "/transcripts/" + session,
-        )
-      ).status;
-    const resumed = await begin(made.id, made.token);
+    // As one on somebody else's computer: the person whose computer it is reads what ran there, whenever it began.
+    const read = async (session: string): Promise<number> => {
+      await runInDurableObject(stub, (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE SessionMachine SET askedId = ? WHERE session = ?",
+          ACCOUNTS.person,
+          session,
+        );
+      });
+      const answer = await call(
+        made.id,
+        await signedIn("stranger"),
+        "GET",
+        "/transcripts/" + session,
+      );
+      return answer.status;
+    };
+    const resumed = await begin(made.id, token);
     expect(resumed).not.toBe(first);
     expect(await read(resumed)).toBe(404);
     // Another conversation there is theirs to read.
     const afresh = await begin(
       made.id,
-      made.token,
+      token,
       MACHINE,
       "0d9c8b7a-6f5e-4d3c-8b2a-190807060504",
     );

@@ -33,7 +33,7 @@ import type { Deps } from "./deps.ts";
 import { count, invalid, oneOf, onlyFields, text, type Body } from "./body.ts";
 import { reactionContent, reactionShape } from "./issues.ts";
 import { sentBefore } from "./sent.ts";
-import { namesOf, notFound, repoAndMentions } from "./names.ts";
+import { namesAfter, namesOf, notFound, repoAndMentions } from "./names.ts";
 import {
   cursorOf,
   keyOf,
@@ -74,7 +74,7 @@ export const BOUNDS = {
 
 /** A review shaped on its author's name: 1 call. */
 async function reviewOf(deps: Deps, d: DirectoryRepo, v: Pulls.ReviewVal) {
-  const names = await namesOf(deps, [], saidIds(v));
+  const names = await namesAfter(deps, [], saidIds(v));
   return reviewShape(shapingOf(deps, d, names), v);
 }
 
@@ -84,7 +84,7 @@ async function commentOf(
   d: DirectoryRepo,
   m: Pulls.ReviewCommentVal,
 ) {
-  const names = await namesOf(deps, [], saidIds(m));
+  const names = await namesAfter(deps, [], saidIds(m));
   return reviewCommentShape(shapingOf(deps, d, names), m);
 }
 
@@ -352,7 +352,7 @@ export async function createCommentReaction(
   if (content === undefined) throw invalid("content is required");
   const d = await repoNamed(deps, owner, name);
   const r = await reactOnLine(deps.collab, d.id, commentId, content);
-  const names = await namesOf(deps, [], [r.account]);
+  const names = await namesAfter(deps, [], [r.account]);
   return {
     reaction: reactionShape(shapingOf(deps, d, names), r),
     created: r.created,

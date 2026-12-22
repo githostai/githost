@@ -115,12 +115,12 @@ describe("REST v3 adopt", () => {
       login: "acceptance/w",
       creator: "mona",
       chain: ["mona"],
-      tokens: [
-        { name: "first", made_by: "mona", expires_at: null },
+      ended_tokens: [
+        { name: "first", made_by: "mona", last_used_at: null },
         {
           name: "ci",
           made_by: null,
-          expires_at: new Date(1_800_000_000_000).toISOString(),
+          last_used_at: new Date(1_800_000_000_000).toISOString(),
         },
       ],
     });

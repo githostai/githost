@@ -1,7 +1,11 @@
 // What's known to be in an agent's folder on a machine, and nowhere else (githost/githost#778): a sentence
 // each, for its row and for the question before it's deleted. Files git ignores aren't looked for, so where nothing was
 // found it says that too: a row never says that everything is saved.
-import type { AgentFolder, LooseFiles } from "@githost/lib/agent-folders";
+import type {
+  AgentFolder,
+  AgentFolders,
+  LooseFiles,
+} from "@githost/lib/agent-folders";
 import {
   nothingUnpushed,
   type UnpushedClone,
@@ -22,17 +26,30 @@ const NOTHING_FOUND =
 export const shortAgent = (login: string): string =>
   login.slice(login.lastIndexOf("/") + 1);
 
-function looseLine({ files, named, whole }: LooseFiles): string | null {
+/** The few that are named, and how many more there are. */
+const namesOf = ({ files, named }: LooseFiles): string =>
+  files > named.length
+    ? `${named.join(", ")} and ${String(files - named.length)} more`
+    : inWords(named);
+
+/**
+ * The files found in agents' folders that are in no repository, a line for each folder, for the question before the
+ * whole machine is deleted. Only what was found: a folder whose agent has a session there wasn't looked in.
+ */
+export const looseThere = (said: AgentFolders | null): readonly string[] =>
+  (said?.folders ?? []).flatMap(({ agent, loose }) =>
+    loose === null || loose.files === 0
+      ? []
+      : [
+          `In ${shortAgent(agent)}'s folder, ${loose.whole ? "" : "at least "}${counted(loose.files, "file")}${loose.named.length === 0 ? "" : `: ${namesOf(loose)}`}.`,
+        ],
+  );
+
+function looseLine(found: LooseFiles): string | null {
+  const { files, named, whole } = found;
   if (files === 0)
     return whole ? null : "githost couldn't look everywhere in it.";
-  const rest = files - named.length;
-  const names =
-    rest > 0
-      ? `${named.join(", ")} and ${String(rest)} more`
-      : named.length < 2
-        ? named.join("")
-        : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
-  return `${whole ? "" : "At least "}${counted(files, "file")} found that ${files === 1 ? "is" : "are"} saved nowhere else${named.length === 0 ? "" : `: ${names}`}.`;
+  return `${whole ? "" : "At least "}${counted(files, "file")} found that ${files === 1 ? "is" : "are"} saved nowhere else${named.length === 0 ? "" : `: ${namesOf(found)}`}.`;
 }
 
 /** Whether nobody could look in it, so nothing is known of what's there. */

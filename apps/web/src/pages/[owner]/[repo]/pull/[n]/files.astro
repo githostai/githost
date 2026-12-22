@@ -31,7 +31,7 @@ import * as RefsClient from "@githost/repo/refs-client";
 import { HttpError } from "@githost/lib/http-error";
 import { alreadyFound } from "../../../../../lib/already-found";
 import { commitAnnotations } from "../../../../../lib/ci/read";
-import { abilities, ownersOf } from "../../../../../lib/collab";
+import { abilities, ownersOf, summaryOf } from "../../../../../lib/collab";
 import { after, failure, issueAction, pullAction } from "../../../../../lib/collab-forms";
 import { cursorAt, cursorLinks, withCursor } from "../../../../../lib/cursor-trail";
 import { historyPath, plural, pullFilesPath, pullPath, repoParam } from "../../../../../lib/format";
@@ -187,7 +187,7 @@ const notesMore = notes ? notes.total_count - notes.annotations.length + notes.d
 const owners = ownersOf(undefined, [pull.user, ...comments.map((c) => c.user)]);
 const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])]), laterReplies(data.ts.items)), data.ts.items, who);
 const onFile = threadsByFile(files, ts);
-const draft = pending === null ? null : { id: pending.review.id, comments: pending.comments.length };
+const draft = summaryOf(pending, pull.head.sha);
 const open = Astro.url.searchParams.get("line");
 const [openFile, ...openAt] = (open ?? "").split(":");
 const total = listed.total ?? 0;
