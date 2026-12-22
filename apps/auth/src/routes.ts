@@ -178,7 +178,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "auth's service scope verifying a raw token for a front: {credential, aud, rid, meter, via}, `via` the front's iss from its own claim. As /verify, and a connector token only via mcp.",
-    rows: { read: 20, written: 0 },
+    // Written: the token's use, now and then, and once for each account that a credential of its own has been used
+    // (CredentialUsed, githost#813).
+    rows: { read: 20, written: 1 },
   },
   {
     aspect: "credential",

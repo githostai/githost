@@ -1931,15 +1931,45 @@ async function startSession(
   const again = startedAgain(access, key);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
+  const first = begunByMessage(context);
+  if (first !== undefined && first.state !== "starting")
+    throw new HttpError({
+      status: 409,
+      type: "busy",
+      message:
+        context.entity.login +
+        " is at work already: a message to it started it. To give it more to do, set its goal or write to it",
+    });
+  // Written to and then started, nothing has run yet: this start takes that one's place, with what it asks.
+  // The message waits in the agent's Inbox, so the new session reads it too.
+  const over =
+    first !== undefined &&
+    !body.resume &&
+    (body.runner === null || body.runner === first.runner);
   return await startAs(
     access,
     by,
-    body,
+    over ? { ...body, fresh: true } : body,
     { budget, limit, asked: true },
     null,
     now,
     key,
   );
+}
+
+/** Its live session, where a message to an agent that had never run began it (startByMessage) and nobody has since. */
+function begunByMessage({
+  sql,
+  entity,
+}: Account.Context): Session.Val | undefined {
+  const live = SessionSql.selectLive(sql, entity.accountId);
+  return live !== undefined &&
+    live.state !== "asleep" &&
+    live.wokenFrom?.what === "message" &&
+    SessionSql.selectModStart(sql, entity.accountId, "m" + live.wokenFrom.id)
+      ?.session === live.id
+    ? live
+    : undefined;
 }
 
 /**
