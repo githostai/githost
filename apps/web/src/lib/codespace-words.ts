@@ -70,6 +70,24 @@ export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
 }
 
 /**
+ * The same ones while a limit for the month keeps their person's machines from starting: one asleep is only asleep,
+ * since neither a sign-in nor an agent can wake it. The page says the limit, once.
+ */
+export const whileLimited = <
+  C extends Pick<CodespaceFacts, "state"> & {
+    readonly standing: CodespaceStanding;
+  },
+>(
+  of: readonly C[],
+): C[] =>
+  of.map((c) =>
+    c.state === "Shutdown" &&
+    (c.standing === "sign_in" || c.standing === "standing_by")
+      ? { ...c, standing: "asleep" }
+      : c,
+  );
+
+/**
  * The machine's reason as a sentence on a page: some come from the engine as a log line would say them
  * ("this githost runs no containers"), so the first letter is raised and a period ends it.
  */

@@ -32,7 +32,7 @@ import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
-import { changesItself } from "../../lib/codespace-words";
+import { changesItself, whileLimited } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
@@ -86,7 +86,9 @@ if (Astro.request.method === "POST") {
   }
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
-const [page, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
+const [read, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
+/** At a limit one asleep waits for nothing its person can do there, so none asks to be signed in to. */
+const page = limit === undefined ? read : { ...read, rows: whileLimited(read.rows) };
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 const q = Astro.url.searchParams;
@@ -134,7 +136,8 @@ const theirs = ask === "stop"
 /** Stopped with agents cut off there, who may work there still: the press on the row lets them go on (LetGo), and a plain Start leaves them waiting. */
 const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && (c.state === "Shutdown" || c.state === "Available") && c.standingBy && c.held.count > 0;
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
-const waiting = page.waiting.count;
+/** Not at a limit, where most of these are asleep and can't start: one that's up says so on its row. */
+const waiting = limit === undefined ? page.waiting.count : 0;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
 const whole = page.next === null && at.after === null;
 const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page.rows.filter((c) => c.standing === "standing_by").length : 0;

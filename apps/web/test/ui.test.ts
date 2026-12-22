@@ -9851,6 +9851,7 @@ void describe("server rendering", () => {
       const more = /href="\/settings\/billing\/plan"[^>]*>\s*Get more minutes/g;
       for (const path of [
         "/codespaces",
+        "/codespaces/terminals",
         "/codespaces/new?repo=acceptance/atlas",
         "/codespaces/week-numbers-3333333333333333/settings",
       ]) {
@@ -9858,6 +9859,24 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // One asleep can't be signed in to or woken now, so it's only asleep. One that's up still asks (githost#163).
+      const rowOf = (page: string, name: string): string => {
+        const from = page.indexOf(`data-live-part="about:${name}-`);
+        assert.notEqual(from, -1, name);
+        return page.slice(from, page.indexOf("</li>", from));
+      };
+      const list = await (await ask("/codespaces")).text();
+      for (const name of ["wren", "plover"]) {
+        const row = rowOf(list, name);
+        assert.match(row, /data-standing="asleep"/);
+        assert.match(row, />\s*Open\s*</);
+        assert.doesNotMatch(row, /Sign in|sign in|Standing by|Wakes when/);
+      }
+      assert.match(rowOf(list, "harbor-2"), /Waiting for you to sign in/);
+      const terminals = await (await ask("/codespaces/terminals")).text();
+      assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
+      assert.match(terminals, /1 codespace is waiting for you to sign in/);
+      assert.doesNotMatch(terminals, />\s*Wake/);
       // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();

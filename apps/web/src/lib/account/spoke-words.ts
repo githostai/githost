@@ -141,11 +141,11 @@ const HELD_FOR = [
   ...CANNOT_START,
 ] as const;
 
-/** A held start as a list says it: `at` is where the viewer goes to move it, null where it isn't theirs to. */
+/** A held start as a list says it: `at` is where the viewer goes to move it, by the words of its button; null where it isn't theirs to. */
 export interface HeldAsk {
   readonly head: string;
   readonly line: string;
-  readonly at: { readonly href: string; readonly place: string } | null;
+  readonly at: { readonly href: string; readonly label: string } | null;
 }
 
 /**
@@ -177,13 +177,16 @@ export function heldAsk(
     line: words.line,
     at:
       mine && asks.machine !== null && reason !== undefined && reason !== "full"
-        ? {
-            href:
-              asks.on === "codespace"
-                ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
-                : "/settings/runners",
-            place: asks.machine.displayName,
-          }
+        ? reason === "limit"
+          ? // The codespace can't start, so opening it moves nothing.
+            { href: "/settings/billing", label: "See the limit" }
+          : {
+              href:
+                asks.on === "codespace"
+                  ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
+                  : "/settings/runners",
+              label: `Open ${asks.machine.displayName}`,
+            }
         : null,
   };
 }

@@ -11,7 +11,7 @@
 // long as it's in front of somebody, and what it says of each moves on by itself. A terminal is never touched by that, and nothing changes place
 // under somebody working down the page: one that's signed in stays where it is, saying so, until the next load.
 //
-// Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 (2
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; a press 1 (2
 // past 20), then a redirect. Each terminal is a WebSocket of its own (`/-/machine/shell?codespace=`), its own request.
 import { HttpError } from "@githost/lib/http-error";
 import * as Codespace from "@githost/auth/codespace";
@@ -20,13 +20,15 @@ import Blankslate from "../../components/Blankslate.astro";
 import Button from "../../components/Button.astro";
 import CodespaceAbout from "../../components/codespaces/CodespaceAbout.astro";
 import CodespaceActs from "../../components/codespaces/CodespaceActs.astro";
+import MachineLimitNote from "../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import CodespaceTerminal from "../../islands/CodespaceTerminal";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type OwnCodespace } from "../../lib/account/codespaces";
-import { changesItself } from "../../lib/codespace-words";
+import { ownMachineLimit } from "../../lib/account/machine-limit";
+import { changesItself, whileLimited } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
@@ -75,7 +77,10 @@ if (Astro.request.method === "POST") {
   }
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
-const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
+const [read, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
+const limited = limit !== undefined;
+/** At a limit one asleep waits for nothing its person can do here, so none asks to be signed in to, or woken. */
+const page = limited ? { ...read, rows: whileLimited(read.rows) } : read;
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 /** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, and the message above is out of sight on a phone, so its row answers the press. */
@@ -135,6 +140,7 @@ const headOf = (q: Quiet): string => {
   if (q.ready) return `${n === 1 ? "One is" : `${String(n)} are`} signed in, and agents can work there.`;
   if (q.failed) return `${n === 1 ? "One" : String(n)} couldn't start. ${q.why ?? ""}`.trim();
   if (q.signIn) return `${n === 1 ? "One is" : `${String(n)} are`} asleep before you've signed in. Wake ${n === 1 ? "it, and its link opens" : "them, and their links open"} here.`;
+  if (limited) return `${n === 1 ? "One is" : `${String(n)} are`} asleep.`;
   return `${n === 1 ? "One is" : `${String(n)} are`} asleep. Wake ${n === 1 ? "it" : "them"} to see ${n === 1 ? "its terminal" : "their terminals"}; until then nothing runs.`;
 };
 /** The words on the button for a whole group, which shows only for more than one. */
@@ -144,15 +150,17 @@ const pressOf = (q: Quiet): string => {
 };
 /** The rest of its name, for somebody who hears the buttons without the groups they're in. */
 const pressFor = (q: Quiet): string => (q.failed ? (q.why === null ? "" : `. ${q.why}`) : q.signIn ? ", to sign in to Claude" : ", to see their terminals");
-const waiting = page.waiting.count;
-const one = waiting === 1 && !page.waiting.more;
 /** A link to open shows only in one that's up. Those asleep say how to get theirs. */
 const open = tiles.filter((c) => c.standing === "sign_in").length;
-const which = one ? "it" : open === waiting && !page.waiting.more ? "each" : open === 1 ? "the one that's awake" : "each one that's awake";
+/** At a limit, only those that are up. */
+const waiting = limited ? open : page.waiting.count;
+const more = !limited && page.waiting.more;
+const one = waiting === 1 && !more;
+const which = one ? "it" : open === waiting && !more ? "each" : open === 1 ? "the one that's awake" : "each one that's awake";
 const next = open > 0 ? ` Open the link in ${which}, and paste the code back.` : "";
 const lead =
   waiting > 0
-    ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${one ? "is" : "are"} waiting for you to sign in to Claude.${next}`
+    ? `${plural(waiting, "codespace")}${more ? "+" : ""} ${one ? "is" : "are"} waiting for you to sign in to Claude.${next}`
     : "Every codespace of yours, live, side by side.";
 /** Whether what the page says of one is about to change. */
 const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
@@ -169,6 +177,7 @@ const moving = settling || shown.some(changesItself);
   <p class="sr-only" role="status" data-live-say></p>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {shown.length > 0 && <MachineLimitNote limit={limit} on={{ as: "all" }} />}
     {shown.length === 0 ? (
       page.rows.length === 0 ? (
         <Blankslate icon="terminal" title="No codespaces yet" level={2}>
@@ -190,7 +199,7 @@ const moving = settling || shown.some(changesItself);
                 <li class="sheet padded tt-tile" id={c.name}>
                   <div class="tt-head">
                     <CodespaceAbout c={c} wentOn={wentOn(c)} />
-                    <CodespaceActs c={c} here={here} />
+                    <CodespaceActs c={c} here={here} limited={limited} />
                   </div>
                   <div class="tt-term">
                     <CodespaceTerminal client:only="react" url={machineUrl({ codespace: c.name }, "shell")} place={c.displayName} />
@@ -203,7 +212,7 @@ const moving = settling || shown.some(changesItself);
             <section class="sheet tt-quiet" aria-labelledby={`tt-q-${String(i)}`}>
               <div class="tt-q-head">
                 <h2 id={`tt-q-${String(i)}`} class="tt-q-h">{headOf(q)}</h2>
-                {q.rows.length > 1 && !q.ready && (
+                {q.rows.length > 1 && !q.ready && !limited && (
                   <form method="post" action={here}>
                     {q.rows.map((c) => <input type="hidden" name="name" value={c.name} />)}
                     <Button type="submit" size="sm" name="action" value="start">{pressOf(q)}<span class="sr-only">{pressFor(q)}</span></Button>
@@ -214,7 +223,7 @@ const moving = settling || shown.some(changesItself);
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
                     <CodespaceAbout c={c} said wentOn={wentOn(c)} />
-                    <CodespaceActs c={c} here={here} />
+                    <CodespaceActs c={c} here={here} limited={limited} />
                   </li>
                 ))}
               </ul>

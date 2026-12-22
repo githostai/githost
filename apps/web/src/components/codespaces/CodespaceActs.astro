@@ -5,7 +5,7 @@
  * so they go on waiting then; the press that sets them going again names them (program#474, 1570). The same beside its terminal and in a group folded to lines, and brought up
  * to date with it (lib/live-page.ts); one act is never turned into another under a finger.
  *
- * @example <CodespaceActs c={codespace} here={terminalsPath()} />
+ * @example <CodespaceActs c={codespace} here={terminalsPath()} limited={false} />
  */
 import Button from "../Button.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
@@ -16,11 +16,13 @@ interface Props {
   c: OwnCodespace;
   /** The page the forms post to, which acts and comes back. */
   here: string;
+  /** A limit for the month keeps every machine of theirs from starting, so waking one isn't offered. */
+  limited: boolean;
 }
-const { c, here } = Astro.props;
+const { c, here, limited } = Astro.props;
 const down = c.state === "Shutdown" || c.state === "Failed";
 const act = down
-  ? { value: "start", word: c.state === "Failed" ? "Start again" : "Wake", label: `${c.state === "Failed" ? "Start again" : "Wake"} ${c.displayName}` }
+  ? limited ? null : { value: "start", word: c.state === "Failed" ? "Start again" : "Wake", label: `${c.state === "Failed" ? "Start again" : "Wake"} ${c.displayName}` }
   : c.state !== "Available"
     ? null
     : !c.standingBy
