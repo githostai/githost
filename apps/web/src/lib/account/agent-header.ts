@@ -483,6 +483,7 @@ export function askedOf(
           waking: false,
           standingBy: held.reason !== "runner",
           signedIn: held.reason !== "sign-in",
+          stopped: held.reason === "stopped",
         });
   return {
     words,

@@ -104,7 +104,10 @@ export function heldAsk(asks: Spoke["asks"]): {
   const name = asks.machine.displayName;
   const codespace = (
     r: Partial<
-      Pick<Extract<Held, { on: "codespace" }>, "standingBy" | "signedIn">
+      Pick<
+        Extract<Held, { on: "codespace" }>,
+        "standingBy" | "signedIn" | "stopped"
+      >
     >,
   ): Held => ({
     on: "codespace",
@@ -112,6 +115,7 @@ export function heldAsk(asks: Spoke["asks"]): {
     waking: false,
     standingBy: r.standingBy ?? true,
     signedIn: r.signedIn ?? true,
+    stopped: r.stopped,
   });
   const held: Held | null =
     asks.on === "computer" && asks.thing === "offline"
@@ -122,7 +126,9 @@ export function heldAsk(asks: Spoke["asks"]): {
           ? codespace({ standingBy: false })
           : asks.thing === "sign-in"
             ? codespace({ signedIn: false })
-            : null;
+            : asks.thing === "stopped"
+              ? codespace({ stopped: true })
+              : null;
   if (held === null) return null;
   const words = heldWords(held);
   return {
