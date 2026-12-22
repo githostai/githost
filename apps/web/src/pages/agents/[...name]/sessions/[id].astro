@@ -218,7 +218,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
-        {s.overflowed !== null && <span class="ss-fact">On {s.place === "codespace" ? "githost" : "another computer"}, {overflowWords(s.overflowed, s.place !== "codespace")}</span>}
+        {s.overflowed !== null && <span class="ss-fact">On {s.place === "githost" ? "githost" : "another computer"}, {overflowWords(s.overflowed, s.place !== "githost")}</span>}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
         {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
