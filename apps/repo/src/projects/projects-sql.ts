@@ -1624,6 +1624,44 @@ function itemsOfContent(
   );
 }
 
+/**
+ * What's held of one repository's issues, by number after `after`: its items, and those kept of an issue
+ * gone from it (deleted_items), with when each issue was made. `limit` at most, read from each.
+ */
+function selectHeld(
+  sql: SqlStorage,
+  repoId: number,
+  after: number,
+  limit: number,
+): Projects.HeldAnswer["items"] {
+  return sql
+    .exec<{ number: number; itemId: number; createdAt: number }>(
+      "SELECT number, itemId, createdAt FROM (SELECT number, item_id AS itemId, json_extract(facts, '$.createdAt') AS createdAt " +
+        "FROM items WHERE repo_id = ?1 AND number > ?2 ORDER BY number LIMIT ?3) " +
+        "UNION ALL SELECT number, itemId, createdAt FROM (SELECT number, json_extract(kept, '$.item.item_id') AS itemId, " +
+        "json_extract(json_extract(kept, '$.item.facts'), '$.createdAt') AS createdAt FROM deleted_items " +
+        "WHERE repo_id = ?1 AND number > ?2 AND kept IS NOT NULL ORDER BY number LIMIT ?3) ORDER BY number LIMIT ?3",
+      repoId,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
+/** When the issue that's an item here was made; undefined: it's not one. */
+const itemMade = (
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): number | undefined =>
+  sql
+    .exec<{ at: number }>(
+      "SELECT json_extract(facts, '$.createdAt') AS at FROM items WHERE repo_id = ? AND number = ?",
+      repoId,
+      number,
+    )
+    .toArray()[0]?.at;
+
 /** Its items, archived or not: kept on its row (migration 0011's triggers), one row read. */
 function countItems(sql: SqlStorage): number {
   return (
@@ -3736,6 +3774,8 @@ export {
   deleteField,
   deleteItem,
   selectDeleted,
+  itemMade,
+  selectHeld,
   setAside,
   takeBack,
   dropDeleted,

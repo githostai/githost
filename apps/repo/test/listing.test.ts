@@ -552,14 +552,15 @@ describe("the owner's listing row", () => {
       accountId: number,
       seq: number,
       stopped: Ingest.AgentStopped | null,
+      live = true,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
       at: seq,
       accountId,
-      state: stopped === null ? "running" : "asleep",
+      state: !live ? "none" : stopped === null ? "running" : "asleep",
       since: seq,
-      session: "s" + String(accountId),
+      session: live ? "s" + String(accountId) : null,
       resting: null,
       cause: null,
       last: null,
@@ -632,6 +633,7 @@ describe("the owner's listing row", () => {
           login: "mona/bot-0",
           // Named only where it stopped one.
           agent: null,
+          asleep: true,
         },
         {
           cause: "limit",
@@ -641,10 +643,47 @@ describe("the owner's listing row", () => {
           agents: 1,
           login: null,
           agent: "bot-3",
+          asleep: true,
         },
       ],
       total: { incidents: 2, agents: 4 },
     });
+    // One of them ended, for someone to start again, while the others are asleep: some of each. Counted
+    // from its rows as a deploy's migration does, it says the same.
+    const ended = runOf(
+      AGENT + 1,
+      3,
+      { cause: "budget", about: budget, since: 101, until: null },
+      false,
+    );
+    await deliver(AGENT + 1, [ended]);
+    const some = {
+      incidents: [{ cause: "budget", agents: 3, asleep: null }, {}],
+    };
+    expect(await read()).toMatchObject(some);
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      async (_domain, state) => {
+        const { sql } = state.storage;
+        const counts = () =>
+          sql
+            .exec(
+              "SELECT cause, agents, asleep FROM agent_incident ORDER BY cause",
+            )
+            .toArray();
+        const was = counts();
+        expect(was).toEqual([
+          { cause: "budget", agents: 3, asleep: 2 },
+          { cause: "limit", agents: 1, asleep: 1 },
+        ]);
+        sql.exec("ALTER TABLE agent_incident DROP COLUMN asleep");
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'listing-incident' AND version = 2",
+        );
+        applyAspectMigrations(state.storage, ListingSql.migrations);
+        expect(counts()).toEqual(was);
+      },
+    );
     // Which agents: one incident's, a page at a time.
     const page = await ok(
       "GET",
@@ -680,8 +719,8 @@ describe("the owner's listing row", () => {
       top: undefined,
     });
     await deliver(AGENT + 1, [
-      { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
-      runOf(AGENT + 1, 4, {
+      { type: "account/revoked", seq: 4, at: 4, accountId: AGENT + 1 },
+      runOf(AGENT + 1, 5, {
         cause: "budget",
         about: budget,
         since: 101,

@@ -5465,6 +5465,28 @@ describe("a person's own codespace", () => {
     expect(asked.f.boots).toHaveLength(1);
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
 
+    // Its agent started somewhere else: its session here ends without the machine, and the wake it held with it.
+    const left = await stopped();
+    await later(0);
+    expect(left.f.helds.at(-1)).toMatchObject({
+      agentId: 901,
+      ask: { reason: "stopped" },
+    });
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "stop" },
+    });
+    await later(0);
+    expect(left.f.boots).toEqual([]);
+    expect(left.f.sent.at(-1)).toMatchObject({
+      session: "a-1",
+      state: "ended",
+    });
+    expect(left.f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    await putOk({ start: true, letGo: true });
+    await later(0);
+    expect(await takeOne()).toBeNull();
+
     // Another agent's start there waits too. Their own brings it up, and what else they stopped stays held.
     const another = await stopped();
     const start = (asked: RunnerQueue.EnqueueBody["asked"]) =>
@@ -8026,6 +8048,49 @@ describe("a container runner", () => {
       state: "ended",
       why: "stopped",
     });
+  });
+
+  it("stopped asleep and then retired, boots to save its work, and says what became of it (githost#780)", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await answered();
+    await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "asleep" });
+    await later(0);
+    const job = firstJob("c-1");
+    const end = (kind: "stop" | "retire"): Promise<unknown> =>
+      ok(CN, "POST", "/jobs", session("session"), {
+        ...job,
+        spec: { kind, agent: job.spec.agent, session: "c-1" },
+      });
+    await end("stop");
+    await later(0);
+    const sent = f.sent.length;
+    await end("retire");
+    await later(0);
+    const retire = await takeAs();
+    expect(retire).toMatchObject({ kind: "retire", session: "c-1" });
+    await ok(
+      CN,
+      "POST",
+      `/jobs/${String(Reflect.get(Object(retire), "id"))}/ack`,
+      seal,
+      {
+        ok: true,
+        work: "saved",
+        kept: [{ repo: "work", ref: "ended/a/t", sha: "0".repeat(40) }],
+      },
+    );
+    await later(0);
+    expect(f.sent.slice(sent)).toMatchObject([
+      {
+        session: "c-1",
+        state: "ended",
+        why: "retired",
+        cause: "retired",
+        work: "saved",
+        kept: [{ ref: "ended/a/t" }],
+      },
+    ]);
   });
 
   it("has a stop its ended container took done, with no container booted to do it again", async () => {
