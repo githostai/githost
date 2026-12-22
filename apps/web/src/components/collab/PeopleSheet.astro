@@ -46,6 +46,8 @@ const how = (s: PersonSource) =>
                   <p class="meta-line facts-line">
                     <span>{how(top)}{team(top)}{top.kind === "direct" && p.refs?.length ? <>, limited to {p.refs.map((x, i) => <>{i > 0 && ", "}<span title={x}>{refLimitWords(x)}</span></>)}</> : null}{top.kind === "direct" && p.paths?.length ? <>, changing only {p.paths.map((x, i) => <>{i > 0 && ", "}<code>{x}</code></>)}</> : null}</span>
                     {p.saving === true && <span>retired, and keeps this role until its work is saved</span>}
+                    {p.held === "revoked" && <span>revoked, and can do nothing unless it's restored</span>}
+                    {p.held === "stopped" && <span>stopped, and can only save its work until it's started again</span>}
                     {p.maker && <span>made by {p.maker}</span>}
                     {p.teamAbove && <span>team <a href={teamPath(owner, p.teamAbove.team)}>{p.teamAbove.team}</a>'s {ROLE_NAME[p.teamAbove.role]} doesn't reach agents</span>}
                     {p.cappedBy && <span>capped by {p.cappedBy}, who has {p.role === null ? "no role" : `only ${ROLE_NAME[p.role]}`} here</span>}

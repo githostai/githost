@@ -27,7 +27,8 @@ type InboxMessage =
   | TimelineOps.SendMessage
   | MentionsOps.SendMessage
   | ThreadsOps.ReadMessage
-  | ThreadsOps.AnsweredMessage;
+  | ThreadsOps.AnsweredMessage
+  | ThreadsOps.StartMessage;
 
 async function receiveInboxMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -56,6 +57,8 @@ async function receiveInboxMessage(
       return ThreadsOps.readRest(access, message);
     case "threads/answered":
       return ThreadsOps.tellAsker(access, message);
+    case "threads/start":
+      return ThreadsOps.askStart(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -73,6 +76,7 @@ const inboxPolicies: Queue.Policies<InboxMessage> = {
   "mentions/send": MentionsOps.sendPolicy,
   "threads/read": ThreadsOps.readPolicy,
   "threads/answered": ThreadsOps.answeredPolicy,
+  "threads/start": ThreadsOps.startPolicy,
 };
 
 export type { InboxMessage as Message };

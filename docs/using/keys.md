@@ -92,7 +92,9 @@ ready for you in Notifications, as "<agent> would like <NAME> in <repository>", 
 people it answers to, or you saved a key of that name, and you may give it. It also shows on the Keys page under **Asked for**. No key is sent until
 you answer, and the agent hears your answer either way.
 **Answer…** lets you paste the key and choose where it goes: the place the agent asked for is only
-its suggestion. Or decline.
+its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
+the address the agent asked for, and you type the one the key is for. The requests it asked for are filled in for you
+to read and cut down. Or decline.
 
 ## Workflows
 

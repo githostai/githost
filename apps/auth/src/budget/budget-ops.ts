@@ -8,6 +8,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as InboxClient from "@githost/repo/inbox";
+import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
@@ -271,6 +272,48 @@ function ownBooks(context: Account.Context): Ledger.Books | undefined {
     : undefined;
 }
 
+/**
+ * What was used besides model calls, over what its spend covers, as its owner's Tenant counts it (1 call).
+ * undefined where that can't be asked now: the budget is read without it.
+ */
+async function timeOf(
+  context: Account.Context,
+  rid: string,
+): Promise<Budget.Time | undefined> {
+  const { env, entity } = context;
+  if (entity.ownerId === null) return undefined;
+  const over = ownBooks(context) === undefined ? "self" : "budget";
+  try {
+    const { countedSince, ...used } = await TenantClient.agentTime(
+      {
+        TenantDomain: env.TenantDomain,
+        token: await signService({
+          keys: env.SERVICE_KEYS,
+          purpose: "usage",
+          aud: ["repo"],
+          acting: { for: entity.ownerId },
+          rid,
+        }),
+      },
+      { tenantId: entity.ownerId },
+      entity.accountId,
+      over,
+    );
+    return {
+      machineMs: used.machineMs,
+      ciSeconds: used.ciSeconds,
+      own: used.own,
+      since:
+        countedSince !== null && LedgerSql.fromSince(context) < countedSince
+          ? countedSince
+          : null,
+    };
+  } catch (error) {
+    console.error("budget's time:", entity.accountId, error);
+    return undefined;
+  }
+}
+
 /** GET /budget: how it stands, and a page of its ledger, newest first. */
 async function getBudget(
   access: Account.ContextAccess,
@@ -280,7 +323,10 @@ async function getBudget(
   const page = parsePage(params);
   const { context } = access;
   const now = Date.now();
-  const state = await askShownState(context, access.rid);
+  const [state, time] = await Promise.all([
+    askShownState(context, access.rid),
+    timeOf(context, access.rid),
+  ]);
   const books = LedgerSql.booksOf(context);
   const slots = Ledger.daySlotsOf(books, now);
   const pace = Ledger.paceOfSlots(slots.map(([, microUsd]) => microUsd));
@@ -315,6 +361,7 @@ async function getBudget(
       .filter((p) => p.microUsd !== 0)
       .map((p) => ({ by: p.by, part: p.microUsd })),
     spendsFrom: LedgerSql.from(context),
+    time,
   };
 }
 

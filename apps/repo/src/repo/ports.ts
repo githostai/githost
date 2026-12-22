@@ -165,6 +165,15 @@ function tenantPort(env: Env): Tenant.Port {
         body,
       );
     },
+    async addAgentCi(ownerId, agentId, body) {
+      const ref = { tenantId: ownerId };
+      await TenantClient.addAgentCi(
+        await tenantAccess(env, ref, "usage"),
+        ref,
+        agentId,
+        body,
+      );
+    },
     async settle(tenantId, s) {
       const ref = { tenantId };
       await TenantClient.settle(await tenantAccess(env, ref, "usage"), ref, s);
