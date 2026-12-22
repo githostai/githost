@@ -451,8 +451,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.StatusUpdateSave {status, startDate, targetDate, body} (createProjectV2StatusUpdate; a writer's, as the caller) → 201 Projects.StatusUpdateVal. 422 for one that says nothing, or a start after its target. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role as GET / reads them (12), the update read back (1); written: its
-    // row and AUTOINCREMENT's sqlite_sequence (2), with room for the Project's own row touched.
-    rows: { read: 24, written: 4 },
+    // row and AUTOINCREMENT's sqlite_sequence (2), and the Project's own row touched, marked and cleared (3).
+    rows: { read: 24, written: 5 },
   },
   {
     aspect: "projects",
