@@ -111,6 +111,7 @@ there can't act as you. Without a domain for apps, `gh codespace ports forward 3
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
   by itself within seconds.
@@ -133,13 +134,12 @@ after, and always within 30 days. Before it's done, the question names each code
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
-## When the token that made one is revoked
+## When you sign out everywhere, or revoke a token
 
-Revoking a token stops the codespaces it made, and so does **Sign out everywhere** for every one your tokens
-made. Whatever runs there stops, its terminals close, and your agents don't work there. Its files stay. Your
-codespaces page shows it as **Stopped**, with the token's name and when it was revoked, and its own page has
-**Start**. Nothing else starts it, `gh` included. Once you do, it's like any other codespace of yours; let your agents
-work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
+**Sign out everywhere** stops all your codespaces, and revoking a token stops the ones it made. Whatever runs there
+stops, its terminals close, and your agents don't work there. Its files stay. Your codespaces page shows it as
+**Stopped**, with what stopped it and when, and its own page has **Start**. Nothing else starts it, `gh` included.
+Once you do, it's like any other codespace of yours; let your agents work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
 asleep one if that's longer.
 
 ## An organization's code

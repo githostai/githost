@@ -830,6 +830,12 @@ interface ClaimsOpened {
   readonly claims: Claims;
 }
 
+/** What opening one now answers. */
+interface ClaimsOpenedNow extends ClaimsOpened {
+  /** When the caller's seal was signed, ms since the epoch: a principal's own, where a front acts on it. */
+  readonly signedAt: number;
+}
+
 /**
  * A WebCrypto key as this runtime's crypto.subtle makes it. workerd and Node name the class alike,
  * but only the Workers types declare it as a global type, so it's named from the function that
@@ -989,6 +995,10 @@ function mayState(
   const row = keysOf(kind);
   return row.ring === ring && row.iss.includes(iss);
 }
+
+/** When a seal that lives its kind's whole time was signed, ms: a little before it was, for one cut shorter. */
+const signedAtOf = (kind: ClaimsSub["kind"], exp: number): number =>
+  exp - lifetimeOf(kind);
 
 /** How long claims of `kind` may live, ms. */
 function lifetimeOf(kind: (ClaimsSub | Claims)["kind"]): number {
@@ -1847,10 +1857,11 @@ function sealedOf(sub: ClaimsSub): ClaimsSealed {
 async function openClaims(
   token: string,
   params: ClaimsOpenParams,
-): Promise<ClaimsOpened> {
+): Promise<ClaimsOpenedNow> {
   const opened = await verifySeal(token, params, false);
   const { iss, sub } = opened;
-  if (sub.kind !== "service") return { iss, claims: sub };
+  const signedAt = signedAtOf(sub.kind, opened.exp);
+  if (sub.kind !== "service") return { iss, claims: sub, signedAt };
   const base = { kind: "service", purpose: sub.purpose } as const;
   if ("on" in sub) {
     const inner = await verifySeal(sub.on, params, true);
@@ -1860,11 +1871,20 @@ async function openClaims(
         ...base,
         acting: { kind: "on", claims: sealedOf(inner.sub), seal: sub.on },
       },
+      signedAt: signedAtOf(inner.sub.kind, inner.exp),
     };
   }
   if ("anonymous" in sub)
-    return { iss, claims: { ...base, acting: { kind: "anonymous" } } };
-  return { iss, claims: { ...base, acting: { kind: "for", id: sub.for } } };
+    return {
+      iss,
+      claims: { ...base, acting: { kind: "anonymous" } },
+      signedAt,
+    };
+  return {
+    iss,
+    claims: { ...base, acting: { kind: "for", id: sub.for } },
+    signedAt,
+  };
 }
 
 /**
@@ -1882,7 +1902,7 @@ async function openClaims(
 async function getAuthClaims(
   request: Request,
   params: ClaimsAuthParams,
-): Promise<ClaimsOpened | undefined> {
+): Promise<ClaimsOpenedNow | undefined> {
   const header = request.headers.get("Authorization");
   if (header === null) return undefined;
   const token = /^Bearer (.+)$/i.exec(header)?.[1]?.trim() ?? "";
@@ -2253,6 +2273,7 @@ export type {
   ClaimsKindRow as KindRow,
   ClaimsMod as Mod,
   ClaimsOpened as OpenedClaims,
+  ClaimsOpenedNow as OpenedNow,
   ClaimsOpenParams as OpenParams,
   ClaimsPacks as Packs,
   ClaimsPacksScope as PacksScope,

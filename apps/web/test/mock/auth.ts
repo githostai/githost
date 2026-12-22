@@ -211,7 +211,12 @@ function ownCodespaces(
         one(9, "probe", {
           state: "Shutdown",
           used: 3,
-          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
+          locked: {
+            at: now - 2 * HOUR,
+            stood: true,
+            why: "token",
+            token: "laptop scripts",
+          },
         }),
         one(6, "scratch", {
           state: "Shutdown",

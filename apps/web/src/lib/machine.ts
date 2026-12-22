@@ -155,8 +155,7 @@ export async function startCodespace(
     throw new HttpError({
       status: 409,
       type: "locked",
-      message:
-        "The token that made this codespace was revoked, so it's stopped until you start it",
+      message: "This codespace stays stopped until you start it from its page",
     });
   throw new HttpError({ status: 404, message: "Not found" });
 }

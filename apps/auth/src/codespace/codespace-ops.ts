@@ -16,6 +16,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Credential from "../credential/credential.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
@@ -68,6 +69,33 @@ function requireLivePerson(context: Account.Context): Account.Val {
   const person = livePerson(context);
   if (person === undefined) throw notFound();
   return person;
+}
+
+/**
+ * 401 where what the caller's seal was signed for has ended: its token was revoked, or its person has signed out
+ * everywhere since. A seal outlasts both by up to a minute. In the transaction of what it's asked for.
+ */
+function requireStillIn(access: Account.ContextAccess, now: number): void {
+  const { caller, context } = access;
+  const { accountId } = context.entity;
+  const credential = AccountOps.principalOf(access)?.credential;
+  const signedOut = CodespaceSql.selectSignedOut(context.sql);
+  const ended =
+    (credential?.kind === "token" &&
+      CredentialSql.isEnded(
+        context.sql,
+        { accountId, tokenId: credential.id },
+        now,
+      )) ||
+    (caller.kind === "claims" &&
+      signedOut !== undefined &&
+      caller.opened.signedAt < signedOut);
+  if (ended)
+    throw new HttpError({
+      status: 401,
+      type: "bad_credentials",
+      message: "Bad credentials",
+    });
 }
 
 /** One of this person's codespaces by its name; 404 for any other name. */
@@ -251,5 +279,6 @@ export {
   requireMachineOf,
   requireOwn,
   requirePerson,
+  requireStillIn,
   verifyMachine,
 };

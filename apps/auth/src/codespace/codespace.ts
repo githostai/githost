@@ -235,12 +235,15 @@ interface CodespaceSettings {
   readonly retentionMinutes: number;
 }
 
-/** Why one stays stopped until its person starts it: the token that made it was revoked, `at`. */
-interface CodespaceLock {
-  readonly at: number;
-  /** That token's name. */
-  readonly token: string;
-}
+/**
+ * Why one stays stopped until its person starts it: `at`, they signed out everywhere, or the token that made it was
+ * revoked. `stood`: whether its agents could work there until then.
+ */
+type CodespaceLock = { readonly at: number; readonly stood: boolean } & (
+  | { readonly why: "signed-out" }
+  /** By that token's name; "" where it isn't known. */
+  | { readonly why: "token"; readonly token: string }
+);
 
 /** A codespace, as its person reads it. */
 interface CodespaceVal extends CodespaceSettings {
@@ -280,8 +283,7 @@ interface CodespaceVal extends CodespaceSettings {
   /** Since when its person may not use codespaces on its repository; null while they may. */
   readonly accessEndedAt: number | null;
   /**
-   * Since when it's stopped until its person starts it, and the name of the token that made it, whose revoke
-   * did that; null: it isn't.
+   * Since when it's stopped until its person starts it, and what did that; null: it isn't.
    */
   readonly locked: CodespaceLock | null;
   /** Where its unpushed work was kept once its person's access ended (CodespaceKeep); null: nowhere, or not yet. */
@@ -539,6 +541,8 @@ type CodespaceRow = {
   readonly accessEndedAt: number | null;
   readonly lockedAt: number | null;
   readonly lockedWith: string | null;
+  readonly lockedBy: "token" | "signed-out" | null;
+  readonly lockedStood: number | null;
   readonly savedAs: string | null;
   readonly keepId: string | null;
   readonly keepFailed: string | null;
@@ -606,9 +610,15 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     locked:
-      row.lockedAt === null || row.lockedWith === null
+      row.lockedAt === null
         ? null
-        : { at: row.lockedAt, token: row.lockedWith },
+        : {
+            at: row.lockedAt,
+            stood: row.lockedStood === 1,
+            ...(row.lockedBy === "signed-out"
+              ? { why: "signed-out" }
+              : { why: "token", token: row.lockedWith ?? "" }),
+          },
     savedAs: row.savedAs,
     save:
       row.keepId === null

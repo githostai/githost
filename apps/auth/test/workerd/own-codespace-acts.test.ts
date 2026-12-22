@@ -550,7 +550,8 @@ describe("locked, once the token that made it is revoked", () => {
     const now = await read(c.id);
     expect(now).toMatchObject({ state: "ShuttingDown", stoppedBy: null });
     expect(now?.locked?.at).toBeGreaterThan(Date.now() - 60_000);
-    expect(now?.locked?.token).not.toBe("");
+    expect(now?.locked).toMatchObject({ why: "token", stood: true });
+    expect(now?.locked).not.toMatchObject({ token: "" });
     expect(await read(other.id)).toMatchObject({
       state: "Available",
       locked: null,
@@ -576,6 +577,24 @@ describe("locked, once the token that made it is revoked", () => {
     expect(
       (await send("GET", "/codespaces/" + c.name, undefined)).body,
     ).toMatchObject({ locked: { at: now?.locked?.at } });
+  });
+
+  it("isn't started by the token that was revoked", async () => {
+    const { c } = await locked();
+    const body = { names: [c.name], evenIfLocked: true };
+    const seal = await principalSeal(
+      "person",
+      "full",
+      false,
+      null,
+      null,
+      false,
+      TOKEN,
+    );
+    expect((await send("POST", "/codespaces/start", body, seal)).status).toBe(
+      401,
+    );
+    expect((await read(c.id))?.locked).not.toBeNull();
   });
 
   it("comes up only as its person says to start it, locked as it is", async () => {
@@ -738,30 +757,137 @@ describe("locked, once the token that made it is revoked", () => {
     expect(rows.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
     expect(rows.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
   });
+});
 
-  it("goes with every token of theirs ended at once", async () => {
+describe("locked, once its person signs out everywhere", () => {
+  const signOut = async (): Promise<void> => {
+    const res = await send("DELETE", "/credentials", undefined);
+    expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+  };
+
+  it("stops each of theirs, however it was made, in the act itself, and says why", async () => {
     await world();
-    await send("POST", "/codespaces", PLAIN, await tokenSeal("person"));
-    const other = await makeOne();
-    expect(
-      (await send("DELETE", "/credentials", undefined)).status,
-    ).toBeLessThan(300);
-    const rows = await sql((s) =>
-      CodespaceSql.list(s, {
-        repoId: null,
-        waiting: false,
-        after: null,
-        limit: 10,
-      }),
+    const made = await send(
+      "POST",
+      "/codespaces",
+      PLAIN,
+      await tokenSeal("person"),
     );
+    const [byToken] = made.body as readonly Codespace.Val[];
+    if (byToken === undefined) throw new Error(JSON.stringify(made));
+    const signedIn = await makeOne();
+    await settle();
+    for (const { id } of [byToken, signedIn])
+      await machineSays(id, { state: "Available" });
+    await sql((s) => {
+      for (const { id } of [byToken, signedIn])
+        CodespaceSql.insertToken(s, {
+          hash: "h-" + id,
+          codespaceId: id,
+          expiresAt: Date.now() + DAY,
+        });
+    });
+    await signOut();
+    for (const { id } of [byToken, signedIn]) {
+      expect(await read(id)).toMatchObject({
+        state: "ShuttingDown",
+        locked: { why: "signed-out" },
+      });
+      expect(
+        await sql((s) => CodespaceSql.selectToken(s, "h-" + id)),
+      ).toBeUndefined();
+    }
+    await settle();
+    for (const { id } of [byToken, signedIn]) {
+      expect(await lastPut(id)).toMatchObject({ locked: true, start: false });
+      expect(await heard(id)).toContain("POST /machine/down");
+    }
+  });
+
+  it("leaves one a revoked token locked with its own reason", async () => {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      PLAIN,
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    await revoke(TOKEN);
+    const before = (await read(c.id))?.locked;
+    expect(before).toMatchObject({ why: "token" });
+    await signOut();
+    expect((await read(c.id))?.locked).toEqual(before);
+  });
+
+  it("lets its agents work again where they could, as its person starts them all", async () => {
+    await world();
+    const stood = await makeOne({ ...PLAIN, standingBy: true });
+    const not = await makeOne();
+    await settle();
+    await machineSays(stood.id, { standing: { on: true, choice: 1 } });
+    await signOut();
+    await settle();
+    for (const { id } of [stood, not])
+      await machineSays(id, { state: "Shutdown" });
+    const names = [stood.name, not.name];
     expect(
-      rows
-        .map((c) => [c.id === other.id, c.locked !== null])
-        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
-    ).toEqual([
-      [false, true],
-      [true, false],
-    ]);
+      (
+        await send("POST", "/codespaces/start", {
+          names,
+          evenIfLocked: true,
+          agentsAsBefore: true,
+        })
+      ).body,
+    ).toEqual(names.map((name) => ({ name, done: true })));
+    await settle();
+    expect(await lastPut(stood.id)).toMatchObject({
+      start: true,
+      locked: false,
+      press: true,
+      letGo: true,
+    });
+    const other = await lastPut(not.id);
+    expect(other).toMatchObject({ start: true, locked: false });
+    expect(other).not.toHaveProperty("press");
+    expect(other).not.toHaveProperty("letGo");
+  });
+
+  it("isn't started, nor another made, by a seal from before", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const before = await principalSeal("person", "session");
+    await new Promise((done) => setTimeout(done, 5));
+    await signOut();
+    const body = { names: [c.name], evenIfLocked: true };
+    expect((await send("POST", "/codespaces/start", body, before)).status).toBe(
+      401,
+    );
+    expect((await send("POST", "/codespaces", PLAIN, before)).status).toBe(401);
+    expect((await read(c.id))?.locked).not.toBeNull();
+    await new Promise((done) => setTimeout(done, 5));
+    const after = await principalSeal("person", "session");
+    expect((await send("POST", "/codespaces/start", body, after)).body).toEqual(
+      [{ name: c.name, done: true }],
+    );
+  });
+
+  it("costs the sign-out a bounded few rows for each", async () => {
+    await world();
+    await send("POST", "/codespaces", { ...PLAIN, count: 20 });
+    await send("POST", "/codespaces", { ...PLAIN, count: 10 });
+    await settle(80);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET state = 'Available', standingBy = 1");
+    });
+    const count = await countRowsAt("person");
+    await signOut();
+    const rows = count();
+    console.info("sign-out beside 30 codespaces", rows.read, rows.written);
+    expect(rows.read).toBeLessThanOrEqual(600);
+    expect(rows.written).toBeLessThanOrEqual(600);
   });
 });
 

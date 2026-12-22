@@ -75,12 +75,17 @@ function askUp(
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
  * can't be opened, and one that's locked unless `evenIfLocked`: its person was shown that it is, and said to start it.
  * 403 `machine-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
- * comes up.
+ * comes up. `agentsAsBefore`: in one that's locked, their agents work there again if they could until then, and what
+ * waited there goes on.
  */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
-  how: { readonly letGo: boolean; readonly evenIfLocked: boolean },
+  how: {
+    readonly letGo: boolean;
+    readonly evenIfLocked: boolean;
+    readonly agentsAsBefore: boolean;
+  },
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
@@ -91,8 +96,17 @@ async function start(
       const shut = Codespace.shutBy(c);
       if (shut === "access-ended" || (shut === "locked" && !how.evenIfLocked))
         return shut;
-      if (shut === "locked") CodespaceSql.release(context.sql, c.id);
-      askUp(context.sql, c, { letGo: how.letGo }, now);
+      if (shut === "locked") {
+        CodespaceOps.requireStillIn(access, now);
+        CodespaceSql.release(context.sql, c.id);
+      }
+      const again = how.agentsAsBefore && c.locked?.stood === true;
+      askUp(
+        context.sql,
+        c,
+        { letGo: how.letGo || again, ...(again ? { standing: true } : {}) },
+        now,
+      );
       return undefined;
     }),
   );
@@ -147,7 +161,22 @@ function lock(
   now: number,
 ): void {
   const { sql, entity } = context;
-  for (const id of CodespaceSql.lock(sql, entity.accountId, tokenIds, now)) {
+  locked(context, CodespaceSql.lock(sql, entity.accountId, tokenIds, now), now);
+}
+
+/** Its person signs out everywhere: every codespace of theirs is locked (`lock`). In the sign-out's own act. */
+function lockAll(context: Account.Context, now: number): void {
+  locked(context, CodespaceSql.lockAll(context.sql, now), now);
+}
+
+/** Each of `ids`, locked now, stops. In the caller's transaction. */
+function locked(
+  context: Account.Context,
+  ids: readonly string[],
+  now: number,
+): void {
+  const { sql } = context;
+  for (const id of ids) {
     const c = CodespaceSql.selectById(sql, id);
     if (c === undefined) continue;
     if (Codespace.shutBy(c) === "locked") stopLocked(context, c, now);
@@ -604,6 +633,7 @@ export {
   expire,
   hear,
   lock,
+  lockAll,
   ownerStop,
   remove,
   stand,
