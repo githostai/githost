@@ -329,19 +329,22 @@ describe("pulls: applying suggestions", () => {
       const { sql, entity } = access.context;
       const admin = acting(OWNER, "admin");
       const head = { ref: "wrap", oid: B, repoId: entity.repoId };
-      const n = PullsOps.openPull(
-        access,
-        admin,
-        {
-          create: {
-            title: "Wrap",
-            head,
-            base: { ref: "main", oid: A, repoId: entity.repoId },
-          },
-          mentions: [],
-        },
-        T0 + 20,
-      ).issue.number;
+      const [n = 0, other = 0] = ["main", "next"].map(
+        (ref) =>
+          PullsOps.openPull(
+            access,
+            admin,
+            {
+              create: {
+                title: "Wrap",
+                head,
+                base: { ref, oid: A, repoId: entity.repoId },
+              },
+              mentions: [],
+            },
+            T0 + 20,
+          ).issue.number,
+      );
       const [kept = 0, deleted = 0] = [30, 31].map(
         (at) =>
           PullsOps.commentOnLine(
@@ -384,9 +387,9 @@ describe("pulls: applying suggestions", () => {
       };
       const C = "c".repeat(40);
       return [
-        // Another branch's push, and another pull's number.
+        // Another branch's push, and another pull of the same branch, which these comments aren't on.
         [mark("other", n, C), applied()],
-        [mark("wrap", n + 1, C), applied()],
+        [mark("wrap", other, C), applied()],
         [mark("wrap", n, C), applied()],
         // Said again, and then applied again as another commit.
         [mark("wrap", n, C), applied()],
