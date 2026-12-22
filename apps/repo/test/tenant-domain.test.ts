@@ -16149,6 +16149,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           match: null,
           narrow: { requestedId: A.person },
           closed: [],
+          within: null,
           after: null,
           cap: 1,
         });

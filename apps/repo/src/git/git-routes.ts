@@ -31,6 +31,7 @@ import type {
 import {
   allows,
   allowsAs,
+  can,
   canStill,
   decidingClaims,
   subjectOf,
@@ -335,11 +336,16 @@ async function refs(
   req: RefsRequest,
 ): Promise<RefsResult | Refused> {
   const push = req.service === "receive-pack";
+  let asMaintainer = false;
   try {
     requireService(opened(access), push ? GIT_PUSH : GIT_FETCH);
-    await allows(access, push ? "contents:write" : "contents:read", {
-      namesRefs: push,
-    });
+    if (push) {
+      const answer = await can(access, "contents:write", {
+        namesRefs: true,
+        maintainers: true,
+      });
+      asMaintainer = answer.through !== null;
+    } else await allows(access, "contents:read");
   } catch (error) {
     const refusal = refusalOf(error, anonymous(access));
     if (refusal === undefined) throw error;
@@ -370,8 +376,10 @@ async function refs(
   return {
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
     refs: push
-      ? RefsSql.selectForPush(sql, open).map(({ name, oid, peeled }) =>
-          req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
+      ? // Saved work is shown to those who may write here, which a pull request's maintainer may not.
+        RefsSql.selectForPush(sql, open || asMaintainer).map(
+          ({ name, oid, peeled }) =>
+            req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
         )
       : GitSql.selectAdvertised(
           sql,

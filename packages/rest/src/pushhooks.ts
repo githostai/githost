@@ -63,9 +63,18 @@ export async function listPushHooks(
 ): Promise<PushHooksShaped> {
   const d = await repoByName(deps.directory, owner, name);
   if (d === undefined) throw notFound();
+  return await pushHooksOf(deps.collab, d.id, query);
+}
+
+/** The same of repository `repoId`, its id known: 1 call. The Repo object decides what this reader may read of each run. */
+export async function pushHooksOf(
+  collab: Deps["collab"],
+  repoId: number,
+  query: { readonly perPage: string | null; readonly before: string | null },
+): Promise<PushHooksShaped> {
   const per = query.perPage === null ? undefined : Number(query.perPage);
   const before = query.before === null ? undefined : Number(query.before);
-  const got = await PushHooksClient.listPushHooks(deps.collab, d.id, {
+  const got = await PushHooksClient.listPushHooks(collab, repoId, {
     // The Repo object clamps per_page and refuses a `before` that isn't a run id (422).
     ...(per === undefined || Number.isNaN(per) ? {} : { perPage: per }),
     ...(before === undefined ? {} : { before }),

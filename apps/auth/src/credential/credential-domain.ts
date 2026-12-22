@@ -12,6 +12,8 @@ import * as TokenRunnersOps from "./token-runners-ops.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
 import * as OpenedWithOps from "./opened-with-ops.ts";
+import * as LineageOps from "../lineage/lineage-ops.ts";
+import * as LineageSql from "../lineage/lineage-sql.ts";
 import * as LeakedOps from "./leaked-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as EndingSql from "./ending-sql.ts";
@@ -112,8 +114,11 @@ async function postSessionsOidc(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const signedInAs = WebSessionsOps.parseSignedInAs(await signInBody(request));
-  const { entity } = access.context;
+  const body = await signInBody(request);
+  const signedInAs = WebSessionsOps.parseSignedInAs(body);
+  const asked = WebSessionsOps.parseMethodAsked(body, signedInAs);
+  const { context } = access;
+  const { entity } = context;
   if (entity.type !== "User")
     throw new HttpError({
       status: 404,
@@ -128,10 +133,15 @@ async function postSessionsOidc(
     });
   return AccountOps.json(
     await CredentialOps.openSession(
-      access.context,
+      context,
       null,
       signedInAs,
       Date.now(),
+      undefined,
+      undefined,
+      () => {
+        if (asked !== null) LineageOps.requireNotPaused(context, asked);
+      },
     ),
     201,
   );
@@ -528,21 +538,46 @@ function getTokenAgents(
 }
 
 /**
- * GET /tokens/:tokenId/line: auth, about to add a way to sign in or make a sign-in link with this account's
- * token (`S(auth, sign-in)`): the token and what it came from. 401 once it has ended, so it adds none.
+ * GET /line?token=&webSession=: auth, about to make a sign-in link with this account's token, in a browser of
+ * theirs, or both (`S(auth, sign-in)`): what those are and came from. 401 once either has ended, so none is made.
  */
-function getTokenLine(
-  access: Account.ContextAccess,
-  tokenId: string,
-): Response {
+function getLine(access: Account.ContextAccess, on: URLSearchParams): Response {
   const { context } = access;
   requireForThis(access);
-  if (CredentialOps.isEnded(context, tokenId, Date.now()))
+  const tokenId = on.get("token");
+  if (tokenId !== null && CredentialOps.isEnded(context, tokenId, Date.now()))
     throw CredentialOps.badCredentials();
-  const { accountId } = context.entity;
+  return AccountOps.json(
+    CredentialOps.lineFor(context, tokenId, on.get("webSession")),
+  );
+}
+
+/**
+ * POST /session/line: a person's browser, on its own cookie, about to add a way to sign in: the token that opened
+ * it with that token's line, and all a leak would follow to it. 401 once it's signed out, so it adds none.
+ */
+async function postSessionLine(
+  access: Account.ContextAccess,
+): Promise<Response> {
+  return AccountOps.json(
+    await CredentialOps.sessionLine(
+      access.context,
+      credentialOf(access),
+      Date.now(),
+    ),
+  );
+}
+
+/** POST /leaked/asked {ids}: auth, for this account's own page or a sign-in here: which of them leaked. */
+async function postLeakedAsked(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const { ids } = LeakedOps.parseAsked(await AccountOps.readJson(request));
   return AccountOps.json({
-    tokens: CredentialSql.selectLine(context.sql, { accountId, tokenId }),
-  } satisfies Credential.TokenLine);
+    ids: [...LineageSql.selectLeaked(access.context.sql, ids)],
+  } satisfies Credential.LeakedAsked);
 }
 
 /**
@@ -902,8 +937,10 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
-  getTokenLine,
+  getLine,
+  postLeakedAsked,
   postLinkStands,
+  postSessionLine,
   getTokens,
   getTokensEnding,
   postBrowserCode,

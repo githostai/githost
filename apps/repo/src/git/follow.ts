@@ -119,8 +119,18 @@ export interface Follow {
    */
   still?: (() => Promise<boolean>) | undefined;
   now?: (() => number) | undefined;
-  sleep?: ((ms: number) => Promise<void>) | undefined;
+  /** A wait, let go of once `off` says it's no longer needed. */
+  sleep?: Sleep | undefined;
 }
+
+type Sleep = (ms: number, off?: AbortSignal) => Promise<void>;
+
+/** Cleared when it's let go of: a request may have only 10,000 timers waiting, and a long build says more than that. */
+const timed: Sleep = (ms, off) =>
+  new Promise((r) => {
+    const timer = setTimeout(r, ms);
+    off?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  });
 
 /** The followed pack's raw bytes, as a stream: an error in it is a cut. */
 export function followPack(f: Follow): ReadableStream<Uint8Array> {
@@ -297,8 +307,7 @@ async function* follow(
   f: Follow,
 ): AsyncGenerator<Uint8Array | Counted | Alive | Filling, void> {
   const now = f.now ?? Date.now;
-  const sleep =
-    f.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = f.sleep ?? timed;
   /**
    * Time spent waiting on the build, in take(): FOLLOW_CAP_MS bounds it, never the relay. A client
    * that reads a big pack slowly takes as long as it takes; only the wait for parts the build hasn't
@@ -660,13 +669,21 @@ async function opened(
 async function within<T>(
   p: Promise<T>,
   ms: number,
-  sleep: (ms: number) => Promise<void>,
+  sleep: Sleep,
 ): Promise<{ value: T } | "cut"> {
   const value = p.then(
     (v) => ({ value: v }),
     () => "cut" as const,
   );
-  return await Promise.race([value, sleep(ms).then(() => "cut" as const)]);
+  const answered = new AbortController();
+  try {
+    return await Promise.race([
+      value,
+      sleep(ms, answered.signal).then(() => "cut" as const),
+    ]);
+  } finally {
+    answered.abort();
+  }
 }
 
 /** One line of the follow, checked: anything the contract doesn't say is the engine's error. */

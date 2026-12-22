@@ -628,6 +628,8 @@ function lock(
   accountId: number,
   tokenIds: readonly string[],
   now: number,
+  /** Codespaces by their own ids, which came from something that leaked by way of a browser. */
+  own: readonly string[] = [],
 ): readonly string[] {
   const ids = sql
     .exec<{ readonly id: string }>(
@@ -636,10 +638,12 @@ function lock(
         ", lockedWith = coalesce((SELECT name FROM Token " +
         "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), " +
         "(SELECT clientName FROM ConnectorGrant WHERE id = Codespace.madeWithId), '') " +
-        "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
+        "WHERE (madeWithId IN (SELECT value FROM json_each(?3)) OR id IN (SELECT value FROM json_each(?4))) " +
+        "AND lockedAt IS NULL RETURNING id",
       now,
       accountId,
       JSON.stringify(tokenIds),
+      JSON.stringify(own),
     )
     .toArray()
     .map((r) => r.id);
