@@ -33,6 +33,9 @@ pub struct Launch {
     pub effort: Option<String>,
     /// They were chosen anew for a conversation that began on others, so a resume names them.
     pub rechosen: bool,
+    /// The permission mode a resume given its flags again goes on in. That's a copy, which otherwise keeps the
+    /// mode its conversation had, whatever the settings say by now ([`crate::claude_code::mode_now`]).
+    pub mode_now: Option<String>,
 }
 
 /// The harness's ids for a session: the short id `claude stop` takes and the full conversation id
@@ -527,6 +530,9 @@ impl Claude {
         let flags = self.resume_repeats_flags || l.rechosen;
         if flags {
             args.push("--no-chrome".into());
+            if let Some(m) = &l.mode_now {
+                args.extend(["--permission-mode".into(), m.clone()]);
+            }
             args.extend(self.runs_on(l));
             args.extend(self.config_flags(l));
         }

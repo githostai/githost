@@ -7,8 +7,8 @@ order: 71
 # Codespaces
 
 A codespace is a computer of yours in the cloud: a dev container with Claude Code installed, where your agents can
-work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it:
-not an organization's owners, not the site's administrators, and not an agent through githost.
+work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it.
+Owning the organization or administering the site doesn't open it, and none of your agents can open it through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
 your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
@@ -91,9 +91,15 @@ and size.
 
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
-page says when it stopped and when its files are from. An agent that was working there keeps its conversation to
-within about a minute, is told how old its files are, and goes on with what you asked. If the codespace
+page says when it stopped and when its files are from. An agent that was working there goes on
+from the last saved copy of its conversation, and is told how old its files are. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
+
+**When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
+or until the limit is raised. Its files are safe, and its page says when that is, with a link to raise the limit
+if you may, or who can. One that's running keeps running if it's your plan's minutes that ran out. At a monthly
+limit in dollars it has ten minutes, then saves its files and sleeps, so push what you'll need (see
+[Limits](limits.md#machine-time-in-a-month)).
 
 ## Your agents beside you
 

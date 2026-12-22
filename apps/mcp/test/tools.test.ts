@@ -878,6 +878,7 @@ function accountAnswer(s: Sent): Answer {
         text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
         final: false,
+        pluginOld: false,
       } satisfies Session.TranscriptPage,
     };
   if (s.path.startsWith("/budget?"))
@@ -5432,7 +5433,24 @@ describe("the supervisor tools", () => {
     expect(
       await said({ wakeRefused: "Its budget is spent.", stopCause: "budget" }),
     ).toMatch(
-      /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
+      /^scout is asleep, and writing to it won't wake it until it's funded: its budget is spent\./,
+    );
+    // A message is enough by itself for one that never answered, and not where something is wrong first (githost#464).
+    expect(
+      await said({
+        wakeRefused: "It hasn't answered since it was last started.",
+        stopCause: "unanswered",
+      }),
+    ).toMatch(
+      /^scout is asleep, and wakes when someone writes to it: it hasn't answered since it was last started\./,
+    );
+    expect(
+      await said({
+        wakeRefused: "There's no secret for its model.",
+        stopCause: "no-key",
+      }),
+    ).toMatch(
+      /^scout is asleep: there's no secret for its model\. Once that's put right, writing to it wakes it\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,

@@ -91,6 +91,17 @@ interface GraphqlLinked {
   readonly issue: Issues.Val;
 }
 
+/** One read of who reacted, gathering what one place in the query asks until it's sent. */
+interface GraphqlReactorsRead {
+  readonly things: Map<
+    string,
+    { readonly subject: "issue" | "issue-comment"; readonly id: number }
+  >;
+  most: number;
+  sent: boolean;
+  readonly answer: Promise<Named<Issues.Reactors>>;
+}
+
 /** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
 type GraphqlLinkRead = GraphqlLinked | "unread" | null;
 
@@ -271,6 +282,8 @@ class GraphqlData {
   >();
   private readonly closings = new Memo<Issues.Closing>();
   private readonly families = new Memo<Issues.Family>();
+  private readonly reactorReads = new Map<string, GraphqlReactorsRead>();
+  private reactorsSent = 0;
   private readonly editReads = new Memo<Named<
     readonly VersionListed[]
   > | null>();
@@ -1090,6 +1103,66 @@ class GraphqlData {
         ],
       );
     });
+  }
+
+  /**
+   * `reactors` source: who reacted to an issue or a comment, and which reactions are the caller's own
+   * (1), and names (1). Every object at one place in the query is read together, `reads` times at
+   * most in a request: the plan charged one for each place.
+   */
+  reactors(
+    r: GraphqlRepo,
+    ask: {
+      readonly place: string;
+      readonly reads: number;
+      readonly subject: "issue" | "issue-comment";
+      readonly id: number;
+      readonly most: number;
+    },
+  ): Promise<Named<Issues.Reactors>> {
+    const key = String(r.dir.id) + " " + ask.place;
+    const thing = ask.subject + " " + String(ask.id);
+    const had = this.reactorReads.get(key);
+    if (had !== undefined && (!had.sent || had.things.has(thing))) {
+      had.things.set(thing, ask);
+      had.most = Math.max(had.most, ask.most);
+      return had.answer;
+    }
+    this.reactorsSent += 1;
+    if (this.reactorsSent > ask.reads)
+      return Promise.reject(
+        new Error("graphql: the plan let through too many reads of reactions"),
+      );
+    const batch: GraphqlReactorsRead = {
+      things: new Map([[thing, ask]]),
+      most: ask.most,
+      sent: false,
+      answer: failing(
+        // The place's other objects ask before this.
+        new Promise((next) => setTimeout(next, 0)).then(async () => {
+          batch.sent = true;
+          const things = [...batch.things.values()];
+          const of = (subject: "issue" | "issue-comment"): number[] =>
+            things.flatMap((t) => (t.subject === subject ? [t.id] : []));
+          const found = await IssuesClient.reactors(
+            this.deps.collab,
+            r.dir.id,
+            {
+              issues: of("issue"),
+              comments: of("issue-comment"),
+              most: batch.most,
+            },
+          );
+          return await this.named(
+            found,
+            [],
+            found.items.flatMap((i) => i.people.map((p) => p.account)),
+          );
+        }),
+      ),
+    };
+    this.reactorReads.set(key, batch);
+    return batch.answer;
   }
 
   /** `commentsLast` source: a conversation's last `last` comments, oldest first (1), and names (1). */
