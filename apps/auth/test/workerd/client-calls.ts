@@ -680,6 +680,13 @@ const CALLS = {
   },
   "GET /runners/:id/allowed": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.listAllowed(account(f, sent), refOf(f), arg(f, 0)),
+  "GET /runners/:id/takes/:accountId": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.takes(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      Number(arg(f, 1)),
+    ),
   "PUT /runners/:id/allowed/:accountId": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.changeAllowed(
       account(f, sent),

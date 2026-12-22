@@ -6,6 +6,7 @@ import {
   publicRepo,
   reads,
   repoByName,
+  type DirectoryRepo,
   type NamedRepo,
   type Reads,
 } from "@githost/directory/read";
@@ -97,7 +98,11 @@ async function silenceFor(
 ): Promise<unknown> {
   if (!isUnanswered(error)) return error;
   const { env, request, url } = call;
-  const wrote = request.method !== "GET" && request.method !== "HEAD";
+  // GraphQL is always a POST, and answers for itself once it has begun to run (graphql-ops.ts).
+  const wrote =
+    request.method !== "GET" &&
+    request.method !== "HEAD" &&
+    url.pathname !== "/api/graphql";
   const generic = silentError(undefined, wrote);
   generic.cause = error;
   const [, owner, name] = REPO_PATH.exec(url.pathname) ?? [];
@@ -235,4 +240,42 @@ async function unlessSilent(
   );
 }
 
-export { silenceFor, unlessSilent };
+/**
+ * `read`, GraphQL's opening of `repo` as its caller, before anything runs: what REST says of one that doesn't
+ * answer. Two subrequests more, once it has been quiet a while: the directory's, since a wiki's repository
+ * answers for it, and the facts or the owner's Tenant.
+ */
+async function openUnlessSilent<T>(
+  { env, directory }: Pick<RepoCall, "env" | "directory">,
+  caller: RestCaller,
+  repo: DirectoryRepo,
+  read: Promise<T>,
+): Promise<T> {
+  let known: Promise<Silent> | undefined;
+  const may = (): Promise<Silent> =>
+    (known ??= namedRepo(directory, repo.owner, repo.name).then((named) =>
+      named === undefined ? "hidden" : mayKnow(env, caller, named),
+    ));
+  try {
+    return await unlessHidden(
+      read,
+      QUIET_MS,
+      async () => (await may()) === "hidden",
+      () => {
+        throw notFound();
+      },
+    );
+  } catch (error) {
+    if (!isUnanswered(error)) throw error;
+    const who = await may();
+    if (who === "hidden") throw notFound();
+    const silent = silentError(
+      who === "reader" ? repo.owner + "/" + repo.name : undefined,
+      false,
+    );
+    silent.cause = error;
+    throw silent;
+  }
+}
+
+export { openUnlessSilent, silenceFor, unlessSilent };

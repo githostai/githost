@@ -1,5 +1,6 @@
 // A request about a repository that isn't answering (rest/silent-http.ts, githost#787).
 import { describe, expect, it } from "vitest";
+import { nodeId } from "@githost/github-shapes/ids";
 import { type Answer, fakeWorld, field } from "./fakes.ts";
 import { call } from "./http.ts";
 
@@ -174,6 +175,83 @@ describe("a repository that isn't answering", () => {
     expect(r.status).toBe(503);
     expect(r.text).toContain("Part of githost isn't answering just now");
     expect(r.text).not.toContain("acceptance");
+  });
+});
+
+describe("GraphQL, asked about a repository that isn't answering", () => {
+  const VIEW =
+    'query{repository(owner:"acceptance",name:"NAME"){issue(number:5){title}}}';
+  const COMMENT = `mutation{addComment(input:{subjectId:"${nodeId("Issue", { owner: "acceptance", name: "pin", id: 501 }, 5)}",body:"Hello"}){clientMutationId}}`;
+  /** One answer: `quiet`, a repository that says nothing at all; else one whose calls fail. */
+  const graphql = async (
+    query: string,
+    readable: boolean,
+    { quiet = false, opens = false } = {},
+  ) => {
+    const w = fakeWorld({
+      repo: (s) => {
+        if (opens && s.path === "/") return undefined;
+        if (quiet) return new Promise(() => undefined);
+        throw new Error("Durable Object reset: https://repo/internal");
+      },
+      tenant: (s) =>
+        s.path === "/projects/standing"
+          ? {
+              status: 200,
+              body: {
+                standing: "outside",
+                cap: null,
+                membersOnly: null,
+                unasked: [],
+                teams: [],
+                readable: readable ? field(s.body, "repos") : [],
+              },
+            }
+          : undefined,
+    });
+    const began = Date.now();
+    const r = await call(w, "POST", "/api/graphql", {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { query },
+    });
+    return {
+      status: r.status,
+      text: JSON.stringify(r.body),
+      ms: Date.now() - began,
+    };
+  };
+
+  it("names it to whoever reads it, in the message gh prints", async () => {
+    const r = await graphql(VIEW.replace("NAME", "pin"), true);
+    expect(r.status).toBe(503);
+    expect(r.text).toContain("acceptance/pin isn't answering just now");
+    expect(r.text).not.toContain("look before you send it again");
+    expect(r.text).not.toContain("https://repo");
+  });
+
+  it("answers anybody else as for a name nobody made, and as soon", async () => {
+    const missing = await graphql(VIEW.replace("NAME", "nowhere"), false);
+    expect(missing.text).toContain("NOT_FOUND");
+    for (const quiet of [false, true]) {
+      const hidden = await graphql(VIEW.replace("NAME", "pin"), false, {
+        quiet,
+      });
+      expect(hidden.status).toBe(missing.status);
+      expect(hidden.text.replaceAll("pin", "nowhere")).toBe(missing.text);
+      expect(hidden.ms).toBeLessThan(3_000);
+    }
+  });
+
+  it("answers the whole with it where only part went unanswered, and says a change may have gone through", async () => {
+    const read = await graphql(VIEW.replace("NAME", "pin"), true, {
+      opens: true,
+    });
+    expect(read.status).toBe(503);
+    expect(read.text).toContain("acceptance/pin isn't answering just now");
+    expect(read.text).not.toContain("look before you send it again");
+    const wrote = await graphql(COMMENT, true, { opens: true });
+    expect(wrote.status).toBe(503);
+    expect(wrote.text).toContain("look before you send it again");
   });
 });
 
