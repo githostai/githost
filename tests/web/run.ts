@@ -5997,9 +5997,9 @@ jobs:
       );
       const shown = await b.get(r.location!);
       expect(
-        shown.html.includes("Merged") &&
-          shown.html.includes("data-focus-on-load"),
-        "outcome not shown",
+        /<p class="mb-merged"[^>]*data-focus-on-load/.test(shown.html) &&
+          !shown.html.includes(as),
+        "the merged card isn't where the focus goes, or a notice says it again",
       );
     },
   );

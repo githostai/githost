@@ -245,11 +245,11 @@ const hd = q ?? { tone, headline, sub };
 // conflict or failing checks it's beside the point.
 const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changes.length > 0 || needMore !== undefined || reviewBlock.length > 0);
 // Just merged from here: the card's own sentence says so and takes the focus, with no notice above it repeating it.
-const landed = note?.kind === "ok" && note.text.startsWith("Merged into ") ? { "data-landed": "", tabindex: "-1", "data-focus-on-load": "" } : null;
+const landed = note?.kind === "ok" && note.text.startsWith("Merged into ");
 ---
 {pull.merged ? (
   <section class:list={["merge-box merged", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
-    <MergeNote note={landed === null ? note : null} />
+    <MergeNote note={landed ? null : note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-merge" /> Merged</h2>
     {pull.merge_method === "push" ? (
       pull.merge_commit_sha && pull.merge_commit_sha !== pull.head.sha ? (
@@ -258,7 +258,7 @@ const landed = note?.kind === "ok" && note.text.startsWith("Merged into ") ? { "
         <p class="mb-merged">Its commits reached <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> by a push from <Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind you="within" />{pull.merge_commit_sha && <> at <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}. Nobody merged it here.</p>
       )
     ) : (
-    <p class="mb-merged" {...landed}><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
+    <p class="mb-merged" {...(landed ? { "data-landed": "", tabindex: "-1", "data-focus-on-load": "" } : {})}><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
     )}
     {pull.done_with && (
       <form method="post" class="mb-done" data-live-key="delete-branch">

@@ -10073,9 +10073,8 @@ void describe("server rendering", () => {
       },
     });
     const html = await page.text();
-    // The merged card says it once, and is where the focus goes.
-    assert.match(html, /<p class="mb-merged"[^>]*data-focus-on-load/);
-    assert.doesNotMatch(html, /Merged into main as cccccccc\./);
+    assert.match(html, /role="status"/);
+    assert.match(html, /Merged into main as cccccccc\./);
   });
 });
 
