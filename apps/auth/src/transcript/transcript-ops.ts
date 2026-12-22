@@ -1031,9 +1031,10 @@ function schedulePass(context: Account.Context, dueAt: number): void {
 
 /**
  * The transcript/retention message: stale (not the mark's generation) does nothing. Otherwise the
- * mark is cleared first; transcripts due go, MOVE_PER_PASS of their parts' keys to the gone list at
+ * transcripts due go, MOVE_PER_PASS of their parts' keys to the gone list at
  * most (a transcript with more is still due, so the next pass is due at once), and one batch of
- * keys past their grace is deleted from R2 (1), then off the list; then the next pass is scheduled.
+ * keys past their grace is deleted from R2 (1), then off the list; then the mark is cleared
+ * and the next pass is scheduled.
  */
 async function retain(
   context: Account.Context,
@@ -1045,7 +1046,6 @@ async function retain(
   const due = context.storage.transactionSync(() => {
     const mark = TranscriptSql.selectRetention(sql, accountId);
     if (mark?.generation !== generation) return undefined;
-    TranscriptSql.deleteRetention(sql, accountId);
     let movable = Transcript.MOVE_PER_PASS;
     for (const { session, kept } of TranscriptSql.selectDue(
       sql,
@@ -1074,18 +1074,21 @@ async function retain(
   });
   if (due === undefined) return;
   const { rows, keys } = due;
-  // R2 first: a failed delete keeps the keys, for a pass a grace later.
+  // R2 first: a failed delete keeps the keys, for a pass a grace later. The mark goes only as the next
+  // pass is set, so a run that stops in between is run again, and nothing due meanwhile is passed over.
   try {
     if (keys.length > 0) await context.env.transcripts.delete(keys);
   } catch (error) {
     console.error("transcript/retention: deleting from R2", error);
     context.storage.transactionSync(() => {
+      TranscriptSql.deleteRetention(sql, accountId);
       scheduleAfterChange(context, Date.now() + Transcript.GONE_GRACE_MS);
     });
     return;
   }
   context.storage.transactionSync(() => {
     TranscriptSql.deleteGone(sql, accountId, rows);
+    TranscriptSql.deleteRetention(sql, accountId);
     scheduleAfterChange(context);
   });
 }

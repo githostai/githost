@@ -782,6 +782,42 @@ describe("retention", () => {
     ).toBeUndefined();
   });
 
+  it("lets go of a deleted transcript's bytes though the pass that began to was cut off (githost#858)", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1);
+    const deleted = await call(
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/transcripts/s1",
+      null,
+    );
+    expect(deleted.status).toBeLessThan(300);
+    await inAgent(async (c) => {
+      const generation = (): number => {
+        const mark = TranscriptSql.selectRetention(c.sql, AGENT);
+        if (mark === undefined) throw new Error("no pass is due");
+        return mark.generation;
+      };
+      await TranscriptOps.retain(c, generation(), Date.now());
+      const due = generation();
+      const later = Date.now() + Transcript.GONE_GRACE_MS;
+      // As when its object stops while R2 is asked: it never comes back from there.
+      const transcripts = new Proxy(c.env.transcripts, {
+        get: (): unknown => async () =>
+          await new Promise<void>(() => undefined),
+      });
+      void TranscriptOps.retain(
+        { ...c, env: { ...c.env, transcripts } },
+        due,
+        later,
+      );
+      // The queue sends the same message again.
+      await TranscriptOps.retain(c, due, later);
+    });
+    expect(await objects()).toEqual([]);
+  });
+
   it("keeps an ended session's transcript the days its program set, then lets it go; a stale pass does nothing", async () => {
     await world();
     await emptyBucket();
