@@ -81,6 +81,11 @@ export default async function walk(w: Walk): Promise<void> {
   await send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
     role: "member",
   });
+  await send("POST", "/api/v3/orgs/harbor/repos", seed.token, {
+    name: "tides",
+    private: true,
+    auto_init: true,
+  });
   await send("POST", "/api/v3/orgs/harbor/teams", seed.token, {
     name: "gauge",
   });
