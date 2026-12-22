@@ -941,6 +941,45 @@ function isAssignStartMessage(v: unknown): v is InboundAssignStartMessage {
   );
 }
 
+/**
+ * Someone wrote to an agent that has never called its Inbox (githost#813), on a credential that could start one
+ * by hand. auth starts it as them if nothing shows that it has ever been at work, here or anywhere else, and
+ * they could have pressed Start. The words stay in its Inbox, where its session reads them. Same queue as
+ * mod-start; answered once per `key`, to no one.
+ *
+ * Changing it: as InboundModStartMessage says, a changed shape is a new `kind`.
+ */
+interface InboundMessageStartMessage {
+  readonly kind: "message-start";
+  /** `m<message id>`: the same start however often it's sent. */
+  readonly key: string;
+  readonly agentId: number;
+  /** The message, as its Inbox knows it. */
+  readonly message: string;
+  /** Who wrote it: the start goes as them. */
+  readonly by: InboundModStartPerson;
+  /** Their owner, when they're an agent; null for a person. */
+  readonly byOwner: number | null;
+  /** The Inbox's clock when it was written. */
+  readonly at: number;
+}
+
+/** Is `v` a message-start auth's `githost-mod-start` consumer accepts? */
+function isMessageStartMessage(v: unknown): v is InboundMessageStartMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "message-start" &&
+    typeof v["key"] === "string" &&
+    v["key"].length <= 100 &&
+    isId(v["agentId"]) &&
+    typeof v["message"] === "string" &&
+    v["message"].length <= 64 &&
+    isPerson(v["by"]) &&
+    (v["byOwner"] === null || isId(v["byOwner"])) &&
+    isTime(v["at"])
+  );
+}
+
 const isBytes = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
@@ -1285,6 +1324,7 @@ export type {
   InboundModStartMessage as ModStartMessage,
   InboundModStartPerson as ModStartPerson,
   InboundAssignStartMessage as AssignStartMessage,
+  InboundMessageStartMessage as MessageStartMessage,
 };
 export {
   HELD_NAMES,
@@ -1333,4 +1373,5 @@ export {
   isUsageNoticeMessage,
   isModStartMessage,
   isAssignStartMessage,
+  isMessageStartMessage,
 };
