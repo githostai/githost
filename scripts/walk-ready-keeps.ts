@@ -16,7 +16,7 @@ interface Thread {
 }
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, context, base, shot, check, seed } = w;
+  const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(30_000);
   const send = async <T>(
     method: string,
