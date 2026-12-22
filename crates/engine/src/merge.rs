@@ -204,6 +204,23 @@ fn merged_tree(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Opt
     Ok(Some(out.tree_merge.tree.write()?.detach()))
 }
 
+/// The tree of `change`, which left its branch at `old`, as it would be from `new`: what a rebase of it whole
+/// would leave. None where the two conflict. Written to `g`'s objects.
+pub(crate) fn carried(g: &gix::Repository, change: ObjectId, old: ObjectId, new: ObjectId) -> Res<Option<ObjectId>> {
+    let tree = |c: ObjectId| -> Res<ObjectId> { Ok(g.find_commit(c)?.tree_id()?.detach()) };
+    if old == new {
+        return Ok(Some(tree(change)?));
+    }
+    let (old, new, change) = (tree(old)?, tree(new)?, tree(change)?);
+    let opts = g.tree_merge_options()?;
+    let opts = if renames_matter(g, old, new, change)? { opts } else { opts.with_rewrites(None) };
+    let mut out = g.merge_trees(old, new, change, labels(), opts)?;
+    if out.has_unresolved_conflicts(how()) {
+        return Ok(None);
+    }
+    Ok(Some(out.tree.write()?.detach()))
+}
+
 fn conflict(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Outcome> {
     let opts: gix::merge::commit::Options = g.tree_merge_options()?.into();
     let out = g.merge_commits(

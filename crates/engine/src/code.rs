@@ -1313,6 +1313,14 @@ fn sums(files: &Value) -> (u64, u64) {
 /// behindBy, totalCommits, commits (oldest first, one page), files, filesTruncated, totalFiles,
 /// totalFilesCapped, stats}`. `files` (default true) is computed on page 1 only, as GitHub does,
 /// through one diff budget (see changed_files); `path` asks for that one file's diff.
+///
+/// With `onto`, the tip of the branch a pull request goes into, `base` and `head` are its older and
+/// newer heads. Pushed to, that's as above. But rebased, amended, or with `onto` merged into it, the merge base
+/// would show the change over again or all that `onto` gained, so the answer has `since`: whether it was
+/// `rewritten` (`head` doesn't have `base` in its history), and whether where it leaves `onto` `moved`. `files` then
+/// start from the older change put where `head` leaves `onto` (`carried`), or from `base` as it was where the two
+/// don't merge or nothing says where they left `onto`, as when `onto` has them by now. `commits` are then the ones
+/// neither `base` nor `onto` has.
 fn compare(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
     compare_capped(cfg, g, o, COMPARE_TIME, COMPARE_COMMITS)
 }
@@ -1398,6 +1406,7 @@ fn compare_capped(cfg: &Cfg, g: &gix::Repository, o: &Value, time: std::time::Du
     let base = api::oid(o, "base")?;
     let head = api::oid(o, "head")?;
     let per_page = u64_of(o, "perPage").unwrap_or(MAX_COMPARE_COMMITS as u64).clamp(1, MAX_COMPARE_COMMITS as u64) as usize;
+    let onto = if o.get("onto").is_some_and(|v| !v.is_null()) { Some(api::oid(o, "onto")?) } else { None };
     let page = u64_of(o, "page").unwrap_or(1).max(1) as usize;
     let want_files = o.get("files").and_then(Value::as_bool).unwrap_or(true) && page == 1;
     g.find_commit(base)?;
@@ -1408,9 +1417,9 @@ fn compare_capped(cfg: &Cfg, g: &gix::Repository, o: &Value, time: std::time::Du
     let walks = (|| -> Res<_> {
         let mut graph = gix::revwalk::Graph::new(&caps, None);
         let mb = gix::revision::plumbing::merge_base(base, &[head], &mut graph)?.map(|b| *b.first());
-        let walk = |from: ObjectId, hide: ObjectId| -> Res<(Vec<(i64, ObjectId)>, bool)> {
+        let walk = |from: ObjectId, hide: &[ObjectId]| -> Res<(Vec<(i64, ObjectId)>, bool)> {
             let mut v = Vec::new();
-            for info in gix::traverse::commit::Simple::new([from], &caps).hide([hide])? {
+            for info in gix::traverse::commit::Simple::new([from], &caps).hide(hide.iter().copied())? {
                 let info = info?;
                 if v.len() >= MAX_COUNT {
                     return Ok((v, true));
@@ -1419,15 +1428,28 @@ fn compare_capped(cfg: &Cfg, g: &gix::Repository, o: &Value, time: std::time::Du
             }
             Ok((v, false))
         };
-        let ahead = if base == head { (vec![], false) } else { walk(head, base)? };
-        let behind = if base == head { (vec![], false) } else { walk(base, head)? };
-        Ok((mb, ahead, behind))
+        let ahead = if base == head { (vec![], false) } else { walk(head, &[base])? };
+        let behind = if base == head { (vec![], false) } else { walk(base, &[head])? };
+        // Where the older and the newer head each left the branch they go into; it has one that never left.
+        let left = match onto {
+            Some(tip) if base != head => {
+                let at = |c: ObjectId| -> Res<Option<ObjectId>> { Ok(gix::revision::plumbing::merge_base(tip, &[c], &mut gix::revwalk::Graph::new(&caps, None))?.map(|b| *b.first()).filter(|left| *left != c)) };
+                let (old, new) = (at(base)?, at(head)?);
+                (mb != Some(base) || (old != new && new.is_some())).then_some((old, new))
+            }
+            _ => None,
+        };
+        let ahead = match (left, onto) {
+            (Some((_, Some(_))), Some(tip)) => walk(head, &[base, tip])?,
+            _ => ahead,
+        };
+        Ok((mb, ahead, behind, left))
     })();
     let advice = "Compare commits closer together, or fewer of them: compare an older head with a newer base.";
     if let Some(v) = caps.timeout(&format!("comparing {base}...{head}"), advice) {
         return Ok(Out::Json(422, v));
     }
-    let (mb, (mut ahead, ahead_capped), (behind, behind_capped)) = walks?;
+    let (mb, (mut ahead, ahead_capped), (behind, behind_capped), left) = walks?;
     let status = match (ahead.len(), behind.len()) {
         (0, 0) => "identical",
         (_, 0) => "ahead",
@@ -1449,10 +1471,22 @@ fn compare_capped(cfg: &Cfg, g: &gix::Repository, o: &Value, time: std::time::Du
         "totalCommits": ahead.len(), "page": page, "perPage": per_page, "commits": commits,
         "files": null, "filesTruncated": false, "totalFiles": null,
     });
+    // A tree made here is only for this answer, and never stored.
+    let held = left.is_some().then(|| g.clone().with_object_memory());
+    let g = held.as_ref().unwrap_or(g);
+    let carried = match left {
+        Some((Some(old), Some(new))) => super::merge::carried(g, base, old, new)?,
+        _ => None,
+    };
+    if onto.is_some() {
+        v["since"] = left.map_or(Value::Null, |(old, new)| json!({"rewritten": mb != Some(base), "moved": old != new, "carried": carried.is_some()}));
+    }
     if want_files {
-        let from = match mb {
-            Some(m) => Some(g.find_commit(m)?.tree_id()?.detach()),
-            None => None,
+        let from = match (left, carried, mb) {
+            (Some(_), Some(tree), _) => Some(tree),
+            (Some(_), None, _) => Some(g.find_commit(base)?.tree_id()?.detach()),
+            (None, _, Some(m)) => Some(g.find_commit(m)?.tree_id()?.detach()),
+            (None, _, None) => None,
         };
         // `hl` (default false): per-line highlighting tokens for the UI's diffs; `ignoreWhitespace`
         // (default false): lines that differ only in whitespace aren't changes (linediff.rs).
@@ -3101,6 +3135,77 @@ mod tests {
 
     /// Log and compare under their caps: with room, the answers walks gave before (rev_walk's
     /// order, merge base and counts); past a cap, a 422 that says which and what to do.
+    /// What a reviewer of an older head is shown of a newer one that was rebased, amended or rewritten.
+    #[test]
+    fn a_rewritten_pull_request_shows_what_changed_in_it() {
+        let r = crate::merge::tests::Repo::new("rewritten");
+        let body = |first: &str, last: &str| format!("{first}\n2\n3\n4\n5\n6\n7\n8\n{last}\n");
+        let start = r.commit("a.txt", &body("1", "9"), "start");
+        r.git(&["checkout", "-q", "-b", "topic"]);
+        let read = r.commit("a.txt", &body("one", "9"), "topic edits the first line");
+        r.git(&["checkout", "-q", "main"]);
+        r.commit("a.txt", &body("1", "nine"), "main edits the last line");
+        let main = r.commit("other.txt", "main\n", "main adds a file");
+        // The topic put on main's tip again, as `git rebase` does, with `first` for its line.
+        let on_main = |name: &str, first: &str| {
+            r.git(&["checkout", "-q", "-b", name, &main.to_string()]);
+            r.commit("a.txt", &body(first, "nine"), "topic edits the first line")
+        };
+        let same = on_main("same", "one");
+        let more = on_main("more", "uno");
+        r.git(&["checkout", "-q", "-b", "amended", &start.to_string()]);
+        let amended = r.commit("a.txt", &body("uno", "9"), "topic edits the first line");
+        r.git(&["checkout", "-q", "topic"]);
+        let pushed = r.commit("b.txt", "b\n", "topic adds a file");
+        // Main merged into it, and then one more push.
+        r.git(&["checkout", "-q", "-b", "took", &read.to_string()]);
+        r.git(&["merge", "-q", "--no-ff", "-m", "take main in", "main"]);
+        let took = r.head();
+        let after = r.commit("b.txt", "b\n", "topic adds a file");
+        // Main goes on after the rebase: none of that is anybody's change here.
+        r.git(&["checkout", "-q", "main"]);
+        let later = r.commit("later.txt", "main\n", "main adds another file");
+        let g = r.open();
+        let cfg = Cfg { data: r.dir.join("data"), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Default::default(), fill: Default::default(), wait: crate::flight::WAIT_CAP };
+        let since = |head: ObjectId, onto: ObjectId| {
+            let Out::Json(200, v) = compare(&cfg, &g, &json!({"base": read.to_string(), "head": head.to_string(), "onto": onto.to_string()})).unwrap() else { panic!("not 200") };
+            let files: Vec<(String, String)> = v["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().to_owned(), f["patch"].as_str().unwrap_or("").to_owned())).collect();
+            (v["since"].clone(), files)
+        };
+        // Rebased, and the same change: nothing, though main moved under it.
+        assert_eq!(since(same, main), (json!({"rewritten": true, "moved": true, "carried": true}), vec![]));
+        assert_eq!(since(same, later), (json!({"rewritten": true, "moved": true, "carried": true}), vec![]));
+        // Main merged in: nothing by itself, then what was pushed after it, and neither with main's own.
+        let taken = json!({"rewritten": false, "moved": true, "carried": true});
+        assert_eq!(since(took, later), (taken.clone(), vec![]));
+        let (how, files) = since(after, later);
+        assert_eq!((how, files.len(), files[0].0.as_str()), (taken, 1, "b.txt"), "{files:?}");
+        // Rebased and changed: that alone, over the older change and not over main.
+        let (how, files) = since(more, main);
+        assert_eq!(how, json!({"rewritten": true, "moved": true, "carried": true}));
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].1.contains("-one\n+uno") && !files[0].1.contains("+nine"), "{files:?}");
+        // Amended where it was.
+        let (how, files) = since(amended, main);
+        assert_eq!(how, json!({"rewritten": true, "moved": false, "carried": true}));
+        assert!(files.len() == 1 && files[0].1.contains("-one\n+uno"), "{files:?}");
+        // Pushed to: as without `onto`.
+        let (how, files) = since(pushed, main);
+        assert_eq!((how, files.len(), files[0].0.as_str()), (Value::Null, 1, "b.txt"));
+        // Merged since: main has it, so where it left main isn't known, and it's all that differs.
+        assert_eq!(since(more, more).0, json!({"rewritten": true, "moved": true, "carried": false}));
+        // Main edited the line the topic had: the older change doesn't go onto it, so it's what differs, main's too.
+        r.git(&["checkout", "-q", "main"]);
+        let clash = r.commit("a.txt", &body("ONE", "nine"), "main edits the first line");
+        r.git(&["checkout", "-q", "-b", "resolved"]);
+        let resolved = r.commit("a.txt", &body("one!", "nine"), "topic edits the first line");
+        let g = r.open();
+        let Out::Json(200, v) = compare(&cfg, &g, &json!({"base": read.to_string(), "head": resolved.to_string(), "onto": clash.to_string()})).unwrap() else { panic!("not 200") };
+        assert_eq!((&v["since"], v["totalFiles"].as_u64()), (&json!({"rewritten": true, "moved": true, "carried": false}), Some(3)), "{v}");
+        // Its own commit, and none of main's three.
+        assert_eq!((v["status"].as_str(), v["totalCommits"].as_u64(), v["commits"][0]["oid"].as_str()), (Some("diverged"), Some(1), Some(resolved.to_string().as_str())), "{v}");
+    }
+
     #[test]
     fn log_and_compare_stop_at_their_caps() {
         let r = crate::merge::tests::Repo::new("walk-caps");

@@ -947,13 +947,18 @@ export function middleRef(name: string, max = 28): string {
 export function blamePath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/blame?${fileQuery(ref, path)}`;
 }
-/** Target: `/<owner>/<repo>/compare/<base>...<head>`. */
+/**
+ * Target: `/<owner>/<repo>/compare/<base>...<head>`. With `onto`, the branch a pull request goes into, base and head are
+ * two heads it has had, and the page shows what changed in it between them, rebased or not.
+ */
 export function comparePath(
   repo: string,
   base?: string | null,
   head?: string | null,
+  onto?: string | null,
 ): string {
   const q = new URLSearchParams();
+  if (onto !== undefined && onto !== null && onto !== "") q.set("onto", onto);
   if (base !== undefined && base !== null && base !== "") q.set("base", base);
   if (head !== undefined && head !== null && head !== "") q.set("head", head);
   const s = q.toString();

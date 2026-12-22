@@ -15,6 +15,10 @@
 // repository, GitHub's "compare across forks"; the form's `head_repo` becomes that address, or its
 // `fork`, the one typed where there are more forks than the picker lists.
 //
+// `onto=<branch>` makes base and head two heads a pull request into it has had, and the page says what changed in the
+// pull request between them (lib/pull-since.ts): rebased, amended or brought up to date, neither the whole change
+// over again nor what the branch gained. Choosing other refs in the pickers leaves it.
+//
 // Subrequests, at most (besides the middleware's): a GET 8, and 8 more across forks (the head's
 // repository by name 1, its branches 1, the repositories to choose from 6): the repository (2); the first 100
 // branches and tags for the pickers (2); whether base and head are branches, for a name past the
@@ -43,7 +47,7 @@ import type { Compare } from "../../../lib/api";
 import { ApiError, overCap } from "../../../lib/api";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { archivePath, commitPath, commitsPath, comparePath, counted, pullPath, refName, repoParam, repoPath } from "../../../lib/format";
+import { archivePath, commitPath, commitsPath, comparePath, counted, pullPath, refName, repoParam, repoPath, short } from "../../../lib/format";
 import { diffView, withView } from "../../../lib/diff-view";
 import { loadFound } from "../../../lib/page";
 import { proposalDefaults } from "../../../lib/propose";
@@ -51,6 +55,7 @@ import { onRepo } from "../../../lib/repo/collab";
 import { openPull } from "../../../lib/repo/collab-writes";
 import { NO_CHOICES, choices, forkNamed, headBranches, headOf, headRepo, headSpec } from "../../../lib/repo/compare-forks";
 import { repoPage } from "../../../lib/repo/page";
+import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
 
 const name = repoParam(Astro.params);
@@ -101,6 +106,7 @@ if (picked !== null && from.ref !== "" && (typed === "" || named !== undefined) 
   return Astro.redirect(withView(to.pathname + to.search, dv), 302);
 }
 // The repositories to choose from: asked for, or the head is in another already.
+const onto = from.elsewhere === null ? q.get("onto") : null;
 const across = from.elsewhere !== null || q.get("forks") === "1" || picked !== null;
 const network = (repo.forks_count ?? 0) > 0 || found.view.repo.parentId !== null;
 const acrossHref = `${repoPath(name)}/compare?${new URLSearchParams({ ...(base === "" ? {} : { base }), ...(head === "" ? {} : { head }), forks: "1" })}`;
@@ -120,9 +126,9 @@ const tags = refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => refN
 const commitsPage = Math.min(Math.max(Math.trunc(Number(q.get("commits"))) || 1, 1), 100_000);
 const file = q.get("file") || null;
 // This comparison's fragment URLs (see above).
-const here = (extra: Record<string, string>) => withView(`${comparePath(name, base, head)}&${new URLSearchParams(extra)}`, dv);
+const here = (extra: Record<string, string>) => withView(`${comparePath(name, base, head, onto)}&${new URLSearchParams(extra)}`, dv);
 // All of this comparison's changes, as the reader is reading them.
-const allChanges = withView(`${comparePath(name, base, head)}#files-h`, dv);
+const allChanges = withView(`${comparePath(name, base, head, onto)}#files-h`, dv);
 // A branch past the first page isn't in the pickers' list: asked of repo by name, so it still
 // compares, and proposes, as a branch.
 const unlisted = (r: string) => capped.branches && !!r && !branches.includes(refName(r)) && !r.startsWith("refs/tags/") && !/^[0-9a-f]{40}$/.test(r);
@@ -152,7 +158,7 @@ if (base && head) {
   const headId = from.elsewhere === null ? found.repoId : (there?.id ?? null);
   const code = await s.code();
   const [c, open] = await Promise.allSettled([
-    code.compare(name, { base, head: from.ref, headRepo: from.elsewhere, hl: 1, ...(commitsPage > 1 ? { page: commitsPage } : {}), ...(file ? { path: file } : {}), w: dv.hidden }),
+    code.compare(name, { base, head: from.ref, headRepo: from.elsewhere, ...(onto === null ? {} : { onto }), hl: 1, ...(commitsPage > 1 ? { page: commitsPage } : {}), ...(file ? { path: file } : {}), w: dv.hidden }),
     canOpen && headId !== null
       ? onRepo(s, "repo open pull for head", (a) => PullsClient.list(a, found.repoId, { state: "open", head: { repoId: headId, ref: refName(from.ref) }, base: refName(base), limit: 1 }))
       : Promise.resolve(null),
@@ -169,7 +175,9 @@ if (base && head) {
     existing = p === undefined ? null : { number: p.number, title: p.issue.title };
   } else if (!(open.reason instanceof HttpError) || open.reason.status >= 500) throw open.reason;
 }
-const say = cmp && {
+// Rebased, amended or brought up to date between the two: what became of it, in words.
+const since = cmp?.since === undefined || cmp.since === null || onto === null ? null : pullSince(cmp.since, { from: cmp.base, to: cmp.head, onto, same: cmp.totalFiles === 0 });
+const say = since !== null ? since.title : cmp && {
   identical: refName(head) === refName(base) ? `There isn't anything to compare: choose another branch to compare with ${refName(base)}.` : `${refName(head)} and ${refName(base)} are identical.`,
   ahead: `${refName(head)} is ${counted(cmp.aheadBy, "commit")} ahead of ${refName(base)}.`,
   behind: `${refName(head)} is ${counted(cmp.behindBy, "commit")} behind ${refName(base)}: nothing to compare.`,
@@ -178,13 +186,16 @@ const say = cmp && {
 // What the proposal section shows: the form, or one line saying why not.
 const proposes = !!cmp && cmp.status !== "identical" && cmp.status !== "behind";
 const propose: "form" | "existing" | "nothing" | "not-branches" | "no-access" | null =
-  !base || !head || error ? null
+  !base || !head || error || onto !== null ? null
   : !between ? "not-branches"
   : cmp && !proposes ? "nothing"
   : !mayPropose ? "no-access"
   : existing ? "existing"
   : "form";
 const defaults = posted ?? proposalDefaults(from.ref, cmp?.commits ?? []);
+// What the changes start from, where a commit holds it: the older change put on a newer base is in none.
+const startsAt = cmp === null ? null : since === null ? cmp.mergeBase : cmp.since?.carried === true && cmp.since.moved ? null : cmp.base;
+const before = startsAt === null ? undefined : { repo: name, oid: startsAt };
 const filesSay = (c: Compare) => c.totalFiles == null ? null : c.totalFilesCapped === true ? `more than ${counted(c.totalFiles, "file")}` : counted(c.totalFiles, "file");
 const counts = cmp ? [counted(cmp.totalCommits, "commit"), ...(filesSay(cmp) !== null ? [filesSay(cmp)] : [])] : null;
 // The commits shown so far and whether more follow (250 a page).
@@ -216,7 +227,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
 ---
 <Layout title={`Compare · ${name}`} repo={{ name, tab: "code", code: "compare", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="Compare changes" named><Fragment slot="description">What a branch, tag or commit adds to another. Between two branches, propose it as a pull request.</Fragment></PageHeader>
+    <PageHeader title="Compare changes" named><Fragment slot="description">{onto === null ? "What a branch, tag or commit adds to another. Between two branches, propose it as a pull request." : "What changed in a pull request between two of its commits."}</Fragment></PageHeader>
     {/* One quiet row: base ← compare, read as a sentence; stacked at full width on a phone. */}
     <form method="get" class="pick" action={comparePath(name)}>
       <Icon name="git-compare" class="pick-icon" />
@@ -268,7 +279,8 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         {propose === "nothing" && cmp.status !== "identical" && <p class="where-more">Nothing to propose: a pull request needs commits on <Ref name={head} /> that <Ref name={base} /> doesn't have.</p>}
         {propose === "not-branches" && <p class="where-more">Pull requests are between branches: choose a branch on each side to propose one.</p>}
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
-        {cmp.status !== "identical" && <dl class="summary sum">
+        {since !== null && <p class="where-more">{since.text}</p>}
+        {cmp.status !== "identical" && since === null && <dl class="summary sum">
           <div><dt>Merge base</dt><dd class="ink-links">{cmp.mergeBase ? <Oid oid={cmp.mergeBase} href={commitPath(name, cmp.mergeBase)} /> : <span class="muted">none: no common history</span>}</dd></div>
           <div><dt>Download</dt><dd class="ink-links"><a href={archivePath(headName, from.ref, "tar.gz")}>tar.gz</a> <a href={archivePath(headName, from.ref, "zip")}>zip</a></dd></div>
         </dl>}
@@ -312,14 +324,14 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         <Button href={pullPath(name, existing.number)}>View pull request</Button>
       </section>
     )}
-    {cmp && proposes && !file && (
+    {cmp && proposes && !file && (since === null || cmp.totalCommits > 0) && (
       <section class="stack" aria-labelledby="commits-h">
         <h2 id="commits-h" class="sec-h">Commits <span class="sec-n">{cmp.totalCommits.toLocaleString("en-US")}</span></h2>
         <CommitTable repo={headName} commits={cmp.commits} caption={`Commits in ${refName(head)} not in ${refName(base)}, oldest first`} />
         {cmp.totalCommits > cmp.commits.length && (
           <p class="more-row small">
             <span class="muted">Showing {commitsPage > 1 ? `${((commitsPage - 1) * cmp.perPage + 1).toLocaleString("en-US")}–${shownTo.toLocaleString("en-US")}` : cmp.commits.length.toLocaleString("en-US")} of {counted(cmp.totalCommits, "commit")}</span>
-            {commitsPage > 1 && <a href={commitsPage === 2 ? comparePath(name, base, head) : here({ commits: String(commitsPage - 1) })}>Earlier</a>}
+            {commitsPage > 1 && <a href={commitsPage === 2 ? comparePath(name, base, head, onto) : here({ commits: String(commitsPage - 1) })}>Earlier</a>}
             {shownTo < cmp.totalCommits && <a href={here({ commits: String(commitsPage + 1) })}>Show more</a>}
           </p>
         )}
@@ -329,13 +341,13 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
       <section class="stack" aria-labelledby="files-h">
         <h2 id="files-h" class="sec-h">Changes <span class="sec-n">to one file · <a class="link" href={allChanges}>All changes</a></span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
-        <Diff split={dv.split} files={cmp.files} sides={{ before: cmp.mergeBase === null ? undefined : { repo: name, oid: cmp.mergeBase }, after: { repo: headName, oid: cmp.head } }} summary={false} />
+        <Diff split={dv.split} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} summary={false} />
       </section>
     ) : (
       <section class="stack" aria-labelledby="files-h">
-        <h2 id="files-h" class="sec-h">Changes <span class="sec-n">from the merge base</span></h2>
+        <h2 id="files-h" class="sec-h">Changes <span class="sec-n">{since === null ? "from the merge base" : `since ${short(cmp.base)}`}</span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
-        <Diff split={dv.split} files={cmp.files} sides={{ before: cmp.mergeBase === null ? undefined : { repo: name, oid: cmp.mergeBase }, after: { repo: headName, oid: cmp.head } }} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} />
+        <Diff split={dv.split} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} />
       </section>
     ))}
     {cmp && file && cmp.files?.length === 0 && <p class="muted">{file} isn't changed in this comparison. <a href={allChanges}>All changes</a></p>}

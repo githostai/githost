@@ -267,6 +267,11 @@ export interface Compare {
   headRef: string;
   mergeBase: string | null;
   status: "identical" | "ahead" | "behind" | "diverged";
+  /** Two heads of a pull request, the newer rebased, amended or brought up to date (engine.ts CodeActions compare). */
+  since?:
+    | { rewritten: boolean; moved: boolean; carried: boolean }
+    | null
+    | undefined;
   aheadBy: number;
   behindBy: number;
   totalCommits: number;

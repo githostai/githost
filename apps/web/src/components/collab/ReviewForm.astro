@@ -146,9 +146,9 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         </div>
         {/* Begun on an older commit, then opened again (See what's new and Back, or Reload): it's of this one now. */}
         {here !== undefined && <p class="rf-moved ink-links" data-keep-moved hidden>This pull request has changed since you began your review. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit this page shows.{" "}
-          <span class="rf-moved-acts"><a data-keep-since={`${comparePath(here.repo, null, pull.head.sha)}&base=`}>See what's new</a></span></p>}
+          <span class="rf-moved-acts"><a data-keep-since={`${comparePath(here.repo, null, pull.head.sha, pull.base.ref)}&base=`}>See what's new</a></span></p>}
         <p class="rf-moved ink-links" data-live-gone-too hidden>This pull request has changed since you opened it. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit you read. What you've typed is kept.{" "}
-          <span class="rf-moved-acts">{here !== undefined && <a data-live-from={`${comparePath(here.repo, pull.head.sha)}&head=`} hidden>See what's new</a>}<button type="button" class="btn btn-link" data-live-reload>Reload</button></span></p>
+          <span class="rf-moved-acts">{here !== undefined && <a data-live-from={`${comparePath(here.repo, pull.head.sha, null, pull.base.ref)}&head=`} hidden>See what's new</a>}<button type="button" class="btn btn-link" data-live-reload>Reload</button></span></p>
         <div class="rf-actions">
           <p class="hint rf-after">{full ? `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.` : "They're notified."}</p>
           <button type="submit" class="btn btn-primary rf-send">{(full || finishing) && <span class="rf-l0">Send</span>}{finishing && <span class="rf-l rf-l-COMMENT">Send review</span>}{approve && <span class="rf-l rf-l-APPROVE">Approve</span>}{feedback && <span class="rf-l rf-l-REQUEST_CHANGES">Request changes</span>}{ask && !finishing && <span class="rf-l rf-l-ASK">Request review</span>}</button>
