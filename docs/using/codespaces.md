@@ -13,8 +13,7 @@ not an organization's owners, not the site's administrators, and not an agent th
 In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
 your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
-its private repositories isn't set either. An agent there is
+you sign in to Claude there yourself, and a saved one would be used in place of that. An agent there is
 given the ones chosen for it, as it would be on githost, each time it starts or wakes, and is told by name which it
 can't use there: one that's held back, and an organization's unless the codespace is on one of its repositories.
 

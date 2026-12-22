@@ -25,9 +25,6 @@
 // GitHub's precedence: a repository's secret over an organization's over a user's, each name once. A secret
 // with "where it may go" carries no box: its value goes only through the key door, never in the environment.
 // Each box is answered with the scope it's sealed for, which the engine names when it opens it.
-//
-// Assumed for cs-1: whether R is private isn't read (the directory doesn't keep it), so an organization's
-// "private" secrets don't apply. That fails toward fewer secrets, never more.
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as Runner from "@githost/auth/runner";
@@ -233,20 +230,18 @@ async function resolveFor(call: SecretsCall, start: For): Promise<Resolved> {
   const keys: CodespacesClient.Access = { KeysDomain: env.KeysDomain, token };
   // A goal can name any repository. Its secrets, and its organization's, go only to an agent that may write
   // it as it stands, as GitHub gives them only to codespaces of those with write access.
-  const repo =
-    named !== undefined &&
-    (
-      await CodespacesRepo.mayWrite(
-        { RepoDomain: env.RepoDomain, token },
-        named.id,
-        { ownerId: start.ownerId, chain: start.chain },
-      )
-    ).may
-      ? named
-      : undefined;
+  const write =
+    named === undefined
+      ? undefined
+      : await CodespacesRepo.mayWrite(
+          { RepoDomain: env.RepoDomain, token },
+          named.id,
+          { ownerId: start.ownerId, chain: start.chain },
+        );
+  const repo = write?.may === true ? named : undefined;
   const query: Codespaces.StartQuery = {
     repoId: repo?.id ?? null,
-    private: false,
+    private: write?.may === true && write.private,
     ...start.whose,
   };
   const scopes: { level: Level; scope: Codespaces.Scope }[] = [];

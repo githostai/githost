@@ -22,6 +22,8 @@ interface Start {
   readonly remoteControl?: boolean;
   /** Whether R's Repo says the agent may write it (default yes). */
   readonly mayWrite?: boolean;
+  /** Whether that Repo is private (default not). */
+  readonly private?: boolean;
 }
 
 /** auth at the owner: the agent's start, as POST /runner/start-secrets answers it, on the claim alone. */
@@ -87,7 +89,13 @@ const repo =
   (start: Start) =>
   (s: Sent): Answer | undefined =>
     s.path === "/codespaces/may-write"
-      ? { status: 200, body: { may: start.mayWrite ?? true } }
+      ? {
+          status: 200,
+          body:
+            start.mayWrite === false
+              ? { may: false }
+              : { may: true, private: start.private ?? false },
+        }
       : undefined;
 
 const world = (start: Start) =>
@@ -412,6 +420,16 @@ describe("a container start's codespace secrets", () => {
     });
     // auth (1), the directory (1), R's Repo (1), and three keys objects.
     expect(w.subrequests()).toBe(6);
+  });
+
+  it("says its repository is private, for an organization's secrets for those", async () => {
+    const w = world({ repo: "acceptance/pin", private: true });
+    await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
+    expect(w.sent.find((s) => s.name === "a1")?.body).toEqual({
+      repoId: 501,
+      private: true,
+      agentId: AGENT,
+    });
   });
 
   it("asks only the person's for a goal with no repository, and says Remote Control as auth read it", async () => {
