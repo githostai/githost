@@ -22,7 +22,8 @@
 //! - `GET /health`: 200.
 //! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
 //!   another's, for `/watch`; absent when it's cut short. `cloning` is true while a person's codespace waits for its
-//!   repository, and what's listed is their home.
+//!   repository, and what's listed is their home; `history` is `coming` once it's there with its
+//!   newest commits alone, and `missing` if the rest couldn't be brought.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -197,6 +198,11 @@ pub trait Machine: Send + Sync {
     /// A person's codespace whose repository isn't there yet and may still come: until then `folder` is their home.
     fn cloning(&self) -> bool {
         false
+    }
+    /// That repository is there to work in with its newest commits alone: the rest of its history is `coming`, or
+    /// `missing` when it couldn't be brought (own_codespace.rs). None: it's all there.
+    fn history(&self) -> Option<&'static str> {
+        None
     }
     /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
     /// everybody's in a machine of githost's.
@@ -815,6 +821,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel).map(|mut listing| {
             if whose(&h).is_none() && door.machine.cloning() {
                 listing["cloning"] = true.into();
+            }
+            if let (None, Some(history)) = (whose(&h), door.machine.history()) {
+                listing["history"] = history.into();
             }
             listing
         }))),

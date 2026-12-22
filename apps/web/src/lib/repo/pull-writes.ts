@@ -13,6 +13,8 @@ import type { LineComment, PullWrites } from "../collab-forms";
 import type { Services } from "../services/request";
 import { deleteBranch } from "./branch-writes";
 import { accountIds, onRepo } from "./collab";
+import type { Posted } from "../sent";
+import { sendOnce } from "./send-once";
 
 /** A merge refused for its conflicts, with their paths when the merge box names them. */
 export class MergeConflict extends HttpError {
@@ -90,6 +92,11 @@ export function repoPullWrites(
   number: number,
 ): PullWrites {
   const { repoId, full } = repo;
+  const lineMade = (made: { readonly commentId: number }): Posted => ({
+    kind: "line-comment",
+    number,
+    made: made.commentId,
+  });
   return {
     requestReviewers: async (add, remove) => {
       // One directory read for every name, then a request and a withdrawal (repo's 422 for one
@@ -126,17 +133,24 @@ export function repoPullWrites(
           ),
         );
     },
-    comment: (body) => repoIssueWrites(s, repo, number).comment(body),
+    comment: (body, sendId) =>
+      repoIssueWrites(s, repo, number).comment(body, sendId),
     submitReview: async (r) => {
       const commitOid = sha40(r.head);
       const told = await mentionsOf(s, full, [r.body]);
-      const out = await onRepo(s, "repo review", (a) =>
-        PullsClient.submitReview(a, repoId, number, {
-          event: r.event,
-          ...(r.body !== undefined ? { body: r.body } : {}),
-          ...(commitOid !== undefined ? { commitOid } : {}),
-          ...told,
-        }),
+      const out = await sendOnce(
+        s,
+        (made) => ({ kind: "review", number, made: made.reviewId }),
+        () =>
+          onRepo(s, "repo review", (a) =>
+            PullsClient.submitReview(a, repoId, number, {
+              event: r.event,
+              ...(r.body !== undefined ? { body: r.body } : {}),
+              ...(commitOid !== undefined ? { commitOid } : {}),
+              ...told,
+              sentId: r.sendId,
+            }),
+          ),
       ).catch(headMoved);
       return { id: out.reviewId };
     },
@@ -190,25 +204,34 @@ export function repoPullWrites(
         PullsClient.deletePendingComment(a, repoId, number, id),
       );
     },
-    lineComment: async (c) => {
+    lineComment: async (c, sendId) => {
       const told = await mentionsOf(s, full, [c.body]);
-      const out = await onRepo(s, "repo line comment", (a) =>
-        PullsClient.commentOnLine(a, repoId, number, { ...lineOf(c), ...told }),
+      const out = await sendOnce(s, lineMade, () =>
+        onRepo(s, "repo line comment", (a) =>
+          PullsClient.commentOnLine(a, repoId, number, {
+            ...lineOf(c),
+            ...told,
+            sentId: sendId,
+          }),
+        ),
       ).catch(headMoved);
       return { id: out.commentId };
     },
     // A reply takes its parent's path and line.
-    reply: async (comment, body) => {
+    reply: async (comment, body, sendId) => {
       const inReplyTo = idOf(comment, "comment");
       const told = await mentionsOf(s, full, [body]);
-      const out = await onRepo(s, "repo line reply", (a) =>
-        PullsClient.commentOnLine(a, repoId, number, {
-          path: "",
-          line: 1,
-          body,
-          inReplyTo,
-          ...told,
-        }),
+      const out = await sendOnce(s, lineMade, () =>
+        onRepo(s, "repo line reply", (a) =>
+          PullsClient.commentOnLine(a, repoId, number, {
+            path: "",
+            line: 1,
+            body,
+            inReplyTo,
+            ...told,
+            sentId: sendId,
+          }),
+        ),
       );
       return { id: out.commentId };
     },
