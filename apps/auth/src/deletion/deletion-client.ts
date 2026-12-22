@@ -90,12 +90,22 @@ async function agentDeleted(
   return response.json<Deletion.AgentAnswer>();
 }
 
-/** `DELETE /org-deleted`, at an organization's agent: un-revoked, its stop standing. */
+/**
+ * `DELETE /org-deleted`, at an organization's agent: un-revoked, its stop standing. `sure`: the delete heard
+ * that it revoked this one; if not, the agent goes by what it kept itself.
+ */
 async function agentRestored(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  known: { readonly sure: boolean },
 ): Promise<void> {
-  await Client.callAccount(access, ref, "DELETE", "/org-deleted", null);
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    known.sure ? "/org-deleted" : "/org-deleted?sure=0",
+    null,
+  );
 }
 
 export type { Deletion };
