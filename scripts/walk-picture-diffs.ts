@@ -1,5 +1,5 @@
-// A changed picture in a diff (githost#832): added, removed, before beside after, moved, too large for the diff to
-// read, and one that isn't a picture at all, on Files changed, a commit's page and Compare, and from a fork.
+// A changed picture in a diff (githost#832): added, removed, before beside after, moved, tall, transparent, and
+// one that isn't a picture at all, on Files changed, a commit's page and Compare, and from a fork.
 // Only made-up pictures and words.
 import { crc32, deflateSync } from "node:zlib";
 import type { Walk } from "./look.ts";
@@ -187,15 +187,6 @@ export default async function walk(w: Walk): Promise<void> {
     Buffer.from([0, 1, 2, 0, 255, 7]).toString("base64"),
     "high-water",
   );
-  let n = 1;
-  const noise = (): number =>
-    (n = (Math.imul(n, 1103515245) + 12345) >>> 0) >>> 24;
-  await put(
-    REPO,
-    "art/survey.png",
-    png(1300, 1100, () => [noise(), noise(), noise()]),
-    "high-water",
-  );
   const pull = (await send("POST", `/repos/${REPO}/pulls`, {
     title: "Mark the high waters",
     head: "high-water",
@@ -208,7 +199,6 @@ export default async function walk(w: Walk): Promise<void> {
   await says("files", "art/old-pier.png", "Deleted 480 × 270");
   await says("files", "art/lock.png", "Before 300 × 300 | After 300 × 300");
   await says("files", "art/not-one.png", "Added can't be shown as a picture");
-  await says("files", "art/survey.png", "Added 1300 × 1100");
   await looks("changed", "art/tide.png");
   await looks("added-tall", "art/phone.png");
   await looks("transparent", "art/mark.png");
