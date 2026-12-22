@@ -133,7 +133,7 @@ an agent's machine.
   | Method and path                                                                      | What it answers                                                                  |
   | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
   | `GET /tunnels/{codespace_name}`                                                      | The tunnel: its relay endpoint (`clientRelayUri`), where gh opens its WebSocket. |
-  | `GET /tunnels/{codespace_name}/ports`                                                | `{value: [...]}`: what listens in the machine now, githost's own left out.       |
+  | `GET /tunnels/{codespace_name}/ports`                                                | `{value: [...]}`: what listens in the machine now, without githost's or Claude Code's own. |
   | `GET /tunnels/{codespace_name}/ports/{port}`                                         | That port, or 404 while nothing listens on it.                                   |
   | `PUT /tunnels/{codespace_name}/ports/{port}`, `POST /tunnels/{codespace_name}/ports` | The port as sent; 403 `port-private-only` for one that lets others in.           |
   | `DELETE /tunnels/{codespace_name}/ports/{port}`                                      | `{}`                                                                             |

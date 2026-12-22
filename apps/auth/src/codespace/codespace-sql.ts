@@ -436,7 +436,8 @@ function setUnpushed(
 
 /**
  * Whether its person may use codespaces on its repository, as the repository's owner said at `now`, and
- * whose the repository is. When access ended stays as it was first heard.
+ * whose the repository is. When access ended stays as it was first heard. The secrets it was given are the
+ * organization's that gave them, so another that comes to own the repository isn't told their names.
  */
 function setAccess(
   sql: SqlStorage,
@@ -446,6 +447,7 @@ function setAccess(
 ): void {
   sql.exec(
     "UPDATE Codespace SET seq = seq + 1, repoOwnerId = ?1, " +
+      "orgSecrets = CASE WHEN repoOwnerId = ?1 THEN orgSecrets ELSE '[]' END, " +
       "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
       "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
     said.ownerId,

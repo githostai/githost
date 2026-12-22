@@ -413,6 +413,15 @@ type CodespaceCredential =
       readonly by: number | null;
     };
 
+/**
+ * POST /codespaces/start-secrets: whose Codespaces secrets its start gets, and for which repository (null: none).
+ * Null: none at all, since its person's access to its repository has ended and it's up only to keep their work.
+ */
+type CodespaceStartSecrets = {
+  readonly personId: number;
+  readonly repoId: number | null;
+} | null;
+
 /** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
 type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
 
@@ -698,6 +707,7 @@ export type {
   CodespaceQuery as Query,
   CodespaceRow as Row,
   CodespaceSettings as Settings,
+  CodespaceStartSecrets as StartSecrets,
   CodespaceStop as Stop,
   CodespaceVal as Val,
 };

@@ -14,7 +14,8 @@
 # The devcontainer base the `devcontainer` stage adds githost's layer to (below); images.yml builds one
 # of these per common base, with BASE pinned by digest.
 ARG BASE=mcr.microsoft.com/devcontainers/base:latest
-# Claude Code's version, pinned, so an image is one version of it; it never updates itself in here.
+# Claude Code's version, pinned, so an image is one version of it. It never updates itself in an agent's own
+# container. A person's codespace starts from it, and then it's theirs to update (own-claude.sh).
 ARG CLAUDE_CODE=2.1.348
 
 FROM rust:1.98-slim-trixie AS rust

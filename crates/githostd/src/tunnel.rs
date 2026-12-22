@@ -132,9 +132,10 @@ impl State {
     }
 }
 
-/// The person's own ports listening now, read off the runtime's threads.
+/// The ports gh may be told of now, Claude Code's among them, since it reaches only one it's been told of.
+/// Read off the runtime's threads.
 async fn listening() -> Vec<u16> {
-    tokio::task::spawn_blocking(|| crate::ports::list().iter().map(|l| l.port).collect())
+    tokio::task::spawn_blocking(crate::ports::open)
         .await
         .unwrap_or_default()
 }

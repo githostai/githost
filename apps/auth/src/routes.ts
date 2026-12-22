@@ -1358,6 +1358,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/start-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "{codespace}: whose Codespaces secrets the start of one of this person's own codespaces gets, and for which repository: {personId, repoId: number | null}. Whether they may still use codespaces there is asked first, and kept: the repository, as them (1), then its owner's rule (1). null once they may not. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/org-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 12, written: 4 },
+    summary:
+      "{codespace, names}: the organization's Codespaces secrets this start gives one of this person's own codespaces, kept before they're given, for the organization's owners to see: {given}, false once the person's access to its repository has ended. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
     method: "GET",
     path: "/codespaces/held/:id",
     accepts: [service(["auth"], "codespace-held")],
