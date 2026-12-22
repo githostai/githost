@@ -6,7 +6,10 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import type * as Proposal from "../../src/proposal/proposal.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -168,6 +171,43 @@ async function world(): Promise<void> {
       await state.storage.deleteAll();
     });
 }
+
+/** Their own codespace, harbor: whether agents may work there. */
+const harbor = async (standingBy: boolean): Promise<void> => {
+  await runInDurableObject(stubOf("person"), (_instance, state) => {
+    const { sql } = state.storage;
+    const now = Date.now();
+    RunnerSql.insert(sql, {
+      accountId: ACCOUNTS.person,
+      id: "rharbor",
+      name: "harbor",
+      kind: "codespace",
+      capacity: 2,
+      hash: null,
+      agentId: null,
+      createdBy: ACCOUNTS.person,
+      createdAt: now,
+    });
+    CodespaceSql.insert(
+      sql,
+      {
+        id: "rharbor",
+        number: Codespace.newNumber(),
+        name: Codespace.nameOf("harbor"),
+        displayName: "harbor",
+        on: null,
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy,
+        key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
+      },
+      now,
+    );
+  });
+};
 
 const TAKEN: Answer = {
   status: 422,
@@ -627,6 +667,52 @@ describe("the press", () => {
     await drain();
     expect(await read()).toMatchObject({ stopped: null, state: "started" });
     expect(await agentsNamed(PLAN.lead)).toHaveLength(1);
+  });
+
+  it("makes nothing for a lead kept to codespaces while agents may work in none of them, and starts once they may", async () => {
+    const plan: Proposal.Plan = {
+      ...PLAN,
+      place: { place: "codespaces", runner: null },
+    };
+    const refused = async (says: string) => {
+      const answer = await press(plan);
+      expect(answer).toMatchObject({ status: 422, type: "no-codespace" });
+      expect(at(answer.body, "message")).toContain(says);
+      // Not kept as pressed, so nothing is queued either.
+      expect(
+        (await call(await signedIn(), "GET", `/proposals/${ID}`)).status,
+      ).toBe(404);
+      await drain();
+      expect(await sent(REPO, "service", "POST /repos")).toEqual([]);
+      expect(await agentsNamed(PLAN.lead)).toEqual([]);
+    };
+    await world();
+    await refused("You have no codespaces");
+    await harbor(false);
+    await refused("Let agents work here on harbor's page");
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      state.storage.sql.exec("UPDATE Codespace SET standingBy = 1");
+    });
+    expect((await press(plan)).status).toBe(200);
+    await drain();
+    expect(await read()).toMatchObject({ stopped: null, state: "started" });
+  });
+
+  it("makes nothing in an organization for a lead kept to codespaces, nor on a computer that isn't there", async () => {
+    await world();
+    const org = { ...PLAN.repository, ownerId: ACCOUNTS.org, owner: "acme" };
+    for (const plan of [
+      {
+        ...PLAN,
+        repository: org,
+        place: { place: "codespaces", runner: null },
+      },
+      { ...PLAN, place: { place: "computer", runner: "gone" } },
+    ] satisfies Proposal.Plan[]) {
+      expect((await press(plan)).status).toBeGreaterThanOrEqual(400);
+      await drain();
+      expect(await sent(REPO, "service", "POST /repos")).toEqual([]);
+    }
   });
 
   it("stops when the person's access ended after they pressed", async () => {
