@@ -379,6 +379,19 @@ body:
     );
   });
 
+  await part("a new repository's first files", () =>
+    cut("start-with-files", "/new", {
+      el: "details.form-more",
+      window: 780,
+      ready: async (view) => {
+        await view.locator("details.form-more summary").click();
+        await view.locator('input[name="readme"]').check();
+        await view.selectOption("#repo-gitignore", "Node");
+        await view.selectOption("#repo-license", "mit");
+      },
+    }),
+  );
+
   await part("a Project", async () => {
     await page.goto(`${base}/orgs/harbor/projects`);
     await page.locator("summary", { hasText: "New project" }).first().click();

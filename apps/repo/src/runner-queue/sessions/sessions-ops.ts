@@ -339,7 +339,7 @@ function moved(
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
- * budgets, what stands on it (its conditions), how many it runs at once (its capacity), what it runs (its versions; left out, none is known), whether Claude Code is signed in there, its platform and its word on workflow jobs (the same), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
+ * budgets, what stands on it (its conditions), how many it runs at once (its capacity), what it runs (its versions; left out, none is known), whether Claude Code is signed in there, what stops agents from starting, its platform and its word on workflow jobs (the same), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
 function noteHeard(
@@ -353,6 +353,7 @@ function noteHeard(
   const conditions = report.conditions ?? [];
   const versions = report.versions ?? {};
   const signedIn = report.claude_signed_in ?? null;
+  const cannotStart = report.cannot_start ?? null;
   const folders = report.folders.map((f) => ({
     agent: f.agent.toLowerCase(),
     bytes: f.bytes,
@@ -378,6 +379,7 @@ function noteHeard(
     !samePlatform(report.platform, context.entity) ||
     workflowsRefused !== context.entity.workflowsRefused ||
     signedIn !== context.entity.claudeSignedIn ||
+    cannotStart !== context.entity.cannotStart ||
     moved(storedDiskFree, diskFree, DISK_STEP)
   ) {
     const entity = RunnerSql.seen(sql, now, {
@@ -388,6 +390,7 @@ function noteHeard(
       platform: report.platform,
       workflowsRefused,
       claudeSignedIn: signedIn,
+      cannotStart,
     });
     if (entity !== undefined) context.entity = entity;
     SaidActor.queueSaid(context, now);

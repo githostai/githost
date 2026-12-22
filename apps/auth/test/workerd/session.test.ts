@@ -1672,7 +1672,11 @@ describe("starting", () => {
     await runInDurableObject(
       env.RunnerQueueDomain.getByName("rr1"),
       async (_i, state) => {
-        await state.storage.put("placement", { online: false, room: 2 });
+        await state.storage.put("placement", {
+          online: false,
+          room: 2,
+          cannotStart: null,
+        });
       },
     );
   };
@@ -2093,7 +2097,11 @@ describe("starting", () => {
     await runInDurableObject(
       env.RunnerQueueDomain.getByName("rr1"),
       async (_i, state) => {
-        await state.storage.put("placement", { online: true, room: 2 });
+        await state.storage.put("placement", {
+          online: true,
+          room: 2,
+          cannotStart: null,
+        });
       },
     );
     const back = await start({});

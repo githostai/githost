@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -427,6 +428,8 @@ interface InboundRunnerSaidMessage {
   readonly claudeSignedIn: boolean | null;
   /** What stands on it, a sentence each. */
   readonly conditions: readonly string[];
+  /** What stops every agent from starting there; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
   /** How many sessions it runs at once, as its own config file says. */
   readonly capacity: number;
   /** How many of its places are taken: agents running there, and those starting or waking. Those asleep take none. At most its capacity. */
@@ -484,7 +487,8 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  /** Of a codespace the first two and `stopped`; of a computer the rest. */
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -974,6 +978,7 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
       typeof v["claudeSignedIn"] === "boolean") &&
     Array.isArray(v["conditions"]) &&
     v["conditions"].every((c) => typeof c === "string") &&
+    (v["cannotStart"] === null || cannotStartOf(v["cannotStart"]) !== null) &&
     isId(v["capacity"]) &&
     isBytes(v["taken"]) &&
     isBytes(v["at"])
@@ -1053,7 +1058,8 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     isRecord(runner) &&
     typeof runner["name"] === "string" &&
     typeof runner["displayName"] === "string" &&
-    ((ask["on"] === "computer" && reason === "offline") ||
+    ((ask["on"] === "computer" &&
+      (reason === "offline" || cannotStartOf(reason) !== null)) ||
       (ask["on"] === "codespace" &&
         (reason === "runner" || reason === "sign-in" || reason === "stopped")))
   );
