@@ -12254,7 +12254,7 @@ jobs:
       const absent = await get(`${list}/asks/999999`);
       expect(
         absent.status === 303 &&
-          (absent.location ?? "").includes("did=ask-absent") &&
+          (absent.location ?? "").includes("did=ask-gone") &&
           text((await get(absent.location ?? list)).html).includes(
             "That ask isn't here anymore.",
           ),
