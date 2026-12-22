@@ -56,7 +56,7 @@ nothing is made twice.
 The page you land on says how your lead stands, with what it last said and what it has spent of your limit:
 
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
-- **Your lead has what you said:** it goes on once it has read it, and the page follows by itself. A Not yet counts too. The last thing you
+- **Sent to your lead:** it goes on once it has read it, and the page follows by itself. A Not yet counts too. The last thing you
   told it stays on the page, with what that answered.
 - **Your lead says it's done:** open what it made, then press **Done** or **Not yet**. Not yet sends it back with what you
   say is missing. To add something, press Done, then say what's next.

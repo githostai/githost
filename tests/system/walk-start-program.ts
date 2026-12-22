@@ -590,7 +590,7 @@ try {
         201,
       );
     };
-    await stands(/is resting|is waiting|has what you said/);
+    await stands(/is resting|is waiting|Sent to your lead/);
     const me = get((await rest("GET", "/api/v3/user", token)).body, "id");
     await comment(
       `@${PERSON} Should a street that changed its name twice show both, or only the newest?`,
@@ -612,7 +612,7 @@ try {
         await open.fill("#fm-body", "Both, the newest first.");
         await open.getByRole("button", { name: "Tell your lead" }).click();
       },
-      ["Your lead has what you said", /Your lead is (working|resting|waiting)/],
+      ["Sent to your lead", /Your lead is (working|resting|waiting)/],
     );
     const made = `${BASE}/${PERSON}/lisbon-streets/blob/main/AGENTS.md`;
     await comment(
@@ -652,7 +652,7 @@ try {
     ok(silent.html.includes("Say what shows it"), "a Done with no why says so");
     const notYet = await answer("not_yet", "Names since 1900 are missing.");
     strictEqual(notYet.status, 303, said(notYet.html));
-    await stands(/is (working|resting|waiting)|has what you said/);
+    await stands(/is (working|resting|waiting)|Sent to your lead/);
     const twice = await rest("POST", `${goal}/claim`, asLead, {
       evidence: [{ kind: "deployment", ref: made.replace("http:", "https:") }],
     });
