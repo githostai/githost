@@ -388,12 +388,15 @@ const MAX_BULK_GRANTS = 100;
 /**
  * `POST /reach/named` (auth `named`, on the seal of the person making the agent): the repositories here that
  * a new agent's grant names, each to be given at `role` (githost#648). `agentId` null asks which couldn't be,
- * before the agent is made, and writes nothing. At most MAX_BULK_GRANTS.
+ * before the agent is made, and writes nothing. `making`: the agent is being made with them, which tells it
+ * nothing; false for one named to an agent that's made already, which hears of its new role. At most
+ * MAX_BULK_GRANTS.
  */
 interface NamedBody {
   readonly repos: readonly number[];
   readonly role: Role;
   readonly agentId: number | null;
+  readonly making: boolean;
 }
 
 /**

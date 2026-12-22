@@ -73,6 +73,8 @@ async function world(repoId: number | null = REPO): Promise<void> {
         retentionMinutes: 60,
         standingBy: false,
         key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
       },
       1000,
     );
@@ -425,5 +427,98 @@ describe("a codespace's credential", () => {
     );
     expect(leaked.status, JSON.stringify(leaked.body)).toBeLessThan(300);
     expect((await verify(last)).status).toBe(401);
+  });
+});
+
+describe("a codespace's secrets", () => {
+  const post = async (path: string, body: unknown, id = ID) =>
+    await at(
+      "person",
+      await serviceSeal("engine", "codespace-machine", {
+        for: ACCOUNTS.person,
+      }),
+      "POST",
+      "/codespaces/" + path,
+      { codespace: id, ...Object(body) },
+    );
+  const keptNames = () =>
+    sql((s) => CodespaceSql.select(s, NAME)?.orgSecrets ?? null);
+
+  it("are its person's, and its repository's while they may use codespaces there", async () => {
+    await world();
+    expect(await post("start-secrets", {})).toEqual({
+      status: 200,
+      body: { start: { personId: ACCOUNTS.person, repoId: REPO } },
+    });
+    expect((await post("start-secrets", {}, "rn-other")).status).toBe(401);
+    // Not known isn't a no, and isn't a yes.
+    await set(owner(), { useDown: true });
+    expect((await post("start-secrets", {})).status).toBe(503);
+    await set(owner(), { useDown: false, mayUse: false });
+    expect(await post("start-secrets", {})).toEqual({
+      status: 200,
+      body: { start: null },
+    });
+  });
+
+  it("are its person's alone with no repository", async () => {
+    await world(null);
+    expect((await post("start-secrets", {})).body).toEqual({
+      start: { personId: ACCOUNTS.person, repoId: null },
+    });
+    expect((await post("org-secrets", { names: ["ORG"] })).body).toEqual({
+      given: false,
+    });
+  });
+
+  it("keep which of the organization's it was given, and none once access ended", async () => {
+    await world();
+    for (const names of [["B", "A"], ["A"]])
+      expect((await post("org-secrets", { names })).body).toEqual({
+        given: true,
+      });
+    expect(await keptNames()).toEqual(["A", "B"]);
+    expect((await post("org-secrets", { names: "A" })).status).toBe(422);
+    await set(owner(), { mayUse: false });
+    await post("start-secrets", {});
+    expect((await post("org-secrets", { names: ["C"] })).body).toEqual({
+      given: false,
+    });
+    expect(await keptNames()).toEqual(["A", "B"]);
+  });
+
+  it("keep none of their names once another organization owns the repository", async () => {
+    await world();
+    await post("org-secrets", { names: ["A"] });
+    const owned = (ownerId: number) =>
+      sql((s) => {
+        CodespaceSql.setAccess(s, ID, { may: true, ownerId }, Date.now());
+        return CodespaceSql.select(s, NAME)?.on?.ownerId;
+      });
+    const was = await sql(
+      (s) => CodespaceSql.select(s, NAME)?.on?.ownerId ?? 0,
+    );
+    await owned(was);
+    expect(await keptNames()).toEqual(["A"]);
+    await owned(was + 1);
+    expect(await keptNames()).toEqual([]);
+  });
+
+  it("are asked for on the engine's claim for it alone", async () => {
+    await world();
+    for (const bearer of [
+      await runnerSeal(),
+      await principalSeal("person", "session"),
+      await serviceSeal("engine", "container", { for: ACCOUNTS.person }),
+    ])
+      for (const path of ["start-secrets", "org-secrets"])
+        expect([401, 403]).toContain(
+          (
+            await at("person", bearer, "POST", "/codespaces/" + path, {
+              codespace: ID,
+              names: ["A"],
+            })
+          ).status,
+        );
   });
 });

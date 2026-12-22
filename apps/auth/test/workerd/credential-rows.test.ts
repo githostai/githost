@@ -249,6 +249,7 @@ const MEASURED: readonly {
     },
     token: "t1",
   },
+  { f: CREDENTIAL_FIXTURES.authReadsWhatATokenCameFrom, token: "t1" },
   { f: CREDENTIAL_FIXTURES.authRecordsAnAgentUnderAToken, token: "t1" },
   { f: CREDENTIAL_FIXTURES.theAgentsWhoseTokensEnd, token: "t1" },
   { f: CREDENTIAL_FIXTURES.aPersonCarriesAgentsOn, token: "t1" },
