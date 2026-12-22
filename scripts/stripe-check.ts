@@ -5,7 +5,7 @@
 //   STRIPE_TEST_KEY=sk_test_… node scripts/stripe-check.ts [--interactive]
 //
 // It starts githost locally with billing on, and the Stripe CLI's `stripe listen` forwarding the
-// account's test-mode webhooks to it (tests/billing/fetch-pinned.ts fetches the pinned CLI), then:
+// account's test-mode webhooks to it (tests/fetch-pinned.ts fetches the pinned CLI), then:
 //   1. finds or makes a test product and monthly price (lookup key githost_check_paid) for a "paid" plan;
 //   2. signs up a person and starts Checkout: githost makes the customer and the Checkout Session
 //      in Stripe, and the session names the account;
@@ -26,7 +26,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../tests/port.ts";
-import { toolPath } from "../tests/billing/fetch-pinned.ts";
+import { toolPath } from "../tests/fetch-pinned.ts";
 import {
   pressBilling,
   viewBilling,

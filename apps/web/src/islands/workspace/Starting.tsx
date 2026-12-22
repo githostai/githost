@@ -322,6 +322,7 @@ export default function Starting(props: Props): ReactNode {
                 whose={whose}
                 short={short}
                 reach="up"
+                wants
                 shown
                 full={terminal === "full"}
                 onFill={() => setTerminal("full")}
