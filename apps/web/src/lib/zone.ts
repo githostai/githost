@@ -8,6 +8,7 @@
 // A render that may be kept and served to someone else (a stranger's cached page) runs with no
 // zone: its moments read relative, and the browser writes the rest in its own zone.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { knownZone } from "@githost/lib/known-zone";
 import { setZoneSource } from "./format.ts";
 
 /** The cookie every page's script writes (lib/local-times.ts rememberZone): the browser's IANA zone, URI-encoded. */
@@ -24,19 +25,6 @@ setZoneSource(() => store.getStore()?.zone);
 /** `fn`, with `zone` as the zone lib/format.ts writes moments in, for everything it awaits. */
 export function runInZone<T>(slot: ZoneSlot, fn: () => T): T {
   return store.run(slot, fn);
-}
-
-/** `zone` when it's a zone this runtime knows (an IANA name, "UTC"), else undefined. */
-export function knownZone(zone: string | undefined): string | undefined {
-  if (zone === undefined || zone === "" || zone.length > 64) return undefined;
-  if (!/^[A-Za-z0-9_+\-/]+$/.test(zone)) return undefined;
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-    }).resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
 }
 
 /** The zone a request carries: its cookie's, else Cloudflare's guess from its address, else none. */

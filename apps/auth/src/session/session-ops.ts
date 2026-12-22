@@ -115,6 +115,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
@@ -870,6 +871,8 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         asksMachineName: null,
         answered: null,
         answeredAt: null,
+        // Its newer run, told after this, says whether the agent waits.
+        waits: true,
         goal: null,
         stopped: null,
       },
@@ -1112,6 +1115,7 @@ function recordRun(
           }),
       answered: answered?.account ?? null,
       answeredAt: answered?.at ?? null,
+      waits: (rest ?? restOfLast(context, compact))?.as === "waiting",
       goal:
         live === undefined || live.goal === null
           ? null
@@ -1121,6 +1125,19 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/** What the session that just ended said at its last turn's end, with none live. */
+function restOfLast(
+  context: Account.Context,
+  compact: Session.Run,
+): Session.Rest | null {
+  return compact.last === null
+    ? null
+    : GoalSql.selectRest(context.sql, {
+        accountId: context.entity.accountId,
+        id: compact.last,
+      });
 }
 
 /**
@@ -1191,6 +1208,7 @@ function answeredOf(
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
  * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
+ * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either.
  */
 function takeAnswers(
   context: Account.Context,
@@ -1203,7 +1221,7 @@ function takeAnswers(
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
     if (live === undefined || rest === null || asksOf(rest) === null) return;
     const answer = (w: Session.RestOn): number | undefined =>
-      w.asks === true && w.answeredAt === undefined
+      w.asks === true && w.answeredAt === undefined && w.on !== "key"
         ? wrote.find(
             (x) =>
               x.by === w.account &&
@@ -1688,6 +1706,8 @@ async function enqueueWake(
 /**
  * An asleep session gets a wake (its goal or role set anew); a refusal leaves the change standing.
  * One with nothing left of its budget isn't woken: funding it wakes it, and it hears the change then.
+ * Never throws: the change is saved, and its line is on its way to the agent's Inbox (session/line), which wakes it
+ * too. So a failed wake only makes it hear later, and isn't the caller's failure (githost#858).
  */
 async function wakeIfAsleep(
   access: RunnerAccess,
@@ -1695,14 +1715,17 @@ async function wakeIfAsleep(
   by: Pick<Principal, "id" | "login">,
 ): Promise<void> {
   if (session.state !== "asleep") return;
-  const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
-  if (spentAt !== null) return;
   try {
+    const { spentAt } = await BudgetSpendOps.standing(
+      access.context,
+      access.rid,
+    );
+    if (spentAt !== null) return;
     await enqueueWake(access, session, by, {
       asked: by.id !== access.context.entity.accountId,
     });
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    console.error("session: waking it to hear a change", session.id, error);
   }
 }
 
@@ -3365,6 +3388,9 @@ async function startByMod(
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
 
+/** assignStart's refusal of whoever may not start the agent at all. */
+const NOT_THEIRS = "not-theirs";
+
 /**
  * POST /session/assign: someone assigned this agent an issue or a pull request (githost-mod-start's
  * assign-start; program#393 journey 4), and githost starts it as them with that as its goal, as a
@@ -3426,29 +3452,31 @@ async function startByAssign(
       return SessionSql.insertModStart(sql, entity.accountId, running, now);
     const why = assignWhy(error, entity.login);
     answer = { key: m.key, session: null, why };
-    if (entity.type === "Bot")
-      await TellingOps.tellAbout(
+    if (entity.type === "Bot") {
+      const line = {
+        title:
+          entity.login +
+          " wasn't started on " +
+          m.repo.name +
+          "#" +
+          String(m.issue) +
+          ": " +
+          why,
+        url:
+          "/" +
+          m.repo.name +
+          (m.pull ? "/pull/" : "/issues/") +
+          String(m.issue),
+      };
+      await TellingOps.tellNotStarted(
         access,
         entity,
         m.by.id,
-        {
-          title:
-            entity.login +
-            " wasn't started on " +
-            m.repo.name +
-            "#" +
-            String(m.issue) +
-            ": " +
-            why,
-          url:
-            "/" +
-            m.repo.name +
-            (m.pull ? "/pull/" : "/issues/") +
-            String(m.issue),
-        },
-        "assign-refused",
+        line,
+        error.type === NOT_THEIRS || error.type === "revoked",
         now,
       );
+    }
   }
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
@@ -3551,7 +3579,7 @@ async function startByMessage(
     const why = assignWhy(error, entity.login);
     answer = left(why);
     if (entity.type === "Bot")
-      await TellingOps.tellAbout(
+      await TellingOps.tellNotStarted(
         access,
         entity,
         m.by.id,
@@ -3559,7 +3587,7 @@ async function startByMessage(
           title: entity.login + " wasn't started by your message: " + why,
           url: agentPage(entity.login),
         },
-        "message-refused",
+        error.type === "revoked",
         now,
       );
   }
@@ -3650,14 +3678,17 @@ async function assignStart(
   const { entity } = context;
   const [by] = await StopOps.standingsOf(access, [m.by]);
   if (by === null || by === undefined)
-    throw refusedByAssign(
-      m.by.login +
+    throw new HttpError({
+      status: 403,
+      type: NOT_THEIRS,
+      message:
+        m.by.login +
         " can't start " +
         entity.login +
         (m.by.kind === "agent"
           ? ": it isn't in " + entity.login + "'s chain"
           : ": only its owner, an owner of its organization, or someone in its chain can"),
-    );
+    });
   // An assignment never lifts a stop, even from someone who may: lifting one is a deliberate start,
   // and an assignment is a side effect (githost#137).
   const mark = StopOps.markOf(context);
@@ -4545,7 +4576,7 @@ async function stopAgent(
   const delivered = changed
     ? await StreamOps.deliverNow(context, access.rid)
     : "done";
-  if (open !== undefined && !overdue) await queueStop(access, open, by.login);
+  if (open !== undefined && !overdue) await tellStopNow(access, open, by.login);
   if (delivered === "failed") throw undelivered("The agent is stopped");
   // Whose stop stands: this one, or one above it made before.
   const stopped = StopOps.homeFactOf(context) ?? {
@@ -4701,7 +4732,7 @@ async function endSession(
   });
   // Its owner's list hears the session's state (1); a failure stays queued, and the end stands.
   if (changed) await StreamOps.deliverNow(context, access.rid);
-  if (!overdue) await queueStop(access, open, by.login);
+  if (!overdue) await tellStopNow(access, open, by.login);
 }
 
 /** PUT /stop's body: none, or `{why}` (a string of at most Stop.MAX_WHY characters, or null). */
@@ -4875,6 +4906,23 @@ function stopEnded(
   else askToStop(context, open, by, now, now);
   recompact(context);
   return true;
+}
+
+/**
+ * Tell its runner of a stop that's saved, on the request's own call (1). Never throws: the agent's queue tells the
+ * runner again until the session has ended (askToStop), so the stop stands, and the answer says it's stopping
+ * (githost#858).
+ */
+async function tellStopNow(
+  access: RunnerAccess,
+  open: Session.Val,
+  by: string | undefined,
+): Promise<void> {
+  try {
+    await queueStop(access, open, by);
+  } catch (error) {
+    console.error("session: telling its runner to stop", open.id, error);
+  }
 }
 
 /** How long after a stop its runner is told again from the agent's queue, in case the stop's own call never got there. */
@@ -6212,7 +6260,8 @@ async function carryMachine(
     { runnerId: live.runner },
     op,
     request,
-    by,
+    // It works as the agent, on the clock its session keeps.
+    { person: by, zone: null },
   );
   // A person's codespace opens only as that person's own, never through an agent working in it, so its queue
   // answers this as a missing one. To the person whose codespace it is, that says where to open it (1 more).
@@ -6900,6 +6949,7 @@ async function listSessions(
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
+    timer: TimerOps.next(access, open, Date.now()),
     next,
   };
 }
@@ -7302,7 +7352,8 @@ async function claudeSaved(
 /**
  * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
  * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
- * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ * telling an agent that asked (1) wakes it, so it has the key by the time it reads the line, which says so. On a
+ * computer no saved key is ever set.
  */
 async function keyGiven(
   access: Account.ContextAccess,
@@ -7355,9 +7406,9 @@ async function keyGiven(
       agent,
       "You've been given " +
         name +
-        ", which you asked for: $" +
+        ", which you asked for. Your machine sets $" +
         name +
-        " is set in your machine from its next start",
+        " as it starts, so you should have it now. If it isn't set, your machine was already starting when the key was given, and sets it at its next start",
       asked,
       "given:" + id,
       now,
@@ -7921,7 +7972,7 @@ async function wakeFromQueue(
 }
 
 /**
- * Keep a session's rest, and the wake it asked for in place of any it asked for before. The same rest
+ * Keep a session's rest, and the look it asked for in place of any it asked for before. The same rest
  * said again is the one it has: since when it began, and no row written. Said again after whoever it asked
  * wrote back, it's a new one: it asks them again. Call it in a transaction.
  */
@@ -7949,15 +8000,6 @@ function keepRest(
       of.lookAt,
     ]);
   if (before !== null && same(before) === same(rest)) return;
-  const wake = (wakeAt: number) =>
-    ({ type: "session/rested", session: live.id, wakeAt }) as const;
-  const was = before?.wakeAt ?? null;
-  if (was !== null && was !== rest.wakeAt) QueueSql.delete(sql, wake(was));
-  if (rest.wakeAt !== null)
-    QueueSql.enqueue(sql, wake(rest.wakeAt), {
-      priority: Queue.PRIORITY_FOREGROUND,
-      scheduled: rest.wakeAt,
-    });
   const look = (at: number) =>
     ({ type: "goal/look", session: live.id, at }) as const;
   const looked = before?.lookAt ?? null;
@@ -7971,7 +8013,7 @@ function keepRest(
   setRest(context, live, rest);
 }
 
-/** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
+/** Wake an asleep session now for what its rest asked (`at`: its lookAt), as session/rested does. */
 function enqueueRestedWake(
   context: Account.Context,
   live: Session.Ref,
@@ -7985,8 +8027,8 @@ function enqueueRestedWake(
 }
 
 /**
- * The time a session asked to be woken at has come (session/rested): woken if it's asleep, since the
- * harness's own timer died with its process. Running, that timer does it; on its owner's Claude limit,
+ * What a session rested on has stopped counting (session/rested): woken if it's asleep, for the line that asks it
+ * to look at its goal again. Running, it takes that line itself; on its owner's Claude limit,
  * the limit's reset does (session/waited).
  */
 async function tellRested(
@@ -8008,7 +8050,7 @@ async function tellRested(
     live.state !== "asleep" ||
     (live.waitsUntil !== null && live.waitsUntil > now) ||
     StopOps.markOf(context) !== undefined ||
-    (rest?.wakeAt !== message.wakeAt && rest?.lookAt !== message.wakeAt)
+    rest?.lookAt !== message.wakeAt
   )
     return;
   if ((await wakeFromQueue(context, live, "session/rested")) !== "later")
@@ -8239,6 +8281,9 @@ async function sessionMoved(
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: until },
       );
     if (again !== null) lookAfterTry(context, ref.id, again);
+    // Its Claude Code is gone, and a timer of its own that came due before it ran is still to be said.
+    if (after?.state === "asleep" || after?.state === "ended")
+      TimerOps.lookAfter(context, ref.id, now);
     // Its machine stopped under its turn: woken to carry on, unless something holds it (tellCut).
     if (after?.state === "asleep" && until === null && body.cut !== undefined)
       QueueSql.enqueue(
@@ -10089,6 +10134,8 @@ export type {
 export {
   LOST_WHY,
   goneComputer,
+  beforeItsPerson,
+  beganUnderAnother,
   busy,
   endSeals,
   forbidden,

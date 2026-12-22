@@ -86,6 +86,8 @@ interface StartSecretsAnswer {
   readonly left: readonly LeftSecret[];
   /** Its Remote Control is on, as auth read it at the agent: the engine leaves Anthropic's two names out. */
   readonly remoteControl: boolean;
+  /** The time zone its session's clock keeps, its owner's as auth has it; null: not known, or a person's own codespace. */
+  readonly zone: string | null;
 }
 
 /** A secret an agent isn't given, and why: at any start (secrets-reach.ts), or in a person's codespace. */
@@ -172,6 +174,8 @@ interface For {
   readonly personId: number;
   readonly repo: DirectoryRepo | undefined;
   readonly remoteControl: boolean;
+  /** The time zone the agent's clock keeps (Runner.StartSecrets); null for a person, whose terminals say theirs. */
+  readonly zone: string | null;
   /** Which of a person's secrets apply: those for this agent, or, to the person themself, every one. */
   readonly whose: Pick<Codespaces.StartQuery, "agentId" | "person">;
 }
@@ -196,6 +200,7 @@ async function forWhom(call: SecretsCall): Promise<For | undefined> {
           ? undefined
           : (await reposByIds(call.directory, [repoId])).get(repoId),
       remoteControl: false,
+      zone: null,
       whose: { person: true },
     };
   }
@@ -223,6 +228,7 @@ async function agentsStart(
     personId: start.personId,
     repo: named,
     remoteControl: start.remoteControl,
+    zone: start.zone,
     // A person's own secrets say which of their agents use them (access.md §5); the agent is auth's word.
     whose: { agentId: start.agentId },
   };
@@ -392,6 +398,7 @@ async function startSecrets(call: SecretsCall): Promise<StartSecretsAnswer> {
       left: [],
       more: false,
       remoteControl: false,
+      zone: null,
     };
   const { remoteControl } = resolved;
   const [secrets, saved] = await Promise.all([
@@ -412,6 +419,7 @@ async function startSecrets(call: SecretsCall): Promise<StartSecretsAnswer> {
     ],
     more: false,
     remoteControl,
+    zone: resolved.start.zone,
   };
 }
 
@@ -496,6 +504,7 @@ async function forAgent(
     left,
     more: false,
     remoteControl: resolved.remoteControl,
+    zone: resolved.start.zone,
   };
 }
 

@@ -892,7 +892,7 @@ describe("an agent with nothing left of its budget", () => {
         await serviceSeal("auth", "budget", { for: HOLDER }),
         "POST",
         "/budget/above",
-        { budgetId: HOLDER, left: 4_000_000 },
+        { budgetId: HOLDER, left: 4_000_000, at: Date.now() },
       );
       expect(answer.status).toBe(204);
     };
@@ -1560,7 +1560,7 @@ describe("starting", () => {
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBeGreaterThanOrEqual(500);
+    ).toBeLessThan(300);
     expect(await stateOf(id)).toBe("stopping");
     const told = (await jobs()).length;
     await inAccount(AGENT, (c) =>
@@ -1572,6 +1572,43 @@ describe("starting", () => {
     expect((await jobs()).slice(told)).toMatchObject([
       { spec: { kind: "stop", session: id } },
     ]);
+  });
+
+  it("says an agent is stopped though its runner didn't get the word, which is sent again (githost#858)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await nextEnqueue({ status: 500 });
+    const stopped = await call(AGENT, await seal("person"), "PUT", "/stop", {
+      why: "",
+    });
+    expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
+    expect(stopped.body).toMatchObject({ session: { id, state: "stopping" } });
+    expect(
+      await inAccount(AGENT, (c) => QueueSql.pending(c.sql, "session/stop")),
+    ).toBe(true);
+  });
+
+  it("a goal or a cleared role is set though the wake it asks for fails, and its line wakes it (githost#858)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "asleep"));
+    for (const [path, body] of [
+      [
+        "/session/goal",
+        { goal: { repo: "mona/site", number: 8 }, message: "this next" },
+      ],
+      ["/session/role", { role: null }],
+    ] as const) {
+      await nextEnqueue({ status: 500 });
+      const set = await call(AGENT, await seal("person"), "PUT", path, body);
+      expect(set.status, path + JSON.stringify(set.body)).toBe(200);
+      expect(
+        await inAccount(AGENT, (c) => QueueSql.pending(c.sql, "session/line")),
+        path,
+      ).toBe(true);
+      await runDurableObjectAlarm(stubOf("agent"));
+    }
   });
 
   it("stops the renewed session too when its renewal is ended before its runner heard of it", async () => {
@@ -2518,6 +2555,37 @@ describe("starting", () => {
       { id: second, state: "ended", endedWhy: "the queue didn't answer" },
     ]);
   });
+
+  it("leaves the timers its renewal's Claude Code holds to that one when the old session ends", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text((await start({ fresh: true, goal: null })).body, "id");
+    const kept = await call(AGENT, await seal("agent"), "PUT", "/timers", {
+      process: "p2",
+      session: second,
+      live: null,
+      timers: [
+        {
+          id: "one",
+          words: "Read the tide tables.",
+          cron: "53 * * * *",
+          every: "Every hour",
+          repeats: true,
+          dueAt: Date.now() + 3_600_000,
+        },
+      ],
+      gone: [],
+    });
+    expect(kept).toMatchObject({ status: 200, body: { moved: false } });
+    await move(moveOf(first, 2, "ended", { why: "renewed" }));
+    await move(moveOf(second, 1, "running"));
+    expect(
+      await inAccount(AGENT, (c) =>
+        c.sql.exec<{ held: number }>("SELECT held FROM Timer").toArray(),
+      ),
+    ).toEqual([{ held: 1 }]);
+  });
 });
 
 describe("stopping", () => {
@@ -2578,12 +2646,13 @@ describe("stopping", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: id, by: "mona" },
     });
-    // Asked again, the runner is asked again (its queue keeps one), and nothing else changes.
+    // Asked again, the runner is asked again (its queue keeps one), and nothing else changes. Where its
+    // queue doesn't answer, the stop stands and is sent again (githost#858).
     await nextEnqueue("down");
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBe(503);
+    ).toBe(204);
     expect(await newest()).toMatchObject({ id, state: "stopping" });
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
@@ -2600,7 +2669,7 @@ describe("stopping", () => {
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBe(409);
+    ).toBe(204);
     expect(await newest()).toMatchObject({ id, state: "stopping" });
     await move(moveOf(id, 2, "ended"));
 
@@ -6815,7 +6884,7 @@ describe("a saved key the agent was given (githost#757)", () => {
     expect(await heard()).toEqual([]);
     await given(true);
     expect(await heard()).toEqual([
-      ["delegated", expect.stringContaining("from its next start")],
+      ["delegated", expect.stringContaining("so you should have it now")],
     ]);
     expect(await speakers()).toEqual([null]);
     const id = await started();
@@ -6943,6 +7012,35 @@ describe("a computer that went offline with agents on it, to its person", () => 
         title: `${String(name)} is back online`,
       },
     });
+  });
+
+  it("tells its person on a second try, when the first couldn't reach them (githost#858)", async () => {
+    await world();
+    const token = await serviceSeal("auth", "runner-queue/moved", {
+      for: ACCOUNTS.person,
+    });
+    const link = async () =>
+      await call(ACCOUNTS.person, token, "POST", "/runner/link", {
+        kind: "runner/link",
+        ownerId: ACCOUNTS.person,
+        runner: "r1",
+        online: false,
+        at: 10,
+        stopped: { leftAt: 10, count: 1, agents: [AGENT] },
+      });
+    // Kept by a first try whose telling failed: the queue sends the same word again.
+    await inAccount(ACCOUNTS.person, (context) => {
+      RunnerSql.link(
+        context.sql,
+        { accountId: ACCOUNTS.person, id: "r1" },
+        { online: false, at: 10 },
+      );
+    });
+    expect((await link()).status).toBe(204);
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((m) => JSON.stringify(m.body).includes("computer-offline:r1:10"));
+    expect(told).toHaveLength(1);
   });
 
   it("tells a person their own codespace went offline with their agent on it, where their maker's line is skipped", async () => {
@@ -8235,7 +8333,8 @@ describe("what a move writes (#373)", () => {
     // route pays for the codespace check, so 7 running and 8 asleep. Neither that row nor the
     // ensure's read is worth an in-memory mark: an object goes cold within seconds idle, and a mark
     // is one more state that could disagree with the rows.
-    expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
+    // A move to asleep looks once more, for a timer the agent set itself that came due unrun (githost#861): 9.
+    expect([asleep.read, running.read, again.read]).toEqual([9, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
@@ -8248,7 +8347,8 @@ describe("what a move writes (#373)", () => {
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
     // An end looks for a transcript to let go only when its own has days set (#765): 12 R before.
     // Each keeps what its maker has to put right, and queues the word of it, in the same step (#821): 9 R / 5 W
-    // and 11 R / 7 W before, with the word sent from the request, and lost where that failed.
+    // and 11 R / 7 W before, with the word sent from the request, and lost where that failed. 1 R of each looks for
+    // a timer the agent set itself (githost#861).
     await told();
     await delivered();
     const failed = await rowsOf(
@@ -8260,8 +8360,8 @@ describe("what a move writes (#373)", () => {
       moveOf(id, 7, "ended", { why: "ended on the runner" }),
     );
     expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
-      [13, 8],
-      [15, 8],
+      [14, 8],
+      [16, 8],
     ]);
   });
 
@@ -8379,6 +8479,43 @@ describe("the wake check", () => {
       answered: ACCOUNTS.person,
       answeredAt: at + 9,
     });
+  });
+
+  it("goes on waiting for a key it asked for, whatever they write to it meanwhile (githost#757)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const at = Date.now();
+    const what = {
+      on: "key",
+      account: ACCOUNTS.person,
+      repoId: null,
+      thing: "key/a5.3",
+      asks: true,
+    } as const;
+    await inAccount(AGENT, (c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      SessionOps.keepRest(c, live, {
+        as: "waiting",
+        on: ["key"],
+        what: [what],
+        personOnly: true,
+        at,
+        wakeAt: null,
+        lookAt: null,
+      });
+    });
+    await wakeCheck({
+      wrote: [{ by: ACCOUNTS.person, at: at + 5, on: null }],
+    });
+    expect(
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        return live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      }),
+    ).toMatchObject({ on: ["key"], what: [what] });
   });
 
   it("wakes an asleep session whoever caused what waits, and says who", async () => {
@@ -9875,10 +10012,10 @@ describe("a person's web sign-in link, made with their full personal token", () 
       page: true,
     });
     expect(verified.status).toBe(200);
-    // Opened by the token, whoever follows the link.
+    // Opened by the token, whoever follows the link: where that browser is says nothing of where the person is.
     expect(verified.body).toMatchObject({
       kind: "s",
-      viewer: { openedBy: "t-personal" },
+      viewer: { openedBy: "t-personal", zone: null },
     });
     // The link's making and its use, by the token's id; never the code.
     const rows = await linkRows();
@@ -11031,6 +11168,39 @@ describe("the owner's list", () => {
     await move(moveOf(id, 3, "running"));
     await check(Date.now() + R);
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+  });
+
+  it("is told whether its last turn's end waits on something, also once the session has ended (githost#834)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const rested = (as: "waiting" | "idle"): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        if (live === undefined) throw new Error("no session");
+        SessionOps.keepRest(c, live, {
+          as,
+          on: as === "waiting" ? ["review"] : [],
+          what: [],
+          personOnly: false,
+          at: Date.now(),
+          wakeAt: null,
+          lookAt: null,
+        });
+      });
+    // Nothing said yet: as far as githost knows, it waits on nothing.
+    expect(await lastRun()).toMatchObject({ waits: false });
+    await rested("waiting");
+    await move(moveOf(id, 2, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", waits: true });
+    await move(moveOf(id, 3, "running"));
+    await rested("idle");
+    await move(moveOf(id, 4, "asleep"));
+    expect(await lastRun()).toMatchObject({ state: "asleep", waits: false });
+    await move(moveOf(id, 5, "running"));
+    await rested("waiting");
+    await move(moveOf(id, 6, "ended"));
+    expect(await lastRun()).toMatchObject({ state: "none", waits: true });
   });
 
   it("says what stopped the agent that nobody chose, and what would put it right, as that changes", async () => {

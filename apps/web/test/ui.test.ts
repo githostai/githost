@@ -2281,7 +2281,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       notice,
-      /is made\.[\s\S]*?Its base permissions are still Read; change them in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
+      /is made\.[\s\S]*?The base permissions you chose may not be set, and may still be Read\. Look in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
     );
   });
 
@@ -4908,7 +4908,7 @@ void describe("server rendering", () => {
       )
     ).text();
     assert.match(asked, /Remove [0-9a-f]{8} for good\?/);
-    assert.match(asked, /If they held a secret, change it too/);
+    assert.match(asked, /If the commits held a secret, change the secret too/);
     const post = (name: string) =>
       fetch(at, {
         method: "POST",
@@ -5014,7 +5014,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose the commit/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
@@ -7312,7 +7312,7 @@ void describe("server rendering", () => {
     const gone = await post(P, { action: "remove-member", login: "grace" });
     await done(
       gone,
-      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
+      /grace is no longer a member.*grace, and any agents grace owns, have lost every role they had here\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
     );
     // The owner who removed her is the one who can take those over, so the page leads to them.
     const led = await fetch(`${base}${gone.headers.get("location") ?? ""}`, {
@@ -7510,6 +7510,10 @@ void describe("server rendering", () => {
     });
     const bioPage = await bio.text();
     assert.equal(bio.status, 409);
+    assert.match(
+      bioPage,
+      /This description of ledger-bot changed while you were editing it\./,
+    );
     assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
     assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
     assert.equal(
@@ -8884,7 +8888,7 @@ void describe("server rendering", () => {
       // One sentence: the row lays out its children in a column, so its link would be a line of its own.
       assert.match(
         through,
-        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*<a [^>]*>your place in acceptance<\/a>, so it ends there\.<\/p>/,
+        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*To give it up, <a [^>]*>leave acceptance<\/a>\.<\/p>/,
       );
     } finally {
       await yours([{ kind: "org", owns: true, role: "admin" }]);
@@ -11039,6 +11043,16 @@ void describe("server rendering", () => {
         ["said", "atlas"],
       ),
       /done=atlas is back, asleep as it was\./,
+    );
+    // One that was up says which it was, so its row answers before its queue has heard.
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+        ["up", "1"],
+      ),
+      /back=atlas-8{16}/,
     );
     // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.

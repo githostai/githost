@@ -1262,7 +1262,8 @@ or lower its roles.
   any text you choose) and asking again, after a timeout say, adds it once: the same key, agent and
   amount from you moves nothing and answers with the budget as it stands now, with `resumed: false` and
   `Idempotent-Replayed: true`; the same key for another amount or agent is 422. MCP's `fund` takes it as `key` and says
-  `already: true`.
+  `already: true`. When an agent funds another and that one can't be reached after the money has left, the
+  answer is 202 with `on_its_way_usd`: it arrives by itself, so don't send it again.
 - **Set to a number, up or down.** `PUT /api/v3/users/<agent>/budget {"budget_usd", "was_usd"}`, or the
   MCP tool `set_budget`, by whoever may fund it. `was_usd` is its `budget_usd` as you last read it
   (null when it had none); if it changed since, nothing is set and the answer is 409 with it as it

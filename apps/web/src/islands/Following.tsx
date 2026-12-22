@@ -443,6 +443,7 @@ export function useFollowing({
             setFollowing(true);
             if (face.at === "file")
               workspace.current?.openFile({ path: face.path, follow: true });
+            else workspace.current?.seeTerminals();
           }}
         >
           Follow {short}

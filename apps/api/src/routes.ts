@@ -49,7 +49,7 @@ const underRepo = (path: string): boolean =>
  */
 const GRAPHQL_SUBREQUESTS = 11 + 9;
 
-/** GET /api/runner/keys with no repository: the keys objects of this many repositories, at most. */
+/** An agent's start: the keys objects of this many repositories, at most (runner/start-keys.ts). */
 const SESSION_REPOS = 8;
 
 const GRAPHQL_ROUTES: readonly Route[] = [
@@ -4046,7 +4046,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of line comments, oldest first, `since` keeping those changed at or after it: rest listReviewComments (≤3). Link rel=next.",
+      "A page of line comments, oldest first unless `sort` and `direction` say otherwise, `since` keeping those changed at or after it: rest listReviewComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4973,7 +4973,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of the repository's comments, oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
+      "A page of the repository's comments, oldest first unless `sort` and `direction` say otherwise, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -6631,15 +6631,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
 
 /** A running job's calls home (runner/runner-ops.ts) and a registered runner's (runner-protocol.ts). */
 const RUNNER_ROUTES: readonly Route[] = [
-  {
-    aspect: "runner",
-    method: "GET",
-    path: "/api/runner/keys",
-    accepts: [service(["engine"], "key")],
-    subrequests: 2 + SESSION_REPOS,
-    summary:
-      "The keys an agent may use now, for its container's stand-ins: {keys: [{key, name, shape, hosts}], more}. Of ?repo=<id> (a CI job's), from the repository's keys object (1; its own 1); with no repo (a session's), across where it was given one: the directory for its home (1), its home (1), and at most 8 repositories' keys objects (1 each), at most 32 keys. Never a value.",
-  },
   {
     aspect: "runner",
     method: "POST",

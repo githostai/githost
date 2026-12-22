@@ -102,6 +102,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         yourLogin: false,
         begun: true,
         afresh: false,
+        timer: null,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -234,6 +235,7 @@ function sessionAccount(s: Sent): Answer | undefined {
           exhaustedAt: null,
         },
         lowered: null,
+        ended: false,
       } satisfies Session.UsageRecorded,
     };
   return undefined;

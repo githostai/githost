@@ -222,6 +222,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       ),
       {
         secrets: { API: "a-stand-in" },
+        zone: null,
         standIns: [{ name: "API", hosts: ["api.example.com"] }],
         left: [
           { name: "NODE_OPTIONS", why: "unreadable" },
@@ -263,6 +264,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       {
         // The saved key has the name, and the secret's value goes nowhere.
         secrets: { NPM_TOKEN: "a-stand-in" },
+        zone: null,
         standIns: [{ name: "NPM_TOKEN", hosts: ["registry.npmjs.org"] }],
         left: [
           { name: "CLAUDE", why: "no-host" },
@@ -301,6 +303,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       ),
       {
         secrets: { DB_URL: "postgres://v" },
+        zone: null,
         standIns: [],
         left: [
           ...left,
@@ -685,6 +688,7 @@ void describe("a start with codespace secrets", () => {
         NPM_TOKEN: "npm_stand-in",
       },
       left: [],
+      zone: null,
       standIns: [],
     });
   });
@@ -699,6 +703,7 @@ void describe("a start with codespace secrets", () => {
         held: [],
         left: [],
         repoId: null,
+        zone: null,
       },
       { env: { API: "stand-in", SSL_CERT_FILE: "/ca" }, hosts: new Map() },
     );
@@ -733,8 +738,34 @@ void describe("a start with codespace secrets", () => {
     assert.deepEqual(CodespaceSecrets.atLaunch(without, {}), {
       secrets: { API_TOKEN: "made-up-repo-value" },
       left: [{ name: "MINE", why: "opened" }],
+      zone: null,
       standIns: [],
     });
+  });
+
+  void it("says its owner's time zone as its session is launched, in either machine", async () => {
+    const { githost } = githostWith(() =>
+      Response.json({
+        secrets: [],
+        keys: [],
+        left: [],
+        repoId: null,
+        more: false,
+        remoteControl: false,
+        zone: "Asia/Kathmandu",
+      }),
+    );
+    const there = await CodespaceSecrets.forAgent(
+      githost,
+      OWN,
+      "s-1",
+      OPENS,
+      ELSEWHERE,
+      async () => ({}),
+    );
+    assert.equal(there.zone, "Asia/Kathmandu");
+    const own = await CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE);
+    assert.equal(CodespaceSecrets.atLaunch(own, {}).zone, "Asia/Kathmandu");
   });
 
   void it("adds nothing when there are none", () => {

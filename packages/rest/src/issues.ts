@@ -39,6 +39,8 @@ import {
   texts,
   timeAsked,
   type Body,
+  commentOrder,
+  type CommentsAsked,
 } from "./body.ts";
 import {
   type Names,
@@ -588,12 +590,12 @@ export async function listRepoComments(
   owner: string,
   name: string,
   q: PageQuery,
-  /** GitHub's `since`: only comments changed at or after it (ISO 8601). */
-  sinceAsked: string | null = null,
+  asked: CommentsAsked = { since: null, sort: null, direction: null },
 ): Promise<Page<ReturnType<typeof commentShape>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
-  const since = timeAsked(sinceAsked, "since");
+  const order = commentOrder(asked);
+  const since = timeAsked(asked.since, "since");
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
   const page = await IssuesClient.listRepoComments(collab(deps), repo.id, {
@@ -601,6 +603,7 @@ export async function listRepoComments(
     limit,
     skip,
     since,
+    ...order,
   });
   const s = await shaping(deps, repo, [
     ...page.items.flatMap(commentIds),

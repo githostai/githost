@@ -60,7 +60,7 @@ function verified(): Credential.Verified {
     ...f.answer,
     seal: "v2.seal",
     principal: { ...f.answer.principal, login: "ada" },
-    viewer: { siteAdmin: true, openedBy: null },
+    viewer: { siteAdmin: true, openedBy: null, zone: null },
   };
 }
 
@@ -78,7 +78,7 @@ function verifiedAgent(): Credential.Verified {
       type: "Bot",
       ownerId: 101,
     },
-    viewer: { siteAdmin: false, openedBy: null },
+    viewer: { siteAdmin: false, openedBy: null, zone: null },
   };
 }
 
@@ -730,7 +730,7 @@ export function mockAuth(
           type: "text",
           value: JSON.stringify({
             ...verified(),
-            viewer: { siteAdmin: true, openedBy: "t1" },
+            viewer: { siteAdmin: true, openedBy: "t1", zone: null },
           }),
         },
         VERIFIED_AGENT: {
