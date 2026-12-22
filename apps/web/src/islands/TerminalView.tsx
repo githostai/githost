@@ -586,8 +586,8 @@ export default function TerminalView({
         <div className="mc-said" role="status">
           <p>
             {typed === "unsent"
-              ? "What you typed didn't go in: the terminal took too long to answer."
-              : "The connection dropped as you typed, so some of it may be missing. Look before you go on."}
+              ? "What you typed last didn't go in: the terminal took too long to answer. Check the line before you go on."
+              : "The connection dropped as you typed, so some of it may be missing. Check the line before you go on."}
           </p>
           {state === "open" && !silent && (
             <button
@@ -595,7 +595,7 @@ export default function TerminalView({
               className="btn btn-sm"
               onClick={() => typeAgain.current()}
             >
-              Type again
+              Go on typing
             </button>
           )}
         </div>
