@@ -324,7 +324,7 @@ void test("a set refused for someone's change carries what was typed, and what i
   const o: Outcome = {
     kind: "conflict",
     item: 4,
-    said: "“Anchor” wasn't changed. Its Notes is theirs now.",
+    said: "“Anchor” wasn't changed. Notes now says “theirs”.",
     undo: undefined,
     yours: {
       said: "mine & all",
