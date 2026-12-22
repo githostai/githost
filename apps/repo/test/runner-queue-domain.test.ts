@@ -6373,6 +6373,49 @@ describe("a person's own codespace", () => {
     expect(f.forgets).toHaveLength(2);
   });
 
+  it("up for days, is charged as it goes, heard when it ends, and starts again", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const HOUR = 60 * 60_000;
+    const start = Date.now() - 72 * HOUR;
+    const ran = { start, from: start + 25 * HOUR, to: start + 26 * HOUR };
+    await ok(CS, "POST", "/ran", seal, { ran });
+    // Hours githost hadn't taken come with its end, and that told twice has one key.
+    const last = { start, from: ran.to, to: start + 72 * HOUR };
+    for (let i = 0; i < 2; i++)
+      await ok(CS, "POST", "/ended", seal, { ran: last });
+    expect(f.charges).toMatchObject([
+      { body: { seconds: 3600 } },
+      { body: { seconds: 46 * 3600, machine: { end: true } } },
+      { body: { seconds: 46 * 3600, machine: { end: true } } },
+    ]);
+    const keys = f.charges.map((c): unknown =>
+      Reflect.get(Object(c.body), "chargeKey"),
+    );
+    expect(new Set(keys).size).toBe(2);
+    expect(states(f).at(-1)).toBe("Shutdown");
+    const boots = f.boots.length;
+    await putOk({ start: true });
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+  });
+
+  it("charges no run whose times can't be right", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const now = Date.now();
+    for (const ran of [
+      { start: 0, from: 0, to: now },
+      { start: now - 60_000, from: now - 60_000, to: now + 60 * 60_000 },
+      { start: now - 60_000, from: now, to: now - 60_000 },
+    ])
+      expect((await call(CS, "POST", "/ran", seal, { ran })).status).toBe(400);
+    expect(f.charges).toEqual([]);
+  });
+
   it("asks its forget again until the engine takes it", async () => {
     const f = await fresh(CS);
     await putOk();
