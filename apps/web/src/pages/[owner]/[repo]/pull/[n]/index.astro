@@ -319,9 +319,11 @@ for (const r of [...verdictReviews].sort((a, b) => ms(a.submitted_at) - ms(b.sub
   else if (r.state === "DISMISSED" && latest.get(r.user.login)?.id === r.id) latest.delete(r.user.login);
 // The viewer's own: a standing approval of this head folds the review sheet to one row.
 const mine = me !== null ? latest.get(me.name) : undefined;
+// What it goes into, for a comparison of two of its heads: once merged, the branch has it, so the commit it was at.
+const into = { number: pull.number, onto: pull.state === "open" ? pull.base.ref : (pull.base.sha ?? pull.base.ref) };
 // Theirs of an earlier head: which, what's come since, and where to see it.
 const mineSince = mine === undefined ? undefined : pushedSince({ commit: mine.commit_id, revision: mine.revision }, { head: pull.head.sha, revision: pull.revision });
-const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha) };
+const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha, into) };
 const standing = [...latest.values()].filter((r) => r.state === "CHANGES_REQUESTED" || r.revision === pull.revision);
 const NOT_COUNTED = "Doesn't count toward merging: only reviews from those with write access do.";
 // Whose verdict the gate leaves out: only reviews from people with write access decide a merge. Said only
@@ -424,7 +426,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -454,7 +456,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
+              ) : <EventRow repo={name} e={it.e} into={into} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
             )(x.it, x.chunk))}
           </ol>
         </section>
@@ -480,7 +482,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {!me && <Locked locked={pull.locked} reason={pull.active_lock_reason} />}
         {!me && composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} />}
       </div>
-      <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} pull>
+      <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} assigning={Astro.url.searchParams.get("assign") === "1"} pull>
         {pull.additions != null && pull.deletions != null && (
           <section class="side-sec diffstat" aria-labelledby="side-diff">
             <h2 id="side-diff" class="sr-only">Changes</h2>
@@ -517,13 +519,13 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <StateLabel state="pending" label="review requested" size="sm" />
                     {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="request_review" /><input type="hidden" name="reviewer" value={u.login} /><input type="hidden" name="mode" value="withdraw" /><button type="submit" class="rv-btn" title={`Withdraw the request from ${u.login}`} aria-label={`Withdraw the request from ${u.login}`}><Icon name="x" /></button></form>}
                   </span>
-                  {reviewLineOf(u.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={name} number={pull.number} pull review />)}
+                  {reviewLineOf(u.login).length > 0 || u.waits !== undefined ? <Assigned agent={u.login} at={reviewLineOf(u.login)[0]?.event?.at} repo={name} number={pull.number} pull review cant={u.waits?.why} /> : null}
                 </li>
               ))}
             </ul>
           )}
           {mayRequest && reviewerChoices.length > 0 && (
-            <details class="side-edit" data-live-key="request">
+            <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" ? true : undefined}>
               <summary>Request<span class="sr-only"> reviews</span></summary>
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />

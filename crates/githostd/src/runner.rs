@@ -1101,6 +1101,8 @@ pub struct Runner {
     /// When the trust condition was last looked at again (s): while it stands, Claude Code's own
     /// file is read again at most every TRUST_RECHECK_SECS, so trusting the folder clears it.
     trust_checked: Mutex<i64>,
+    /// How many looks running found the folder not trusted.
+    trust_missed: AtomicU32,
     claude_checked: Mutex<i64>,
     /// Sessions asleep here that githost still takes for running (`tell_asleep`).
     untold: Mutex<BTreeSet<String>>,
@@ -2537,6 +2539,8 @@ const NO_SIGN_IN: &str = "Couldn't find a Claude Code sign-in on this computer: 
 
 /// How often, at most, a standing trust condition is looked at again.
 const TRUST_RECHECK_SECS: i64 = 5;
+/// The same while the folder is trusted: Claude Code's settings may be large, and are read whole.
+const TRUST_LOOK_SECS: i64 = 60;
 
 /// How often, at most, a Claude Code that's missing or too old is looked for again: it's a process each time.
 const CLAUDE_RECHECK_SECS: i64 = 15;
@@ -2709,6 +2713,7 @@ impl Runner {
             warnings: Mutex::default(),
             conditions: Mutex::default(),
             trust_checked: Mutex::new(0),
+            trust_missed: AtomicU32::new(0),
             claude_checked: Mutex::new(0),
             untold: Mutex::default(),
             helper: Mutex::default(),
@@ -5090,15 +5095,14 @@ impl Runner {
         if self.wants_claude() {
             return Some("claude-missing");
         }
-        let conditions = self.conditions.lock().unwrap();
-        if conditions.iter().any(|w| w.starts_with(NOT_TRUSTED)) {
+        if self.untrusted() {
             return Some("not-trusted");
         }
         self.signing_in().then_some("signing-in")
     }
 
     fn say_if_heard(&self) {
-        if !self.heard.load(Ordering::SeqCst) || self.signing_in() || self.wants_claude() {
+        if !self.heard.load(Ordering::SeqCst) || self.cannot_start().is_some() {
             return;
         }
         let f = self
@@ -9248,27 +9252,70 @@ impl Runner {
         }
     }
 
-    /// While the trust condition stands, whether the folder has been trusted since (`githostd
-    /// trust`, or Claude Code's own dialog): then the condition goes, and the next report says so.
+    /// Whether Claude Code trusts the agents' folder now: soon after it was said not to (`githostd trust`, or Claude
+    /// Code's own dialog, clears it), and otherwise on a person's computer now and then, since they may take it back.
     fn recheck_trust(&self) {
-        let stands = |c: &Vec<String>| c.iter().any(|w| w.starts_with(NOT_TRUSTED));
-        if !stands(&self.conditions.lock().unwrap()) {
+        let every = if self.untrusted() || self.trust_missed.load(Ordering::Relaxed) > 0 {
+            TRUST_RECHECK_SECS
+        } else if self.on_own_computer() {
+            TRUST_LOOK_SECS
+        } else {
             return;
-        }
+        };
         {
             let mut at = self.trust_checked.lock().unwrap();
-            if now() - *at < TRUST_RECHECK_SECS {
+            if now() - *at < every {
                 return;
             }
             *at = now();
         }
         let root = self.root().real().unwrap_or_else(|_| self.root());
-        if crate::trust::trusted(&crate::trust::state_file(), &root) {
-            self.conditions
-                .lock()
-                .unwrap()
-                .retain(|w| !w.starts_with(NOT_TRUSTED));
+        self.trust_is(crate::trust::trusted(&crate::trust::state_file(), &root));
+    }
+
+    fn untrusted(&self) -> bool {
+        let conditions = self.conditions.lock().unwrap();
+        conditions.iter().any(|w| w.starts_with(NOT_TRUSTED))
+    }
+
+    /// What a look found. Untrusted counts the second time running, since the file may be being written.
+    fn trust_is(&self, trusted: bool) {
+        if !trusted {
+            if self.trust_missed.fetch_add(1, Ordering::Relaxed) > 0 && !self.untrusted() {
+                let w = self.trust_is_wanting();
+                self.tell_person(&w);
+            }
+            return;
         }
+        self.trust_missed.store(0, Ordering::Relaxed);
+        if !self.untrusted() {
+            return;
+        }
+        self.conditions
+            .lock()
+            .unwrap()
+            .retain(|w| !w.starts_with(NOT_TRUSTED));
+        if self.stood_by() {
+            self.tell_person("Claude Code trusts the agents' folder again, so agents can start.");
+        }
+    }
+
+    /// No agent can start here until Claude Code trusts their folder. Answers how that's said.
+    fn trust_is_wanting(&self) -> String {
+        let w = format!(
+            "{NOT_TRUSTED} the folder agents work in, so none can start. Run `githost-runner trust`"
+        );
+        record(&self.home, json!({ "warning": w, "folder": self.root() }));
+        self.conditions.lock().unwrap().push(homeless(&w));
+        w
+    }
+
+    /// Whether it has said that it stands by. Until it has, that's what it says once agents can start.
+    fn stood_by(&self) -> bool {
+        self.on_heard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none()
     }
 
     /// No agent can start here until Claude Code is put right, as `w` says.
@@ -9310,13 +9357,7 @@ impl Runner {
             self.read_versions();
             self.conditions.lock().unwrap().retain(|w| *w != stood);
             *self.claude_wanting.lock().unwrap() = None;
-            // Until it has stood by once, that's what it says instead.
-            let stood_by = self
-                .on_heard
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none();
-            if stood_by {
+            if self.stood_by() {
                 self.tell_person("Claude Code can be used here again, so agents can start.");
             }
         }
@@ -10673,11 +10714,11 @@ impl Runner {
         );
         let root = self.root().real().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
-            let w = format!(
-                "{NOT_TRUSTED} the folder agents work in, so none can start. Run `githost-runner trust`"
-            );
-            record(&self.home, json!({ "warning": w, "folder": root }));
-            self.conditions.lock().unwrap().push(homeless(&w));
+            let w = self.trust_is_wanting();
+            if self.on_own_computer() {
+                crate::warn!("githost-runner: {w}");
+                crate::warn!("githost-runner says \"Standing by\" once agents can start.");
+            }
         }
         self.workflows.prepare();
         // Restored and listening: what reaches it now is answered.
@@ -13095,6 +13136,8 @@ mod tests {
             ..Config::default()
         };
         let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        // This computer's own settings don't come into it.
+        *r.trust_checked.lock().unwrap() = i64::MAX;
         let heard = r.tell_me();
         let said = || heard.try_iter().collect::<Vec<String>>();
         r.tick();
@@ -13123,6 +13166,42 @@ mod tests {
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].contains("can be used here again"), "{told:?}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_no_longer_trusted_is_said_once_and_so_is_its_trust() {
+        let d = crate::util::TestDir::new("githostd-untrusted");
+        let r = Runner::new(d.join("githostd"), Config::default(), "t", None);
+        let heard = r.tell_me();
+        let said = || heard.try_iter().collect::<Vec<String>>();
+        // Once may be Claude Code writing the file.
+        r.trust_is(false);
+        r.trust_is(true);
+        r.trust_is(false);
+        assert_eq!((r.cannot_start(), said()), (None, vec![]));
+        r.trust_is(false);
+        r.trust_is(false);
+        assert_eq!(r.cannot_start(), Some("not-trusted"));
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("githost-runner trust"), "{told:?}");
+        r.trust_is(true);
+        assert_eq!(r.cannot_start(), None);
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("so agents can start"), "{told:?}");
+        // It stands by only once agents can start.
+        let stood = Arc::new(AtomicBool::new(false));
+        let theirs = stood.clone();
+        *r.on_heard.lock().unwrap() = Some(Box::new(move || theirs.store(true, Ordering::SeqCst)));
+        r.heard.store(true, Ordering::SeqCst);
+        r.trust_is_wanting();
+        r.say_if_heard();
+        assert!(!stood.load(Ordering::SeqCst));
+        r.trust_is(true);
+        r.say_if_heard();
+        assert!(stood.load(Ordering::SeqCst));
+        assert_eq!(said(), Vec::<String>::new());
     }
 
     #[test]

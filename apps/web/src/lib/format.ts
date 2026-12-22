@@ -947,13 +947,26 @@ export function middleRef(name: string, max = 28): string {
 export function blamePath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/blame?${fileQuery(ref, path)}`;
 }
-/** Target: `/<owner>/<repo>/compare/<base>...<head>`. */
+/** A pull request, and the branch it goes into (once it's merged, the commit that was at). */
+export interface PullInto {
+  number: number;
+  onto: string;
+}
+/**
+ * Target: `/<owner>/<repo>/compare/<base>...<head>`. With `pull`, base and head are
+ * two heads a pull request has had, and the page shows what changed in it between them, rebased or not.
+ */
 export function comparePath(
   repo: string,
   base?: string | null,
   head?: string | null,
+  pull?: PullInto,
 ): string {
   const q = new URLSearchParams();
+  if (pull !== undefined) {
+    q.set("pull", String(pull.number));
+    q.set("onto", pull.onto);
+  }
   if (base !== undefined && base !== null && base !== "") q.set("base", base);
   if (head !== undefined && head !== null && head !== "") q.set("head", head);
   const s = q.toString();

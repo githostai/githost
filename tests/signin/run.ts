@@ -1298,17 +1298,24 @@ try {
       expect(f.to.startsWith("/join?"), `not a new person: ${f.to}`);
       // An address past auth's limit is sent back to sign-in, which says why.
       let r!: Response;
-      // The limiter's windows are aligned to the wall clock (60 a minute: miniflare, like Cloudflare,
-      // counts per fixed minute), so a burst that straddles a minute starts counting again: 70
-      // attempts never reached 61 in one window then (a gate run in a CI job, 2026-12-11). Two
-      // windows' worth always does.
-      for (let i = 0; i < 130; i++) {
-        r = await req("POST", "/signin/join", {
-          jar: f.jar,
-          form: { login: "-nope" },
-        });
+      // Signing in has 600 a minute (SignInLimiter), in windows aligned to the wall clock, so a burst that
+      // straddles a minute starts counting again: 1,300 always put 601 in one window, as long as they take
+      // under a minute. So they're sent fifty at a time.
+      for (let sent = 0; sent < 1300; sent += 50) {
+        const together = await Promise.all(
+          Array.from({ length: 50 }, () =>
+            req("POST", "/signin/join", {
+              jar: f.jar,
+              form: { login: "-nope" },
+            }),
+          ),
+        );
+        for (const [i, one] of together.entries()) {
+          expect(one.status === 303, `attempt ${sent + i}: ${one.status}`);
+          r = one;
+          if (loc(r) === "/signin?error=busy") break;
+        }
         if (loc(r) === "/signin?error=busy") break;
-        expect(r.status === 303, `attempt ${i}: ${r.status}`);
       }
       expect(loc(r) === "/signin?error=busy", `never limited: ${loc(r)}`);
       const page = await req("GET", loc(r));

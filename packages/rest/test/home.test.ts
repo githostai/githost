@@ -145,7 +145,7 @@ void describe("homeStatuses", () => {
   });
 
   void it("gives each row's goal, who set and last called it by login, and whether the reader may call it, at no extra call", async () => {
-    const held: Listing.Goal = {
+    const held: Listing.HeldGoal = {
       state: "says_done",
       sentence: "Keep main green",
       setBy: AGENT,
@@ -162,6 +162,7 @@ void describe("homeStatuses", () => {
         evidence: [],
       },
       version: 7,
+      idleSince: 1_700_000_060_000,
     };
     const { deps, counts } = world(mona, {
       listing: (owner, url) => {
@@ -193,6 +194,7 @@ void describe("homeStatuses", () => {
       },
       may_call: true,
       version: 7,
+      idle_since: "2023-11-14T22:14:20Z",
     });
     assert.equal(agents.find((a) => a.login === "mona/b")?.held_goal, null);
   });

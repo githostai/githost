@@ -9,10 +9,11 @@ import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
  * What an agent needs:
  * - `stuck`: it can't go on until somebody acts.
  * - `asks`: it asked somebody, or says its goal is done, and waits for their word.
+ * - `idle`: it stopped with its goal not met and nothing it waits on, and nobody has written to it since.
  * - `waits`: it goes on by itself, at `until` where that's known. Past `until` it's as good as stuck.
  * - `unheard`: it's running, but nothing takes what's sent to it (auth's session.ts unheardAt). It may still be at work.
  */
-const NEEDS = ["stuck", "asks", "waits", "unheard"] as const;
+const NEEDS = ["stuck", "asks", "idle", "waits", "unheard"] as const;
 type Need = (typeof NEEDS)[number];
 
 const isNeed = (v: unknown): v is Need => NEEDS.some((n) => n === v);
@@ -30,9 +31,11 @@ interface NeedFacts {
   readonly runAsksThing: string | null;
   readonly goalState: string | null;
   readonly goalSetBy: number | null;
+  /** Since when its goal has been idle, nobody it answers to having written to it. */
+  readonly goalIdleSince: number | null;
 }
 
-/** What it needs, and whom it asked, for `asks` alone. */
+/** What it needs, and whose word it is: whom it asked for `asks`, whoever set its goal for `idle`. */
 interface Needed {
   readonly need: Need | null;
   readonly who: number | null;
@@ -69,10 +72,14 @@ function needOf(f: NeedFacts): Needed {
     return heldForRoom(f) ? only("waits") : { need: "asks", who: f.runAsks };
   if (f.goalState === "says_done" && f.goalSetBy !== null)
     return { need: "asks", who: f.goalSetBy };
-  return f.runState === "unheard" ? only("unheard") : NOTHING;
+  // Not getting messages comes first: a word to it wouldn't arrive.
+  if (f.runState === "unheard") return only("unheard");
+  return f.goalIdleSince !== null && f.goalSetBy !== null
+    ? { need: "idle", who: f.goalSetBy }
+    : NOTHING;
 }
 
-/** Whether an agent can put right what one it made needs: it's there, nobody stopped it, and it can go on itself. */
+/** Whether an agent can put right what one it made needs: it's there, nobody stopped it, and it can go on itself, as one that's idle does when it's written to. */
 const canAct = (f: {
   readonly stoppedAt: number | null;
   readonly revokedAt: number | null;
@@ -80,7 +87,7 @@ const canAct = (f: {
 }): boolean =>
   f.stoppedAt === null &&
   f.revokedAt === null &&
-  (f.needs === null || f.needs === "asks");
+  (f.needs === null || f.needs === "asks" || f.needs === "idle");
 
 /** One agent a person is told of: ids and reasons, never names or words, which are read as it's shown. */
 interface NeedsAgent {
@@ -151,9 +158,9 @@ const least = (a: number | null, b: number | null): number | null =>
 const greatest = (a: number | null, b: number | null): number | null =>
   a === null || b === null ? (a ?? b) : Math.max(a, b);
 
-/** The lead a group's agents wait for: only what's stuck or asks is a lead's to act on. */
+/** The lead a group's agents wait for: only what's stuck, asks or is idle is a lead's to act on. */
 const waitsFor = (g: NeedsGroup): number | null =>
-  g.need === "stuck" || g.need === "asks" ? g.lead : null;
+  g.need === "stuck" || g.need === "asks" || g.need === "idle" ? g.lead : null;
 
 /**
  * Groups with the same need and cause made one; the most agents first, then the longest. Those that wait for a lead

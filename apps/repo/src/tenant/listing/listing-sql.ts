@@ -28,6 +28,7 @@ import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sq
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
+import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
@@ -164,6 +165,21 @@ const listingMigrations: readonly Migration[] = [
       fillNeeds(storage.sql, Date.now());
     },
   },
+  // Since when its goal has been idle, unanswered: one more column, and what it needs where that's so.
+  {
+    aspect: "listing-needs",
+    version: 3,
+    name: "idle",
+    sql: listingNeeds0003,
+  },
+  {
+    aspect: "listing-needs",
+    version: 4,
+    name: "idle-fill",
+    run: (storage) => {
+      fillIdle(storage.sql, Date.now());
+    },
+  },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
     aspect: "listing-goal-working",
@@ -239,7 +255,7 @@ const COLUMNS =
   "called_at AS calledAt, goal_said AS goalSaid, changed_at AS changedAt, ready, said_at AS saidAt, " +
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
-  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho";
+  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince";
 
 type Row = {
   readonly accountId: number;
@@ -309,6 +325,7 @@ type Row = {
   readonly machineLoginOf: number | null;
   readonly needs: string | null;
   readonly needsWho: number | null;
+  readonly goalIdleSince: number | null;
 };
 
 /** How long a change waits for others like it before a person is told of them all. */
@@ -354,6 +371,7 @@ const toldOf = (r: Needing): string =>
         r.runAsksAt,
         r.runAsksOn,
         r.claimedAt,
+        r.goalIdleSince,
       ]);
 
 /**
@@ -408,7 +426,10 @@ const FILLED =
   "incident_cause AS incidentCause, incident_until AS incidentUntil, run_state AS runState, run_asks AS runAsks, " +
   "run_asks_on AS runAsksOn, run_asks_thing AS runAsksThing, goal_state AS goalState, goal_set_by AS goalSetBy";
 
-type FilledRow = Pick<Row, keyof Needs.Facts | "accountId" | "headId" | "path">;
+type FilledRow = Pick<
+  Row,
+  Exclude<keyof Needs.Facts, "goalIdleSince"> | "accountId" | "headId" | "path"
+>;
 
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
 function fillNeeds(sql: SqlStorage, now: number): void {
@@ -421,7 +442,7 @@ function fillNeeds(sql: SqlStorage, now: number): void {
         "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
     )
     .toArray()) {
-    const { need, who } = Needs.needOf(r);
+    const { need, who } = Needs.needOf({ ...r, goalIdleSince: null });
     if (need === null) continue;
     sql
       .exec(
@@ -435,6 +456,23 @@ function fillNeeds(sql: SqlStorage, now: number): void {
     if (who !== null && !isAgentId(who)) people.add(who);
   }
   for (const person of people) tellPerson(sql, person, now);
+}
+
+/**
+ * The same for those whose goal is idle, a need of its own since: an agent that needs something else already says that.
+ */
+function fillIdle(sql: SqlStorage, now: number): void {
+  for (const r of sql
+    .exec<Pick<Row, "headId" | "path" | "needsWho">>(
+      "UPDATE agent_listing SET needs = 'idle', needs_who = goal_set_by WHERE goal_idle_since IS NOT NULL " +
+        "AND goal_set_by IS NOT NULL AND needs IS NULL AND stopped_at IS NULL AND revoked_at IS NULL " +
+        "RETURNING head_id AS headId, path, needs_who AS needsWho",
+    )
+    .toArray()) {
+    tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
+    if (r.needsWho !== null && !isAgentId(r.needsWho))
+      tellPerson(sql, r.needsWho, now);
+  }
 }
 
 const RUN_STATES: readonly Listing.RunState[] = [
@@ -463,7 +501,7 @@ type GoalSaid = {
   readonly version: number | null;
 };
 
-function goalOf(r: Row): Listing.Goal | null {
+function goalOf(r: Row): Listing.HeldGoal | null {
   const { goalState: state, goalSetBy: setBy, goalSetAt: setAt } = r;
   if (state === null || setBy === null || setAt === null) return null;
   const said: unknown = JSON.parse(r.goalSaid ?? "{}");
@@ -479,6 +517,7 @@ function goalOf(r: Row): Listing.Goal | null {
         : { at: r.claimedAt, evidence: ListingGoal.evidenceOf(claimed) ?? [] },
     lastCall: ListingGoal.callOf(call) ?? null,
     version: typeof version === "number" ? version : null,
+    idleSince: r.needs === "idle" ? r.goalIdleSince : null,
   };
 }
 
@@ -1085,21 +1124,52 @@ function setGoal(
   patch(
     sql,
     accountId,
-    {
+    (held) => ({
       goal_state: goal.state,
+      goal_idle_since:
+        goal.state !== "idle"
+          ? null
+          : held.goalState === "idle"
+            ? held.goalIdleSince
+            : at,
       goal_sentence: goal.sentence,
       goal_set_by: goal.setBy,
       goal_set_at: goal.setAt,
       claimed_at: claim?.at ?? null,
       called_at: lastCall?.at ?? null,
       goal_said: JSON.stringify(said),
-    },
+    }),
     (held) =>
       held.goalState !== goal.state ||
       held.goalSetAt !== goal.setAt ||
       held.calledAt !== (lastCall?.at ?? null),
     at,
   );
+}
+
+/**
+ * `writerId` wrote to these agents at `at`. For one whose goal is idle, and who set it or heads the agent's chain, that's
+ * the word it needed (githost#834): it needs nobody until it takes the goal up and goes idle again. A row each.
+ */
+function wroteTo(
+  sql: SqlStorage,
+  writerId: number,
+  agentIds: readonly number[],
+  at: number,
+): void {
+  if (agentIds.length === 0) return;
+  const idle = sql
+    .exec<{ accountId: number }>(
+      "SELECT account_id AS accountId FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?)) " +
+        "AND goal_idle_since <= ? AND (goal_set_by = ? OR head_id = ?)",
+      JSON.stringify(agentIds),
+      at,
+      writerId,
+      writerId,
+    )
+    .toArray();
+  for (const { accountId } of idle)
+    patch(sql, accountId, { goal_idle_since: null }, () => false, at);
 }
 
 /**
@@ -1112,6 +1182,7 @@ function forgetTold(sql: SqlStorage, accountId: number, at: number): void {
     accountId,
     {
       goal_state: null,
+      goal_idle_since: null,
       goal_sentence: null,
       goal_set_by: null,
       goal_set_at: null,
@@ -1517,6 +1588,7 @@ export {
   select,
   selectBudgetsAbove,
   selectWorkingFor,
+  wroteTo,
   selectByLogin,
   setChain,
   setChoice,

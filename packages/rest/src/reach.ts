@@ -77,6 +77,11 @@ interface AgentReach {
   /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
   readonly held: ReachHeld | null;
   /**
+   * When the Claude usage limit it's waiting on resets, and it goes on by itself; null: none, or the viewer may not
+   * read its sessions.
+   */
+  readonly limited_until: string | null;
+  /**
    * Whether it has read the newest time it was handed what was asked about: `at` null while it hasn't. Null
    * where that isn't kept (it took the issue itself); left out where no issue was asked about, or that couldn't be read.
    */
@@ -218,7 +223,7 @@ async function agentReach(
         ).catch(() => undefined),
   ]);
   const goal = on === null ? null : { ...on, title };
-  const { held } = agentView;
+  const { held, limitedUntil } = agentView;
 
   const creator =
     agentView.creatorId !== null && isAgentId(agentView.creatorId)
@@ -253,6 +258,11 @@ async function agentReach(
                     display_name: held.machine.displayName,
                   },
           },
+    // Past, it's on its way back.
+    limited_until:
+      limitedUntil !== null && limitedUntil > Date.now()
+        ? new Date(limitedUntil).toISOString()
+        : null,
     ...(heard === undefined
       ? {}
       : {

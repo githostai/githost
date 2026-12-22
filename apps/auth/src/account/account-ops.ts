@@ -132,7 +132,7 @@ async function isOrgOwner(access: Account.ContextAccess): Promise<boolean> {
 
 /** `ask`, or what it already answered in this request where the read keeps answers (ContextAccess.asked). */
 function askOnce<T>(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context" | "rid" | "asked">,
   question: string,
   ask: () => Promise<T>,
 ): Promise<T> {
@@ -148,7 +148,7 @@ function askOnce<T>(
 
 /** What `id` is in the organization `orgId` now: its Tenant says (1 call). */
 function orgStandingOf(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context" | "rid" | "asked">,
   orgId: number,
   id: number,
 ): Promise<OrgStanding> {
@@ -163,7 +163,7 @@ interface OrgStanding {
 }
 
 async function askOrgStanding(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context" | "rid">,
   orgId: number,
   id: number,
 ): Promise<OrgStanding> {

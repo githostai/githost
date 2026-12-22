@@ -797,6 +797,71 @@ void describe("access taken away holds on the next request", () => {
     strictEqual(gone.status, 404);
   });
 
+  // GitHub's list of what somebody did (docs/api/v3.md), for a reader of one of their repositories.
+  void it("what somebody did elsewhere is in no part of the list of what they did", async () => {
+    const LOBBY = `${OWNER}/lobby`;
+    const den = (title: string): Promise<unknown> =>
+      did(ada, "POST", `/api/v3/repos/${DEN}/issues`, { title });
+    /** Their events a page of one at a time, by its Link, as `credential` is given them. */
+    const pages = async (credential: string): Promise<unknown[][]> => {
+      const all: unknown[][] = [];
+      let next: string | undefined = `/api/v3/users/${OWNER}/events?per_page=1`;
+      while (next !== undefined && all.length < 50) {
+        const r = await call(credential, "GET", next);
+        const text = await r.text();
+        strictEqual(r.status, 200, text);
+        const page: unknown = JSON.parse(text);
+        ok(Array.isArray(page), text);
+        all.push(
+          page.map((e: unknown) => [
+            field(e, "type"),
+            field(e, "repo", "name"),
+          ]),
+        );
+        const to = /<([^>]+)>; rel="next"/.exec(
+          r.headers.get("link") ?? "",
+        )?.[1];
+        next = to?.slice(new URL(to).origin.length);
+      }
+      return all;
+    };
+    await den("Before the lobby");
+    // Someone who reads nothing of theirs: one page, with nothing in it and none after.
+    deepStrictEqual(await pages(cal), [[]]);
+    await did(ada, "POST", "/api/v3/user/repos", {
+      name: "lobby",
+      private: true,
+    });
+    const asked = await did(
+      ada,
+      "PUT",
+      `/api/v3/repos/${LOBBY}/collaborators/${MEMBER}`,
+      { permission: "pull" },
+    );
+    const invitation = field(asked, "id");
+    if (typeof invitation === "number")
+      await did(
+        cal,
+        "PATCH",
+        `/api/v3/user/repository_invitations/${String(invitation)}`,
+      );
+    for (const title of ["Mats", "Bins"])
+      await did(ada, "POST", `/api/v3/repos/${LOBBY}/issues`, { title });
+    await den("After the lobby");
+    // The lobby's own two, and no page past the older of them, though the den has older ones.
+    const lobby = [[["IssuesEvent", LOBBY]], [["IssuesEvent", LOBBY]]];
+    let given = await pages(cal);
+    for (let i = 0; i < 40 && given.flat().length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      given = await pages(cal);
+    }
+    deepStrictEqual(given, lobby);
+    ok(
+      (await pages(ada)).flat().some((e) => field(e, "1") === DEN),
+      "they read their own",
+    );
+  });
+
   void it("kept every Durable Object use within its rows ceiling", async () => {
     const over = await holdSuiteRows(base);
     ok(

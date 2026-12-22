@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use githostd::machine_door::Pty;
+use githostd::ssh_shell::Connection;
 use githostd::terminals::Terminals;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -128,6 +129,39 @@ fn a_shell_goes_on_without_its_connection_and_is_offered_back() {
     back.types("\x03");
     back.types("exit 3\r");
     assert_eq!(back.ends(), 3);
+}
+
+#[test]
+fn a_connection_githost_ends_says_why_and_shows_nothing_more() {
+    let (home, terminals) = machine("ending");
+    let (its, others) = (Connection::open(), Connection::open());
+    let (name, id) = its.env();
+    let ssh = Ssh::connect(&home, "7", &[(&name, &id)]);
+    let (name, id) = others.env();
+    let other = Ssh::connect(&home, "7", &[(&name, &id)]);
+    other.until("ready> ");
+    ssh.until("ready> ");
+    // As a full-screen program does, and then it goes on printing.
+    ssh.types("printf '\\033[?1049h\\033[?1003h'; while :; do echo go''ing; sleep 0.02; done\r");
+    ssh.until("going");
+    assert!(!terminals.end_ssh(u64::MAX, "Not this one."));
+    assert!(terminals.end_ssh(its.id(), "This is no longer yours to open."));
+    ssh.until("yours to open.");
+    std::thread::sleep(Duration::from_millis(300));
+    let text = ssh.text();
+    let (before, after) = text.split_once("\x1b[?1003l").unwrap();
+    assert!(before.contains("going"), "{text:?}");
+    assert!(after.starts_with("\x1b[?1049l"), "{text:?}");
+    assert!(!after.contains("going"), "{text:?}");
+    assert_eq!(ssh.ends(), 255);
+    others.heard();
+
+    // What ran goes on, for whoever comes back to it.
+    let back = Ssh::connect(&home, "7", &[]);
+    back.until("is still running.");
+    // Another connection is as it was.
+    other.types("echo st''ill\r");
+    other.until("still");
 }
 
 #[test]

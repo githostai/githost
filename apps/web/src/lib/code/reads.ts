@@ -451,6 +451,8 @@ export function codeReads(d: CodeReadDeps) {
         w?: boolean;
         /** Commits only: no file is diffed. */
         files?: false;
+        /** The branch a pull request goes into, `base` and `head` being two heads it has had. */
+        onto?: string | undefined;
         /** `head` is a branch of this repository (`owner/name`), in the same fork network. */
         headRepo?: string | null;
       },
@@ -462,6 +464,7 @@ export function codeReads(d: CodeReadDeps) {
         given({
           base: q.base,
           head: q.head,
+          onto: q.onto,
           page: q.page,
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,

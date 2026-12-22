@@ -76,7 +76,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked, leaves } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves, stays } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -92,6 +92,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("asked: true or false");
   if (leaves !== undefined && typeof leaves !== "boolean")
     throw invalid("leaves: true or false");
+  if (stays !== undefined && typeof stays !== "boolean")
+    throw invalid("stays: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -107,6 +109,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     ran: parseRan(body.ran),
     asked: asked ?? false,
     leaves: leaves ?? false,
+    stays: stays ?? false,
   };
 }
 
@@ -1414,15 +1417,17 @@ function decide(
   // A person may name another place for one start; an agent may not, so of those by the name it gives, only the
   // ones the choice allows are left to pick from: with none, it's told so, whether or not one has that name.
   const heldTo = isAgentId(body.by) && body.renews !== true ? holds : null;
+  // Named where its conversation is, it goes back there whoever starts it; anywhere else is for the starter to use.
+  const lets = runner !== null && runner === body.resumes ? kept : may;
   // Named by its id, or by its name.
   const matches = (runner === null ? [] : namedIn(every, runner)).filter(
     (load) =>
       heldTo === null ||
       (heldTo.place === "codespaces"
-        ? isCodespace(load) && may(load)
+        ? isCodespace(load) && lets(load)
         : // One chosen that isn't here anymore is still the only one it's kept to.
           heldTo.runner === null ||
-          (load === chosen && (may(load) || !isCodespace(load)))),
+          (load === chosen && (lets(load) || !isCodespace(load)))),
   );
   const mayName = (at: Place.Choice): boolean => {
     if (contained) return Place.onGithost(at.place);
@@ -1527,7 +1532,7 @@ function decide(
   };
   if (runner !== null) {
     // A renewal stays where its session runs, which was its person's to say.
-    const [named, ...more] = matches.filter(body.renews === true ? kept : may);
+    const [named, ...more] = matches.filter(body.renews === true ? kept : lets);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
     // Only others' by that name: refused as any computer they aren't allowed on. A codespace has no
     // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
@@ -1610,6 +1615,29 @@ function decide(
 }
 
 /**
+ * Whether the place chosen for the agent, if any, allows `runner`, where its session is. One that's no place now, as a
+ * codespace that's shut, isn't: it goes on nowhere there, and is to be stopped first.
+ */
+function stillAllowed(
+  context: Account.Context,
+  body: Runner.PickBody,
+): boolean {
+  const { holds } = nextPlace(context, body.agentId, body.ran ?? null);
+  if (isContained(context, body))
+    return holds === null || Place.onGithost(holds.place);
+  const at = startLoads(context).every.find(
+    (load) => load.runner.id === body.runner,
+  );
+  if (at === undefined) return false;
+  if (holds === null) return true;
+  if (holds.place === "codespaces") return at.runner.kind === "codespace";
+  return (
+    Place.onComputer(holds.place) &&
+    (holds.runner === null || holds.runner === body.runner)
+  );
+}
+
+/**
  * Where the start goes (`pickPlace`), and whether the codespace it leaves was one its person had stopped: read
  * first, since a start of theirs that names that codespace brings it up.
  */
@@ -1624,7 +1652,10 @@ async function pickRunner(
     from !== null && CodespaceSql.selectStopped(sql).has(from)
       ? CodespaceSql.selectNamed(sql, from)
       : undefined;
-  if (body.leaves === true && stoppedIn === undefined)
+  if (
+    (body.leaves === true && stoppedIn === undefined) ||
+    (body.stays === true && !stillAllowed(access.context, body))
+  )
     return { picked: false, why: "live" };
   const pick = await pickPlace(access, body, now);
   if (!pick.picked) return pick;

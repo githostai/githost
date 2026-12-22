@@ -360,6 +360,15 @@ async function held(
   return Object.assign({ left: [] }, answer);
 }
 
+/** PUT /nearer, for the agent the claim is for. */
+async function nearer(
+  access: KeysAccess,
+  home: Keys.Home,
+  body: Keys.NearerBody,
+): Promise<void> {
+  await call(access, home, "PUT", "/nearer", body);
+}
+
 /** Let any agent that may write in `repoId`, an organization's own, use its key there. */
 const giveRepo = async (
   access: KeysAccess,
@@ -460,6 +469,7 @@ export {
   giveMirror,
   givenTo,
   held,
+  nearer,
   list,
   named,
   mirrorKey,

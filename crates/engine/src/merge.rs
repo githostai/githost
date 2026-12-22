@@ -204,6 +204,105 @@ fn merged_tree(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Opt
     Ok(Some(out.tree_merge.tree.write()?.detach()))
 }
 
+/// Most files a change may touch for `carried` to merge it: as many as a comparison lists.
+const CARRIED_FILES: usize = 3_000;
+/// Most bytes of files `carried` may merge or match as renames, which it holds in memory at once.
+const CARRIED_BYTES: u64 = 32 << 20;
+
+/// A file on one side of a change: its blob, null where it isn't there, and its mode.
+type Side = (ObjectId, gix::object::tree::EntryMode);
+
+/// The files that differ from `old` to `new`, by path; None past `max`. From trees alone: a renamed file is one
+/// deleted and one added, since matching them would read both.
+fn touched_within(g: &gix::Repository, old: ObjectId, new: ObjectId, max: usize) -> Res<Option<Vec<(std::path::PathBuf, Side, Side)>>> {
+    use gix::bstr::ByteSlice;
+    use gix::object::tree::diff::Change as C;
+    use std::ops::ControlFlow;
+    let null = ObjectId::null(g.object_hash());
+    let (old, new) = (g.find_tree(old)?, g.find_tree(new)?);
+    let mut found = Vec::new();
+    let mut more = false;
+    let mut changes = old.changes()?;
+    changes.options(|o| {
+        o.track_rewrites(None);
+    });
+    let walked = changes.for_each_to_obtain_tree(&new, |c| {
+        if c.entry_mode().is_tree() {
+            return Ok(ControlFlow::Continue(()));
+        }
+        if found.len() >= max {
+            more = true;
+            return Ok(ControlFlow::Break(()));
+        }
+        let (was, is) = match &c {
+            C::Addition { entry_mode, id, .. } => ((null, *entry_mode), (id.detach(), *entry_mode)),
+            C::Deletion { entry_mode, id, .. } => ((id.detach(), *entry_mode), (null, *entry_mode)),
+            C::Modification { previous_entry_mode, previous_id, entry_mode, id, .. } => ((previous_id.detach(), *previous_entry_mode), (id.detach(), *entry_mode)),
+            C::Rewrite { source_entry_mode, source_id, entry_mode, id, .. } => ((source_id.detach(), *source_entry_mode), (id.detach(), *entry_mode)),
+        };
+        found.push((gix::path::from_bstr(c.location().as_bstr())?.into_owned(), was, is));
+        Ok(ControlFlow::Continue(()))
+    });
+    // Stopped at `max`, the walk answers "cancelled": that's the limit, not a failure.
+    if more {
+        return Ok(None);
+    }
+    walked?;
+    Ok(Some(found))
+}
+
+/// The tree of `change`, which left its branch at `old`, as it would be from `new`: what a rebase of it whole
+/// would leave. None where the two conflict, or where it's too much to merge for a read, which anybody who may
+/// read a repository can ask for. Written to `g`'s objects, which are the caller's to keep in memory.
+pub(crate) fn carried(g: &gix::Repository, change: ObjectId, old: ObjectId, new: ObjectId) -> Res<Option<ObjectId>> {
+    carried_within(g, change, old, new, CARRIED_FILES, CARRIED_BYTES)
+}
+
+fn carried_within(g: &gix::Repository, change: ObjectId, old: ObjectId, new: ObjectId, max_files: usize, max_bytes: u64) -> Res<Option<ObjectId>> {
+    let tree = |c: ObjectId| -> Res<ObjectId> { Ok(g.find_commit(c)?.tree_id()?.detach()) };
+    if old == new {
+        return Ok(Some(tree(change)?));
+    }
+    let (old, new, change) = (tree(old)?, tree(new)?, tree(change)?);
+    let Some(touched) = touched_within(g, old, change, max_files)? else { return Ok(None) };
+    // Sizes from the objects' headers: no file is read to decide.
+    let mut bytes = 0;
+    let mut add = |(id, mode): Side| -> Res<bool> {
+        if !id.is_null() && mode.is_blob() {
+            bytes += g.find_header(id)?.size();
+        }
+        Ok(bytes <= max_bytes)
+    };
+    let onto = g.find_tree(new)?;
+    for (path, was, is) in &touched {
+        let now = onto.lookup_entry_by_path(path)?.map(|e| (e.object_id(), e.mode()));
+        if let Some(now) = now
+            && now.0 != was.0
+            && !(add(*was)? && add(*is)? && add(now)?)
+        {
+            return Ok(None);
+        }
+    }
+    let opts = g.tree_merge_options()?;
+    let opts = if renames_matter(g, old, new, change)? {
+        // The search reads what either side added or deleted.
+        let Some(moved) = touched_within(g, old, new, 10 * max_files)? else { return Ok(None) };
+        for (_, was, is) in moved.iter().chain(&touched).filter(|(_, was, is)| was.0.is_null() || is.0.is_null()) {
+            if !(add(*was)? && add(*is)?) {
+                return Ok(None);
+            }
+        }
+        opts
+    } else {
+        opts.with_rewrites(None)
+    };
+    let mut out = g.merge_trees(old, new, change, labels(), opts)?;
+    if out.has_unresolved_conflicts(how()) {
+        return Ok(None);
+    }
+    Ok(Some(out.tree.write()?.detach()))
+}
+
 fn conflict(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Outcome> {
     let opts: gix::merge::commit::Options = g.tree_merge_options()?.into();
     let out = g.merge_commits(
@@ -874,6 +973,30 @@ pub(crate) mod tests {
             msg,
             "Squashed\n\nAgent-Session: https://agents.example/s/0\nAgent-Session: https://agents.example/s/1\nAgent-Session: https://agents.example/s/2\n"
         );
+    }
+
+    /// A change too large to merge for a read isn't, whichever limit it passes, and says so as a conflict does.
+    #[test]
+    fn a_change_is_carried_within_its_limits() {
+        let r = Repo::new("carried-limits");
+        let body = |first: &str, last: &str| format!("{first}\n{}{last}\n", "line\n".repeat(40));
+        let old = r.commit("a.txt", &body("1", "9"), "start");
+        r.git(&["checkout", "-q", "-b", "topic"]);
+        r.commit("b.txt", "b\n", "topic adds a file");
+        let change = r.commit("a.txt", &body("one", "9"), "topic edits a file");
+        r.git(&["checkout", "-q", "main"]);
+        let new = r.commit("a.txt", &body("1", "nine"), "main edits it too");
+        r.git(&["mv", "a.txt", "moved.txt"]);
+        let moved = r.commit("c.txt", "c\n", "main moves it");
+        let g = r.open().with_object_memory();
+        let within = |new, files, bytes| carried_within(&g, change, old, new, files, bytes).unwrap();
+        let t = within(new, 2, 1 << 20).expect("two files, small");
+        assert_eq!(g.find_tree(t).unwrap().lookup_entry_by_path("a.txt").unwrap().unwrap().object().unwrap().data, body("one", "nine").as_bytes());
+        assert_eq!((within(new, 1, 1 << 20), within(new, 2, 500)), (None, None));
+        // Moved on main: the edit follows it, and what the search for that reads counts.
+        let t = within(moved, 2, 1 << 20).expect("one rename, small");
+        assert!(g.find_tree(t).unwrap().lookup_entry_by_path("moved.txt").unwrap().is_some());
+        assert_eq!(within(moved, 2, 300), None);
     }
 
     /// Past the merge base's caps the merge answers MergeBaseTooFar (compare's 422 body), for

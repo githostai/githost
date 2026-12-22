@@ -42,6 +42,8 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
   // Running, with nothing taking its messages: a fresh session takes over. Not "Restart", which goes on from the last conversation.
   : t.act.kind === "renew" ? { text: `Renew ${nameOf(t.act.agent)}`, verb: "Renew", href: `${sessionsPath(t.act.agent, { confirm: "renew" })}#renew` }
+  // Its page, at the box to write in.
+  : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
@@ -53,7 +55,7 @@ const actOf = (t: Trouble) =>
  */
 const alone = troubles.length + failing.length === 1;
 /** Nothing to put right, as far as anybody knows: it goes on by itself, or just isn't getting messages. */
-const quiet = (t: Trouble) => t.act === null || t.kind !== "wrong";
+const quiet = (t: Trouble) => t.act === null || (t.kind !== "wrong" && t.kind !== "idle");
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">

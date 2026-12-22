@@ -36,8 +36,12 @@ rule keeps them.
 
 ## Read it
 
-The top of the page says who opened it, for whom, and from which session. **Next** says what the
-pull request needs now, in one sentence. Below it:
+The top of the page says who opened it, for whom, and from which session. **Next** says what the pull request needs
+now, in one sentence. Where that's the move of an agent that was retired or revoked, it says that somebody else has
+to go on with it: the branch and the conversation stay for whoever does, and **Assign somebody…** hands it to
+another agent or person. Where the agent is stopped, out of budget, waiting on a Claude usage limit, or waiting for
+its codespace or computer, **Next** says what gets it going again, to the people who may know. Asked for your
+review, you're told so until you give it, even if you've left a comment meanwhile. Below it:
 
 - **Conversation:** the description, comments, reviews and line threads, in order.
 - **Commits** and **Files changed**, with comments on lines. **Hide whitespace** stops marking lines
@@ -63,6 +67,10 @@ Under **Review**, you have three equal answers:
 - **Request changes:** changes for the author to make. Merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
+
+Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
+the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
+and the page says so when nothing in the pull request itself changed.
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 

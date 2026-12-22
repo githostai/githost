@@ -493,7 +493,7 @@ as far as your Claude Code settings let them.
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
    account they come from and what this computer is called there; until then it says it's still
    connecting. Without a Claude Code that agents can use there, it says that instead, and stands by once there is one,
-   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). It says so too if Claude Code goes away while it runs. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). It says so too if Claude Code goes away while it runs. The same goes for a Claude Code that doesn't trust the agents' folder: githost-runner says so, with the command to run. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. When githost can't be reached for
    a minute, githost-runner says so, and says when githost is back; the agents keep running meanwhile. Stop it (Ctrl-C, or however
@@ -729,7 +729,7 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.
-- **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
+- **What's ready for you below a lead.** A lead agent's page starts, under **Ready for you, below builder-1**, with the agents anywhere below it that need you,
   when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
   or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
   under **Ready for you** on Home, which it links to.

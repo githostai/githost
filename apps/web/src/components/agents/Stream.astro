@@ -81,6 +81,8 @@ const line = (e: Session): Line => {
         return { icon: "alert", words: "Claude Code kept crashing, so it wasn't started again", tone: "attention" };
       case "wake-refused":
         return { icon: "alert", words: `Its ${placeOf(e) ?? "computer"} wouldn't wake it`, tone: "attention" };
+      case "not-theirs":
+        return { icon: "alert", words: "Couldn't start: whoever answers for it now can't start agents on its machine", tone: "attention" };
       case "turn-refused":
         return { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
       // Nothing it did failed: it goes on when its computer is back, or somewhere else (githost#237).

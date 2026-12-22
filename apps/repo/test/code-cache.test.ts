@@ -110,6 +110,22 @@ describe("code cache", () => {
     expect([late.asked.n, whole.asked.n]).toEqual([1, 1]);
   });
 
+  it("doesn't keep a pull request's comparison from an engine that doesn't know it yet", async () => {
+    const k = kv();
+    const params = { ...PARAMS, onto: "f".repeat(40) };
+    const old = engine({ ok: true, value: { files: ["everything"] } });
+    const now = engine({ ok: true, value: { files: [], since: null } });
+    const read = (ask: typeof old.ask | typeof now.ask) =>
+      cachedRead<unknown>(k.store, SCOPE, "compare", params, ask);
+    await read(old.ask);
+    expect(k.values.size).toBe(0);
+    await read(now.ask);
+    expect(await read(old.ask)).toEqual({
+      ok: true,
+      value: { files: [], since: null },
+    });
+  });
+
   it("answers without waiting for the answer to be kept", async () => {
     const e = engine({ ok: true, value: { total: 0 } });
     let puts = 0;
