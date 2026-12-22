@@ -53,7 +53,7 @@ import { Ico } from "./Ico.tsx";
 import { Lately } from "./Lately.tsx";
 import { list, reason } from "./machine-calls.ts";
 import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
-import { Running } from "./Running.tsx";
+import { Running, type ShowApp } from "./Running.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
@@ -120,6 +120,8 @@ interface Props {
   reach: Reach;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
+  /** Asks the agent whose place it is to show an app it runs. Undefined where nobody could answer. */
+  showApp: ShowApp | undefined;
   /** The agent has a question open for its person. */
   asking: boolean;
   /** Whether the agent's session is what's in front. */
@@ -208,6 +210,7 @@ export default function Workspace({
   pushes = false,
   reach,
   held,
+  showApp,
   asking,
   onSession,
   starts,
@@ -1312,7 +1315,9 @@ export default function Workspace({
                 asking={asking}
                 toSession={toSession}
                 onSession={onSession}
-                running={<Running whose={whose} held={held} />}
+                running={
+                  <Running whose={whose} held={held} showApp={showApp} />
+                }
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);
