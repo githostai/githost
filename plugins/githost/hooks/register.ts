@@ -5849,7 +5849,7 @@ const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
 export const GOES =
   "githost: this conversation goes to githost now, as you said yes to sharing it: change that on the agent's page there";
 export const STOPPED =
-  "githost: this conversation isn't going to githost now, as your answer about sharing it changed. What was sent stays there until it's deleted";
+  "githost: this conversation isn't going to githost now, as your yes to sharing it no longer stands. What was sent stays there until it's deleted";
 /** That it stays, as nobody has said yes: said once (Shipper.once). */
 const NOT_CHOSEN = "not-chosen";
 /** What a no changes: the next yes skips again, and no more pictures go, nor what subagents did. */
