@@ -957,7 +957,7 @@ const agent: Tool = {
   },
 };
 
-/** What a starting session waits on its person for, as `agent` answers it. */
+/** What a starting or asleep session waits on its person for, as `agent` answers it. */
 function heldView(
   held: Session.ListHeld | null,
   named: Named,
@@ -988,6 +988,17 @@ function heldWords(
         : "computer"
       : held.on + " " + held.machine.displayName;
   const their = yours ? "your " + where : who + "'s " + where;
+  if (held.reason === "stopped")
+    return (
+      (yours ? "You" : who) +
+      " stopped " +
+      (held.machine === null ? "the codespace it works in" : where) +
+      ", so what it had under way waits. It goes on when " +
+      (yours ? "you start" : who + " starts") +
+      " the codespace again, or " +
+      (yours ? "write" : "writes") +
+      " to it."
+    );
   const need =
     held.reason === "sign-in"
       ? (yours ? "You haven't" : who + " hasn't") +

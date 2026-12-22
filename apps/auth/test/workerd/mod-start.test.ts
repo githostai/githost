@@ -128,6 +128,8 @@ describe("a mod's start", () => {
     const session: unknown = Reflect.get(answer as object, "session");
     expect(typeof session).toBe("string");
     const [job] = await jobs();
+    // The hook did it, not the person just now: in a codespace they stopped, it waits (program#474).
+    expect(job).not.toHaveProperty("asked");
     expect(job).toMatchObject({
       spec: {
         kind: "start",

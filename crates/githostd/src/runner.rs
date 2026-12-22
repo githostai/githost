@@ -4764,6 +4764,11 @@ impl Runner {
         self.switching.lock().unwrap().clone()
     }
 
+    /// The version installed where this one was run from, as it was last read.
+    pub fn installed(&self) -> Option<String> {
+        self.versions.lock().unwrap().0.installed.clone()
+    }
+
     fn owes_answers(&self) -> bool {
         let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         !st.owed.is_empty()
