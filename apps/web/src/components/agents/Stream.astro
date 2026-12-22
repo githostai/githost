@@ -107,6 +107,8 @@ const line = (e: Session): Line => {
       return { icon: "stop", words: `Its session ended: its ${placeOf(e) ?? "machine"} stopped answering`, tone: "attention" };
     case "computer-removed":
       return { icon: "stop", words: "Its session ended: its computer was removed", tone: "attention" };
+    case "codespace-deleted":
+      return { icon: "stop", words: "Its session ended: its codespace was deleted", tone: "quiet" };
     case "renewed":
       return { icon: "history", words: "Renewed: a fresh session took over", tone: "quiet" };
     case "retired":

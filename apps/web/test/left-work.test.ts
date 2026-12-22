@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { DeletedWith, FoundThere } from "@githost/lib/codespace-deleted";
 import {
   leftByRevoked,
   leftElsewhere,
   leftWorkOf,
   leftWorkWords,
   retiringRevokedWords,
+  wentWords,
 } from "../src/lib/account/left-work.ts";
 
 const kept = (
@@ -33,6 +35,7 @@ const said = (
       place,
       retiredWork: work,
       kept: results,
+      deletedWith: null,
     }),
     on,
   );
@@ -117,6 +120,7 @@ void test("what a live agent left in a codespace it no longer runs in: only what
     place: "codespace",
     retiredWork,
     kept: null,
+    deletedWith: null,
   });
   const left = (...sessions: ReturnType<typeof ran>[]) =>
     leftElsewhere(sessions).map((w) => w.session);
@@ -169,6 +173,7 @@ void test("a retired agent's folder on githost's own machine isn't said to be th
     place: "githost",
     retiredWork: "left",
     kept: [kept("failed")],
+    deletedWith: null,
   });
   assert.deepEqual(leftWorkWords(work, null, "it", true), {
     line: "What it hadn't pushed couldn't be saved to githost.",
@@ -190,6 +195,7 @@ void test("what a revoked agent left where it last ran: said whatever a save was
     place: "codespace",
     retiredWork,
     kept: was,
+    deletedWith: null,
   });
   assert.equal(leftByRevoked([ran(null, null)])?.runner, "harbor");
   // A save that was still to come never does, since the revoke ended it.
@@ -210,6 +216,7 @@ void test("retiring a revoked agent says it isn't pushed, and where its person g
       state: "ended",
       retiredWork: null,
       kept: null,
+      deletedWith: null,
     });
   assert.match(
     retiringRevokedWords("scribe", left("githost"), null),
@@ -224,4 +231,78 @@ void test("retiring a revoked agent says it isn't pushed, and where its person g
     /stay in its folder where it ran\.$/,
   );
   assert.doesNotMatch(retiringRevokedWords("scribe", null, null), /push/);
+});
+
+const found = (over: Partial<FoundThere> = {}): FoundThere => ({
+  lookedAt: 1,
+  commits: 0,
+  files: 0,
+  stashes: 0,
+  loose: 0,
+  whole: true,
+  ...over,
+});
+
+void test("a deleted codespace: what went with it, counted, and what nobody could tell (githost#860)", () => {
+  const went = (
+    f: FoundThere | null,
+    why: DeletedWith["why"] = "person",
+  ): string => wentWords("scribe", { why, at: 2, found: f });
+  assert.equal(
+    went(found({ commits: 1, loose: 2 })),
+    "The codespace scribe worked in was deleted. Anything scribe hadn't pushed there is gone. When githost last looked, that was 1 commit and 2 files in no repository.",
+  );
+  assert.match(
+    went(found({ files: 3, stashes: 1, loose: null, whole: false })),
+    /that was 3 changed files and 1 stash, and there may have been more: githost couldn't look everywhere\.$/,
+  );
+  // Nothing found is safe to say only where it looked everywhere.
+  assert.equal(
+    went(found()),
+    "The codespace scribe worked in was deleted. When githost last looked, nothing scribe had there was waiting to be pushed.",
+  );
+  assert.match(
+    went(found({ loose: null, whole: false })),
+    /is gone\. githost found nothing like that, but couldn't look everywhere\.$/,
+  );
+  assert.match(
+    went(null),
+    /is gone\. githost couldn't look in scribe's folder first, so it can't say what that was\.$/,
+  );
+  assert.match(went(null, "unused"), /slept for longer than it's kept/);
+  assert.match(went(null, "access"), /no longer has access to its repository/);
+});
+
+void test("once its codespace is deleted, nothing is said to be in its folder there, and what was saved first is still saved", () => {
+  const after = (
+    f: FoundThere | null,
+    results: readonly ReturnType<typeof kept>[] | null,
+  ) => {
+    const s = {
+      id: "s1",
+      nativeId: "n1",
+      state: "ended",
+      runner: "r1",
+      place: "codespace",
+      retiredWork: "left" as const,
+      kept: results,
+      deletedWith: { why: "person" as const, at: 2, found: f },
+    };
+    assert.deepEqual(leftElsewhere([s]), []);
+    assert.equal(leftByRevoked([s]), null);
+    return leftWorkWords(leftWorkOf(s), "harbor", "it", true, "scribe");
+  };
+  const lost = after(found({ commits: 1 }), [kept("failed")]);
+  assert.equal(lost?.warn, true);
+  assert.doesNotMatch(lost.line, /only in its folder/);
+  assert.equal(after(found(), null), null);
+  assert.equal(
+    after(found(), [kept(null)])?.line,
+    "What it hadn't pushed is saved.",
+  );
+  assert.equal(
+    after(null, [kept(null)])?.line,
+    "What it hadn't pushed is saved.",
+  );
+  assert.match(after(null, null)?.line ?? "", /can't say what that was/);
 });
