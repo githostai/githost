@@ -19,6 +19,22 @@ export type Takers = readonly string[] | "perhaps";
 export const isGone = (why: AgentWaits["why"] | undefined): boolean =>
   why === "retired" || why === "revoked";
 
+/** What there is for a pull request's author to do, said two ways. */
+export interface Todo {
+  /** After "can" or "has to": "finish this draft". */
+  readonly does: string;
+  /** Around whose it is: "this draft is" yours "to finish". */
+  readonly is: string;
+  readonly to: string;
+}
+
+/** Whose it is: "this draft is yours to finish", "the review comments are scout's and yours to address". */
+export function theirs(todo: Todo, names: readonly string[]): string {
+  const whose = names.map((n) => (n === "you" ? "yours" : `${n}'s`));
+  const last = whose.at(-1) ?? "";
+  return `${todo.is} ${whose.length < 2 ? last : `${whose.slice(0, -1).join(", ")} and ${last}`} ${todo.to}`;
+}
+
 /**
  * Whose move it is when it's `shown`'s and it can't act, with what there is to do ("finish this"). Undefined
  * where it can: the page's own words say it.
@@ -26,23 +42,28 @@ export const isGone = (why: AgentWaits["why"] | undefined): boolean =>
 export function cantDo(
   shown: string,
   why: AgentWaits["why"] | undefined,
-  todo: string,
-  takers: Takers = [],
+  does: string,
 ): string | undefined {
   if (why === undefined) return undefined;
-  if (isGone(why) && takers === "perhaps")
-    return `${shown} was ${why} and can't ${todo}`;
-  const named = takers === "perhaps" ? [] : takers;
-  const [one, ...more] = named;
-  const who =
-    one === undefined
-      ? "somebody else has"
-      : more.length === 0
-        ? `${one} ${one === "you" ? "have" : "has"}`
-        : `${named.slice(0, -1).join(", ")} and ${String(named.at(-1))} have`;
   return isGone(why)
-    ? `${shown} was ${why}, so ${who} to ${todo}`
-    : `${shown} is stopped. Started again, ${shown} can ${todo}`;
+    ? `${shown} was ${why}, so somebody else has to ${does}`
+    : `${shown} is stopped. Started again, ${shown} can ${does}`;
+}
+
+/** The same of a pull request's author, whose work somebody else may have taken on. */
+export function authorCant(
+  shown: string,
+  why: AgentWaits["why"] | undefined,
+  todo: Todo,
+  takers: Takers = [],
+): string | undefined {
+  if (why !== undefined && isGone(why)) {
+    if (takers === "perhaps")
+      return `${shown} was ${why} and can't ${todo.does}`;
+    if (takers.length > 0)
+      return `${shown} was ${why}, so ${theirs(todo, takers)}`;
+  }
+  return cantDo(shown, why, todo.does);
 }
 
 /** Whom a review or a merge waits on, split by whether they can give it. */

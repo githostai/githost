@@ -275,13 +275,14 @@ export default async function walk(w: Walk): Promise<void> {
     await page.setViewportSize({ width: 1440, height: 900 });
   };
   // Retired, its draft was handed to its person: mara.
-  const DRAFT = "gull was retired, so you have to finish this draft";
+  const DRAFT = "gull was retired, so this draft is yours to finish";
   const COMMENTS =
     "heron was revoked, so somebody else has to address the review comments";
   const STOPPED = "tern is stopped. Started again, tern can finish this draft";
   const REVIEW = "plover was revoked, so somebody else has to review this";
   const at = (n: number): string => `/${REPO}/pull/${String(n)}`;
-  await says("draft", at(draft), [DRAFT], ["still working on it"]);
+  await says("draft", at(draft), [DRAFT]);
+  await page.emulateMedia({ colorScheme: "light" });
   // From there, somebody else takes it on: the menu is open, and an agent assigned it is under Assignees.
   await page.goto(`${base}${at(draft)}`);
   await page.getByRole("link", { name: "Assign somebody…" }).click();
@@ -320,7 +321,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "taken",
     at(draft),
-    ["gull was retired, so scout has to finish this draft"],
+    ["gull was retired, so this draft is scout's to finish"],
     ["Assign somebody…"],
   );
   // The comment box says it of an agent she names, as Next does.
@@ -340,14 +341,14 @@ export default async function walk(w: Walk): Promise<void> {
     line,
   );
   await shot("comment-1440-light");
-  await says("reviewed", at(reviewed), [COMMENTS], ["is addressing"]);
+  await says("reviewed", at(reviewed), [COMMENTS], ["'s to address"]);
   await says(
     "stopped",
     at(stopped),
     [
       "tern is stopped. Once you start it again, tern can finish this draft. Start it…",
     ],
-    ["still working on it"],
+    ["'s to finish"],
   );
   await says(
     "reviewer",
@@ -361,7 +362,7 @@ export default async function walk(w: Walk): Promise<void> {
     [
       "wren is out of budget. Once you fund it, wren can finish this draft. Fund it…",
     ],
-    ["still working on it"],
+    ["'s to finish"],
   );
   await says(
     "limited",
@@ -369,23 +370,25 @@ export default async function walk(w: Walk): Promise<void> {
     [
       "lark is waiting for its Claude usage limit, which resets in 2 hours. Then lark can finish this draft.",
     ],
-    ["still working on it"],
+    ["'s to finish"],
   );
   await says(
     "held",
     at(held),
     ["finch isn't running yet. Waiting for you to start loft"],
-    ["still working on it"],
+    ["'s to finish"],
   );
   await says("owed", at(owed), [
-    "Your review is requested. scout is addressing review comments.",
+    "Your review is requested. The review comments are scout's to address.",
   ]);
   await says("list", `/${REPO}/pulls`, [
-    "gull was retired, so scout has to finish this draft",
+    "gull was retired, so this draft is scout's to finish",
     COMMENTS,
     STOPPED,
     REVIEW,
     "Review requested from you",
+    // Not told that wren is out of budget, a list never says it's at work.
+    "This draft is wren's to finish",
   ]);
   await says("across", "/pulls", [
     "gull was retired and can't finish this draft",
