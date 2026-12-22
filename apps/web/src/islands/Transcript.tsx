@@ -750,6 +750,7 @@ export default function Transcript(p: Props) {
     let stateAt = 0;
     /** Refused for the hour's pages until then: nothing the reader does asks sooner. */
     let refusedUntil = 0;
+    const waitsOut = (): boolean => Date.now() < refusedUntil;
     // Polls in a row that failed; one poll makes several requests and fails once.
     let failures = 0;
     let failed = false;
@@ -814,7 +815,6 @@ export default function Transcript(p: Props) {
       polling = true;
       clearTimeout(timer);
       failed = false;
-      refusedUntil = 0;
       try {
         // Catch up a chunk at a time, then ask from the end for what's new.
         while (!stop && !stopped.current && next.current !== null) {
@@ -822,9 +822,9 @@ export default function Transcript(p: Props) {
           else if ((await read(next.current)) === false) break;
         }
         let ended = !live;
-        if (!stop && live && refusedUntil === 0) {
+        if (!stop && live && !waitsOut()) {
           if (!stopped.current) await read(bytes.current);
-          if (refusedUntil === 0 && Date.now() - stateAt >= STATE_MS) {
+          if (!waitsOut() && Date.now() - stateAt >= STATE_MS) {
             stateAt = Date.now();
             // The session's state and the agent's latest acts (pages/-/read/session.ts).
             const q = new URLSearchParams({
@@ -868,7 +868,7 @@ export default function Transcript(p: Props) {
         failed = true;
       }
       polling = false;
-      if (refusedUntil === 0) setNotLiveUntil(null);
+      if (!waitsOut()) setNotLiveUntil(null);
       failures = failed ? failures + 1 : 0;
       if (failures >= PAUSE_AFTER) {
         // Said, not retried forever: a reload follows it again.
@@ -878,7 +878,7 @@ export default function Transcript(p: Props) {
       if (!stop)
         timer = setTimeout(
           () => void poll(),
-          refusedUntil > 0
+          waitsOut()
             ? refusedUntil - Date.now()
             : failures > 0
               ? LIVE_MS * 2 ** Math.min(failures, 4)
@@ -891,7 +891,7 @@ export default function Transcript(p: Props) {
       if (document.hidden || stop) return;
       const slowed = paceMs(Date.now() - moved) > LIVE_MS;
       moved = Date.now();
-      if (slowed && failures === 0 && Date.now() >= refusedUntil) void poll();
+      if (slowed && failures === 0 && !waitsOut()) void poll();
     };
     // Enter, not every key: somebody typing would keep it asking at its quickest.
     const pressed = (e: KeyboardEvent) => {
@@ -900,7 +900,7 @@ export default function Transcript(p: Props) {
     const seen = () => {
       if (document.hidden || stop) return;
       moved = Date.now();
-      if (Date.now() >= refusedUntil) void poll();
+      if (!waitsOut()) void poll();
     };
     document.addEventListener("visibilitychange", seen);
     window.addEventListener("pointerdown", here, { passive: true });
