@@ -51,6 +51,11 @@ const REFUSED_CALLS = 3;
 const SPENT_MS = 30 * 60_000;
 /** When telling githost of an end failed, the next try. */
 const TELL_AGAIN_MS = 30_000;
+/**
+ * How long githost may refuse the news of an end before it's given up on, since nothing starts until it's heard: longer
+ * than a deploy, when old and new code meet.
+ */
+const TELL_FOR_MS = 10 * 60_000;
 /** The container outlives this object's absence from memory this long: several checks. */
 const INACTIVE_MS = 10 * 60_000;
 const SIGTERM = 15;
@@ -104,6 +109,8 @@ interface LifeRecord {
    * its first check. githostd can't report while githost is away either, so silence counts from here.
    */
   readonly reachedSince?: number | undefined;
+  /** Since when githost has refused, for good, to hear that it ended, ms; absent once it's heard. */
+  readonly unheardSince?: number | undefined;
   /** Its minutes are charged up to here, ms; absent: none yet, from its start. */
   readonly chargedTo?: number | undefined;
   /**
@@ -152,6 +159,10 @@ class StartRefused extends Error {
     this.final = final;
   }
 }
+
+/** Whether it's a refusal that would be the same asked again: not one for being busy. */
+const isFinal = (status: number): boolean =>
+  status >= 400 && status < 500 && status !== 408 && status !== 429;
 
 /** What it needs of the Durable Object and the platform. */
 interface LifePorts {
@@ -451,9 +462,13 @@ class ContainerLife {
     const ports = this.#ports;
     if (ports.container.running) await ports.container.destroy();
     const record = ports.read();
-    // Given up on telling isn't told: githost refused it each time.
-    if (record === undefined || (!record.up && record.refused < REFUSED_CALLS))
-      return undefined;
+    if (record === undefined) return undefined;
+    // Given up on telling isn't told: githost refused that end each time. A start it refused has no end.
+    const untold =
+      record.up ||
+      (record.endedAt !== undefined &&
+        (record.refused >= REFUSED_CALLS || record.unheardSince !== undefined));
+    if (!untold) return undefined;
     const endedAt = record.endedAt ?? ports.now();
     if (record.endedAt === undefined) ports.write({ ...record, endedAt });
     return {
@@ -511,6 +526,12 @@ class ContainerLife {
     let heard = false;
     // No answer leaves the count where it was: only an answer says whether githost still refuses.
     let refused = ports.read()?.refused ?? 0;
+    let unheardSince = record.unheardSince;
+    const ran = {
+      start: record.at,
+      from: record.chargedTo ?? record.at,
+      to: record.endedAt ?? ports.now(),
+    };
     try {
       // Cut off, its session is woken to go on; not one whose agent shouldn't be running. A codespace's
       // stop asked for no session's end: one that started meanwhile is cut (repo's cutOff wakes only
@@ -553,16 +574,35 @@ class ContainerLife {
                 record.failed !== null
                   ? { failed: true }
                   : {}),
-                ran_start: record.at,
-                ran_from: record.chargedTo ?? record.at,
-                ran_to: record.endedAt ?? ports.now(),
+                ran_start: ran.start,
+                ran_from: ran.from,
+                ran_to: ran.to,
               },
             );
       await response?.body?.cancel();
       refused =
         response === undefined || response.status === 401 ? refused + 1 : 0;
+      if (response?.ok === true) unheardSince = undefined;
+      else if (response !== undefined && isFinal(response.status))
+        unheardSince ??= ports.now();
       // Refused for good, there's nobody to tell.
-      heard = response?.ok === true || refused >= REFUSED_CALLS;
+      heard =
+        response?.ok === true ||
+        refused >= REFUSED_CALLS ||
+        (response !== undefined &&
+          isFinal(response.status) &&
+          unheardSince !== undefined &&
+          ports.now() - unheardSince >= TELL_FOR_MS);
+      // Its next start goes over this record, and with it what was never charged.
+      if (heard && response?.ok !== true)
+        console.error(
+          JSON.stringify({
+            event: "container-end-unheard",
+            ...AgentGithost.saidOf(record.of),
+            status: response?.status ?? 401,
+            ran,
+          }),
+        );
     } catch (error) {
       console.error(
         "container end: telling githost",
@@ -572,7 +612,14 @@ class ContainerLife {
     }
     const now = ports.read();
     if (now === undefined || now.start !== record.start) return heard;
-    ports.write({ ...now, up: !heard, refused });
+    ports.write({
+      ...now,
+      up: !heard,
+      refused,
+      unheardSince,
+      // Given up on, it's still known when it ended (`end`).
+      endedAt: heard ? ran.to : now.endedAt,
+    });
     await ports.alarmAt(heard ? null : ports.now() + TELL_AGAIN_MS);
     return heard;
   }
