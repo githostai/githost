@@ -442,6 +442,11 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     )
     .unwrap();
     println!("the person's sandbox is on: {sandboxed}");
+    // Claude Code tells githost's plugin whether a data rule applies, and the plugin tells githost-runner.
+    let rules = home.join("sessions/s-works/data-rules.json");
+    let rules = || std::fs::read_to_string(&rules).unwrap_or_default();
+    within(15, || rules().contains("clear"));
+    println!("data rules: {:?}", rules());
     assert!(settings["sandbox"].get("enabled").is_none(), "{settings}");
     // It works in the mode the person set for themselves.
     let modes = modes_in(&base.join("c/projects"));
