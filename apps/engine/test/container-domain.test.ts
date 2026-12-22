@@ -178,6 +178,42 @@ void describe("ContainerDomain", () => {
     assert.match(again.text, /retired/);
   });
 
+  void it("reads and deletes one download of a retired agent's, on repo's seal for that, and nothing else of its folder", async () => {
+    const folders = await mf.getR2Bucket("folders", "githost-engine");
+    const of = { ...BODY, runnerId: "runner-l" };
+    await Promise.all([
+      folders.put("runner-l/left-0.zip", "the zip"),
+      folders.put("runner-l/manifest", "x"),
+    ]);
+    const good = await seal("repo", "container.left", 7);
+    const left = (
+      body: object,
+      bearer = good,
+    ): Promise<{ status: number; text: string }> =>
+      boot({ ...of, ...body }, bearer, "left", "runner-l");
+    assert.deepEqual(await left({ name: "left-0.zip" }), {
+      status: 200,
+      text: "the zip",
+    });
+    for (const name of ["manifest", "../runner-a/left-0.zip", 7, undefined])
+      assert.equal((await left({ name })).status, 400);
+    assert.equal((await left({ name: "left-1.zip" })).status, 404);
+    for (const wrong of [
+      await seal("api", "container.left", 7),
+      await seal("repo", "container.boot", 7),
+      await seal("repo", "container.left", 8),
+    ])
+      assert.equal((await left({ name: "left-0.zip" }, wrong)).status, 403);
+    // Deleted twice, as a step asked again does.
+    for (let i = 0; i < 2; i++)
+      assert.equal(
+        (await left({ name: "left-0.zip", drop: true })).status,
+        204,
+      );
+    assert.equal((await left({ name: "left-0.zip" })).status, 404);
+    assert.notEqual(await folders.head("runner-l/manifest"), null);
+  });
+
   void it("starts a container at the size asked, the smallest when none was", () => {
     assert.equal(
       agentStart("image", "https://githost.example", "key").instance,

@@ -47,6 +47,9 @@ export const readmeOf = (
     (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
   )?.name;
 
+/** The rest of a repository's history: on its way to the codespace, or it couldn't be brought. */
+export type History = "coming" | "missing";
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
@@ -55,6 +58,8 @@ export interface MachineListing {
   readonly names?: string | undefined;
   /** One's own codespace while its repository is on its way: this is one's home, until it's there. */
   readonly cloning?: boolean | undefined;
+  /** One's own codespace with its repository there at its newest commit alone: how the rest of its history is. */
+  readonly history?: History | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */
