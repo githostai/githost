@@ -151,7 +151,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         "x-githost-transcript-complete": "true",
       },
     };
-  if (path.startsWith("/transcripts/" + SESSION + "/pictures/"))
+  if (path?.startsWith("/transcripts/" + SESSION + "/pictures/") === true)
     return {
       status: 200,
       body: null,
