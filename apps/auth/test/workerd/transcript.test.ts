@@ -7,7 +7,7 @@ import type { R2Bucket } from "@cloudflare/workers-types";
 import {
   getAuthClaims,
   importIssuerKeys,
-  type OpenedClaims,
+  type OpenedNow,
 } from "@githost/lib/claims";
 import {
   env,
@@ -1489,7 +1489,7 @@ describe("merging small parts", () => {
 });
 
 /** A bearer's seal, opened as the edge opens it. */
-async function openSeal(bearer: string): Promise<OpenedClaims> {
+async function openSeal(bearer: string): Promise<OpenedNow> {
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,

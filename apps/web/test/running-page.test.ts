@@ -7,6 +7,7 @@ import { LEFT, forgetPages, keptBeside } from "../src/lib/page-store.ts";
 import {
   blockedWords,
   keptIn,
+  lineShift,
   linkIn,
   linkWords,
 } from "../src/lib/running-page.ts";
@@ -63,6 +64,16 @@ void test("blockedWords: what wasn't loaded, by where it's from", () => {
   assert.equal(said("eval", "script-src"), undefined);
   assert.equal(said("javascript:alert(1)", "script-src"), undefined);
   assert.equal(blockedWords({ blocked: 1 }, HERE), undefined);
+});
+
+void test("lineShift: down to the top of what's seen, and never past the page it's for", () => {
+  assert.equal(lineShift(0, 0, 700), 0);
+  // A phone's keyboard moved what's seen down.
+  assert.equal(lineShift(260, 0, 700), 260);
+  // Already in what's seen, or with the page it's for nearly gone.
+  assert.equal(lineShift(20, 47, 700), 0);
+  assert.equal(lineShift(260, 0, 100), 100);
+  assert.equal(lineShift(0, -30, -30), 0);
 });
 
 void test("linkIn: a web address, and nothing a browser would run", () => {

@@ -50,7 +50,8 @@ const json = (body: string, status = 200): Response =>
 /**
  * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
  * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
- * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
+ * looked in, near its deletion, on a repository she can't open any more, one with no repository, and two that signing
+ * out everywhere stopped.
  */
 function ownCodespaces(
   url: URL,
@@ -138,6 +139,8 @@ function ownCodespaces(
     unread: 0,
     cut: false,
   };
+  /** Signing out everywhere stopped it, where agents could work. */
+  const out = { at: now - HOUR, stood: true, wasUp: true, why: "signed-out" };
   const all = none
     ? []
     : [
@@ -219,7 +222,13 @@ function ownCodespaces(
         one(9, "probe", {
           state: "Shutdown",
           used: 3,
-          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
+          locked: {
+            at: now - 2 * HOUR,
+            stood: true,
+            wasUp: true,
+            why: "token",
+            token: "laptop scripts",
+          },
         }),
         one(6, "scratch", {
           state: "Shutdown",
@@ -233,6 +242,17 @@ function ownCodespaces(
           used: 2,
           signedIn: false,
           everSignedIn: false,
+        }),
+        one(8, "atlas", {
+          state: "Shutdown",
+          used: 1,
+          agents: 2,
+          locked: out,
+        }),
+        one(10, "tern", {
+          state: "Shutdown",
+          used: 1,
+          locked: { ...out, stood: false, wasUp: false },
         }),
       ];
   if (path === "/codespaces") {
