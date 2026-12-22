@@ -89,7 +89,7 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Save$/);
   await says(
     "saved, and scout has it",
-    /Saved\. mara\/scout can use it from its next start, and hasn't been told.*Message it/,
+    /Saved\. If mara\/scout is at work, it has the key within seconds and is told.*Message it/,
   );
   await four("me-key-saved");
   await press(/^Message mara\/scout$/);
@@ -118,10 +118,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("who can have it use the key", /mara/);
   await four("me-give");
   await press(/^Let it use the key$/);
-  await says(
-    "given again",
-    /Done\. mara\/scout can use it from its next start/,
-  );
+  await says("given again", /Done\. If mara\/scout is at work, it has the key/);
   await open(`${key}?edit=about`);
   await page.fill("#key-about", "Reads the tide tables for the harbor page.");
   await press(/^Save$/);
@@ -166,7 +163,7 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Save$/);
   await says(
     "saved for both",
-    /harbor\/lead and agents working in harbor\/host can use it from their next start/,
+    /harbor\/lead and agents working in harbor\/host can use it\. An agent named here/,
   );
   await four("org-key-saved");
   // A nearer key of the same name, for the same agent.
@@ -201,8 +198,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   // An agent asks for keys in its repository: one githost doesn't know, one whose address isn't the service's, and one
   // that names no requests.
-  const asks = async (body: unknown) => {
-    const r = await fetch(`${base}/api/repos/harbor/host/keys/asks`, {
+  const asks = async (body: unknown, own = false) => {
+    const at = own ? "/api/keys/asks" : "/api/repos/harbor/host/keys/asks";
+    const r = await fetch(base + at, {
       method: "POST",
       headers: {
         authorization: `Bearer ${seed.agents["harbor/lead"] ?? ""}`,
@@ -212,7 +210,8 @@ export default async function walk(w: Walk): Promise<void> {
     });
     const t = await r.text();
     check("lead asks for a key", r.ok, t.slice(0, 300));
-    return `/harbor/host/settings/keys/asks/${/"id":(\d+)/.exec(t)?.[1] ?? "0"}`;
+    const list = own ? org : "/harbor/host/settings/keys";
+    return `${list}/asks/${/"id":(\d+)/.exec(t)?.[1] ?? "0"}`;
   };
   const bearer = [{ header: "authorization", how: "bearer" }];
   const unknown = await asks({
@@ -227,13 +226,23 @@ export default async function walk(w: Walk): Promise<void> {
   await open(unknown);
   await says(
     "asks for the address",
-    /asked for api\.tides\.example ?\. Type it from where you got the key/,
+    /asked for api\.tides\.example ?, and githost doesn't know that service/,
   );
   check(
     "the address is its person's to type",
     (await page.inputValue("#key-hosts")) === "",
   );
+  await says(
+    "what githost holds it to",
+    /It asked for only this request there, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
+  );
+  await says(
+    "who else it gives the use to",
+    /harbor\/lead, and any agent below it that it lets use the key, can use it until you take it away/,
+  );
   await four("ask-unknown");
+  await page.getByText("Change…", { exact: true }).click();
+  await four("ask-unknown-open");
   const elsewhere = await asks({
     name: "CLOUDFLARE_API_TOKEN",
     why: "To clear the cache after a deploy.",
@@ -244,15 +253,82 @@ export default async function walk(w: Walk): Promise<void> {
     },
   });
   await open(elsewhere);
-  await says("says which requests it didn't name", /It didn't say which/);
+  await says(
+    "says it asked for any request",
+    /asked to make any request there/,
+  );
   check(
     "the service's own address is filled in",
     (await page.inputValue("#key-hosts")) === "api.cloudflare.com",
   );
   await four("ask-elsewhere");
+  const changing = await asks({
+    name: "NOTICE_BOARD_KEY",
+    why: "To post the storm warning on the notice board.",
+    where: {
+      hosts: ["board.example.com"],
+      headers: bearer,
+      calls: [
+        { name: "read the notices", method: "GET", path: "/v1/notices/**" },
+        { name: "look at the notices", method: "POST", path: "/v1/notices" },
+      ],
+    },
+  });
+  await open(changing);
+  await says(
+    "githost says one can change things, whatever the agent calls it",
+    /POST \/v1\/notices ?can change things there/,
+  );
+  await four("ask-changes");
   await open(unknown);
   await page.fill("#key-key", "not-a-real-key-5");
   await page.fill("#key-hosts", "api.tides.example");
   await press(/^Save it and let/);
-  await says("answered", /TIDE_TABLES_KEY/);
+  await says("answered", /You let it use the key\./);
+  await four("ask-given");
+  await open(changing);
+  await press(/^Don't give it…$/);
+  await page.fill("#ask-because", "The notice board is posted by hand.");
+  await four("ask-no");
+  await press(/^Don't give it$/);
+  await says(
+    "a no, with why",
+    /You said no\..*The notice board is posted by hand/,
+  );
+  await four("ask-declined");
+  await page.getByRole("link", { name: "Save a key after all" }).click();
+  await page.waitForLoadState("load");
+  check(
+    "a no can be taken back: a new key with its name and the agent filled in",
+    (await page.locator("#key-name").inputValue()) === "NOTICE_BOARD_KEY" &&
+      /its page asks whether harbor\/lead may use it/.test(
+        await page.locator("main").innerText(),
+      ),
+    page.url(),
+  );
+  await open("/harbor/host/settings/keys");
+  await four("repo-list-asks");
+  // The same agent asks its organization, for a key to have wherever it works.
+  const wide = await asks(
+    {
+      name: "MOON_KEY",
+      why: "To put the moon on every harbor page.",
+      where: {
+        hosts: ["api.moon.example"],
+        headers: bearer,
+        calls: [{ name: "read the moon", method: "GET", path: "/v1/moon" }],
+      },
+      repository: "harbor/host",
+    },
+    true,
+  );
+  await open(org);
+  await says("the organization's list has it", /asks for MOON_KEY/);
+  await four("org-list-asks");
+  await open(wide);
+  await four("org-ask");
+  await page.fill("#key-key", "not-a-real-key-6");
+  await page.fill("#key-hosts", "api.moon.example");
+  await press(/^Save it and let/);
+  await says("answered for the organization", /You let it use the key\./);
 }

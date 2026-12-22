@@ -31,16 +31,16 @@ void describe("what's only in an ended agent's folder", () => {
 
   void it("counts the files found, and names a few", () => {
     assert.deepEqual(loose(1, ["a.md"]), [
-      "1 file found that isn't saved anywhere else: a.md.",
+      "1 file found that is saved nowhere else: a.md.",
     ]);
     assert.deepEqual(loose(2, ["a.md", "b.md"]), [
-      "2 files found that aren't saved anywhere else: a.md and b.md.",
+      "2 files found that are saved nowhere else: a.md and b.md.",
     ]);
     assert.deepEqual(loose(3, ["a.md", "b.md"], false), [
-      "At least 3 files found that aren't saved anywhere else: a.md, b.md and 1 more.",
+      "At least 3 files found that are saved nowhere else: a.md, b.md and 1 more.",
     ]);
     assert.deepEqual(loose(3, []), [
-      "3 files found that aren't saved anywhere else.",
+      "3 files found that are saved nowhere else.",
     ]);
     assert.deepEqual(loose(0, [], false), [
       "githost couldn't look everywhere in it.",
@@ -67,7 +67,7 @@ void describe("what's only in an ended agent's folder", () => {
     const both = left({ loose: files, unpushed: looked([clone]) });
     assert.equal(
       both.summary,
-      "2 commits and 5 files were only here when githost last looked",
+      "2 commits and 5 files were saved nowhere else when githost last looked",
     );
     assert.deepEqual(both.lines, [
       "In acme/harbor, 2 commits and 1 changed file were never pushed.",
@@ -90,7 +90,7 @@ void describe("what's only in an ended agent's folder", () => {
     ]);
     assert.equal(
       left({ unpushed: looked([{ ...clone, commits: 0 }], true) }).summary,
-      "At least 1 file was only here when githost last looked",
+      "At least 1 file was saved nowhere else when githost last looked",
     );
     assert.equal(
       left({ unpushed: looked([], true) }).summary,
@@ -173,7 +173,7 @@ void describe("what's only in an ended agent's folder", () => {
   void it("says when nobody has looked, and when githost will", () => {
     const none = { ...FOLDER, loose: null, unpushed: null };
     assert.deepEqual(folderLines(none, "computer"), [
-      "githost couldn't look in it, so it may have work that's nowhere else.",
+      "githost couldn't look in it, so it may have work that's saved nowhere else.",
     ]);
     // Looked in by half, it never says that nothing was found.
     assert.deepEqual(folderLines({ ...FOLDER, unpushed: null }, "computer"), [

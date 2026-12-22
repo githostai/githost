@@ -1852,7 +1852,7 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(panel, /A title nobody here reads/);
     assert.match(panel, /and 1 more/);
-    assert.match(panel, /1 CI run it started is being cancelled\./);
+    assert.match(panel, /1 CI run it started is being canceled\./);
     assert.match(
       panel,
       /href="\/acceptance\/atlas\/actions\/runs\/23"[^>]*>ship</,
@@ -6208,7 +6208,7 @@ void describe("server rendering", () => {
     assert.equal(back.hash, "#remove");
     assert.equal(
       back.searchParams.get("done"),
-      "The 2 sessions on rack are stopping, pushing their work. Remove rack once they've ended.",
+      "The 2 sessions on rack were asked to stop, and push their work first. When they've ended, you can remove rack below.",
     );
     // What the org's page reads to know its viewer owns it, then the queue's one call: none per session.
     assert.equal(stopping.headers.get("x-githost-web-subrequests"), "6");
@@ -7723,7 +7723,7 @@ void describe("server rendering", () => {
       ).text();
     assert.match(
       await opened("status"),
-      /Just before\.[^]*<li id="tx-here"[^>]*><span>About here it said its status, Dec 17[^<]*<[^]*Just after\./,
+      /Just before\.[^]*<li id="tx-here"[^>]*><span>About here builder-1 said its status, Dec 17[^<]*<[^]*Just after\./,
     );
     assert.match(await opened("constructor"), /id="tx-here"[^>]*><span>Dec 17/);
     assert.match(
@@ -9947,7 +9947,7 @@ void describe("server rendering", () => {
     const asked = await read(`${page}?confirm=remove`);
     assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
-    assert.match(asked, /One agent's own answer stays:/);
+    assert.match(asked, /any yes you gave for one agent alone on it\./);
     assert.match(asked, /Agents there keep their access\./);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
@@ -10060,6 +10060,12 @@ void describe("server rendering", () => {
       html,
       /href="\/agents\/ada\/builder-1\?transcripts=laptop-0001#tr-laptop-0001"/,
     );
+    // One removed since: nothing comes from it, and there's nothing to choose.
+    assert.match(
+      html,
+      /From Ada(&#39;|')s old laptop: nothing more is sent, since it(&#39;|')s no longer on your list\./,
+    );
+    assert.doesNotMatch(html, /transcripts=laptop-0000/);
     // Opened, the three choices, the one it follows checked, and Save the one primary button.
     const open = await (
       await fetch(`${page}?transcripts=laptop-0001`, { headers: { cookie } })
@@ -10592,7 +10598,7 @@ void describe("server rendering", () => {
     const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
     assert.match(
       await text(send(ledgerSettings)),
-      /<strong[^>]*>Only this disk has what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
     );
     assert.match(
       await text(send(`${ledgerSettings}?confirm=delete`)),
@@ -10757,7 +10763,7 @@ void describe("server rendering", () => {
     assert.match(page, /Folders of retired agents/);
     assert.match(
       page,
-      /4 files found that aren't saved anywhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
+      /4 files found that are saved nowhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
     );
     assert.match(
       page,

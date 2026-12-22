@@ -20,7 +20,8 @@ const shut = !viewerCan(found.detail, "secrets:write");
 if (shut) Astro.response.status = 403;
 const list = repoSettingsPath(repo, "keys");
 
-let typed = EMPTY_KEY;
+// A link here may fill in the name.
+let typed = { ...EMPTY_KEY, name: Astro.url.searchParams.get("name") ?? "" };
 let problems: KeyProblems = {};
 let taken: number | undefined;
 /** Given to the repository's workflows in the same write: never ticked for them. */

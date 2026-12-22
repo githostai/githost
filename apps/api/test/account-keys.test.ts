@@ -38,8 +38,12 @@ const USED = {
   in: [PIN, 999],
 };
 
-const world = (answer: (s: Sent) => Answer | undefined = () => undefined) =>
+const world = (
+  answer: (s: Sent) => Answer | undefined = () => undefined,
+  o: Parameters<typeof fakeWorld>[0] = {},
+) =>
   fakeWorld({
+    ...o,
     tenant: (s) =>
       answer(s) ??
       (s.path.startsWith("/account-keys")
@@ -259,5 +263,78 @@ describe("an agent passing on a key it has", () => {
     expect(home).toBe("t" + String(w.accounts.agent.principal.owner));
     const bad = await call(w, "PUT", path, { auth, body: { of: 5 } });
     expect(bad.status).toBe(422);
+  });
+});
+
+describe("an agent's asks for a key", () => {
+  const ASKED = { id: 4, name: "SITE", agentId: SCOUT };
+  const asking = () =>
+    world((s) =>
+      s.path === "/account-keys/asks/4" && s.method === "GET"
+        ? { status: 200, body: { ask: ASKED, over: null, key: KEY } }
+        : undefined,
+    );
+
+  it("are made at its own home, saying where it works when it reads that repository; one it can't is one there isn't", async () => {
+    const w = world(undefined, {
+      repos: [{ id: 888, owner_id: 1, name: "not-theirs" }],
+    });
+    const bodies = [];
+    for (const repository of [
+      "acceptance/pin",
+      "acceptance/not-theirs",
+      "acceptance/nothing",
+      null,
+    ]) {
+      const r = await call(w, "POST", "/api/keys/asks", {
+        auth: "Bearer " + w.accounts.agent.token,
+        body: { name: "SITE", where: WHERE, why: "Ships", repository },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      bodies.push(r.body);
+    }
+    expect(bodies[1]).toEqual(bodies[2]);
+    const sent = { name: "SITE", where: WHERE, why: "Ships" };
+    const home = "t" + String(w.accounts.agent.principal.owner);
+    expect(
+      w.sent
+        .filter((s) => s.to === "tenant")
+        .map((s) => [s.name, s.method, s.path, s.body]),
+    ).toEqual(
+      [PIN, null, null, null].map((repoId) => [
+        home,
+        "POST",
+        "/account-keys/asks",
+        { ...sent, repoId },
+      ]),
+    );
+    const bad = await call(w, "POST", "/api/keys/asks", {
+      auth: "Bearer " + w.accounts.agent.token,
+      body: { name: "SITE", repository: "pin" },
+    });
+    expect(bad.status).toBe(422);
+  });
+
+  it("are read, given and refused by whose keys they are, each name said", async () => {
+    const one = await ask(asking(), "GET", KEYS + "/asks/4");
+    expect(one.body).toMatchObject({
+      ask: ASKED,
+      over: null,
+      key: { users: [{ login: "acceptance/deployer" }, {}] },
+    });
+    const given = await ask(asking(), "PUT", KEYS + "/asks/4", { value: "x" });
+    expect(given.asked).toEqual([
+      ["t1", "PUT", "/account-keys/asks/4", { value: "x" }],
+    ]);
+    const because = { because: "Use the staging one" };
+    const no = await ask(asking(), "DELETE", KEYS + "/asks/4", because);
+    expect([no.status, no.asked]).toEqual([
+      204,
+      [["t1", "DELETE", "/account-keys/asks/4", because]],
+    ]);
+    // Without why, and what isn't there.
+    expect((await ask(asking(), "DELETE", KEYS + "/asks/4")).status).toBe(204);
+    expect((await ask(asking(), "GET", KEYS + "/asks/x")).status).toBe(404);
+    expect((await ask(asking(), "POST", KEYS + "/asks", {})).status).toBe(405);
   });
 });

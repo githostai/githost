@@ -2271,6 +2271,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/key-declined",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent's ask for a key was answered with a no (githost-session-moved's key/declined, githost#757): it's told by whom, and why when they said (1), which wakes it. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/runner-key",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 1,
@@ -2487,7 +2497,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/machine-choices/:id",
     accepts: [principal, service(FRONTS, "machines")],
-    // Still a member (1, an organization's agent); their machine's answer when it's taken back (1).
+    // Still a member (1, an organization's agent); their own object, for the machine's answer or to have it kept (1).
     subrequests: 2,
     // Read from the code, not measured: as GET /machine-choices to find the machine, then its sessions'
     // answers changed (at most KEEP_SESSIONS, with their index) and the choice's one row.

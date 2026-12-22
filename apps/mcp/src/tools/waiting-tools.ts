@@ -282,7 +282,9 @@ const asksYouLine = (w: AsksYou, name: Naming): string =>
       ".\n  " +
       (w.on === "mention"
         ? "It asked on an issue or pull request: read it there and answer with `comment`. "
-        : "What it asked is its newest message to you (`timeline` with this agent): answer with `send`. ") +
+        : w.on === "key"
+          ? "It asked for a key: its person gives it, or says no, in Notifications. "
+          : "What it asked is its newest message to you (`timeline` with this agent): answer with `send`. ") +
       w.page;
 
 /** An agent that says its goal is done, and whose answer is the caller's to give. */

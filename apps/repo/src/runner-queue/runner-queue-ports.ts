@@ -4,6 +4,7 @@
 import type { Env } from "../cloudflare.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire, type Cause } from "@githost/lib/causes";
+import * as KeysClient from "../keys/keys-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Ctx from "./runner-queue-context.ts";
@@ -214,6 +215,22 @@ function portsFromEnv(env: Env): Ctx.Ports {
     },
     async sendAnswer(message) {
       await env.SessionMovedQueue.send(message);
+    },
+    async keyThere({ scope, number }, agentId, notSet) {
+      const id = Number(scope.slice(1));
+      await KeysClient.there(
+        {
+          KeysDomain: env.KeysDomain,
+          token: await mintRepoSeal(env.SERVICE_KEYS, {
+            sub: { kind: "service", purpose: "keys", for: agentId },
+            rid: crypto.randomUUID(),
+          }),
+        },
+        scope.startsWith("r") ? { repoId: id } : { accountId: id },
+        { number },
+        agentId,
+        notSet,
+      );
     },
     async orgOwners(orgId, ids) {
       return (
