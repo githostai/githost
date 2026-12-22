@@ -384,7 +384,7 @@ describe("the routes that find an account's web sessions read them by their inde
       expect(sessions.length, "it finds web sessions").toBeGreaterThan(0);
       for (const { query, plan } of sessions)
         expect(plan, query).toMatch(
-          /USING (COVERING )?INDEX Token(Session|SignedIn|Opened) /,
+          /USING (COVERING )?INDEX Token(Session|SignedIn|OpenedBy) /,
         );
       for (const { query, plan } of plans)
         expect(plan, query).not.toMatch(/SCAN Token\b(?! USING)/);

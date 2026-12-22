@@ -76,7 +76,6 @@ const focusOn = (k: keyof HookProblems) => (first === k ? { "data-focus-on-load"
 <style>
   .hook-form .field > input, .hook-form select { font-size: var(--text-body); min-height: var(--control-lg); }
   .hook-form .hint { font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
-  .hook-form input[aria-invalid="true"] { border-color: var(--border-danger); }
   /* Plain words beside the field, the danger color only repeating them. */
   .hook-why { font-size: var(--text-sm); line-height: 1.5; color: var(--fg-danger); text-wrap: pretty; margin: 0; }
   .hook-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
