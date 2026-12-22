@@ -381,7 +381,10 @@ try {
         await sleep(500);
       }
   };
-  check("fern's works while its session is live", (await byHand()).includes("[200]"));
+  check(
+    "fern's works while its session is live",
+    (await byHand()).includes("[200]"),
+  );
   await api(
     "POST",
     `/api/v3/users/${fern}/sessions/${String(session)}/cancel`,
