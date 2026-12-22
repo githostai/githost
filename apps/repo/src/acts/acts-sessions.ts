@@ -88,6 +88,12 @@ async function openTo(
   );
 }
 
+/** The acts `shown` keep, for openTo. */
+const actsIn = (
+  shown: readonly { readonly act?: Acts.Id }[],
+): readonly Acts.Id[] =>
+  shown.flatMap((x) => (x.act === undefined ? [] : [x.act]));
+
 /** `of` with the session it was written in, where `open` has it. */
 function withSession<T extends object>(
   of: T,
@@ -99,4 +105,4 @@ function withSession<T extends object>(
 }
 
 export type { OpenSessions as Open };
-export { mayOpenAny, openTo, withSession };
+export { actsIn, mayOpenAny, openTo, withSession };

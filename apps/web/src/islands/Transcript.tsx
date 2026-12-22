@@ -974,19 +974,23 @@ function Note({ r }: { r: Extract<Row, { kind: "note" }> }) {
 }
 
 /** What a moment is to them, where the link to it says. */
-const MOMENT_WORDS: ReadonlyMap<string | null, string> = new Map([
-  ["status", "About here it said its status"],
-  ["message", "About here it read the message"],
-  ["left", "You left off here"],
-]);
+const MOMENT_WORDS: ReadonlyMap<string | null, (agent: string) => string> =
+  new Map([
+    ["status", (agent: string) => `About here ${agent} said its status`],
+    ["message", (agent: string) => `About here ${agent} read the message`],
+    ["left", () => "You left off here"],
+  ]);
 
 /** The moment the page was opened at: when, and what led there. */
-function Here({ at, of }: { at: number; of: string | null }) {
-  const words = MOMENT_WORDS.get(of);
+function Here(p: { agent: string; at: number; of: string | null }) {
+  const named = useNamed();
+  const words = MOMENT_WORDS.get(p.of)?.(named(p.agent));
   return (
     <li id={HERE} className="tx-here">
       <span suppressHydrationWarning>
-        {words === undefined ? dayAndTime(at) : `${words}, ${dayAndTime(at)}`}
+        {words === undefined
+          ? dayAndTime(p.at)
+          : `${words}, ${dayAndTime(p.at)}`}
       </span>
     </li>
   );
@@ -1455,7 +1459,7 @@ export default function Transcript(p: Props) {
   let here = p.moment;
   const markHere = () => {
     if (here === null) return;
-    add(<Here key={HERE} at={here.at} of={here.of} />);
+    add(<Here key={HERE} agent={p.agent} at={here.at} of={here.of} />);
     here = null;
   };
   let day = "";

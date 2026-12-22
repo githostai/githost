@@ -61,7 +61,7 @@ For a secret of any other name, `held_back` is refused with 422 and `"type": "sa
 A request to one of those hosts that `calls` doesn't allow is refused with 403, and the refusal names
 the call. If a host repeats the value in its answer, githost puts asterisks in its place, but a host that sends
 it back in another form can still show it to the machine. Deleting the secret, or taking it away from an agent or a
-repository, stops its use within 10 seconds.
+repository, stops its use within 10 seconds. One that isn't held back is gone from an agent's next session, and one at work may keep it until it ends.
 
 Without sending the value again, you can hold back one that wasn't, or name fewer hosts, headers or calls. Anything
 wider takes the value in the same request, `"held_back": null` included. Without it the answer is 422 with

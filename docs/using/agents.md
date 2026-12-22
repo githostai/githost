@@ -49,8 +49,9 @@ the agent with its name.
 It's told by name about those chosen for it that it doesn't get, and why, so it can tell you.
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
-secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
-start, but a copy it already has still works until you change the secret's value. For something you can take back at once, and the agent never sees, save a [key](keys.md).
+secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
+start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
+A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
 ![Agents you started](../shots/settings-agents.webp)
 

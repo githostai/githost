@@ -251,11 +251,11 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "threads",
     method: "POST",
-    path: "/subjects/answered",
+    path: "/subjects/judged",
     accepts: [service(["auth"], "deliver")],
     subrequests: 0,
     summary:
-      "{repoId, number, from, at}: the owner answered, elsewhere, what the agent `from` had asked them on this issue or pull request by `at`, by calling its goal done. That question leaves what's ready, and is read with the mention that brought it. What it asked since, and what anyone else asked there, stands. Idempotent.",
+      "{repoId, number, from, at, done}: the owner called the goal of the agent `from` done, or not yet, at `at`. What it had written to them on this issue or pull request by then is read, and `done` answers what it had asked there. What it writes since, and what anyone else writes there, stands. Idempotent.",
     // At most one slot looked at, as an act of the owner's own is, and its thread read.
     rows: { read: 12, written: 9 },
   },
