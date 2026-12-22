@@ -374,6 +374,8 @@ interface ContentFacts {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly closedAt: number | null;
+  /** The epoch its repository told it under (FactsTold); absent: none was said, below every other. */
+  readonly epoch?: number | undefined;
 }
 
 /** An issue's or pull request's facts, or undefined for a draft or a redacted item. */
@@ -597,6 +599,44 @@ interface FactsTold {
   readonly extras: ContentExtras;
   /** When the Repo read it: one read before the issue was deleted brings nothing back (DeletedTold). */
   readonly readAt: number;
+  /**
+   * The repository's epoch, higher after a point-in-time recovery: what's told under a higher one replaces
+   * the copy though its issue's `updatedAt` went back, and what's told under a lower one is from before.
+   */
+  readonly epoch: number;
+}
+
+/** The most items one PUT /items/held answers, and the most it sets aside. */
+const HELD_PAGE = 50;
+const HELD_ASIDE = 10;
+
+/**
+ * PUT /items/held: a repository that went back to an earlier moment asks what this Project holds from
+ * it, a page at a time, and says which of those aren't its issues any more; on the same claim.
+ */
+interface HeldAsk {
+  readonly repoId: number;
+  /** The page after this issue number; null: no page, only `aside`. */
+  readonly after: number | null;
+  /**
+   * Issues the repository doesn't have: each one's item is kept out of sight, as a deleted issue's is, so
+   * undoing the recovery brings it back. At most HELD_ASIDE.
+   */
+  readonly aside: readonly HeldItem[];
+  readonly readAt: number;
+}
+
+/** An issue a Project holds: its number, and when it was made, which tells it from another under that number. */
+interface HeldItem {
+  readonly number: number;
+  readonly createdAt: number;
+}
+
+interface HeldAnswer {
+  /** By number, those kept out of sight included. */
+  readonly items: readonly (HeldItem & { readonly itemId: number })[];
+  /** The number to go on after; null: no more. */
+  readonly next: number | null;
 }
 
 /**
@@ -2204,6 +2244,9 @@ export type {
   FactsAnswer,
   FactsTold,
   DeletedTold,
+  HeldAsk,
+  HeldItem,
+  HeldAnswer,
   ItemStatus,
   CustomFieldType,
   ItemsQuery,
@@ -2355,6 +2398,8 @@ export {
   MAX_BODY,
   MAX_FIELDS,
   MAX_ITERATIONS_SAVED,
+  HELD_PAGE,
+  HELD_ASIDE,
   MAX_ITEM_LINKED,
   MAX_ITEM_REVIEWERS,
   MAX_ITEMS,

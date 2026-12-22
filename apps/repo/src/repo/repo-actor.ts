@@ -560,7 +560,8 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
     kind: "must-not-be-lost",
     why: "A repository recovered to a moment before, whose recovery never said so: until its streams start over, its owner's Tenant and everyone's inbox take what it says next for what they had already. The next delivery finds it again.",
     cost: 1,
-    rows: { read: 60, written: 30 },
+    // As POST /pitr/ended, but for what was carried over the recovery: nobody did.
+    rows: { read: 3200, written: 500 },
   },
   "repo/restore": {
     kind: "must-not-be-lost",
