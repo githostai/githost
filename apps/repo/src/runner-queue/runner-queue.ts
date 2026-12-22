@@ -49,6 +49,8 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly image?: AgentImage | undefined;
   readonly idleMinutes: number;
   readonly start: boolean;
+  /** With `start`: they only opened it, so what their Stop held stays held. */
+  readonly keepHeld?: boolean | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;
   /** What they just pressed about that; left out, nothing. */
@@ -398,8 +400,9 @@ interface EnqueueBody {
   /** The agent's owner: checked against the runner row's owner. */
   readonly ownerId: number;
   /**
-   * For a wake: who the agent answers to last asked it for something, by account id, and when, ms. Absent:
-   * nobody did, and githost wakes it of itself (its turn was cut off, a limit reset, news).
+   * Who asked for this start, or for a wake who the agent answers to last asked it for something, by account
+   * id, and when, ms. Absent: nobody did, and githost wakes it of itself (its turn was cut off, a limit
+   * reset, news).
    */
   readonly asked?: { readonly by: number; readonly at: number } | undefined;
   /**
@@ -724,7 +727,8 @@ interface Folder {
 /** `GET /`: the runner, its live sessions, its folders and its newest jobs. */
 interface ViewAnswer {
   readonly runner: RunnerQueueVal;
-  readonly sessions: readonly QueueSession[];
+  /** `held`: its next turn waits, since its codespace's person stopped it, until they let it go on. */
+  readonly sessions: readonly (QueueSession & { readonly held: boolean })[];
   readonly folders: readonly Folder[];
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */

@@ -1281,7 +1281,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, keepHeld?}, to 20: start each, by its queue after (codespace/ask). `keepHeld`: only opened, so its agents' work that its person's Stop held stays held; otherwise it all goes on. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",

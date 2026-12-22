@@ -13,7 +13,7 @@ import {
   machineCall,
   portsCall,
   sameOrigin,
-  startCodespace,
+  openCodespace,
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
@@ -187,7 +187,7 @@ export const PUT = handle;
 
 /**
  * `POST /-/machine/wake?agent=`: its machine up for a visit, the agent left asleep. `?codespace=`: the viewer's own
- * codespace started, as opening it does. 202.
+ * codespace up, as opening it does, with what their Stop held there left held. 202.
  */
 export const POST: APIRoute = async ({ params, url, request, locals }) => {
   if (params.op !== "wake") return refuse(404, "Not found");
@@ -202,7 +202,7 @@ export const POST: APIRoute = async ({ params, url, request, locals }) => {
     return refuse(400, "codespace is its name");
   try {
     if (codespace === null) await wakeMachine(locals.services, agent);
-    else await startCodespace(locals.services, codespace);
+    else await openCodespace(locals.services, codespace);
     return new Response(null, {
       status: 202,
       headers: { "cache-control": "no-store" },

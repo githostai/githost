@@ -5308,6 +5308,17 @@ describe("the supervisor tools", () => {
     expect(standing.text).toContain(
       "githost-runner isn't standing by in your codespace garden.",
     );
+    // Stopped with it in the middle of something: what lets it go on.
+    const stopped = await said({
+      person: 101,
+      on: "codespace",
+      reason: "stopped",
+      machine,
+      since,
+    });
+    expect(stopped.text).toContain(
+      "You stopped codespace garden, so what it had under way waits. It goes on when you start the codespace again, or write to it.",
+    );
     // Someone else's codespace: whose, and not which.
     const theirs = await said({
       person: 102,

@@ -171,7 +171,7 @@ interface RunnerQueueContext {
 /** What the held aspect keeps in memory between requests, so a runner whose hold didn't change reads nothing. */
 interface RunnerQueueHeld {
   /** What holds its starts, as held_state has it; undefined until first read. Only held/ writes it. */
-  reason: HeldSql.Reason | null | undefined;
+  reason: HeldSql.RunnerReason | null | undefined;
   /** A start was held or released since the send was last queued. */
   untold: boolean;
   /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */

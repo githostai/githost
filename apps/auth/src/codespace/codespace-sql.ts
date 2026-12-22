@@ -13,6 +13,7 @@ import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
 import migration0010 from "../../migrations/codespace/0010-made-with.sql";
+import migration0011 from "../../migrations/codespace/0011-keep-held.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { Maker } from "../audit/audit-acts.ts";
@@ -39,6 +40,7 @@ const migrations: readonly Migration[] = [
   },
   { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
   { aspect: "codespace", version: 10, name: "made-with", sql: migration0010 },
+  { aspect: "codespace", version: 11, name: "keep-held", sql: migration0011 },
 ];
 
 const COLUMNS =
@@ -508,21 +510,26 @@ function remove(sql: SqlStorage, id: string): void {
   sql.exec("DELETE FROM Codespace WHERE id = ?", id);
 }
 
-/** Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. */
+/**
+ * Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. A
+ * start and an opening not heard yet are a start, whichever came first.
+ */
 function ask(
   sql: SqlStorage,
   id: string,
-  of: Partial<Pick<Codespace.Ask, "up" | "standing">>,
+  of: Partial<Pick<Codespace.Ask, "up" | "standing" | "keepHeld">>,
   now: number,
 ): void {
   const flag = (value: boolean | null | undefined): number | null =>
     value === undefined || value === null ? null : value ? 1 : 0;
   sql.exec(
-    "INSERT INTO CodespaceAsk (id, up, standing, asks) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+    "INSERT INTO CodespaceAsk (id, up, standing, keepHeld, asks) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+      "keepHeld = CASE WHEN excluded.up IS NULL THEN keepHeld WHEN up = 1 THEN min(keepHeld, excluded.keepHeld) ELSE excluded.keepHeld END, " +
       "up = coalesce(excluded.up, up), standing = coalesce(excluded.standing, standing), asks = asks + 1",
     id,
     flag(of.up),
     flag(of.standing),
+    of.keepHeld === true ? 1 : 0,
   );
   if (of.up !== undefined && of.up !== null)
     sql.exec(
@@ -534,16 +541,19 @@ function ask(
 
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
   const row = sql
-    .exec<{ up: number | null; standing: number | null; asks: number }>(
-      "SELECT up, standing, asks FROM CodespaceAsk WHERE id = ?",
-      id,
-    )
+    .exec<{
+      up: number | null;
+      standing: number | null;
+      keepHeld: number;
+      asks: number;
+    }>("SELECT up, standing, keepHeld, asks FROM CodespaceAsk WHERE id = ?", id)
     .toArray()[0];
   return row === undefined
     ? undefined
     : {
         up: row.up === null ? null : row.up === 1,
         standing: row.standing === null ? null : row.standing === 1,
+        keepHeld: row.keepHeld === 1,
         asks: row.asks,
       };
 }

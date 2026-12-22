@@ -410,6 +410,8 @@ interface CodespaceOpened {
 interface CodespaceAsk {
   readonly up: boolean | null;
   readonly standing: boolean | null;
+  /** With `up`: they only opened it, so what their Stop held stays held. */
+  readonly keepHeld: boolean;
   readonly asks: number;
 }
 

@@ -4781,10 +4781,101 @@ describe("a person's own codespace", () => {
     expect(asked.f.boots).toHaveLength(1);
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
 
+    // Another agent's start there waits too. Their own brings it up, and what else they stopped stays held.
     const another = await stopped();
-    await enqueue("b-1", 902);
+    const start = (asked: RunnerQueue.EnqueueBody["asked"]) =>
+      ok(CS, "POST", "/jobs", session("session"), {
+        ...job("b-1", 902),
+        asked,
+      });
+    await start({ by: 903, at: another.at + 1000 });
     await later(0);
-    expect(another.f.boots).toHaveLength(1);
+    expect(another.f.boots).toEqual([]);
+    const theirs = await stopped();
+    await start({ by: A.person, at: theirs.at + 1000 });
+    await later(0);
+    expect(theirs.f.boots).toHaveLength(1);
+    expect(await takeOne()).toMatchObject({ kind: "start", session: "b-1" });
+    expect(await takeOne()).toBeNull();
+  });
+
+  it("opened after a Stop, comes up with its agents' work still held, and lets one go or all (program#474)", async () => {
+    const as = (id: number) => ({ by: id, at: Date.now() });
+    const wake = (
+      s: string,
+      agent: number,
+      asked?: RunnerQueue.EnqueueBody["asked"],
+    ): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job(s, agent),
+        spec: { ...job(s, agent).spec, kind: "wake" },
+        ...(asked === undefined ? {} : { asked }),
+      });
+    const held = async (): Promise<unknown> => {
+      const view = Object(await ok(CS, "GET", "/", person));
+      const sessions: unknown = Reflect.get(view, "sessions");
+      return Array.isArray(sessions)
+        ? sessions
+            .filter((x) => Reflect.get(Object(x), "held") === true)
+            .map((x) => Reflect.get(Object(x), "id"))
+        : undefined;
+    };
+    /** Two agents stopped in the middle of a turn, then the codespace opened to look. */
+    const opened = async (): Promise<Fakes> => {
+      const f = await fresh(CS);
+      await ready();
+      for (const [s, agent] of [
+        ["a-1", 901],
+        ["b-1", 902],
+      ] as const) {
+        await enqueue(s, agent);
+        await later(0);
+        const taken = Object(await takeOne());
+        await ok(CS, "POST", `/jobs/${Reflect.get(taken, "id")}/ack`, seal, {
+          ok: true,
+          native_id: "n-" + s,
+        });
+      }
+      expect((await enter("down", A.person, A.person)).status).toBe(200);
+      await report();
+      f.boots.length = 0;
+      await wake("a-1", 901);
+      await putOk({ start: true, keepHeld: true });
+      // Cut off by the Stop too, and heard of only after they opened it.
+      await wake("b-1", 902);
+      await later(1000);
+      expect(f.boots).toHaveLength(1);
+      expect(await takeOne()).toBeNull();
+      expect(await held()).toEqual(["a-1", "b-1"]);
+      expect(f.helds.map((h) => h.ask?.reason)).toEqual(["stopped", "stopped"]);
+      return f;
+    };
+    const one = await opened();
+    // Another agent's word leaves it held; its person's lets it go, and it alone.
+    await wake("a-1", 901, as(902));
+    expect(await takeOne()).toBeNull();
+    await wake("a-1", 901, as(A.person));
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+    expect(await takeOne()).toBeNull();
+    expect(await held()).toEqual(["b-1"]);
+    await later(1000);
+    expect(one.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+
+    await opened();
+    await putOk({ start: true });
+    expect(await takeOne()).toMatchObject({ kind: "wake" });
+    expect(await takeOne()).toMatchObject({ kind: "wake" });
+    expect(await held()).toEqual([]);
+
+    // Ended, what was held of it goes with it, and nothing is started for that.
+    const ended = await opened();
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "stop" },
+    });
+    expect(await held()).toEqual(["b-1"]);
+    await later(1000);
+    expect(ended.boots).toHaveLength(1);
   });
 
   it("tells its machine a new idle limit at once while it's up, and keeps the old one if that isn't taken", async () => {

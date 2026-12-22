@@ -240,6 +240,25 @@ async function actOnCodespaces(
   return response.json<readonly Codespace.Acted[]>();
 }
 
+/**
+ * `POST /codespaces/start` for a page that opens them: each comes up, and its agents' work that its person's
+ * Stop held stays held.
+ */
+async function openCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start",
+    { json: { names, keepHeld: true } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
 /** `POST /codespaces/standing`: whether the person's agents may work in each. */
 async function standCodespaces(
   access: Client.AccountAccess,
@@ -395,6 +414,7 @@ export {
   ownerStop,
   openedOn as opened,
   relay,
+  openCodespaces as open,
   standCodespaces as stand,
   toldOfCodespace as told,
   tunnel,

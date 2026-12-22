@@ -522,6 +522,27 @@ describe("starting and stopping", () => {
     expect(await lastPut(c.id)).toMatchObject({ start: true });
   });
 
+  it("opened, not started, says so to its queue, and a start before it was heard is a start (program#474)", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const names = [c.name];
+    await send("POST", "/codespaces/start", { names, keepHeld: true });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({ start: true, keepHeld: true });
+    for (const [first, then] of [
+      [true, false],
+      [false, true],
+    ]) {
+      await send("POST", "/codespaces/start", { names, keepHeld: first });
+      await send("POST", "/codespaces/start", { names, keepHeld: then });
+      await settle();
+      const put = Object(await lastPut(c.id));
+      expect(put).toMatchObject({ start: true });
+      expect(put).not.toHaveProperty("keepHeld");
+    }
+  });
+
   it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {
     await world();
     const c = await makeOne();

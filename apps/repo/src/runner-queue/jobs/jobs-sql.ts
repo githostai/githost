@@ -5,6 +5,7 @@ import migration0001 from "../../../migrations/runner-queue/jobs/0001-tables.sql
 import migration0002 from "../../../migrations/runner-queue/jobs/0002-one-index.sql";
 import migration0003 from "../../../migrations/runner-queue/jobs/0003-waiting.sql";
 import migration0004 from "../../../migrations/runner-queue/jobs/0004-taking.sql";
+import migration0005 from "../../../migrations/runner-queue/jobs/0005-held.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readResult, readSpec } from "../stored.ts";
@@ -14,6 +15,7 @@ const jobsMigrations: readonly Migration[] = [
   { aspect: "jobs", version: 2, name: "one-index", sql: migration0002 },
   { aspect: "jobs", version: 3, name: "waiting", sql: migration0003 },
   { aspect: "jobs", version: 4, name: "taking", sql: migration0004 },
+  { aspect: "jobs", version: 5, name: "held", sql: migration0005 },
 ];
 
 /** How long a taken job is the runner's before it's offered again. */
@@ -115,6 +117,81 @@ function selectQueuedStarts(
       "SELECT job_id AS id, agent_id AS agentId FROM " +
         OPEN +
         " AND state = 'queued' AND kind IN ('start', 'wake', 'resume', 'fresh')",
+    )
+    .toArray();
+}
+
+/** The kinds of job that run a session, which their codespace's person can hold (codespace-ops.ts). */
+const RUNS = "kind IN ('start', 'wake', 'resume', 'fresh')";
+/** The jobs held so: a few rows of their own index. */
+const HELD =
+  "jobs INDEXED BY jobs_held WHERE held_at IS NOT NULL AND state != 'done'";
+
+/** Every start, wake and renewal under way is held from `at`; one held already keeps its own. How many. */
+function holdOpen(sql: SqlStorage, at: number): number {
+  return sql
+    .exec(
+      "UPDATE jobs INDEXED BY jobs_open SET held_at = ? WHERE state != 'done' AND held_at IS NULL AND " +
+        RUNS +
+        " RETURNING seq",
+      at,
+    )
+    .toArray().length;
+}
+
+/** This one is held from `at`, if it runs a session and isn't held. Whether that changed anything. */
+function holdJob(sql: SqlStorage, id: string, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE jobs SET held_at = ? WHERE job_id = ? AND state = 'queued' AND held_at IS NULL AND " +
+          RUNS +
+          " RETURNING seq",
+        at,
+        id,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The held jobs go on: all of them, or one agent's held before `before`. How many. */
+function letGo(
+  sql: SqlStorage,
+  of?: { readonly agentId: number; readonly before: number },
+): number {
+  const go = "UPDATE " + HELD.replace(" WHERE ", " SET held_at = NULL WHERE ");
+  return (
+    of === undefined
+      ? sql.exec(go + " RETURNING seq")
+      : sql.exec(
+          go + " AND agent_id = ? AND held_at < ? RETURNING seq",
+          of.agentId,
+          of.before,
+        )
+  ).toArray().length;
+}
+
+/** The jobs a Stop held at `at` go on: its machine didn't take it. */
+function letGoFrom(sql: SqlStorage, at: number): void {
+  sql.exec(
+    "UPDATE " +
+      HELD.replace(" WHERE ", " SET held_at = NULL WHERE ") +
+      " AND held_at = ?",
+    at,
+  );
+}
+
+/** The held jobs no runner has, for their agents' Accounts to be told. */
+function selectHeldStarts(sql: SqlStorage): {
+  readonly id: string;
+  readonly agentId: number;
+  readonly session: string;
+}[] {
+  return sql
+    .exec<{ id: string; agentId: number; session: string }>(
+      "SELECT job_id AS id, agent_id AS agentId, session FROM " +
+        HELD +
+        " AND state = 'queued'",
     )
     .toArray();
 }
@@ -256,6 +333,7 @@ function countWaiting(sql: SqlStorage, most: number): number {
 /**
  * The next job the runner may take at `now`: stops and retires first, so nothing new starts ahead
  * of one, then in seq order; one at a time per agent (a stop never overtakes its agent's start), queued or with its lease lapsed; one needing room only if `room`.
+ * One its person holds isn't there to take, nor for what comes after it to wait for.
  */
 function selectNext(
   sql: SqlStorage,
@@ -266,10 +344,11 @@ function selectNext(
 ): JobRow | undefined {
   // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
   const takeable =
-    " AND kind != 'workflow'" +
+    " AND kind != 'workflow' AND held_at IS NULL" +
     " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
     " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
-    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq)" +
+    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq" +
+    " AND earlier.held_at IS NULL)" +
     " ORDER BY seq LIMIT 1";
   // An end first: what's waiting to end a session is a few rows of its own index.
   const end = sql
@@ -384,7 +463,7 @@ function renewHeld(sql: SqlStorage, now: number, until: number): JobRow[] {
     .sort((a, b) => a.seq - b.seq);
 }
 
-/** The jobs nobody holds, oldest first (at most 20 a call): queued, or their lease lapsed. */
+/** The jobs nobody has, oldest first (at most 20 a call): queued, or their lease lapsed, and not held by its person. */
 function selectTakeable(sql: SqlStorage, now: number): JobRow[] {
   return sql
     .exec<JobRow>(
@@ -392,7 +471,7 @@ function selectTakeable(sql: SqlStorage, now: number): JobRow[] {
         COLUMNS +
         " FROM " +
         OPEN +
-        " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) " +
+        " AND held_at IS NULL AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) " +
         "ORDER BY seq LIMIT 20",
       now,
     )
@@ -462,7 +541,7 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
  * stands by and somebody has signed in. They'd keep it awake for as long as nobody did.
  */
 function countToDo(sql: SqlStorage, now: number, held: boolean): number {
-  const open = countOpen(sql);
+  const open = countOpen(sql) - selectHeldStarts(sql).length;
   return held
     ? open - (countQueued(sql, now) - countQueued(sql, now, true))
     : open;
@@ -479,7 +558,7 @@ function countQueued(
     .exec<{ readonly n: number }>(
       "SELECT count(*) AS n FROM " +
         (endsOnly ? ENDING : OPEN) +
-        " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))",
+        " AND held_at IS NULL AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))",
       now,
     )
     .one().n;
@@ -493,7 +572,7 @@ function anyOpen(sql: SqlStorage): boolean {
 /**
  * Whether any job waits to be taken, as countQueued counts them (queued, or its lease run out). The
  * first such in seq order ends the read, so it reads past only the leases still held, which a runner's
- * capacity bounds.
+ * capacity bounds, and the jobs its person holds, one at most for each agent asleep in their codespace.
  */
 function anyQueued(sql: SqlStorage, now: number): boolean {
   return (
@@ -501,7 +580,7 @@ function anyQueued(sql: SqlStorage, now: number): boolean {
       .exec(
         "SELECT 1 FROM " +
           OPEN +
-          " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
+          " AND held_at IS NULL AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
         now,
       )
       .toArray().length > 0
@@ -535,6 +614,8 @@ export {
   anyQueued,
   anyQueuedEnd,
   selectAgent,
+  holdJob,
+  holdOpen,
   holdsAnything,
   renewHeld,
   selectLapsed,
@@ -554,10 +635,13 @@ export {
   inFlight,
   insertJob,
   lease,
+  letGo,
+  letGoFrom,
   markDone,
   pruneDone,
   releaseHeld,
   selectDead,
+  selectHeldStarts,
   selectJob,
   selectNext,
   selectNextLapse,

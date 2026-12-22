@@ -1444,14 +1444,14 @@ async function pickRunner(
 /**
  * Its person started an agent on their own codespace, by naming it, choosing it as the agent's place or
  * waking its conversation: it comes up and stands by, as their "Let agents work here" would, and the start
- * waits there meanwhile (program#474). Starting one there themselves is saying so, even after they stopped it. It's brought up as their Start does (codespace-act-ops `askUp`), its month's limit the queue's to refuse (`hear`). A few rows.
+ * waits there meanwhile (program#474). Starting one there themselves is saying so, even after they stopped it. It's brought up as their Start does (codespace-act-ops `askUp`), its month's limit the queue's to refuse (`hear`). What their Stop held there of other agents' stays held. A few rows.
  */
 function offer(context: Account.Context, id: string, now: number): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
     const c = CodespaceSql.selectById(sql, id);
     if (c === undefined || c.standingBy) return;
-    CodespaceActOps.askUp(sql, c, { standing: true }, now);
+    CodespaceActOps.askUp(sql, c, { standing: true, keepHeld: true }, now);
   });
 }
 

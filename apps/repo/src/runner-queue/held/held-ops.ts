@@ -1,6 +1,6 @@
 // The held aspect's ops (program#474): a start held on the runner's person says so, wherever they look.
 // A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there (standing-by.ts); a person's own computer
-// while it's offline. Each queued start held so is told to its agent's Account as an ask of its person
+// while it's offline. A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its person
 // (auth's setMachineAsk), told again when the reason changes, and cleared once it's taken or ends.
 //
 // `note` runs after every request and every alarm (runner-queue-domain.ts), so no change in what holds
@@ -24,7 +24,10 @@ const IN_TOUCH_MS = 5 * 60_000;
  * or a person's own computer out of touch. Nothing for an organization's computer, whose offline isn't
  * one person's to answer, nor for an agent's container, which githost boots.
  */
-function reasonNow(context: Ctx.Context, now: number): HeldSql.Reason | null {
+function reasonNow(
+  context: Ctx.Context,
+  now: number,
+): HeldSql.RunnerReason | null {
   const { kind, ownerType, seenAt, revokedAt } = context.entity;
   if (revokedAt !== null) return null;
   if (kind === "codespace") {
@@ -45,7 +48,7 @@ function reasonNow(context: Ctx.Context, now: number): HeldSql.Reason | null {
  * What holds the runner's starts, as held_state has it: read once an object, then kept. The first read
  * also finds a send an earlier object left untold, if it stopped before queuing it (2 R at most).
  */
-function stateOf(context: Ctx.Context): HeldSql.Reason | null {
+function stateOf(context: Ctx.Context): HeldSql.RunnerReason | null {
   const { held, sql } = context;
   if (held.reason === undefined) {
     held.reason = HeldSql.selectState(sql);
@@ -67,11 +70,7 @@ function note(context: Ctx.Context, now: number): void {
   if (reason !== stateOf(context)) {
     HeldSql.setState(sql, reason);
     held.reason = reason;
-    QueueSql.ensure(
-      sql,
-      { type: "held/sweep" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+    queueSweep(context);
   }
   if (!held.untold) return;
   held.untold = false;
@@ -82,18 +81,35 @@ function note(context: Ctx.Context, now: number): void {
   );
 }
 
+/** In the caller's transaction: what holds the starts changed, so each is told of it (`sweep`). */
+function queueSweep(context: Ctx.Context): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "held/sweep" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
 /**
- * The sweep, in its own transaction: every queued start held for what holds the runner now, or every
- * held start released when nothing does; then the send queued for what changed. Bounded by the
- * runner's open jobs (MAX_OPEN_JOBS).
+ * The sweep, in its own transaction: every queued start held for what holds the runner now; when nothing
+ * does, those its person's Stop holds are held for that, and every other released. Then the send queued for
+ * what changed. Bounded by the runner's open jobs (MAX_OPEN_JOBS).
  */
 function sweep(context: Ctx.Context, now: number): void {
   const { sql } = context;
   const reason = stateOf(context);
-  const written =
-    reason === null
-      ? HeldSql.release(sql, HeldSql.selectJobs(sql))
-      : HeldSql.hold(sql, JobsSql.selectQueuedStarts(sql), reason, now);
+  let written: number;
+  if (reason === null) {
+    const stopped = JobsSql.selectHeldStarts(sql);
+    const still = new Set(stopped.map((s) => s.id));
+    written =
+      HeldSql.hold(sql, stopped, "stopped", now) +
+      HeldSql.release(
+        sql,
+        HeldSql.selectJobs(sql).filter((job) => !still.has(job)),
+      );
+  } else
+    written = HeldSql.hold(sql, JobsSql.selectQueuedStarts(sql), reason, now);
   if (written > 0)
     QueueSql.ensure(
       sql,
@@ -131,4 +147,4 @@ function left(context: Ctx.Context, job: string): void {
   if (HeldSql.release(context.sql, [job]) > 0) context.held.untold = true;
 }
 
-export { IN_TOUCH_MS, enqueued, left, note, reasonNow, sweep };
+export { IN_TOUCH_MS, enqueued, left, note, queueSweep, reasonNow, sweep };

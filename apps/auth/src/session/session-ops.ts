@@ -909,14 +909,15 @@ function aboutOf(
 const CLOCKS_APART_MS = 5_000;
 
 /**
- * A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+ * A start or a wake held on its person stands for its ask while its live session is starting or asleep: it
+ * can't run to ask.
  * One kept from an earlier start, held before this one began, isn't about it (1 R).
  */
 function heldAskOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): Session.MachineAsk | null {
-  if (live?.state !== "starting") return null;
+  if (live?.state !== "starting" && live?.state !== "asleep") return null;
   const kept = SessionSql.selectMachineAsk(
     context.sql,
     context.entity.accountId,
@@ -2027,6 +2028,7 @@ async function startAs(
     },
     agentId: accountId,
     ownerId: agent.ownerId,
+    asked: { by: by.id, at: now },
     ...(container === null
       ? {}
       : {
@@ -5573,7 +5575,7 @@ async function listSessions(
 }
 
 /**
- * What its starting session waits on its person for (program#474), as a reader of its sessions may see
+ * What its starting or asleep session waits on its person for (program#474), as a reader of its sessions may see
  * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
  */
 function heldOf(

@@ -63,7 +63,7 @@ function each(
 function askUp(
   sql: SqlStorage,
   c: Codespace.Val,
-  of: { readonly standing?: boolean },
+  of: { readonly standing?: boolean; readonly keepHeld?: boolean },
   now: number,
 ): void {
   if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
@@ -72,11 +72,13 @@ function askUp(
 
 /**
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
- * can't be opened. 403 `machine-limit` for all of them (1 call).
+ * can't be opened. 403 `machine-limit` for all of them (1 call). `keepHeld`: they only open it, so what
+ * their Stop held there stays held; their Start lets it all go on.
  */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
+  keepHeld: boolean,
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
@@ -85,7 +87,7 @@ async function start(
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
       if (c.accessEndedAt !== null) return "access-ended";
-      askUp(context.sql, c, {}, now);
+      askUp(context.sql, c, { keepHeld }, now);
       return undefined;
     }),
   );
@@ -298,7 +300,11 @@ function told(context: Account.Context, said: Codespace.Told): void {
 async function put(
   context: Account.Context,
   c: Codespace.Val,
-  asked: { readonly start: boolean; readonly press: boolean | null },
+  asked: {
+    readonly start: boolean;
+    readonly keepHeld?: boolean;
+    readonly press: boolean | null;
+  },
 ): Promise<void> {
   const { env, entity, sql } = context;
   const standing = await RunnerQueueClient.putCodespace(
@@ -322,6 +328,7 @@ async function put(
       ...(c.on === null || c.on.image === null ? {} : { image: c.on.image }),
       idleMinutes: c.idleMinutes,
       start: asked.start,
+      ...(asked.keepHeld === true ? { keepHeld: true } : {}),
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },
@@ -397,7 +404,11 @@ async function putOrFail(
 ): Promise<void> {
   const start = asked.up === true;
   try {
-    await put(context, c, { start, press: asked.standing });
+    await put(context, c, {
+      start,
+      keepHeld: asked.keepHeld,
+      press: asked.standing,
+    });
   } catch (error) {
     if (!(error instanceof HttpError && error.type === "over-limit"))
       throw error;

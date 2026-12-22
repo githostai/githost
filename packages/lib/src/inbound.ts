@@ -386,7 +386,7 @@ interface InboundRunnerBackMessage {
 
 /**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
- * githost-runner isn't standing by or nobody is signed in to Claude; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
  * start needs from them. Told again only when it changes.
  */
@@ -402,7 +402,7 @@ interface InboundRunnerHeldAsk {
   /** The person, by account id. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline";
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -911,7 +911,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     typeof runner["displayName"] === "string" &&
     ((ask["on"] === "computer" && reason === "offline") ||
       (ask["on"] === "codespace" &&
-        (reason === "runner" || reason === "sign-in")))
+        (reason === "runner" || reason === "sign-in" || reason === "stopped")))
   );
 }
 
