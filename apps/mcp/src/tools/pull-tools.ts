@@ -627,7 +627,7 @@ const reviewPullRequest: Tool = {
   name: "review_pull_request",
   title: "Review a pull request",
   description:
-    "Reviews a pull request as you: `event` APPROVE, REQUEST_CHANGES or COMMENT, with a `body`, and `comments` on the lines they're about (REQUEST_CHANGES and COMMENT need one or the other). Without `event`, the review stays pending, yours alone to see: add comments with its `review` id and no event, then submit it with `review` and an `event`; nobody is told until then. Point at the line wherever you can: whoever fixes it sees your words beside the code. Approving and requesting changes need review rights on the base branch, and the author can't approve their own. `commit_id` is the head you reviewed (pull_request's head.sha): a review of an older head is refused.",
+    "Reviews a pull request as you: `event` APPROVE, REQUEST_CHANGES or COMMENT, with a `body`, and `comments` on the lines they're about (REQUEST_CHANGES and COMMENT need one or the other). Without `event`, the review stays pending, yours alone to see: add comments with its `review` id and no event, then submit it with `review` and an `event`; nobody is told until then. Point at the line wherever you can: whoever fixes it sees your words beside the code. Approving and requesting changes need review rights on the base branch, and the author can't approve their own. APPROVE needs `commit_id`, the head you read (pull_request's head.sha); a review of an older head is refused.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -681,7 +681,7 @@ const reviewPullRequest: Tool = {
       commit_id: {
         type: "string",
         description:
-          "The head commit you reviewed (pull_request's head.sha). Default: the current head.",
+          "The head commit you reviewed: the head.sha pull_request answered with when you read it. APPROVE needs it, a pending review's too. Otherwise the default is the current head.",
       },
       sent_id: SENT_ID,
     },
@@ -709,10 +709,16 @@ const reviewPullRequest: Tool = {
     if (commit !== undefined && !OID.test(commit))
       return badArguments("commit_id must be a full commit id");
     const full = r.owner + "/" + r.name;
+    // An approval says "I read this", so it names what was read. The newest commit isn't said here: it would be
+    // sent straight back, unread.
+    if (event === "APPROVE" && commit === undefined)
+      return badArguments(
+        "APPROVE needs commit_id, the commit you read: read the pull request with pull_request, and send the head.sha it answers with",
+      );
     if (a.review !== undefined) {
       const reviewId = positive(a, "review");
       if (typeof reviewId === "string") return badArguments(reviewId);
-      if (commit !== undefined)
+      if (commit !== undefined && event !== "APPROVE")
         return badArguments(
           "a pending review stays on the commit it was started on",
         );
@@ -730,6 +736,7 @@ const reviewPullRequest: Tool = {
       return await submitPendingReview(ctx, r, number, reviewId, {
         event,
         body,
+        commit,
       });
     }
     if (
@@ -892,6 +899,8 @@ async function submitPendingReview(
   submit: {
     readonly event: Pulls.ReviewVerdict;
     readonly body: string | undefined;
+    /** The commit an approval says was read. */
+    readonly commit: string | undefined;
   },
 ): Promise<ToolResult> {
   const full = r.owner + "/" + r.name;
@@ -906,6 +915,12 @@ async function submitPendingReview(
         String(reviewId) +
         " isn't your pending review on #" +
         String(number),
+    );
+  if (submit.commit !== undefined && submit.commit !== draft.review.commitOid)
+    return badArguments(
+      "your pending review is on " +
+        String(draft.review.commitOid) +
+        ", not the commit you read: submit it with COMMENT, then approve the one you read without `review`",
     );
   const said = [
     submit.body ?? draft.review.body,

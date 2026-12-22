@@ -16,6 +16,7 @@ import * as ForksClient from "@githost/repo/forks-client";
 import * as Forks from "@githost/rest/forks";
 import type { Services } from "../services/request";
 import { ACCEPTANCE } from "../format";
+import { viewerCan } from "../can";
 import { onRepo } from "./collab";
 import type { FoundRepo } from "./page";
 
@@ -31,6 +32,38 @@ export interface ForkOf {
   readonly parent: string | null;
   /** Null where there's nothing to compare, or the comparison failed: the page goes without it. */
   readonly standing: Standing | null;
+}
+
+/** Who else may push to a fork: its parent's writers, through the open pull requests that let them. */
+export interface ForkAllows {
+  /** `owner/name`; null where the viewer can't open the parent. */
+  readonly parent: string | null;
+  /** Null: the parent couldn't be asked, which isn't the same as none. */
+  readonly pulls: Awaited<ReturnType<typeof ForksClient.allowing>> | null;
+}
+
+/**
+ * The pull requests that let `found`'s parent's maintainers push here, for its administrators; null for
+ * anyone else, for what isn't a fork, and where there are none. Subrequests: forkOf's 2, and 1.
+ */
+export async function forkAllows(
+  s: Services,
+  found: FoundRepo,
+): Promise<ForkAllows | null> {
+  if (
+    found.view.repo.parentId === null ||
+    !viewerCan(found.detail, "members:admin")
+  )
+    return null;
+  const [of, pulls] = await Promise.all([
+    forkOf(s, found, null),
+    onRepo(s, "repo fork allowing", (a) =>
+      ForksClient.allowing(a, found.repoId),
+    ).catch(() => null),
+  ]);
+  return pulls?.pulls.length === 0 && !pulls.more
+    ? null
+    : { parent: of?.parent ?? null, pulls };
 }
 
 /** What `found` was forked from, with `branch`'s standing (short name); null when it isn't a fork. */

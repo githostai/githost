@@ -45,10 +45,6 @@ or an API key, billed by use.
 - **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
   choose basic sign-in (as the user name or the password) or another header, with the key and
   nothing else in it.
-- **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like. With
-  none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
-- **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
-- **What it's for,** so whoever finds it here later knows.
 - **What it may be used for there:** only the requests you list, one on a line as a method and a
   path, or any request. In a path, `*` stands for one part and `**` at the end for everything
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
@@ -60,6 +56,10 @@ or an API key, billed by use.
   service that can do only what's needed.
   For a service githost knows, such as npm or Cloudflare, naming its address fills in the requests its usual
   program makes and how it sends the key, for you to check and change.
+- **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like. With
+  none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
+- **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
+- **What it's for,** so whoever finds it here later knows.
 
 The key is sealed to its address and how it's sent. Changing either needs the key again, and so
 does allowing more requests, unless you allowed any request when you saved it. Taking requests
