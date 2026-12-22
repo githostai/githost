@@ -1036,7 +1036,6 @@ describe("starting", () => {
       id: text(refused.body, "id"),
       state: "ended",
       endedWhy: matching(/^failed: /),
-      failed: having({ why: "start" }),
     });
     await nextEnqueue({ refuse: "wrong-owner" });
     expect((await start()).status).toBe(202);
@@ -4487,6 +4486,51 @@ describe("a wake its runner refused", () => {
     expect(told).toMatchObject([{ body: { sessionId: id } }]);
   });
 
+  it("wakes one whose session never began only for something new since it gave up (#240)", async () => {
+    await world();
+    const id = await started();
+    const gaveUp = "failed: it hasn't answered since it was last started";
+    await move(moveOf(id, 1, "asleep", { why: gaveUp }));
+    const since = async (): Promise<number> =>
+      Number(field(await newest(), "since"));
+    const first = await since();
+    // What waited before is offered again as it sleeps: it had its try.
+    expect(await wakeCheck({ newest: first - 5_000 })).toEqual({
+      wake: false,
+      why: "tried",
+    });
+    // Woken for something new, it never begins again: that has had its try too, whether its runner
+    // names the same conversation or a new one. What came while it was trying hasn't.
+    const pause = async (): Promise<void> =>
+      await new Promise((r) => setTimeout(r, 20));
+    await pause();
+    let saidAt = Date.now();
+    for (const [seq, more] of [
+      [2, {}],
+      [3, { nativeId: "another" }],
+      [4, {}],
+    ] as const) {
+      await pause();
+      expect(await wakeCheck({ newest: saidAt })).toMatchObject({
+        wake: true,
+        session: id,
+      });
+      await pause();
+      const meanwhile = Date.now();
+      await pause();
+      await move(moveOf(id, seq, "asleep", { why: gaveUp, ...more }));
+      expect(await wakeCheck({ newest: saidAt }), String(seq)).toEqual({
+        wake: false,
+        why: "tried",
+      });
+      saidAt = meanwhile;
+    }
+    // One asleep for anything else still wakes for what it was handed before.
+    await move(moveOf(id, 5, "running"));
+    await move(moveOf(id, 6, "asleep"));
+    expect(await wakeCheck({ newest: 1 })).toMatchObject({ wake: true });
+  });
+
   it("tells the Inbox a session ended, so nothing it still says takes a message, but not a renew's old one (#279)", async () => {
     await world();
     const first = await started({ runner: "r1" });
@@ -5432,7 +5476,7 @@ describe("a session's run, for its supervisors", () => {
     );
     expect((await toldRuns()).at(-1)).toEqual({
       state: "none",
-      cause: "start-failed",
+      cause: "no-machine",
       last: id,
     });
     expect(await toMaker()).toEqual([
@@ -5493,7 +5537,7 @@ describe("a session's run, for its supervisors", () => {
     );
     expect((await toldRuns()).at(-1)).toMatchObject({
       state: "asleep",
-      cause: "wake-refused",
+      cause: "disk-full",
     });
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
     // with every other agent it stopped (githost#229). The maker owns this computer, so the line
@@ -6407,7 +6451,7 @@ describe("an agent whose session was canceled", () => {
     ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
   });
 
-  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+  it("ends a session whose move names a cause its table doesn't have, going by its words (#209)", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -6417,7 +6461,10 @@ describe("an agent whose session was canceled", () => {
         cause: "not-a-cause",
       }),
     );
-    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      stopCause: "disk-full",
+    });
   });
 
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {

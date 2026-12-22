@@ -210,6 +210,39 @@ void describe("findCeilings", () => {
     );
   });
 
+  void it("holds a request to its own rows, and what it counts as a part to that part's", () => {
+    const books = (own: number, read: number): Use =>
+      use({
+        read: own + read,
+        written: 0,
+        parts: {
+          books: {
+            read,
+            written: 0,
+            statements: 3,
+            runs: 1,
+            items: 50,
+            ceiling: {
+              read: 6,
+              written: 0,
+              each: { read: 1, written: 0, most: 100 },
+            },
+          },
+        },
+      });
+    deepStrictEqual(findCeilings([books(CEILING.read, 56)]), []);
+    deepStrictEqual(
+      findCeilings([books(CEILING.read + 1, 56), books(1, 57)]).map((f) => [
+        f.key,
+        f.read,
+      ]),
+      [
+        ["EngineDomain POST /receive-pack", CEILING.read + 1],
+        ["EngineDomain books", 57],
+      ],
+    );
+  });
+
   void it("names the statements of a message over its ceiling, and no other's", () => {
     const rows = { read: 9, written: 0, statements: 1 };
     const own = { ...rows, sql: "SELECT 1", part: "message batch" };

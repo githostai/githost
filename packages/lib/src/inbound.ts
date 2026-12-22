@@ -125,6 +125,11 @@ interface InboundWakeMessage {
   readonly asked?: InboundWakeAsked | undefined;
   /** Why it's waiting ("message", "mention", …). */
   readonly reasons: readonly string[];
+  /**
+   * When the newest of what waits happened, on the Inbox's clock: what's from before its session gave up
+   * on it wakes nothing (causes.ts needsNews). Absent: judged as new.
+   */
+  readonly newest?: number | undefined;
   /** The Inbox's clock when it found nothing taking. */
   readonly at: number;
 }
@@ -568,6 +573,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     (v["also"] === undefined || isWakeAlso(v["also"])) &&
     (v["count"] === undefined || isId(v["count"])) &&
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
+    (v["newest"] === undefined || isTime(v["newest"])) &&
     isStrings(v["reasons"])
   );
 }
