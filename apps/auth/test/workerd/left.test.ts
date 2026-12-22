@@ -357,7 +357,7 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     );
     const spent = await countRowsAt("agent");
     const answer = await page("person");
-    expectWithinRoute(spent(), "GET", "/left");
+    expectWithinRoute("GET /left", spent());
     expect([answer.left.length, answer.more]).toEqual([8, 12]);
   });
 });
