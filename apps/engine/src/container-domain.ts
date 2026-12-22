@@ -1056,7 +1056,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const booted = await this.life.boot(of, pressed === true);
     switch (booted.kind) {
       case "up":
-        return Response.json({ failed: booted.failed });
+        return Response.json({ failed: booted.failed, stays: booted.stays });
       case "refused":
       case "retry":
         return Response.json(

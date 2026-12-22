@@ -8,6 +8,8 @@
 //   (codespace-keep-ops.ts), asked again until it's kept.
 // - codespace/expire: deleting the next one asleep past the time it's kept, and telling its person two
 //   days before.
+// - codespace/look: asking whether a codespace's person may still use it, for what nobody tells this object:
+//   each hour while it's up, each day while it isn't (Codespace.lookAt).
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -46,6 +48,11 @@ interface CodespaceExpireMessage {
   readonly type: "codespace/expire";
 }
 
+/** Ask about the one that has waited longest, if it's due (codespace-told-ops.ts lookNext), then the next. */
+interface CodespaceLookMessage {
+  readonly type: "codespace/look";
+}
+
 /** Tell the repository's owner `ownerId` of a codespace whose work couldn't be kept; `attempt`: failures before it. */
 interface CodespaceSaveNoticeMessage {
   readonly type: "codespace/save-notice";
@@ -62,6 +69,7 @@ type CodespaceMessage =
   | CodespaceAskMessage
   | CodespaceKeepMessage
   | CodespaceExpireMessage
+  | CodespaceLookMessage
   | CodespaceSaveNoticeMessage;
 
 const codespacePolicies: Queue.Policies<CodespaceMessage> = {
@@ -95,9 +103,17 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/expire": {
     kind: "must-not-be-lost",
-    why: "A codespace nobody uses keeps a disk githost pays for, and its page says when it goes. One a message, synchronous; the next is queued for when it's due, read again from the rows each time.",
-    cost: 0,
-    rows: { read: 30, written: 40 },
+    why: "A codespace nobody uses keeps a disk githost pays for, and its page says when it goes. One a message; the next is queued for when it's due, read again from the rows each time. One that goes because its person's access ended is asked about once more first, and left some minutes when that can't be asked. The receiver never throws.",
+    // The repository, then its owner's rule.
+    cost: 2,
+    rows: { read: 50, written: 50 },
+  },
+  "codespace/look": {
+    kind: "must-not-be-lost",
+    why: "How a codespace shuts, or opens again, where nobody could tell this object that its person's access to the repository changed. When each is next asked about is in Codespace.lookAt, so a lost message is queued again as the object's next alarm ends, or its machine says anything. The receiver never throws: one that can't be asked waits some minutes, and holds up no other.",
+    // The repository, then its owner's rule.
+    cost: 2,
+    rows: { read: 24, written: 12 },
   },
 };
 
@@ -177,6 +193,20 @@ function queueExpiry(sql: SqlStorage): void {
     QueueSql.ensure<CodespaceMessage>(
       sql,
       { type: "codespace/expire" },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+    );
+}
+
+/**
+ * Wake for the next to be asked about, if there is one. One waiting for a later time is brought forward. Looked at
+ * as each alarm ends too: one asleep has an alarm for when it's deleted, so none is left unasked.
+ */
+function queueLook(sql: SqlStorage): void {
+  const scheduled = CodespaceSql.nextLook(sql);
+  if (scheduled !== null)
+    QueueSql.ensure<CodespaceMessage>(
+      sql,
+      { type: "codespace/look" },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled },
     );
 }
@@ -305,7 +335,11 @@ async function receiveCodespaceMessage(
       return;
     }
     case "codespace/expire":
-      CodespaceActOps.expire(context, Date.now());
+      await CodespaceActOps.expire(context, Date.now());
+      return;
+    case "codespace/look":
+      await CodespaceToldOps.lookNext(context, Date.now());
+      queueLook(context.sql);
   }
 }
 
@@ -316,6 +350,7 @@ export {
   queueAsk,
   queueExpiry,
   queueKeep,
+  queueLook,
   queueSaveNotice,
   queueTell,
   receiveCodespaceMessage as receive,

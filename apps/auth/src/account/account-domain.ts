@@ -266,6 +266,7 @@ class AccountDomain extends DurableObject<Env> {
     } finally {
       ShellRelay.askAll(this.ctx.storage);
       CodespaceActor.queueTell(context.sql, Date.now());
+      CodespaceActor.queueLook(context.sql);
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
   }

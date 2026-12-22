@@ -168,6 +168,10 @@ async function depsKnown(call: RestCall): Promise<Deps | undefined> {
   return caller === undefined ? undefined : await depsFor(call, caller);
 }
 
+/** The caller this request was already found to be, if any route asked. */
+const callerKnown = (request: Request): RestCaller | undefined =>
+  callers.get(request);
+
 /** The caller (resolveCaller), kept for depsKnown. */
 async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
   const caller = await resolveCaller(call, asked);
@@ -785,6 +789,7 @@ export {
   READ_METER,
   WRITE_METER,
   bodyOf,
+  callerKnown,
   callerOf,
   strangerWatching,
   depsFor,

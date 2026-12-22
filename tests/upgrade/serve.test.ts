@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { listenFree } from "../port.ts";
 import { letGo } from "./serve.ts";
 
-test("a port something still holds is waited for, and named once that takes too long", async () => {
+void test("a port something still holds is waited for, and named once that takes too long", async () => {
   const srv = createServer();
   const port = await listenFree(srv);
   await rejects(
