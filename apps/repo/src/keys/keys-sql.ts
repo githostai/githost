@@ -345,6 +345,25 @@ function settlePassed(sql: SqlStorage, number: number, agentId: number): void {
   for (const id of below) settlePassed(sql, number, id);
 }
 
+/** Whether any use `agentId` has of the key came through `from`, however far up. At most MAX_USERS uses. */
+function cameThrough(
+  sql: SqlStorage,
+  { number, agentId }: { readonly number: number; readonly agentId: number },
+  from: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "WITH RECURSIVE up(id) AS (SELECT ?2 UNION SELECT u.from_id FROM up JOIN keys_users u " +
+          "ON u.number = ?1 AND u.agent_id = up.id AND u.from_id <> 0) SELECT id FROM up WHERE id = ?3",
+        number,
+        agentId,
+        from,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** A type, not an interface, for `exec`: Keys.RepoView with its key's number. */
 type RepoRow = {
   readonly number: number;
@@ -1291,6 +1310,7 @@ export {
   selectRepos,
   selectStandingUse,
   selectUsedIn,
+  cameThrough,
   settlePassed,
   countAsks,
   countAsksBy,

@@ -24,7 +24,10 @@ import * as SecretsReach from "./secrets-reach.ts";
 
 /** Most keys an agent is told of as it starts (Keys.MAX_HELD). */
 const MAX_HELD = 32;
-/** Most people and organizations asked: its person, its own organization, and those it may write in. */
+/**
+ * Most people and organizations asked. Its person and its own organization always are, and the one it works in: an
+ * account's key goes to its own agents alone. Those past it are only where a goal would bring a key.
+ */
 const MAX_ACCOUNTS = 8;
 
 /** Whose keys, and where it works. */
@@ -107,25 +110,23 @@ async function of(env: Bindings, agent: For): Promise<StartKeys> {
     ...new Set([
       ...(repo === undefined ? [] : organizationOf(repo)),
       ...given.filter((id) => id === homeId && id !== personId),
-      ...several.flatMap(organizationOf),
       ...given.filter((id) => id !== personId),
       ...given.filter((id) => id === personId),
+      // Last, so the first left out: they say where a goal would bring a key, and give none now.
+      ...several.flatMap(organizationOf),
     ]),
   ];
-  if (
-    where.more ||
-    repoIds.length > SESSION_REPOS ||
-    accountIds.length > MAX_ACCOUNTS
-  )
-    console.error(
-      "start-keys: agent " +
-        String(agentId) +
-        " was given keys in more places than a start asks: " +
-        String(repoIds.length) +
-        " repositories, " +
-        String(accountIds.length) +
-        " accounts",
-    );
+  const names = new Map(
+    several.map((r) => [r.id, r.owner + "/" + r.name] as const),
+  );
+  // By name only where it may write now: the list keeps every repository that ever gave it a key.
+  const unasked = new Set([
+    ...repoIds.slice(SESSION_REPOS).map((id) => names.get(id) ?? ""),
+    ...accountIds
+      .slice(MAX_ACCOUNTS)
+      .map((id) => several.find((r) => r.ownerId === id)?.owner ?? ""),
+    ...(where.more ? [""] : []),
+  ]);
   const answers = await Promise.all([
     ...repoIds.slice(0, SESSION_REPOS).map(async (repoId) => ({
       scope: "r" + String(repoId),
@@ -154,9 +155,6 @@ async function of(env: Bindings, agent: For): Promise<StartKeys> {
     for (const key of held.keys)
       if (!nearest.has(key.name)) nearest.set(key.name, { ...key, scope });
   const all = [...nearest.values()];
-  const names = new Map(
-    several.map((r) => [r.id, r.owner + "/" + r.name] as const),
-  );
   return {
     keys: all.slice(0, MAX_HELD),
     left: [
@@ -171,6 +169,10 @@ async function of(env: Bindings, agent: For): Promise<StartKeys> {
             : [{ name, why: "goal", repo: at }];
         }),
       ),
+      ...[...unasked].map((name): SecretsReach.Left => ({
+        name,
+        why: "not-looked",
+      })),
     ],
   };
 }

@@ -10,5 +10,6 @@ fn main() {
         "crates/runner",
         "crates/wire",
         "crates/workflow",
+        "vendor/tiny_http",
     ]);
 }

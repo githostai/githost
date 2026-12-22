@@ -1148,6 +1148,15 @@ async function pass(
       throw notIts();
     if (use.until !== null && body.until !== null && body.until > use.until)
       throw invalid("until: no later than your own use of it ends");
+    // Moved above the agent it had the key from, and passing it back: each use would then keep the other going past the
+    // time the first was given for.
+    if (KeysSql.cameThrough(sql, { ...ref, agentId: passer }, agentId))
+      throw new HttpError({
+        status: 422,
+        type: "came-from-it",
+        message:
+          "You have this key from that agent, so there's nothing to pass on",
+      });
     if (
       KeysSql.selectUser(sql, { ...ref, agentId, fromId: passer }) ===
         undefined &&

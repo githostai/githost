@@ -56,7 +56,8 @@ any agent it names couldn't be started now: a line for each. Without it, those l
 GitHub's "create or update file contents" (`{"message", "content": base64, "sha"?, "branch"?}` →
 201 created or 200 updated, `{"content", "commit"}`) and "delete a file" (`{"message", "sha",
 "branch"?}` → 200 `{"content": null, "commit"}`): one-file commits through the same call. `sha` is
-the blob being replaced, required when the file exists (422 without it, 409 when it's stale).
+the blob being replaced, required when the file exists (422 without it, 409 when it's stale). The branch has to
+be there already (404): make it with `POST …/git/refs`, or use `POST …/files`, which starts one with `from`.
 
 ### `GET /api/v3/repos/{owner}/{repo}/git/trees/{sha}?recursive=1`
 

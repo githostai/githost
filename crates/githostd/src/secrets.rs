@@ -184,6 +184,21 @@ pub fn left_words(left: &[Left]) -> Option<String> {
             "Keys only for githost's own hosts or Claude's, which no saved key is sent to: {names}."
         )
     });
+    let not_looked = left.iter().any(|l| l.why == "not-looked").then(|| {
+        let places: Vec<String> = left
+            .iter()
+            .filter(|l| l.why == "not-looked" && !l.name.is_empty())
+            .map(|l| l.name.clone())
+            .collect();
+        let named = if places.is_empty() {
+            String::new()
+        } else {
+            format!(" These are among them: {}.", places.join(", "))
+        };
+        format!(
+            "More repositories and organizations may have given you keys than githost looks at as you start, and it didn't look at them all.{named} Start with a goal in a repository to have the keys it gave you."
+        )
+    });
     let goals: Vec<String> = left
         .iter()
         .filter(|l| l.why == "goal")
@@ -203,6 +218,7 @@ pub fn left_words(left: &[Left]) -> Option<String> {
         unasked,
         too_many,
         no_host,
+        not_looked,
         goals,
         unread,
     ]
@@ -269,6 +285,23 @@ mod tests {
              the person you answer to can do. Keys only for githost's own hosts or Claude's, which no saved \
              key is sent to: `CLAUDE`."
         );
+    }
+
+    #[test]
+    fn an_agent_given_keys_in_too_many_places_is_told_which_were_not_looked_at() {
+        let told = |json: &str| {
+            let left: Vec<Left> = serde_json::from_str(json).unwrap();
+            left_words(&left).unwrap()
+        };
+        assert_eq!(
+            told(
+                r#"[{"name":"harbor/site","why":"not-looked"},{"name":"","why":"not-looked"},{"name":"acme","why":"not-looked"}]"#
+            ),
+            "Some secrets aren't set for you here. More repositories and organizations may have given you \
+             keys than githost looks at as you start, and it didn't look at them all. These are among \
+             them: harbor/site, acme. Start with a goal in a repository to have the keys it gave you."
+        );
+        assert!(!told(r#"[{"name":"","why":"not-looked"}]"#).contains("among them"));
     }
 
     #[test]
