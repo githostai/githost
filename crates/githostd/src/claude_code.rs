@@ -57,6 +57,20 @@ pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> 
         .flatten()
 }
 
+/// In a person's own codespace, make the image's Claude Code theirs, so it updates itself as on their computer
+/// (own-claude.sh). A second or so, once a codespace; nothing after that.
+pub fn make_theirs() -> Result<(), String> {
+    let out = std::process::Command::new("sh")
+        .args(["-c", include_str!("../own-claude.sh")])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+}
+
 /// Whether Claude Code says nobody is signed in to it, in the environment a session would have (`claude
 /// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
 /// over ssh), so this is told to the person and never stops an agent.
@@ -68,9 +82,7 @@ pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
 pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
-    let Ok((code, out, _)) =
-        crate::harness::run_as(claude, &args, None, env, wait, crate::caps::Caps::Kept)
-    else {
+    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait) else {
         return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
