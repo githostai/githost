@@ -1,7 +1,7 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany } from "@githost/auth/cause-words";
+import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,
@@ -89,6 +89,16 @@ void test("what stopped several agents is said of them all", () => {
     "every command failed, since Claude Code's sandbox can't run on their computer",
   );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
+});
+
+void test("one out of Claude usage is said never to go on only where that's known (githost#470)", () => {
+  assert.equal(causeWords("limit", 90), "out of Claude usage");
+  assert.equal(causeWords("limit"), "out of Claude usage");
+  assert.equal(causeOfMany("limit"), "out of Claude usage");
+  assert.equal(
+    causeWords("limit", null),
+    "out of Claude usage, and no longer woken by itself",
+  );
 });
 
 void test("the viewer's words stay until the agent heard them and spoke again, and a day at least", () => {
