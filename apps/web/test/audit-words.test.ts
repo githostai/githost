@@ -663,6 +663,15 @@ void test("a sign-in, a sign-in link and a restore each say what they are, with 
   );
   ok(link.sentence.includes("made a link to sign in to"), link.sentence);
   strictEqual(link.reason, "Mona lost her phone");
+  // Used, by whoever had it: nobody knows who until they're in.
+  const used = row({
+    what: "sign-in",
+    by: null,
+    from: { act: "act-1", why: "sign-in-link" },
+    before: { link: "made", expiresAt: 5 },
+  });
+  strictEqual(used.sentence, "Somebody signed in to mona's account");
+  strictEqual(used.whyWords, "with an administrator's sign-in link");
   const restore = row({
     what: "restore",
     who: null,

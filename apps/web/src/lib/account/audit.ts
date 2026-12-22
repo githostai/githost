@@ -112,7 +112,7 @@ const WHAT: Readonly<Record<string, string>> = {
   funds: "budget",
   creator: "creator",
   goal: "goal",
-  "sign-in": "sign-in link",
+  "sign-in": "sign-in",
   "sign-in-method": "way to sign in",
   "site-admin": "site administrator",
   app: "connected app",
@@ -566,7 +566,10 @@ function sentenceOf(
 ): string {
   const me = (name: string | null): boolean =>
     name !== null && whoDid(name, viewer) === "you";
-  const by = r.by === null ? "githost" : whoDid(r.by, viewer);
+  /** An administrator's link was used: whoever had it, whose name nobody knows until they're in. */
+  const linkUsed = r.why === "sign-in-link";
+  const by =
+    r.by === null ? (linkUsed ? "Somebody" : "githost") : whoDid(r.by, viewer);
   const whom = r.who ?? r.on;
   /** Whose access, after a verb: "yourself" where the reader did it to themselves. */
   const who = me(whom) ? (me(r.by) ? "yourself" : "you") : whom;
@@ -727,6 +730,8 @@ function sentenceOf(
       if (typeof after?.["session"] === "string")
         return `${by} signed in on the web`;
       if (made) return `${by} made a link to sign in to ${whose} account`;
+      // Said with how: "with an administrator's sign-in link" (WHY).
+      if (linkUsed) return `${by} signed in to ${whose} account`;
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`
         : `${by} ended a link to sign in to ${whose} account`;
