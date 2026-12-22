@@ -193,11 +193,7 @@ type Change =
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
   /** Workflow runs here wait for approval. */
-  | {
-      readonly kind: "approval_requested";
-      /** The environments its jobs wait to deploy to; none where the runs themselves wait. */
-      readonly to: readonly string[];
-    }
+  | { readonly kind: "approval_requested" }
   | { readonly kind: "comments"; readonly count: number }
   | { readonly kind: "mentioned" }
   /**

@@ -254,7 +254,7 @@ function changeOf(v: unknown): Inbox.Change | undefined {
     case "mentioned":
       return { kind: "mentioned" };
     case "approval_requested":
-      return { kind: "approval_requested", to: isStrs(v.to) ? v.to : [] };
+      return { kind: "approval_requested" };
     case "wrote":
       return wroteIn(v);
     case "merge_off": {
@@ -484,8 +484,6 @@ function wroteIn(v: Record<string, unknown>): Inbox.Wrote | undefined {
 
 /** The facets that keep which workflow runs wait for approval: `approval:<workflow path>`. */
 const APPROVAL = "approval:";
-/** And which environments a run's jobs wait to deploy to: `approval:to:<environment>` (githost#579). */
-const APPROVAL_TO = APPROVAL + "to:";
 
 /** The facet a written text is kept under in a slot: `wrote:<what>:<id>`. */
 const wroteKey = (what: Inbox.WroteWhat, id: number): string =>
@@ -522,6 +520,5 @@ export {
   watchMatchOf,
   wroteKey,
   APPROVAL,
-  APPROVAL_TO,
   wroteOf,
 };

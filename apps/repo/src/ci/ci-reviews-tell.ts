@@ -104,6 +104,8 @@ function record(
         attempt: run.attempt,
         headOid: run.headOid,
         environment: ask.environment,
+        // A line of its own for each environment: one may be approved while another waits.
+        line: String(run.runId) + ":" + ask.environment,
         asked: String(ask.askedAt),
         tell: ask.reviewers.flatMap((r) =>
           r.kind === "team" || except.includes(r.id)

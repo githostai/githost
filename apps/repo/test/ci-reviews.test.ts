@@ -599,7 +599,7 @@ const told = (
   });
 
 describe("an environment's reviewers are told", () => {
-  const TO = "approval:to:production";
+  const FACET = "approval:environment";
 
   it("once for a run, however many of its jobs wait there, and that it's over once one settles it", async () => {
     const { w, environment } = await ready(
@@ -609,13 +609,13 @@ describe("an environment's reviewers are told", () => {
         west: { environment: production },
       },
     );
-    const { title } = await runNow(w);
+    const title = "Deploy to production: " + (await runNow(w)).title;
     const asks = [REVIEWER, OTHER].map((to) => ({
       to,
       reason: "approval_requested",
       title,
       now: "asks",
-      facet: TO,
+      facet: FACET,
     }));
     expect(await told(w, "runs.review_requested")).toEqual(asks);
     // Another step of the run, days on, asks nobody again.

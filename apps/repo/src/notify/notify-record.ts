@@ -724,7 +724,13 @@ function recordRun(
           ? IssuesSql.selectRow(context.sql, pull)?.title
           : CiRunsSql.selectRun(context.sql, entity.repoId, Number(runId))
               ?.title) ?? event.payload.workflow);
-  const title = typeof said === "string" ? said : "Build " + runId;
+  const { environment } = event.payload;
+  const its = typeof said === "string" ? said : "Build " + runId;
+  // What an environment's reviewer is asked, wherever the line is shown: "Deploy to production: Fix sign-in".
+  const title =
+    approval !== null && typeof environment === "string"
+      ? "Deploy to " + environment + ": " + its
+      : its;
   const subject: Inbox.Subject =
     approval !== null && typeof pull === "number"
       ? {
