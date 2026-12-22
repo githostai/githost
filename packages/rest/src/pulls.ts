@@ -56,7 +56,15 @@ import * as TenantClient from "@githost/repo/tenant";
 import { readable as readReadable } from "@githost/repo/reads";
 import { HttpError } from "@githost/lib/http-error";
 import type { Deps } from "./deps.ts";
-import { count, flag, invalid, oneOf, text, type Body } from "./body.ts";
+import {
+  count,
+  flag,
+  invalid,
+  oneOf,
+  text,
+  timeAsked,
+  type Body,
+} from "./body.ts";
 import { teamsSeen } from "./teams.ts";
 import {
   namesAfter,
@@ -923,14 +931,18 @@ export async function listReviewComments(
   name: string,
   number: number,
   q: PageQuery,
+  /** GitHub's `since`: only comments changed at or after it (ISO 8601). */
+  sinceAsked: string | null = null,
 ): Promise<Page<ReturnType<typeof reviewCommentShape>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
+  const since = timeAsked(sinceAsked, "since");
   const d = await repoNamed(deps, owner, name);
   const page = await listLineComments(deps.collab, d.id, number, {
     cursor,
     limit,
     skip,
+    since,
   });
   const names = await namesOf(
     deps,
@@ -1084,14 +1096,18 @@ export async function listRepoReviewComments(
   owner: string,
   name: string,
   q: PageQuery,
+  /** GitHub's `since`: only comments changed at or after it (ISO 8601). */
+  sinceAsked: string | null = null,
 ): Promise<Page<ReturnType<typeof reviewCommentShape>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
+  const since = timeAsked(sinceAsked, "since");
   const d = await repoNamed(deps, owner, name);
   const page = await listRepoLineComments(deps.collab, d.id, {
     cursor,
     limit,
     skip,
+    since,
   });
   return await commentPage(deps, d, page);
 }

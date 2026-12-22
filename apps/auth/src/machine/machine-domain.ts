@@ -3,7 +3,7 @@
 // answers for what leaves them.
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import * as SessionOps from "../session/session-ops.ts";
+import * as OnMachineOps from "../session/on-machine-ops.ts";
 import * as MachineOps from "./machine-ops.ts";
 
 /** POST /session/machine. */
@@ -13,7 +13,7 @@ async function postBegin(
 ): Promise<Response> {
   const body = MachineOps.parseBeginBody(await AccountOps.readJson(request));
   return AccountOps.json(
-    await SessionOps.beginOnMachine(access, body, Date.now()),
+    await OnMachineOps.beginOnMachine(access, body, Date.now()),
   );
 }
 
@@ -24,7 +24,7 @@ async function postBack(
 ): Promise<Response> {
   const body = MachineOps.parseBeginBody(await AccountOps.readJson(request));
   return AccountOps.json(
-    await SessionOps.backOnMachine(access, body, Date.now()),
+    await OnMachineOps.backOnMachine(access, body, Date.now()),
   );
 }
 
@@ -34,7 +34,7 @@ async function postEnd(
   request: Request,
 ): Promise<Response> {
   const body = MachineOps.parseEndBody(await AccountOps.readJson(request));
-  SessionOps.endOnMachine(access, body, Date.now());
+  OnMachineOps.endOnMachine(access, body, Date.now());
   return new Response(null, { status: 204 });
 }
 

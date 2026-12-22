@@ -7,6 +7,7 @@
 // Notifications, without saying how many or how long any has been there.
 
 import { listReady, type ReadyShape } from "@githost/rest/ready";
+import { SubrequestBudgetExceeded } from "../budget.ts";
 import { agentShown } from "../format.ts";
 import { localOf } from "../inbox/subject.ts";
 import type { Services } from "../services/request";
@@ -122,6 +123,19 @@ export async function readReady(
       viewer,
     );
   });
+}
+
+/** What agents asked the viewer and can't go on without, for a list of agents (3); "unread" where that failed. */
+export async function readQuestions(
+  s: Services,
+): Promise<readonly Question[] | "unread"> {
+  try {
+    return (await readReady(s, null)).asking;
+  } catch (e) {
+    if (e instanceof SubrequestBudgetExceeded) throw e;
+    console.error("agents: what's asked of the viewer failed", e);
+    return "unread";
+  }
 }
 
 /** auth's title for a computer's question: "Transcripts from <the computer's name>". */

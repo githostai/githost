@@ -25,7 +25,8 @@
 // calls githost itself, so it's given the job's report claims to call with.
 //
 // Unasked calls: a job's start goes on after its answer, within what POST /job declares; when its Container ends
-// under it, however much later, githost is told once.
+// under it, however much later, githost is told. When githost can't take that, the alarm says it again, with
+// longer waits, until it's taken or repo has given up on the job itself (job-exit.ts `tellLost`).
 import type { Container, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
@@ -45,7 +46,14 @@ import {
   StartOnce,
   type StartPlan,
 } from "./container-start.ts";
-import { exitWhy, lostHeard, lostReport } from "./job-exit.ts";
+import {
+  type Heard,
+  exitWhy,
+  lostHeard,
+  lostReport,
+  tellLost,
+  type Unsaid,
+} from "./job-exit.ts";
 import { mintReportClaims } from "./report-claims.ts";
 import { HEALTH_WAITS_MS } from "./routes.ts";
 import { type EgressJob, RUNNER_EGRESS_HOST } from "./runner-egress.ts";
@@ -80,8 +88,12 @@ const STATE = "state";
 /** This object's name, kept with its job for a start the runtime gives none. */
 const NAME = "name";
 type State =
-  /** `size`: the Container's, for what its end says. */
-  | { readonly kind: "handed"; readonly size: Plan.Instance }
+  /** `size`: the Container's, for what its end says. `unsaid`: its end, until githost has taken it. */
+  | {
+      readonly kind: "handed";
+      readonly size: Plan.Instance;
+      readonly unsaid?: Unsaid | undefined;
+    }
   | { readonly kind: "refused"; readonly why: string }
   | { readonly kind: "over" };
 
@@ -166,12 +178,18 @@ export class JobDomain extends DurableObject<EngineEnv> {
     return path === "/cancel" ? await this.cancel() : await this.stop();
   }
 
-  /** At the limit, whatever still runs is stopped; an hour after the end, nothing is kept. */
+  /**
+   * A machine's end githost hasn't taken is said again. At the limit, whatever still runs is stopped; an
+   * hour after the end, nothing is kept.
+   */
   override async alarm(): Promise<void> {
-    if (this.state()?.kind === "over") {
+    const state = this.state();
+    if (state?.kind === "over") {
       await this.destroy();
       await this.ctx.storage.deleteAll();
-    } else await this.stop();
+    } else if (state?.kind === "handed" && state.unsaid !== undefined)
+      await this.lost(state.unsaid.why);
+    else await this.stop();
   }
 
   /** The job this object is for: its own name says. */
@@ -344,12 +362,37 @@ export class JobDomain extends DurableObject<EngineEnv> {
     );
   }
 
-  /** The job's Container ended under it: the job ends failed, saying why, as its runner would have. */
+  /**
+   * The job's Container ended under it: the job ends failed, saying why, as its runner would have. The end
+   * is kept before it's said, so a restart on the way doesn't lose it.
+   */
   private async lost(why: string): Promise<void> {
     if (this.state()?.kind !== "handed") {
       this.ended = why;
       return;
     }
+    const { storage } = this.ctx;
+    await tellLost(why, {
+      unsaid: () => {
+        const state = this.state();
+        return state?.kind === "handed" ? { was: state.unsaid } : undefined;
+      },
+      keep: async (unsaid, at) => {
+        const state = this.state();
+        if (state?.kind === "handed")
+          storage.kv.put(STATE, { ...state, unsaid } satisfies State);
+        await storage.setAlarm(at);
+      },
+      say: (unsaid) => this.sayLost(unsaid),
+      done: async () => {
+        await this.stop();
+      },
+      now: () => Date.now(),
+    });
+  }
+
+  /** Say a lost job's end once, and what githost made of it. */
+  private async sayLost({ why, since }: Unsaid): Promise<Heard> {
     const job = this.job();
     try {
       const res = await fetch(
@@ -365,7 +408,7 @@ export class JobDomain extends DurableObject<EngineEnv> {
               "Bearer " + (await mintReportClaims(this.env.SERVICE_KEYS, job)),
             "content-type": "application/json",
           },
-          body: JSON.stringify(lostReport(why, Date.now())),
+          body: JSON.stringify(lostReport(why, since)),
           signal: AbortSignal.timeout(SEND_MS),
         },
       );
@@ -375,17 +418,19 @@ export class JobDomain extends DurableObject<EngineEnv> {
       );
       if (res.ok) await res.body?.cancel();
       // Its runner reported the end and exited before repo's stop came: nothing was lost.
-      if (heard === "over") return;
+      if (heard === "over") return heard;
       console.error(
         `job ${this.door()}: ${why}` +
           (heard === "said"
             ? ""
             : ` (its end went unsaid: ${String(res.status)})`),
       );
+      return heard;
     } catch (e) {
       console.error(
         `job ${this.door()}: ${why} (its end went unsaid: ${messageOf(e)})`,
       );
+      return "unsaid";
     }
   }
 

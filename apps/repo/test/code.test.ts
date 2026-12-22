@@ -855,6 +855,42 @@ describe("RepoService /code", () => {
     expect((await read({ path: "a.html" }))[0]).not.toHaveProperty("came");
   });
 
+  it("hands the engine a history's filters, each kept answer its own, and refuses what isn't one (githost#840)", async () => {
+    const calls = await repository(3180, "filtered", "public", REFS, () => ({
+      ok: true,
+      value: { commits: [], next: null, scanned: 0 },
+    }));
+    const read = async (params: CodeActions["history"]["params"]) =>
+      await codeClient.read(access(stranger, serviceEngine([])), {
+        repo: { owner: "acme", name: "filtered" },
+        action: "history",
+        params,
+      });
+    const asked = {
+      skip: 30,
+      since: 1_000,
+      until: 2_000,
+      authors: ["7+*@noreply.githost.test"],
+      committers: [],
+    };
+    await read({ path: "", ...asked });
+    await read({ path: "" });
+    expect(calls.map((c) => c.params)).toMatchObject([
+      { path: "", ...asked },
+      { path: "" },
+    ]);
+    expect(calls[1]?.params).not.toHaveProperty("authors");
+    for (const wrong of [
+      { since: 1.5 },
+      { authors: Array.from({ length: 51 }, () => "a@example.com") },
+    ])
+      expect(await read({ path: "", ...wrong })).toMatchObject({
+        ok: false,
+        status: 400,
+      });
+    expect(calls).toHaveLength(2);
+  });
+
   it("names the pull request that merged as each commit's landing", async () => {
     const MERGE = "e".repeat(40);
     const OTHER = "f".repeat(40);
