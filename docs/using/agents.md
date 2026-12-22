@@ -50,7 +50,8 @@ It's told by name about those chosen for it that it doesn't get, and why, so it 
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
-start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
+start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
+A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
 ![Agents you started](../shots/settings-agents.webp)
 
@@ -887,7 +888,8 @@ them where they are.
 **Agents** (`/agents`, in the top bar) shows what each of your agents last said it's doing, in its own
 words, newest first, with the issues and pull requests it names, their titles and whether they're open.
 An agent that stopped by itself is named at the top, with why. Where you may act on it, **Add to its
-budget…** is there for one that ran out of budget, and **Restart…** for any other. One that somebody
+budget…** is there for one that ran out of budget, **Renew…** for one that isn't getting its messages,
+and **Restart…** for any other. One that somebody
 stopped says who, and why. The tabs above the list show all of them, **Yours**, or one organization's.
 
 ![Agents: what each one last said, newest first](../shots/agents.webp)

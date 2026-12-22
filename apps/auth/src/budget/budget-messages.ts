@@ -205,26 +205,13 @@ function parseRun(value: unknown): Ledger.Run {
 
 /** POST /budget/below/spend's body: the agent's own spends. */
 function parseBelowSpend(body: unknown): Budget.BelowSpendBody {
-  const b = record(body);
   const below = parseBelow(body);
-  const { letGo, entries, runs } = b;
+  const { letGo, runs } = record(body);
   if (typeof letGo !== "boolean")
     throw invalid("letGo: whether it let them go");
-  if (runs !== undefined) {
-    if (!Array.isArray(runs) || runs.length > Ledger.MAX_RUNS)
-      throw invalid("runs: a list, at most " + String(Ledger.MAX_RUNS));
-    return { ...below, letGo, runs: runs.map(parseRun) };
-  }
-  if (!Array.isArray(entries)) throw invalid("entries: a list");
-  const parsed = entries.map(parseEntry);
-  if (
-    parsed.some(
-      (e) =>
-        e.kind !== "spend" || e.agentId !== below.agentId || e.microUsd > 0,
-    )
-  )
-    throw invalid("entries: what this agent spent");
-  return { ...below, letGo, entries: parsed };
+  if (!Array.isArray(runs) || runs.length > Ledger.MAX_RUNS)
+    throw invalid("runs: a list, at most " + String(Ledger.MAX_RUNS));
+  return { ...below, letGo, runs: runs.map(parseRun) };
 }
 
 /** POST /budget/give's body. */

@@ -1,4 +1,4 @@
-// A walk, not a test: what a held-back secret and a person's saved Claude key are, inside a real machine
+// A walk, not a test: what a saved key and a person's Claude key are, inside a real machine
 // (the wiki's How-an-agent-uses-a-key-it-never-sees). The real Claude Code runs in an agent's real container, its model a stand-in that has it run the
 // commands given here (tests/runner/container/stand-in.ts). Every value is made up, and nothing leaves this machine.
 //
@@ -26,6 +26,9 @@ import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
 const PERSON = "rhea";
 const SHOP = `${PERSON}/shop`;
+/** Where the person's keys and the repository's are, past /api. */
+const OWN_KEYS = `/accounts/${PERSON}/keys`;
+const REPO_KEY = `/repos/${SHOP}/keys/WALK_REPO`;
 const NAMED = "named.example.com";
 const SECOND = "second.example.com";
 const OTHER = "other.example.com";
@@ -201,8 +204,13 @@ const ready = await new Promise<boolean>((resolve) => {
 const field = (o: unknown, key: string): unknown =>
   Reflect.get(Object(o), key) as unknown;
 
-async function rest(method: string, path: string, body?: unknown) {
-  const res = await fetch(BASE + "/api/v3" + path, {
+async function rest(
+  method: string,
+  path: string,
+  body?: unknown,
+  under = "/api/v3",
+) {
+  const res = await fetch(BASE + under + path, {
     method,
     headers: {
       Authorization: "Bearer " + token,
@@ -342,7 +350,7 @@ async function takeAway(
     `${what}`,
     `last arrived ${String(Math.max(0, last - gone))} ms after it was taken away; the machine's calls now:\n${lines}`,
   );
-  check(`${what}: stopped within 10 s`, last - gone <= 10_000);
+  check(`${what}: stopped at the next request`, last - gone <= 1000);
   check(`${what}: refused by name since`, lines.includes("[403]"));
 }
 
@@ -392,16 +400,38 @@ try {
   };
   // No old-style Claude key anywhere: the saved secret is the person's only Claude credential.
   await set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", mine);
-  await set("/user/codespaces/secrets", "WALK_TOKEN", {
-    ...mine,
-    held_back: { hosts: [NAMED] },
-  });
-  await set(`/repos/${SHOP}/codespaces/secrets`, "WALK_REPO", {
-    held_back: {
-      hosts: [SECOND],
-      calls: [{ name: "read", method: "GET", path: "/allowed" }],
+  // One key of the person's own, and one of the repository's.
+  const headers = [{ header: "authorization", how: "bearer" }];
+  await rest(
+    "POST",
+    OWN_KEYS,
+    {
+      name: "WALK_TOKEN",
+      value: VALUES.WALK_TOKEN,
+      where: { hosts: [NAMED], headers, calls: null },
+      agents: [chosen.login],
     },
-  });
+    "/api",
+  );
+  await rest(
+    "PUT",
+    REPO_KEY,
+    {
+      value: VALUES.WALK_REPO,
+      where: {
+        hosts: [SECOND],
+        headers,
+        calls: [{ name: "read", method: "GET", path: "/allowed" }],
+      },
+    },
+    "/api",
+  );
+  await rest(
+    "PUT",
+    `${REPO_KEY}/agents/${encodeURIComponent(chosen.login)}`,
+    {},
+    "/api",
+  );
   step("the person's secrets", await rest("GET", "/user/codespaces/secrets"));
   const goal = { repo: SHOP, number: field(issue, "number") };
 
@@ -533,11 +563,13 @@ try {
       () =>
         rest(
           "DELETE",
-          `/user/codespaces/secrets/WALK_TOKEN/agents/${String(chosen.id)}`,
+          `${OWN_KEYS}/WALK_TOKEN/agents/${encodeURIComponent(chosen.login)}`,
+          undefined,
+          "/api",
         ),
     );
     await takeAway("WALK_REPO, deleted", "repo.out", WALK_REPO, () =>
-      rest("DELETE", `/repos/${SHOP}/codespaces/secrets/WALK_REPO`),
+      rest("DELETE", REPO_KEY, undefined, "/api"),
     );
     // First, that a message does wake it: else its silence afterward would show nothing.
     await tool("send", {
