@@ -645,7 +645,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
-  start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running had as long as one may and was stopped, twice in a row: send it a message), `wake-refused`, `start-failed` or `ended`. When one
+  start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it for one: send it a message), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `repo-deleted`, `retired`, `revoked`, `closed`, `moved`, `renewed`) are
   never grouped.

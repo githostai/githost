@@ -345,12 +345,12 @@ void describe("ending: a session that isn't running", () => {
     const stopped = endingOf(
       asleep({
         cause: "command-stopped",
-        wakeRefused: `failed: ${COMMAND_STOPPED}, twice in a row: write to it and it goes on`,
+        wakeRefused: `failed: ${COMMAND_STOPPED}: write to it and it goes on`,
       }),
     );
     assert.equal(
       stopped?.why,
-      "a command it left running had as long as one may and was stopped, twice in a row",
+      "a command it left running reached the two-hour limit and was stopped",
     );
     assert.equal(causeRow("command-stopped").messageWakes, true);
     assert.equal(

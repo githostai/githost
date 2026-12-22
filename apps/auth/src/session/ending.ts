@@ -229,8 +229,8 @@ function sentence(
       return "couldn't reach githost as its turn ended, several times in a row";
     case "command-stopped":
       return waking
-        ? "a command it left running had as long as one may and was stopped; waking it to say so"
-        : "a command it left running had as long as one may and was stopped, twice in a row";
+        ? "a command it left running reached the two-hour limit and was stopped; waking it to say so"
+        : "a command it left running reached the two-hour limit and was stopped";
     case "harness-failed":
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
@@ -376,7 +376,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "command-stopped": {
     words:
-      "is waiting for you: a command it left running was stopped twice in a row, having had as long as one may. Write to it and it goes on",
+      "is waiting for you: a command it left running reached the two-hour limit and was stopped. Write to it and it goes on",
     act: "look",
   },
   "harness-failed": {

@@ -133,7 +133,7 @@ function stopped(
               (cause === "goal-unasked"
                 ? `githost couldn't be reached as its turn ended, ${String(cuts)} times in a row, so its goal was never asked about: write to it and it goes on`
                 : cause === "command-stopped"
-                  ? `${how}, twice in a row: write to it and it goes on`
+                  ? `${how}: write to it and it goes on`
                   : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
           },
     ),

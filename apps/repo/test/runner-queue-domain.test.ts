@@ -2070,7 +2070,7 @@ describe("a turn its computer stopped under", () => {
     expect(f.sent.at(-1)).toMatchObject({
       state: "asleep",
       cause: "command-stopped",
-      why: `failed: ${COMMAND_STOPPED}, twice in a row: write to it and it goes on`,
+      why: `failed: ${COMMAND_STOPPED}: write to it and it goes on`,
     });
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
     // Asleep by itself since, with nothing left running: the next is told again.
