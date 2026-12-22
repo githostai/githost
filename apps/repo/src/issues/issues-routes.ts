@@ -661,7 +661,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     // One more than its own for whose sessions the reader may open (acts-sessions.ts).
     subrequests: 3,
     summary:
-      "A page of the repository's live comments on every issue and pull request, in id order (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
+      "A page of the repository's live comments on every issue and pull request, in the order they were made, or with `sort=updated` last changed, `direction=asc|desc` (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
     rows: { read: 10, written: 0 },
   },
   {

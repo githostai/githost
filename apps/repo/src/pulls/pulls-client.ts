@@ -1,6 +1,7 @@
 // The pulls aspect's typed client (backend-client): one function per route in pulls-routes.ts, each
 // one call to `r<repoId>`, on issues-client.ts's callRepo. A pull's title, body, labels and
 // conversation go through the issues client with its number.
+import type { CommentOrder } from "../issues/comment-order.ts";
 import type { VersionListed } from "@githost/lib/versions";
 import {
   type Since,
@@ -440,7 +441,7 @@ async function listLineComments(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: Repo.PageParams & Since = {},
+  page: Repo.PageParams & Since & Partial<CommentOrder> = {},
 ): Promise<Repo.Page<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(
@@ -547,7 +548,7 @@ async function getThread(
 async function listRepoLineComments(
   access: CollabAccess,
   repoId: number,
-  page: Repo.PageParams & Since = {},
+  page: Repo.PageParams & Since & Partial<CommentOrder> = {},
 ): Promise<Repo.Page<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(access, repoId, "GET", "/pulls/comments" + pageQuery(page))
