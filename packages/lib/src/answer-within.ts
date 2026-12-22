@@ -140,7 +140,7 @@ function unlessHidden<T>(
               try {
                 resolve(instead());
               } catch (refusal) {
-                reject(refusal as Error);
+                reject(refusal);
               }
             }, 0);
         },
