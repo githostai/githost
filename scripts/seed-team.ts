@@ -2345,6 +2345,16 @@ function held(): void {
       runner: hers,
     });
   });
+  // And one on the organization's laptop, which is off too: it waits for that, and for nobody (githost#763).
+  at(12, "make reef-build", () => makeCrewmate("reef-build", P, 6, false));
+  at(11, "start reef-build on the organization's laptop, off", async () => {
+    await call(
+      "POST",
+      `/api/v3/users/${login("reef-build")}/sessions`,
+      maraToken,
+      { runner: out.laptop },
+    );
+  });
 }
 if (MORNING) held();
 

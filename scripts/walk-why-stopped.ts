@@ -14,6 +14,8 @@ interface Reason {
   /** Where on its own page, and the words. */
   readonly page: { readonly at: string; readonly says: RegExp };
   readonly row: RegExp;
+  /** Its row says it waits, never that it's at work, nor that it waits for her where it doesn't. */
+  readonly never?: RegExp | undefined;
   /** Only for one mara leads herself. */
   readonly home?: RegExp | undefined;
 }
@@ -29,6 +31,8 @@ const USAGE_PAGE =
   /out of Claude usage\. It goes on by itself where it left off, in \d+ hours/i;
 const LAPTOP =
   /Waiting for you to start mara-laptop: turn it on and run githost-runner there/;
+
+const REEF = /Waiting for laptop to come back/;
 
 const REASONS: readonly Reason[] = [
   {
@@ -89,7 +93,16 @@ const REASONS: readonly Reason[] = [
     // The header says it, with the way there.
     page: { at: ".ah", says: LAPTOP },
     row: LAPTOP,
+    never: /\b(working|starting)\b/,
     home: LAPTOP,
+  },
+  {
+    login: "harbor/reef-build",
+    what: "started on the organization's laptop, which is off",
+    page: { at: ".ah", says: REEF },
+    row: REEF,
+    never: /\b(working|starting)\b|Waiting for you/,
+    home: REEF,
   },
 ];
 
@@ -170,6 +183,12 @@ export default async function walk(w: Walk): Promise<void> {
       row !== undefined && r.row.test(row),
       row ?? "not on the list",
     );
+    if (r.never !== undefined)
+      check(
+        `${short}: its row says nothing else`,
+        row !== undefined && !r.never.test(row),
+        row ?? "not on the list",
+      );
     if (r.home !== undefined) {
       const line = home.find((t) => t.includes(short));
       check(
