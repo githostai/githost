@@ -517,19 +517,18 @@ const readyFor = (
         .map((row) => row.ask),
   );
 
-/** The asks for a key an agent's home says it waits on. */
+/** The asks for a key an agent's home says it waits on, and for whom, as the agent may read. */
 const waitsFor = (
   ownerId: number,
   agentId: number,
-): Promise<readonly string[]> =>
+): Promise<readonly { ask: string; account: number | null }[]> =>
   runInDurableObject(tenantOf(ownerId), (_t: unknown, state) =>
     state.storage.sql
-      .exec<{ ask: string }>(
-        "SELECT ask FROM key_asked WHERE agent_id = ? ORDER BY ask",
+      .exec<{ ask: string; account: number | null }>(
+        "SELECT ask, account_id AS account FROM key_asked WHERE agent_id = ? ORDER BY ask",
         agentId,
       )
-      .toArray()
-      .map((row) => row.ask),
+      .toArray(),
   );
 
 export type { Agent, Answered };

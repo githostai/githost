@@ -2408,7 +2408,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "At an agent's home, from where it asked for a key: Waiting.Key, the ask and the first person told, or `on` null once it's over. 204, and again the same.",
+      "At an agent's home, from where it asked for a key, on a seal for that agent: Waiting.Key without its agentId, the ask and the first person told who answers for the agent, or `on` null once it's over. 204, and again the same.",
     rows: { read: 4, written: 3 },
   },
   {

@@ -28,7 +28,7 @@ import * as InboxClient from "../inbox/inbox-client.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
-import type * as Waiting from "../tenant/waiting/waiting.ts";
+import * as Waiting from "../tenant/waiting/waiting.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
@@ -150,12 +150,13 @@ async function waits(
       }),
     },
     { tenantId: ask.ownerId },
-    { agentId: ask.agentId, ...body },
+    body,
   );
 }
 
 /**
- * The agent's home hears that it waits for the first person told, for a repository's key. The ask stands without it, so a
+ * The agent's home hears that it waits for a repository's key, whoever was told: the agent reads this, so whether
+ * somebody heard who doesn't answer for it mustn't show. The ask stands without it, so a
  * failure is logged alone: the agent may be asked to go on sooner than it need be.
  */
 async function tellHome(
@@ -165,12 +166,10 @@ async function tellHome(
   told: readonly Keys.Told[],
   repoId: number,
 ): Promise<void> {
-  const [first] = told;
-  if (first === undefined) return;
   try {
     await waits(env, ask, {
       ask: scope + "." + String(ask.id),
-      on: { account: first.id, repoId, at: ask.askedAt },
+      on: { account: Waiting.keyWaitsFor(told), repoId, at: ask.askedAt },
     });
   } catch (error) {
     console.error(
@@ -180,12 +179,20 @@ async function tellHome(
   }
 }
 
-/** The same home, once the ask is over. One that's gone waits for nothing. */
+/**
+ * The same home, once the ask is over. One that refuses (gone, or for good) is let go: the row lapses by itself, and
+ * the asks after this one, of agents with other homes, would wait on it.
+ */
 async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
   try {
     await waits(env, ask, { ask: scope + "." + String(ask.id), on: null });
   } catch (error) {
-    if (!(error instanceof HttpError && error.status === 404)) throw error;
+    if (!(
+      error instanceof HttpError &&
+      error.status >= 400 &&
+      error.status < 500
+    ))
+      throw error;
   }
 }
 
