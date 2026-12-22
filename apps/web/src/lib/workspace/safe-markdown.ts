@@ -3,6 +3,22 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 
 /**
+ * What Markdown may draw, by name: anything else goes, its words kept. DOMPurify alone stops scripts and lets through
+ * much that loads from another host (`srcset`, `<source>`, `poster`, `background`, SVG's images, any `style`), so what's
+ * allowed is listed, and nothing on the list loads anything but an image's `src`, which is looked at below.
+ */
+const TAGS = [
+  ..."h1 h2 h3 h4 h5 h6 p br hr div span center a img input".split(" "),
+  ..."b strong i em s del ins u mark small sub sup q cite abbr".split(" "),
+  ..."code pre kbd samp var blockquote ul ol li dl dt dd".split(" "),
+  ..."table caption thead tbody tfoot tr th td details summary".split(" "),
+];
+const ATTRIBUTES =
+  "href src alt title width height align valign colspan rowspan start reversed type checked disabled open lang dir".split(
+    " ",
+  );
+
+/**
  * Markdown as HTML that's safe to show: DOMPurify after marked, and only images carried in the text itself (`data:`).
  * One pointing anywhere else would load from the viewer's browser, telling that host who is reading; it shows as its
  * alt text instead. A link to the web opens beside the workspace. Any other is to a file on the machine, which the
@@ -17,14 +33,29 @@ export function safeMarkdown(text: string): string {
       } else node.removeAttribute("href");
       return;
     }
-    if (node.tagName !== "IMG") return;
+    // A task's box, which nobody ticks here. An input of any other kind is a control, or an image.
+    if (node.tagName === "INPUT") {
+      node.removeAttribute("src");
+      if (node.getAttribute("type") !== "checkbox") node.remove();
+      else node.setAttribute("disabled", "");
+      return;
+    }
+    if (node.tagName !== "IMG") {
+      node.removeAttribute("src");
+      return;
+    }
     const src = node.getAttribute("src") ?? "";
-    if (src.startsWith("data:image/")) return;
+    if (/^data:image\//i.test(src)) return;
     node.replaceWith(document.createTextNode(node.getAttribute("alt") ?? ""));
   };
   DOMPurify.addHook("afterSanitizeAttributes", keep);
   try {
-    return DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }));
+    return DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }), {
+      ALLOWED_TAGS: TAGS,
+      ALLOWED_ATTR: ATTRIBUTES,
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+    });
   } finally {
     DOMPurify.removeHook("afterSanitizeAttributes", keep);
   }

@@ -138,6 +138,18 @@ pub(crate) const BUILD_BASE: u64 = 400 * MIB;
 pub(crate) const BUILD_PER_OBJECT: u64 = 256;
 /// A fetch with haves counts what the client lacks, mostly a few commits' objects: a fixed weight.
 pub(crate) const FETCH_WEIGHT: u64 = 64 * MIB;
+/// What a fetch holds for each object it counts, at most: a build past what its permit covers takes the
+/// rest at this ([`top_up`]). Measured in anon memory on 2026-12-22 (upload_bench.rs `shallow_bench`,
+/// githost/githost#797), where the fewer the objects the more each costs, since a tree's worth is
+/// written with more of it decoded and whole:
+/// - llvm to a depth of 1, 205k objects: 47 MiB in its count, 89 MiB in its write (455 B an object);
+///   eight at once, 716 MiB.
+/// - llvm, all 7.6M objects by depth: 1,039 MiB in its count (143 B), 860 MiB in its write.
+/// - githost to a depth of 1, 5,840 objects: 4 MiB; all 399k by depth: 76 MiB.
+pub(crate) const FETCH_PER_OBJECT: u64 = 512;
+/// What it holds for each past the first few hundred thousand, over [`FETCH_WEIGHT`]: llvm's whole
+/// history by depth is weighed at 1,227 MiB for the 1,039 it held, githost's at 125 for 76.
+pub(crate) const HISTORY_PER_OBJECT: u64 = 160;
 /// A fetch with haves's pack, as its flight is planned before the count: what it lacks, mostly a
 /// few commits'. Never the repository's whole pack bytes, which made room on the disk for all of it
 /// (evicting others' caches for a fetch of a few MB) and, before /8, refused every fetch of a
@@ -155,11 +167,14 @@ pub(crate) fn build_weight(objects: u64) -> u64 {
     BUILD_BASE + BUILD_PER_OBJECT * objects
 }
 
-/// An index's weight: a pack of `objects`.
-/// The rest of a build's weight once its count is known, for a task admitted at less before it (a
-/// fetch with haves, at [`FETCH_WEIGHT`]): once `objects` at [`BUILD_PER_OBJECT`] each pass
-/// `held`, a permit in the builds' lane for the rest of [`build_weight`]`(objects)`, waiting at most
-/// `cap`; none when `held` covers them. A fetch permit held while this waits
+/// The weight of a fetch, or of a clone by depth, of `objects`.
+pub(crate) fn fetch_weight(objects: u64) -> u64 {
+    (FETCH_PER_OBJECT * objects).min(FETCH_WEIGHT + HISTORY_PER_OBJECT * objects)
+}
+
+/// The rest of a build's weight once its objects are known, for a task admitted at less before (a
+/// fetch, at [`FETCH_WEIGHT`]): once their [`fetch_weight`] passes `held`, a permit in the builds'
+/// lane for the rest of it, waiting at most `cap`; none when `held` covers them. A fetch permit held while this waits
 /// can't deadlock: nothing in the builds' lane ever waits for a fetch permit. Its cost: while the
 /// top-up waits, the fetch's own permit is held and idle, for up to `cap`. The top-up is the
 /// caller's local, dropped when its write ends, as the fetch's own permit is; it never travels
@@ -168,6 +183,7 @@ pub(crate) fn top_up(held: u64, objects: u64, cap: Duration) -> Result<Option<Pe
     builds().top_up(held, objects, cap)
 }
 
+/// An index's weight: a pack of `objects`.
 pub(crate) fn index_weight(objects: u64) -> u64 {
     INDEX_BASE + INDEX_PER_OBJECT * objects
 }
@@ -341,14 +357,13 @@ impl Gate {
 
     /// [`top_up`], in this gate.
     fn top_up(&'static self, held: u64, objects: u64, cap: Duration) -> Result<Option<Permit>, Busy> {
-        // The trigger is the count's own share, without build_weight's base: that base (400 MiB) is
-        // past FETCH_WEIGHT itself, so with it every fetch would top up, and wait in the builds' lane
-        // its own lane exists to keep it out of. Once it fires, the fetch is a clone's work (caches,
-        // the delta window), and is weighed as a clone of its count is.
-        if BUILD_PER_OBJECT * objects <= held {
+        // Without build_weight's base (400 MiB): that is past FETCH_WEIGHT itself, so with it every
+        // fetch would top up, and wait in the builds' lane its own lane exists to keep it out of.
+        let weight = fetch_weight(objects);
+        if weight <= held {
             return Ok(None);
         }
-        self.admit(build_weight(objects).saturating_sub(held), cap).map(Some)
+        self.admit(weight - held, cap).map(Some)
     }
 
     /// Wait for a request's `weight` to be admitted, at most `cap`.
@@ -936,8 +951,8 @@ pub(crate) struct Plan {
 }
 
 /// A whole clone's flight key: the repository, the packs it's built from (forks' grants and all),
-/// the wants and the tags it would include, each sorted.
-pub(crate) fn key(repo: &str, packs: &[String], wants: &[gix::ObjectId], tags: &[(gix::ObjectId, gix::ObjectId)]) -> String {
+/// the wants and the tags it would include, each sorted, and how deep it goes (None: all of it).
+pub(crate) fn key(repo: &str, packs: &[String], wants: &[gix::ObjectId], tags: &[(gix::ObjectId, gix::ObjectId)], depth: Option<u32>) -> String {
     let mut packs = packs.to_vec();
     packs.sort();
     let mut wants = wants.to_vec();
@@ -948,7 +963,8 @@ pub(crate) fn key(repo: &str, packs: &[String], wants: &[gix::ObjectId], tags: &
     tags.dedup();
     let tags: Vec<String> = tags.iter().map(|(t, p)| format!("{t}:{p}")).collect();
     let wants: Vec<String> = wants.iter().map(ToString::to_string).collect();
-    format!("{repo}\n{}\n{}\n{}", packs.join(","), wants.join(","), tags.join(","))
+    let depth = depth.map_or_else(String::new, |n| format!("\ndepth {n}"));
+    format!("{repo}\n{}\n{}\n{}{depth}", packs.join(","), wants.join(","), tags.join(","))
 }
 
 /// Why a pack was built alone, not shared in a flight.
@@ -1892,13 +1908,17 @@ mod tests {
         assert!(small.is_none(), "a fetch its permit covers takes nothing more");
         let objects = 1_000_000;
         let more = g.top_up(FETCH_WEIGHT, objects, Duration::ZERO).expect("admitted").expect("a top-up");
-        assert_eq!(more.weight, build_weight(objects) - FETCH_WEIGHT);
-        // A fetch's own weight covers what a usual one counts: no top-up below about 262,000 objects.
-        assert!(g.top_up(FETCH_WEIGHT, FETCH_WEIGHT / BUILD_PER_OBJECT, Duration::ZERO).expect("covered").is_none());
+        assert_eq!(more.weight, HISTORY_PER_OBJECT * objects);
+        // A fetch's own weight covers what a usual one counts: no top-up up to 131,072 objects.
+        assert!(g.top_up(FETCH_WEIGHT, FETCH_WEIGHT / FETCH_PER_OBJECT, Duration::ZERO).expect("covered").is_none());
         assert_eq!(g.status().held, more.weight);
         // While it's held, a second deep fetch's top-up waits its turn, then is busy.
-        assert!(g.top_up(FETCH_WEIGHT, 5_000_000, Duration::from_millis(50)).is_err());
+        assert!(g.top_up(FETCH_WEIGHT, 8_000_000, Duration::from_millis(50)).is_err());
         drop(more);
+        // A shallow clone of a large tree, below where the two cross.
+        let tree = g.top_up(FETCH_WEIGHT, 150_000, Duration::ZERO).expect("admitted").expect("a top-up");
+        assert_eq!(tree.weight, FETCH_PER_OBJECT * 150_000 - FETCH_WEIGHT);
+        drop(tree);
         assert_eq!(g.status().held, 0);
     }
 

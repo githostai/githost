@@ -94,6 +94,7 @@ export const pull = (over: Partial<Pull> = {}): Pull => ({
   requested_reviewers: [],
   head: { ref: "docs/diacritics", sha: sha("7a8b") },
   base: { ref: "main", sha: sha("3c4d") },
+  maintainer_can_modify: false,
   draft: false,
   merged: false,
   mergeable: true,

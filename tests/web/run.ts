@@ -10838,7 +10838,7 @@ jobs:
           })
         ).html,
       );
-      expect(narrow.startsWith("ghp_"), "no fine-grained token");
+      expect(narrow.startsWith("github_pat_"), "no fine-grained token");
       const agents = "/api/v3/orgs/e2e-full/agents";
       const refused = await as(narrow, agents, { name: "narrow-made" });
       expect(refused.status === 403, `fine-grained: ${refused.status}`);
