@@ -304,7 +304,7 @@ const RUNS: ReadonlySet<RunnerQueue.JobKind> = new Set([
 ]);
 
 /**
- * The jobs that wait out a month's limit (failWaiting). A renewal doesn't: the session it would end is
+ * The jobs that wait out a month's limit (limitWaiting). A renewal doesn't: the session it would end is
  * there to go on, and says so.
  */
 const WAITS: ReadonlySet<RunnerQueue.JobKind> = new Set([
@@ -738,11 +738,11 @@ function finish(
           ? move(context, j.session, "running", now, opts)
           : move(context, j.session, "ended", now, failedAs(result)),
       );
-      // Unless a stop for it waits: that one settles it.
+      // Unless a stop for it waits: that one settles it. Its own wake may wait too, at a month's limit.
       if (
         spec.ends !== undefined &&
         !renewed &&
-        JobsSql.countOpenFor(sql, spec.ends) === 0
+        !JobsSql.isEnding(sql, spec.ends)
       )
         moved.push(
           move(
@@ -828,7 +828,7 @@ function ack(
 
 /**
  * The jobs waiting to be taken fail with `why`, as the runner's own answer would: nothing will come
- * for them (boot-actor.ts). At most 20 a call. `nothingRuns`: the container isn't up, so a stop is done
+ * for them (boot-actor.ts). At most TAKEABLE a call. `nothingRuns`: the container isn't up, so a stop is done
  * already. A retire isn't: nobody kept its work.
  */
 function failWaiting(
@@ -836,8 +836,6 @@ function failWaiting(
   why: string,
   nothingRuns: boolean,
   now: number,
-  /** The month's limit that holds them: what would run a session stays queued, and it sleeps, saying why. */
-  limited?: Cause,
   /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
   cause?: Cause,
 ): void {
@@ -845,25 +843,6 @@ function failWaiting(
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
     // Held, it waits for its person and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
-    if (limited !== undefined && WAITS.has(job.kind)) {
-      const said = "failed: " + why;
-      // A start that never ran sleeps from here, and one asleep already says why it goes on.
-      if (
-        SessionsOps.moveSession(context, job.session, "asleep", now, {
-          why: said,
-          cause: limited,
-        }) === undefined
-      )
-        SessionsOps.saySleepsWhy(
-          context,
-          job.session,
-          said,
-          now,
-          false,
-          limited,
-        );
-      continue;
-    }
     finish(
       context,
       job,
@@ -874,6 +853,47 @@ function failWaiting(
       false,
     );
   }
+}
+
+/** The jobs that end something there. No limit holds one up. */
+const ENDS: ReadonlySet<RunnerQueue.JobKind> = new Set([
+  "stop",
+  "retire",
+  "remove",
+]);
+
+/**
+ * The jobs waiting past seq `after` hear that a limit of the account's for the month, `cause`, holds them. What
+ * would run a session stays queued, and the session sleeps, saying why. Anything else that would start the
+ * machine is refused, and what ends something waits for its turn there. At most TAKEABLE a call: the seq to go
+ * on from, or undefined once all have heard.
+ */
+function limitWaiting(
+  context: Ctx.Context,
+  why: string,
+  cause: Cause,
+  now: number,
+  after = 0,
+): number | undefined {
+  const held = isHeld(context);
+  const jobs = JobsSql.selectTakeable(context.sql, now, after);
+  for (const job of jobs) {
+    if (ENDS.has(job.kind) || (held && RUNS.has(job.kind))) continue;
+    if (!WAITS.has(job.kind)) {
+      finish(context, job, { ok: false, error: why, cause }, now, false);
+      continue;
+    }
+    const said = "failed: " + why;
+    // A start that never ran sleeps from here, and one asleep already says why it goes on.
+    if (
+      SessionsOps.moveSession(context, job.session, "asleep", now, {
+        why: said,
+        cause,
+      }) === undefined
+    )
+      SessionsOps.saySleepsWhy(context, job.session, said, now, false, cause);
+  }
+  return jobs.length < JobsSql.TAKEABLE ? undefined : jobs.at(-1)?.seq;
 }
 
 /** A job no runner took fails with `why`, as the runner's own answer would (untaken-actor.ts). */
@@ -930,6 +950,7 @@ export {
   failDead,
   failUntaken,
   failWaiting,
+  limitWaiting,
   releaseHeld,
   requeueHeld,
   push,

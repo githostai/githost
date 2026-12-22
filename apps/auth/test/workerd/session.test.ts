@@ -9078,7 +9078,7 @@ describe("an agent's machine (program#394)", () => {
       const caller = await callerOf(bearer);
       return await inAccount(AGENT, async (context) => {
         try {
-          await MachineLimitOps.requireAgentRoom(
+          await MachineLimitOps.requireRoomToWake(
             { context, caller, rid: "test" },
             ACCOUNTS.person,
           );
