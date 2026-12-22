@@ -474,6 +474,21 @@ function holdSlot(sql: SqlStorage, key: string, due: number): void {
     .toArray();
 }
 
+/**
+ * One that had been told, whose repository the account can't read now: its ring is over, and it's asked
+ * about again at `due`, held since `t`. What was seen and what's asked stay, so it says the same again.
+ */
+function holdAgain(sql: SqlStorage, key: string, due: number, t: number): void {
+  sql
+    .exec(
+      "UPDATE slots SET due = ?, first_at = ?, held = 1, fired = NULL, change = NULL, wait_until = NULL WHERE key = ? RETURNING key",
+      due,
+      t,
+      key,
+    )
+    .toArray();
+}
+
 /** How many slots but `key` are held, and how many of them in its repository (the caller bounds them). */
 function countHeld(
   sql: SqlStorage,
@@ -991,6 +1006,7 @@ export {
   dropSlot as drop,
   dueSlots as due,
   holdSlot as hold,
+  holdAgain,
   hearSlot as hear,
   unackedRings,
   selectHeard,

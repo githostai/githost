@@ -1499,14 +1499,19 @@ impl crate::machine_door::Machine for OnDoor {
         let r = &self.0;
         r.cfg.codespace().then(|| {
             let cleared = r.clear(agent, looked);
-            // The folder's row goes with the next report, so that's now.
-            if cleared.is_ok() {
-                let r = r.clone();
+            // The page reads what's here from the last report, so it hears of this before the answer: the folder gone,
+            // or what's in it now. An answer never waits on githost for long.
+            if matches!(&cleared, Ok(_) | Err((_, "changed" | "no-folder", _))) {
+                let (r, login) = (r.clone(), agent.to_string());
+                let (said, heard) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
+                    r.look_again(&login);
                     if let Err(e) = r.report() {
                         record(&r.home, json!({ "warning": format!("report: {e}") }));
                     }
+                    let _ = said.send(());
                 });
+                let _ = heard.recv_timeout(CLEAR_SAID);
             }
             cleared
         })
@@ -1562,6 +1567,9 @@ const REMOTE_URL_WAIT: Duration = Duration::from_secs(10);
 
 /// How often the lease is renewed; it lasts five minutes.
 const LEASE_RENEW: Duration = Duration::from_secs(60);
+
+/// How long deleting a folder waits for githost to hear of it (`clear`).
+const CLEAR_SAID: Duration = Duration::from_secs(10);
 
 /// How soon the lease is asked again while the file's token has expired unrefreshed.
 const LEASE_RETRY: Duration = Duration::from_secs(10);
@@ -7243,6 +7251,18 @@ impl Runner {
         }
     }
 
+    /// Look at one agent's folder now, or find it gone, for the report to tell.
+    fn look_again(&self, login: &str) {
+        let until = Instant::now() + left_here::LOOK;
+        if let Some(folder) = self.folders_now().remove(login) {
+            self.look_at_folder(login.to_string(), folder, until, Some(until));
+        } else {
+            let mut folders = self.folders.lock().unwrap();
+            folders.0.remove(login);
+            folders.1 = true;
+        }
+    }
+
     /// Look at one, for the next report to tell (agent_folders.rs), until `until`, and size it until `sized`.
     fn look_at_folder(
         &self,
@@ -12053,9 +12073,19 @@ mod tests {
         std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
         assert_eq!(why("ann/fay", saw), "changed");
         assert!(folder.join("notes/a.txt").exists());
+        // githost hears what's in it now, so they can say yes to that.
+        r.look_again("ann/fay");
+        let told = r.folders_owed().unwrap();
+        assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");
+        assert!(
+            told["folders"][0]["looked_at"].as_i64() > Some(saw),
+            "{told}"
+        );
 
         r.clear("ann/fay", looked()).unwrap();
         assert!(!folder.exists());
+        r.look_again("ann/fay");
+        assert_eq!(r.folders_owed().unwrap()["folders"], json!([]));
         assert_eq!(why("ann/fay", looked()), "no-folder");
         let _ = std::fs::remove_dir_all(&home);
     }

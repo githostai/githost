@@ -301,7 +301,8 @@ function mergedCut(
 /**
  * A pack as the reclaim scan found it (pack_live): its bytes, those reachable that no older pack
  * holds (`live`), those nothing reaches (`unreachable`), and how many of its entries an older pack
- * holds (`duplicates`, exact). The bytes neither live nor unreachable are duplicated.
+ * holds (`duplicates`, exact). The bytes neither live nor unreachable are duplicated, but for
+ * PACK_FRAME.
  */
 type PackLive = {
   readonly key: string;
@@ -314,6 +315,9 @@ type PackLive = {
   /** Whether the pack is listed hidden. */
   readonly apart: boolean;
 };
+
+/** A pack's bytes beside its entries: git's 12-byte header and 20-byte checksum. */
+const PACK_FRAME = 32;
 
 /** Duplicated bytes a repository keeps without a rewrite, at least: below it, a rewrite costs more than it frees. */
 const RECLAIM_DUP_FLOOR = 64 * 2 ** 20;
@@ -360,8 +364,12 @@ function reclaimPick(
       key: misplaced,
       why: "it holds what a clone may be given beside what it mayn't",
     };
+  // Only where the scan counted a duplicate: a rewrite of any other pack makes the same pack again,
+  // so taking one would never end (a pack of one tiny object is mostly its frame).
   const dup = (p: PackLive): number =>
-    Math.max(0, p.bytes - p.live - p.unreachable);
+    p.duplicates === 0
+      ? 0
+      : Math.max(0, p.bytes - PACK_FRAME - p.live - p.unreachable);
   const frozen = most(
     scanned.filter((p) => p.bytes > rMax / 2 && p.duplicates > 0),
     (p) => Math.max(dup(p), 1),
@@ -369,7 +377,7 @@ function reclaimPick(
   if (frozen !== undefined)
     return { key: frozen, why: "a frozen pack overlaps an older one" };
   const under = most(
-    scanned.filter((p) => p.live * 2 < p.bytes),
+    scanned.filter((p) => p.live * 2 < p.bytes - PACK_FRAME),
     dup,
   );
   if (under !== undefined) return { key: under, why: "it is under half live" };
