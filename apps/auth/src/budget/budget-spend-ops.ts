@@ -1277,7 +1277,7 @@ async function raised(
     SessionSql.setHeld(sql, entity.accountId, null);
     SessionOps.restop(context);
   });
-  await BudgetOps.tell(access, {
+  const told = await BudgetOps.tell(access, {
     to: entity.accountId,
     news: "funded",
     by: body.budgetId,
@@ -1290,6 +1290,13 @@ async function raised(
           " to spend between you and the rest of your team"),
     at: now,
   });
+  // Hearing it is what wakes it, so the budget's queue has to know to ask again (tellRaised, githost#858).
+  if (!told)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "It couldn't be told its budget was raised; try again shortly",
+    });
 }
 
 export type { UsedQuery };

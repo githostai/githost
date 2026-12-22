@@ -2265,6 +2265,42 @@ describe("a team spending one budget", () => {
     expect(await titles(MID)).toEqual([]);
   });
 
+  it("a raise it couldn't be told of answers so, and the budget's queue asks again (githost#858)", async () => {
+    await world();
+    await funded(10e6);
+    await child(MID, ACCOUNTS.agent);
+    await child(LEAF, MID, [ACCOUNTS.agent]);
+    await spends(LEAF, 11);
+    const caller = await callerOf(
+      await serviceSeal("auth", "budget", { for: ACCOUNTS.agent }),
+    );
+    const raised = await inAgent(LEAF, async (context) => {
+      const silent = new Proxy(context.env.InboxDomain, {
+        get: (of, name) =>
+          name === "getByName"
+            ? () => ({
+                fetch: () =>
+                  Promise.resolve(new Response("{}", { status: 500 })),
+              })
+            : (Reflect.get(of, name) as unknown),
+      });
+      return await BudgetSpendOps.raised(
+        {
+          context: { ...context, env: { ...context.env, InboxDomain: silent } },
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+          caller,
+        },
+        { budgetId: ACCOUNTS.agent, left: 4e6 },
+        Date.now(),
+      ).then(
+        () => 204,
+        (error: unknown) => (error instanceof HttpError ? error.status : error),
+      );
+    });
+    expect(raised).toBe(503);
+  });
+
   it("hears a raise only from the budget it spends from", async () => {
     await world();
     await funded(10e6);
