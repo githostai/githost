@@ -4,7 +4,7 @@
 // counted at the top, with the way to all their terminals; one says so on its own row.
 //
 // `?select=1` puts a box beside each, for one act on several. What takes something away asks first, on this same
-// page (`?ask=`, `?name=`): deleting always, and stopping where agents are at work.
+// page (`?ask=`, `?name=`): deleting always, and stopping where agents are.
 //
 // Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 or
 // 2, then a redirect.
@@ -79,12 +79,10 @@ const asking = (what: string, name: string): string => {
   u.searchParams.set("name", name);
   return u.pathname + u.search;
 };
-/** What stopping does to the agents at work there, and what sets them going again. */
-const theirs = ((): string => {
-  const stops = busy === 1 ? "The agent working there stops now, and its conversation is kept." : `The ${String(busy)} agents working there stop now, and their conversations are kept.`;
-  if (ask !== "stop") return `${stops} ${busy === 1 ? "It" : "They"} can carry on when you let agents work here again.`;
-  return busy === 1 ? `${stops} It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.` : `${stops} Each goes on from where it was when you let it, or ask it for something. Until then they wait, even if you open their ${of.length === 1 ? "codespace" : "codespaces"}.`;
-})();
+/** What stopping does to any agent at work there, and what sets it going again. Those there may be asleep. */
+const theirs = ask === "stop"
+  ? `An agent at work there stops now, and its conversation is kept. It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.`
+  : "An agent at work there stops now, and its conversation is kept. It can carry on when you let agents work here again.";
 /**
  * Stopped with agents cut off there, who may work there still: the press that lets them go on is on the row and names
  * them, whether it starts the codespace or that's up already. Where agents are stopped too, "Let agents work here"

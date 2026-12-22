@@ -14,7 +14,8 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
     ["Available", true, false, 0, "sign_in"],
     ["Available", true, true, 0, "standing_by"],
     ["Available", true, null, 0, "standing_by"],
-    ["Available", true, true, 2, "working"],
+    // Those there may all be asleep, so nothing here says they're working.
+    ["Available", true, true, 2, "standing_by"],
     ["Shutdown", false, false, 0, "asleep"],
     ["Shutdown", true, false, 0, "sign_in"],
     ["Shutdown", true, true, 0, "standing_by"],

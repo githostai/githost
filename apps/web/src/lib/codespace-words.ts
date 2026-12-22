@@ -12,7 +12,7 @@ export interface CodespaceFacts {
   readonly signedIn: boolean | null;
   /** Whether its person last chose to let agents work there; sleep leaves it alone. */
   readonly standingBy: boolean;
-  /** How many agents have a place there now. */
+  /** How many agents are there now, asleep or at work. */
   readonly agents: number;
   /** Those its person's Stop cut off there, waiting for them; null: nobody. */
   readonly held: { readonly count: number } | null;
@@ -58,7 +58,6 @@ export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
     case "Failed":
       return "failed";
     case "Available":
-      if (c.agents > 0) return "working";
       if (!c.standingBy) return "awake";
       return c.signedIn === false ? "sign_in" : "standing_by";
   }
