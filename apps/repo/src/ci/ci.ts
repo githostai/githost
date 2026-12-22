@@ -87,6 +87,26 @@ interface CiApproval {
 interface CiCalledFrom {
   readonly uses: string;
   readonly commit: Repo.Oid;
+  /** It was read from a repository here, not github.com. */
+  readonly here: boolean;
+}
+
+/** GET and PUT /ci/lends: whether the owner's other repositories may call this one's workflows. */
+interface CiLends {
+  readonly allowed: boolean;
+}
+
+/** The repository whose run calls: what its object says of itself, under repo's own seal. */
+interface CiLendFrom {
+  readonly repoId: number;
+  readonly ownerId: number;
+  readonly visibility: Repo.Visibility;
+}
+
+/** POST /ci/lend's body: the calls, each a whole `uses` of this repository's. */
+interface CiLendAsked {
+  readonly from: CiLendFrom;
+  readonly uses: readonly string[];
 }
 
 interface RunRef extends Repo.Ref {
@@ -746,6 +766,9 @@ export type {
   CiLogRetention as LogRetention,
   CiLogRetentionSet as LogRetentionSet,
   CiPullTarget as PullTarget,
+  CiLends as Lends,
+  CiLendFrom as LendFrom,
+  CiLendAsked as LendAsked,
   CiPullTargetSet as PullTargetSet,
   CiLogPage as LogPage,
   CiLiveLog as LiveLog,

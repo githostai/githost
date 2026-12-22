@@ -13,6 +13,7 @@ import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../../components/Button.astro";
 import CodespaceFactsLine from "../../../components/codespaces/CodespaceFactsLine.astro";
 import DeleteCodespaces from "../../../components/codespaces/DeleteCodespaces.astro";
+import LetGo from "../../../components/codespaces/LetGo.astro";
 import Confirm from "../../../components/Confirm.astro";
 import MachineLimitNote from "../../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../../components/Flash.astro";
@@ -74,6 +75,7 @@ const note = flash(Astro.url);
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
     <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
+    <LetGo slot="actions" c={c} />
     {c.accessEnded === null && <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>}
   </PageHeader>
   <div class="stack cst">

@@ -117,6 +117,29 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(text.split("\n{")[0]).not.toMatch(/suspend|runner/i);
   });
 
+  it("says what time it is beside an answer that holds a time, and to nobody but a person", async () => {
+    const answer = async (token: string, held: object): Promise<unknown[]> => {
+      const w = fakeWorld({ account: () => ({ status: 200, body: held }) });
+      const r = await callTool(
+        w,
+        token === "person"
+          ? w.accounts.connector.token
+          : w.accounts.agent.token,
+        "suspend_agent",
+        { agent: "scout", reason: "Enough" },
+      );
+      const content = at(r.body, "result", "content");
+      return Array.isArray(content)
+        ? content.map((c: unknown) => at(c, "text"))
+        : [];
+    };
+    const [, now] = await answer("person", stopped);
+    expect(String(now)).toMatch(
+      /^It's \d{4}-\d\d-\d\dT\S+Z now\. .*how long ago/,
+    );
+    expect(await answer("agent", stopped)).toHaveLength(1);
+  });
+
   it("answers a start of a stopped one with who stopped it, when, and the page, not a status", async () => {
     const w = fakeWorld({
       account: (s) =>

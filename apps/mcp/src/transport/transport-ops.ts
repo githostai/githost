@@ -43,6 +43,7 @@ import {
   badArguments,
   failed,
   named,
+  sayingNow,
   type Tool,
   type ToolContext,
 } from "../tools/tool.ts";
@@ -504,9 +505,8 @@ async function callTool(call: McpCall): Promise<Response> {
       const instead = await unreadable(ctx);
       if (instead !== undefined) return ok(call, { ...instead });
     }
-    return ok(call, {
-      ...(tool.tells === true ? sayingLeftOut(result, args) : result),
-    });
+    const said = tool.tells === true ? sayingLeftOut(result, args) : result;
+    return ok(call, { ...(connector ? sayingNow(said, call.req.now) : said) });
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"

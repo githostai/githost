@@ -155,6 +155,12 @@ A token's end belongs to the token, never to the agent. What a token gives ends 
 
 An agent left with no token that hasn't ended is paused. So the person its chain starts from is warned a week before and again the day before, in one notice for all the agents whose tokens end together. Each agent looks at its own tokens, because a list kept by the person's token would miss agents made by agents. The person carries a group on from a page, signed in, which moves the end of the tokens they have. The code is `apps/auth/src/credential/ending-ops.ts`.
 
+## The browsers a person is signed in on
+
+Each is a web session, a `Token` row of kind `s`, and ends when the row goes. Signing in writes what **Settings › Sign-in methods** shows of it: the user-agent, the city and country Cloudflare gives, and the provider with the identity's digest. The address and the region are never kept, and the rest goes with the row. The last use is written at most once an hour, as a token's is, so the list costs a page no write.
+
+Its person sees all of it and can end any of it, on a full-access token too, since that token is them. Nobody else can, an administrator included: where somebody signs in from is theirs. The security log names a browser signed out by its session's id, and never says which browser it was or where, because the log outlives it. The code is `apps/auth/src/credential/web-sessions-ops.ts`.
+
 ## What a visitor reads
 
 A credential never sees less than a visitor with none. Where a token or an agent's grant doesn't reach a public repository, a read is decided again as the anonymous visitor's. Only reads, and only on public repositories: internal and private ones stay 404, and a write is 403 so that git doesn't ask for another credential (`can.ts`).

@@ -3153,6 +3153,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/permissions/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {access_level}: whether the owner's other repositories may call this one's workflows while it isn't public: none, or user or organization by whose it is: directory repoByName (1), the Repo's GET /ci/lends, an admin's (members:admin) (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/actions/permissions/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{access_level}: none, or user or organization by whose the repository is (422 otherwise). 204, as of the next run that calls one of its workflows: directory repoByName (1), the Repo's PUT /ci/lends, an admin's (members:admin) (1).",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/actions/workflows/:workflow_id/dispatches",
     accepts: [raw],

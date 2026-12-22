@@ -543,9 +543,9 @@ them under githost's own:
   needing a key names it as `${NAME}` in its `headers`: Claude Code fills it from the environment, where
   a key saved for the agent is a stand-in that githost's door replaces on the way out. Nothing in
   these files is a secret, and the agent can read them.
-- In githost's containers, all of it. On a computer you add, only MCP servers reached over the
-  network (`http`, `sse`) without a `headersHelper`: settings, hooks and local servers run commands
-  outside the sandbox you set, so they're yours to give there.
+- On the machine githost runs an agent on by itself, all of it. In a person's codespace or on a computer you add,
+  only MCP servers reached over the network (`http`, `sse`) without a `headersHelper`: settings, hooks and local
+  servers there are the person's own, as for the Claude Code they run themselves.
 
 ```json
 // .githost/mcp.json
@@ -630,7 +630,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
   or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
-  provider refused its key: save a new one before starting it again), `disk-full`,
+  provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
   start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `wake-refused`, `start-failed` or `ended`. When one
@@ -667,7 +667,9 @@ Code prints, about once a minute.
 
 A **running** session that nothing is taking deliveries for isn't woken: its plugin has died or
 never loaded. Its compact state reads `unheard` (and the session `unheard_since`) until
-something takes its deliveries again or the session next moves, sleeping, waking or stopping. If it's
+something takes its deliveries again or the session next moves, sleeping, waking or stopping. One woken
+for something that waits is looked at a minute after it's running, so what woke it is enough: nothing
+more has to be sent. If it's
 still unheard 10 minutes after it was marked, whoever answers for it hears so, once: the agent that made
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the

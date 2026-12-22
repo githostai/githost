@@ -94,6 +94,13 @@ function rerun(
       fail(409, "conflict", "a re-run of this run is already waiting to start");
     const closed = CiRerun.rerunClosed(run, now);
     if (closed !== null) fail(closed.status, closed.type, closed.message);
+    // It would hand the issue's words out again; a purge takes them for good (githost#551).
+    if (CiRunsSql.isIssueDeleted(sql, runId))
+      fail(
+        422,
+        "validation",
+        "the issue that started this run was deleted, so it can't be re-run",
+      );
     const first =
       CiDispatchSql.firstDispatchOf(sql, runId) ??
       fail(
