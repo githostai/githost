@@ -129,7 +129,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "key-refused":
       return {
         ...base,
-        title: `Claude refused the key of ${n === 1 ? "an agent" : `${String(n)} agents`}`,
+        title: `Claude refused the key or sign-in of ${n === 1 ? "an agent" : `${String(n)} agents`}`,
         // The read doesn't say whether it was refused as they started or as they worked.
         detail: `Save a new one. An agent that was working goes on by itself; one that couldn't start needs starting again.`,
         act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,

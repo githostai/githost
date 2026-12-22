@@ -4374,7 +4374,7 @@ describe("a sign-in Claude turned away", () => {
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
     );
     expect(heard).toContain(
-      "Claude refused its key. Save a new one, and it goes on by itself",
+      "Claude refused its key or sign-in. Save a new one, and it goes on by itself",
     );
     const again = await start();
     expect(again.status, JSON.stringify(again.body)).toBe(202);

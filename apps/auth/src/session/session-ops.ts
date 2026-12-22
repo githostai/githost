@@ -6759,12 +6759,9 @@ function isBack(
 }
 
 /**
- * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
- * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
- */
-/**
- * Why a move left it not working. In githost's own container there's no sign-in for anyone to redo: it
- * calls Claude with its owner's kept secret, so one Claude turned away is a refused key (githost#470).
+ * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
+ * redo: it calls Claude with its person's kept key or sign-in, so one Claude turned away is `key-refused`
+ * (githost#470).
  */
 function causeOfMove(body: Session.MovedBody): Cause | null {
   const cause = causeSaid(body);
@@ -6773,6 +6770,10 @@ function causeOfMove(body: Session.MovedBody): Cause | null {
     : cause;
 }
 
+/**
+ * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
+ * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
+ */
 function causeSaid(body: Session.MovedBody): Cause | null {
   const named = causeOfWire(body.cause);
   if (body.state === "ended") return Ending.causeOfEnd(body.why ?? "", named);

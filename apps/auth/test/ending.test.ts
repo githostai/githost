@@ -530,7 +530,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
       toldOf({ cause, detail: null }, kept).words;
     assert.equal(
       lacking("key-refused", true),
-      "stopped: Claude refused its key. Save a new one, and it goes on by itself",
+      "stopped: Claude refused its key or sign-in. Save a new one, and it goes on by itself",
     );
     assert.equal(
       lacking("key-refused", false),
@@ -541,7 +541,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
     assert.equal(
       endingOf(asleep({ wakeRefused: "Login expired", cause: "key-refused" }))
         ?.why,
-      "Claude refused its key: save a new one, and it goes on by itself",
+      "Claude refused its key or sign-in: save a new one, and it goes on by itself",
     );
   });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {

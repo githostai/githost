@@ -196,14 +196,11 @@ function sentence(
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
-      return (
-        "Claude refused its key: save a new one" +
-        (asleep === undefined
-          ? ""
-          : asleep
-            ? ", and it goes on by itself"
-            : ", then start it again")
-      );
+      // Asleep, it had run on it: an API key, or a saved sign-in, which its start doesn't check.
+      return asleep === false
+        ? "Claude refused its key: save a new one, then start it again"
+        : "Claude refused its key or sign-in: save a new one" +
+            (asleep === true ? ", and it goes on by itself" : "");
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
@@ -376,7 +373,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
   "key-refused": {
     words:
-      "stopped: Claude refused its key. Save a new one, and it goes on by itself",
+      "stopped: Claude refused its key or sign-in. Save a new one, and it goes on by itself",
     act: "login",
   },
   "no-key": {
