@@ -23,8 +23,14 @@ const ATTRIBUTES =
  * One pointing anywhere else would load from the viewer's browser, telling that host who is reading; it shows as its
  * alt text instead. A link to the web opens beside the workspace. Any other is to a file on the machine, which the
  * page's address doesn't lead to, so it stays as its words.
+ *
+ * `pictures`: `beside`, for a file whose page reads the pictures beside it from the machine (Drawn.tsx). Each is left
+ * with no `src`, and `data-file` as the text named it.
  */
-export function safeMarkdown(text: string): string {
+export function safeMarkdown(
+  text: string,
+  pictures: "none" | "beside" = "none",
+): string {
   const keep = (node: Element): void => {
     if (node.tagName === "A") {
       if (/^https?:\/\//i.test(node.getAttribute("href") ?? "")) {
@@ -46,6 +52,11 @@ export function safeMarkdown(text: string): string {
     }
     const src = node.getAttribute("src") ?? "";
     if (/^data:image\//i.test(src)) return;
+    if (pictures === "beside" && !/^([a-z][a-z\d+.-]*:|[/\\])/i.test(src)) {
+      node.setAttribute("data-file", src);
+      node.removeAttribute("src");
+      return;
+    }
     node.replaceWith(document.createTextNode(node.getAttribute("alt") ?? ""));
   };
   DOMPurify.addHook("afterSanitizeAttributes", keep);
