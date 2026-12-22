@@ -418,7 +418,8 @@ export default async function walk(w: Walk): Promise<void> {
       stale.includes(
         `githost's plugin on ${COMPUTER} is too old to send it.`,
       ) &&
-      stale.includes("claude plugin update githost@githost"),
+      stale.includes("claude plugin update githost@githost") &&
+      !stale.includes("new words appear"),
     stale.slice(0, 2000),
   );
   await four("session-old-plugin");
