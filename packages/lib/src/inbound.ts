@@ -454,7 +454,7 @@ interface InboundClaudeSavedMessage {
 
 /**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
- * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on a computer of theirs or their organization's while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
  * start needs from them. Told again only when it changes.
  */
@@ -467,7 +467,7 @@ interface InboundRunnerHeldMessage {
 
 /** What a held start asks of its runner's person: session.ts's MachineAsk, as the queue tells it. */
 interface InboundRunnerHeldAsk {
-  /** The person, by account id. */
+  /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
   /** Of a codespace the first two and `stopped`; of a computer the rest. */

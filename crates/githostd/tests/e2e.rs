@@ -2319,6 +2319,59 @@ fn a_limit_still_there_after_the_wake_sleeps_again_and_says_the_same() {
     assert_eq!(rows[0]["runs"], 2, "it was started again: {rows}");
 }
 
+/// Claude Code has lost githost's server for good, as the plugin says in the file it's named: between turns, the
+/// session sleeps whatever its idle timeout, so what waits for it wakes it with a new connection. One set never
+/// to sleep stays up (githost#775).
+#[test]
+fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({}), json!({}));
+    let asleep = |session: &str| {
+        let at = format!("/api/runner/sessions/{session}/state");
+        fake.calls(&at)
+            .iter()
+            .filter(|c| c.1 == at && c.2["state"] == "asleep")
+            .count()
+    };
+    for (name, minutes) in [("finn", 60), ("ivy", 0)] {
+        fake.agent(name, "x");
+        std::fs::create_dir_all(r.home.join("agents").join(name)).unwrap();
+        std::fs::write(
+            r.home.join("agents").join(name).join(".fake-claude.json"),
+            json!({ "stayAlive": true }).to_string(),
+        )
+        .unwrap();
+        let agent = json!({ "login": name, "name": name, "email": "9+x@noreply.githost.test" });
+        fake.push_job(json!({ "id": name, "kind": "start", "agent": agent,
+            "session": format!("s-{name}-1"), "idle_timeout_minutes": minutes }));
+        assert_eq!(ack_of(&fake, name, 60)["ok"], true);
+    }
+    let note = |name: &str, since: i64| {
+        std::fs::write(
+            r.home.join(format!("sessions/s-{name}-1/cut-off.json")),
+            json!({ "since": since }).to_string(),
+        )
+        .unwrap();
+    };
+    let ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+    };
+    // A note from before it came up is of a process that's gone.
+    note("finn", ms() - 3_600_000);
+    std::thread::sleep(std::time::Duration::from_secs(40));
+    assert_eq!(asleep("s-finn-1"), 0);
+    note("finn", ms());
+    note("ivy", ms());
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert!(!r.home.join("sessions/s-finn-1/cut-off.json").exists());
+    assert_eq!(asleep("s-ivy-1"), 0);
+}
+
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
 /// timeout, so its person hears, and saving another key wakes it (githost#744).
 #[test]

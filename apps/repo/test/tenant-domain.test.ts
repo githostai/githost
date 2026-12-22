@@ -6127,6 +6127,21 @@ describe("whom a run held for approval tells", () => {
       },
     );
 
+  it("a deleted one, which isn't listed here, by the owner it names", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "admin", null);
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state) => {
+        DirectorySql.unlistRepo(state.storage.sql, REPOS.orgRepo);
+      },
+    );
+    const repo = "repoId=" + String(REPOS.orgRepo);
+    expect(await approvers(o, repo + "&owner=" + String(A.org))).toEqual({
+      ids: [A.person, A.stranger],
+    });
+  });
+
   it("a person's repository: its owner", async () => {
     const repo = "repoId=" + String(REPOS.personRepo);
     expect(await approvers(tenantName("person"), repo)).toEqual({
@@ -17078,20 +17093,28 @@ describe("the feed and reviews, as a reader sees them", () => {
         as("member"),
       ),
     ).toEqual({ agents: [], refused: [A.orgAgent] });
-    // Whom it can't go on without, whoever they are; a start held on somebody's machine, only to them (#373).
-    const asking = async (on: string, repoId: number | null, thing: string) => {
+    // Whom it can't go on without, whoever they are; a start held on somebody's machine says so, and which
+    // and why only to them (#373); one held on the organization's own computer says it all (#763).
+    const asking = async (
+      on: string,
+      repoId: number | null,
+      thing: string,
+      account: number = A.member,
+    ) => {
       await runInDurableObject(
         env.TenantDomain.getByName(org),
         (_d: TenantDomain, state: DurableObjectState) => {
           state.storage.sql.exec(
-            "UPDATE agent_listing SET run_state = ?, run_asks = ?, run_asks_at = 5, run_asks_on = ?, run_asks_repo = ?, run_asks_thing = ? " +
+            "UPDATE agent_listing SET run_state = ?, run_asks = ?, run_asks_at = 5, run_asks_on = ?, run_asks_repo = ?, run_asks_thing = ?, run_asks_machine = ?, run_asks_machine_name = ? " +
               "WHERE account_id = ?",
             // An ask in words stands while it rests; a held one, while it starts.
-            on === "codespace" ? "starting" : "asleep",
-            A.member,
+            on === "mention" ? "asleep" : "starting",
+            account,
             on,
             repoId,
             thing,
+            on === "mention" ? null : "laptop",
+            on === "mention" ? null : "laptop",
             A.orgAgent,
           );
         },
@@ -17117,7 +17140,29 @@ describe("the feed and reviews, as a reader sees them", () => {
       ],
     });
     expect(await asking("codespace", null, "sign-in")).toMatchObject({
-      agents: [{ asks: null }],
+      agents: [
+        {
+          asks: {
+            account: A.member,
+            on: "codespace",
+            thing: null,
+            machine: null,
+            machineName: null,
+          },
+        },
+      ],
+    });
+    expect(await asking("computer", null, "offline", A.org)).toMatchObject({
+      agents: [
+        {
+          asks: {
+            account: A.org,
+            on: "computer",
+            thing: "offline",
+            machine: "laptop",
+          },
+        },
+      ],
     });
   });
 });

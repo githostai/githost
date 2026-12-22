@@ -209,8 +209,8 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/index.astro": 10, // the org, its runners, whether githost runs containers, plus the shell's (a code adds one write)
   "orgs/[org]/settings/runners/[id].astro": 11, // the org, the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's
   "settings/runners/index.astro": 8, // the runners, whether githost runs containers, the person's computers, plus the shell's (a code adds one write)
-  "settings/runners/join/[id].astro": 7, // the join, or a press's one write and who it names (2), plus the shell's
-  "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
+  "settings/runners/join/[id].astro": 8, // the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
+  "orgs/[org]/settings/runners/join/[id].astro": 11, // the org, the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
   "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
   // Home's rows: its calls declare at most 1,099 read, within a budget of 1,100 (the wiki's "What the main

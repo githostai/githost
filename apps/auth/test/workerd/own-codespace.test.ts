@@ -258,7 +258,14 @@ describe("how many agents work in a codespace", () => {
         RunnerSql.said(
           sql,
           { accountId: ACCOUNTS.person, id },
-          { claudeSignedIn: true, conditions: [], capacity: 4, taken, at },
+          {
+            claudeSignedIn: true,
+            conditions: [],
+            cannotStart: null,
+            capacity: 4,
+            taken,
+            at,
+          },
         );
       };
       place(901, 1);

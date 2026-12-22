@@ -4036,6 +4036,50 @@ describe("a start no runner takes", () => {
     expect(await take()).toMatchObject({ kind: "start", session: "a-1" });
   });
 
+  it("tells a start on an organization's computer out of touch that it waits for it, held on the organization, and clears it once it's back (githost#763)", async () => {
+    const f = await fresh(RN1);
+    await ok(RN1, "POST", "/", joined("org"), {
+      runnerId: "rn1",
+      ownerId: A.org,
+      ownerType: "Organization",
+      name: "laptop",
+      kind: "local",
+      capacity: 1,
+    });
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      ...start("a-1", 901, "ann"),
+      ownerId: A.org,
+    });
+    await later(UntakenActor.IN_TOUCH_MS);
+    await later(0);
+    expect(f.helds).toEqual([
+      {
+        kind: "runner/held",
+        agentId: 901,
+        runner: "rn1",
+        ask: {
+          account: A.org,
+          on: "computer",
+          reason: "offline",
+          runner: { name: "laptop", displayName: "laptop" },
+          at: expect.any(Number) as unknown,
+        },
+      },
+    ]);
+    await ok(
+      RN1,
+      "POST",
+      "/report",
+      { kind: "runner", runner: "rn1", owner: "org" },
+      { sessions: [], folders: [] },
+    );
+    await later(0, 0);
+    await later(0, 0);
+    expect(f.helds.slice(1)).toEqual([
+      { kind: "runner/held", agentId: 901, runner: "rn1", ask: null },
+    ]);
+  });
+
   it("waits for a computer an object just started hasn't heard yet: its report is held in memory", async () => {
     const f = await fresh(RN1);
     await register(RN1, 1);

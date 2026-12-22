@@ -146,15 +146,17 @@ export function heldWords(h: Held): HeldWords {
 /**
  * A start held on the agent's person: their codespace not ready for it, or their computer off or unable to start it. To that person
  * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
- * the machine and why are theirs.
+ * the machine and why are theirs. Their organization's computer is named to them all and is nobody's in particular
+ * (`mine` false; githost#763).
  */
 export function heldOnWords(h: {
   readonly on: "codespace" | "computer";
   readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
   readonly name: string | null;
   readonly person: string | null;
+  readonly mine: boolean;
 }): HeldWords {
-  if (h.name === null)
+  if (h.name === null || (!h.mine && h.on === "codespace"))
     return {
       head: "Waiting",
       line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
@@ -164,7 +166,7 @@ export function heldOnWords(h: {
         on: "computer",
         name: h.name,
         waits: cannotStartOf(h.reason) ?? "offline",
-        mine: true,
+        mine: h.mine,
       })
     : heldWords({
         on: "codespace",

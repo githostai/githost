@@ -3842,7 +3842,7 @@ async function pickRunner(
       status: 422,
       type: "no-runner",
       message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on, at Settings → Runners → Add a computer",
+        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
     });
   const { id, container } = picked;
   // On another computer than its conversation's, which is offline, or back on githost, its computer
@@ -5973,24 +5973,33 @@ async function listSessions(
 
 /**
  * What its starting or asleep session waits on its person for (program#474), as a reader of its sessions may see
- * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
+ * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R). Its
+ * organization's computer is nobody's in particular, so it's named to them all (githost#763; 1 R more).
  */
 function heldOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
 ): Session.ListHeld | null {
-  if (access.context.entity.type !== "Bot") return null;
-  const ask = heldAskOf(access.context, open);
+  const { context } = access;
+  const agent = context.entity;
+  if (agent.type !== "Bot") return null;
+  const ask = heldAskOf(context, open);
   if (ask === null) return null;
   const principal = AccountOps.principalOf(access);
   const theirs = principal?.kind === "user" && principal.id === ask.account;
+  // Its owner's, and its owner isn't the person it answers to: an organization's.
+  const shared =
+    ask.on === "computer" &&
+    ask.account === agent.ownerId &&
+    personOf(context, agent) !== agent.ownerId;
   return {
     person: ask.account,
     on: ask.on,
     reason: ask.reason,
-    machine: theirs
-      ? { name: ask.runner.name, displayName: ask.runner.displayName }
-      : null,
+    machine:
+      theirs || shared
+        ? { name: ask.runner.name, displayName: ask.runner.displayName }
+        : null,
     since: ask.at,
   };
 }
