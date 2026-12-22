@@ -319,6 +319,8 @@ describe("GET /page", () => {
       give: false,
       revoke: true,
       restore: true,
+      revokeAsAdmin: false,
+      restoreAsAdmin: false,
       retire: true,
       manages: true,
       startSwitch: true,
@@ -333,6 +335,8 @@ describe("GET /page", () => {
       give: false,
       revoke: false,
       restore: false,
+      revokeAsAdmin: false,
+      restoreAsAdmin: false,
       retire: false,
       manages: false,
       startSwitch: false,
@@ -350,7 +354,14 @@ describe("GET /page", () => {
       [
         "an administrator",
         await principalSeal("admin", "session"),
-        { ...all, manages: false, startSwitch: false },
+        // Revoking and restoring it are an administrator's, so its page asks them why (githost#766).
+        {
+          ...all,
+          revokeAsAdmin: true,
+          restoreAsAdmin: true,
+          manages: false,
+          startSwitch: false,
+        },
       ],
       ["a stranger", await principalSeal("stranger", "session"), none],
     ];

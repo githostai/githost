@@ -129,6 +129,28 @@ removes only an account it can show nobody signed in to, with nothing of its own
 Project, organization or role. Any other account is revoked instead. Issues, comments and commits that
 name it stay as they were written, so once someone takes the login, an old `@name` leads to them.
 
+### When an administrator steps in
+
+Whoever administers your githost can help when you're locked out, or when nobody can act: make a link that signs in to
+your account, give somebody a role on a repository, name an organization's owner, revoke or restore an agent, or put a
+repository or an account back as it was. **You always hear when they do,** in your Inbox: who it was, what they did
+and the reason they gave, or that they gave none. For an organization, every owner hears. Nobody can turn that off, the
+administrator included, and nothing about it needs an answer.
+
+It's also in your **Settings › Security log**, or the organization's **Settings › Audit log**, marked as done by a site
+administrator, with the reason. Nobody can change or remove what's in either one.
+
+You hear only about what they could do because they administer githost. If an administrator is also an owner of your
+organization, or has a role on your repository, what that alone lets them do is in the log like anyone else's.
+
+**A sign-in link is told twice,** within a few minutes: when it's made, and when somebody signs in with it. If you hear that a link was used
+and it wasn't you, choose **Sign out everywhere** under **Settings › Sign-in methods**, then go through
+[If a token leaks](#if-a-token-leaks). **Where you're signed in**, on the same page, shows which browser came in by a
+link.
+
+A role an administrator gives has no end date. Take it away as you would any other, in the repository's or the
+organization's settings.
+
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or one of a member's, by its login
@@ -285,8 +307,9 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Browsers
    it signed in, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
-   methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
-   since the browsers it signed in stay signed in.
+   methods**, since a full-access token can link one. Unlinking it signs out the browsers signed in with it, within a few
+   minutes. It leaves what those browsers made, a token for example, so if you unlinked one, choose **Sign out
+   everywhere** there too.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
    app, and those keep working. An app can make agents too, and
@@ -395,6 +418,10 @@ Anyone who can read a repository can be sent every commit githost keeps for it, 
 force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../api/archived-refs.md)).
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
+
+The exception is what githost saved for an agent when it stopped, on an `ended/…` branch. In a public
+repository, only people who can write there see that branch or are sent its commits in a clone. The
+commits aren't secret: anybody who has one's full SHA can still read it.
 
 **So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
 it first, where it was issued. Then force it off every branch and tag that has it, and have an

@@ -76,7 +76,7 @@ if (Astro.request.method === "POST") {
   try {
     services.budget.spend("auth unlink identity");
     await ServiceClient.unlinkIdentity(await access(), provider, subject);
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: named === "" ? "Unlinked. That sign-in method no longer reaches your account." : `Unlinked ${named}. It no longer reaches your account.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: named === "" ? "Unlinked. That sign-in method no longer reaches your account, and browsers signed in with it are signed out within a few minutes." : `Unlinked ${named}. It no longer reaches your account, and browsers signed in with it are signed out within a few minutes.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: e.status === 409 ? "That's your only sign-in method. Link another before removing it." : `That didn't work: ${e.message}.` })}`, 303);
@@ -162,7 +162,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                 </div>
                 {confirm === i && (
                   <Confirm id="unlink" title={`Unlink ${describe(i)}?`} action={here} value="unlink" confirm={`Unlink ${describe(i)}`} cancel={here}>
-                    You won't be able to sign in with this {i.providerName} account until you link it again.
+                    You won't be able to sign in with this {i.providerName} account until you link it again. Every browser signed in with it is signed out, this one too if it's how you signed in here.
                     <Fragment slot="fields">
                       <input type="hidden" name="provider" value={i.provider} />
                       <input type="hidden" name="subject" value={i.subject} />

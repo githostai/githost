@@ -50,7 +50,7 @@ import {
 import * as CollectOps from "./collect-ops.ts";
 import * as CoverOps from "./cover-ops.ts";
 import * as OrphansOps from "./orphans-ops.ts";
-import { visibleQueries } from "./readable-ops.ts";
+import { type ShownBy, visibleQueries } from "./readable-ops.ts";
 import type * as Packs from "./packs.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as PacksSql from "./packs-sql.ts";
@@ -203,10 +203,10 @@ async function syncRoots(
   const marked = PacksSql.selectWorkCursor(sql, MARKED);
   if (PacksSql.selectJobRunning(sql, self))
     return { asked, marked, done: true };
-  const { repoId } = context.entity;
-  const shown = visibleQueries(repoId);
+  const { entity } = context;
+  const shown = visibleQueries(entity);
   const base = PacksSql.selectRootsBase(sql);
-  if (base !== undefined && base.queries !== queriesText(repoId))
+  if (base !== undefined && base.queries !== queriesText(entity))
     context.storage.transactionSync(() => {
       PacksSql.dropRootsBase(sql, Date.now());
     });
@@ -217,7 +217,7 @@ async function syncRoots(
       if (rows > 0) await scheduler.wait(0);
       const page = context.storage.transactionSync(() =>
         PacksSql.selectRootsBase(sql) === undefined
-          ? { rows: seedPage(sql, repoId), done: false }
+          ? { rows: seedPage(sql, entity), done: false }
           : PacksSql.settlingRoots(sql)
             ? { rows: PacksSql.settleRootsPage(sql, FOLD_PAGE), done: false }
             : foldPage(sql, shown),
@@ -237,7 +237,7 @@ async function syncRoots(
     );
     if (base?.key !== null && base?.key !== undefined && delta <= bound)
       return { asked, marked, done };
-    await rebase(context);
+    await rebase(context, entity);
     // Stored: its rows settle, a page at a time, before anything folds or a job starts.
     if (!PacksSql.settlingRoots(sql)) return { asked, marked, done };
     done = false;
@@ -271,9 +271,9 @@ function foldPage(
  * starts the walk again. A seed that found rows there already (a list seeded again) then walks
  * those, so one that isn't a root, or is on the wrong side, is put right too. → the rows it took.
  */
-function seedPage(sql: SqlStorage, repoId: number): number {
-  const shown = visibleQueries(repoId);
-  const queries = queriesText(repoId);
+function seedPage(sql: SqlStorage, by: ShownBy): number {
+  const shown = visibleQueries(by);
+  const queries = queriesText(by);
   const kept = PacksSql.selectWorkCursor(sql, SEED);
   const was = kept === null ? undefined : (JSON.parse(kept) as SeedCursor);
   if (was === undefined) PacksSql.startRefsFold(sql);
@@ -340,12 +340,12 @@ type SeedCursor = {
 };
 
 /** What decides which roots there are, and which side each is on: the list is seeded by these. */
-const queriesText = (repoId: number): string =>
-  [...ROOT_QUERIES, "visible:", ...visibleQueries(repoId)].join("\n");
+const queriesText = (by: ShownBy): string =>
+  [...ROOT_QUERIES, "visible:", ...visibleQueries(by)].join("\n");
 
 /** Whether a root moved since the running job was given its roots (PacksSql.selectRootsChanged). */
-const rootsChanged = (sql: SqlStorage, repoId: number): boolean =>
-  PacksSql.selectRootsChanged(sql, ROOT_QUERIES, queriesText(repoId));
+const rootsChanged = (sql: SqlStorage, by: ShownBy): boolean =>
+  PacksSql.selectRootsChanged(sql, ROOT_QUERIES, queriesText(by));
 
 /**
  * One page of the roots pack_roots has wrong, held against every root the queries find: none, unless
@@ -363,13 +363,13 @@ const rootsChanged = (sql: SqlStorage, repoId: number): boolean =>
  */
 function wrongPage(
   sql: SqlStorage,
-  repoId: number,
+  by: ShownBy,
   after: string,
 ): { readonly wrong: readonly string[]; readonly next: string | undefined } {
   return PacksSql.compareRootsPage(
     sql,
     ROOT_QUERIES,
-    visibleQueries(repoId),
+    visibleQueries(by),
     after,
     COMPARE_PAGE,
   );
@@ -381,7 +381,7 @@ function wrongPage(
  */
 async function foldLong(context: Repo.Context): Promise<void> {
   const { sql } = context;
-  const { repoId } = context.entity;
+  const { entity } = context;
   for (let rows = 0; rows < SYNC_ROWS; rows += FOLD_PAGE) {
     if (
       PacksSql.lengthOfLog(sql) <= LOG_LONG ||
@@ -396,10 +396,10 @@ async function foldLong(context: Repo.Context): Promise<void> {
         if (PacksSql.selectWorkCursor(sql, SEED) === null)
           PacksSql.trimLog(sql, FOLD_PAGE);
       } else if (
-        base.queries === queriesText(repoId) &&
+        base.queries === queriesText(entity) &&
         !PacksSql.settlingRoots(sql)
       )
-        foldPage(sql, visibleQueries(repoId));
+        foldPage(sql, visibleQueries(entity));
     });
     await scheduler.wait(0);
   }
@@ -407,9 +407,10 @@ async function foldLong(context: Repo.Context): Promise<void> {
 
 /**
  * Store a new base: every live root, the visible first, as a roots object in R2 (one put), and the
- * one it replaces garbage. Reads every root once; ROOTS_DELTA_MIN changes or more pay for it.
+ * one it replaces garbage. `by`: what the rows were folded by, whatever the repository is by now.
+ * Reads every root once; ROOTS_DELTA_MIN changes or more pay for it.
  */
-async function rebase(context: Repo.Context): Promise<void> {
+async function rebase(context: Repo.Context, by: ShownBy): Promise<void> {
   const { sql } = context;
   const { count, visible } = PacksSql.countLiveRoots(sql);
   if (count > MAX_ROOTS) return;
@@ -439,7 +440,7 @@ async function rebase(context: Repo.Context): Promise<void> {
     PacksSql.deleteGarbage(sql, [key]);
     PacksSql.settleRootsBase(
       sql,
-      { key, count, visible, queries: queriesText(context.entity.repoId) },
+      { key, count, visible, queries: queriesText(by) },
       now,
     );
     if (old?.key !== undefined && old.key !== null)
@@ -570,7 +571,7 @@ function copyRoots(
       : under.copy.then(() => copyRoots(context, queries));
   const copy = copyPages(
     context.sql,
-    context.entity.repoId,
+    context.entity,
     queries,
     how.self ?? "",
   ).finally(() => {
@@ -626,11 +627,11 @@ function copying(sql: SqlStorage): string | undefined {
  */
 async function copyPages(
   sql: SqlStorage,
-  repoId: number,
+  by: ShownBy,
   queries: readonly string[],
   owner: string,
 ): Promise<Copied> {
-  const text = JSON.stringify(queries);
+  const text = JSON.stringify([queries, by.visibility]);
   const kept = PacksSql.selectWorkCursor(sql, COPYING);
   const was = kept === null ? undefined : (JSON.parse(kept) as CopyCursor);
   let at: CopyCursor =
@@ -649,7 +650,7 @@ async function copyPages(
   // a copy of every root that stays: a job that asks about some roots (a removal's steps, holders.ts)
   // gets those and no others, or refs would answer for what a removal lets go of.
   const whole = queries === ROOT_QUERIES || queries === STAYING_QUERIES;
-  const shown = whole ? visibleQueries(repoId) : [];
+  const shown = whole ? visibleQueries(by) : [];
   // Out first (pass -1): what no query has now, and the visible flag of what no visible query has.
   // Then in: what isn't there yet, and the visible flag of what's visible now.
   const passes = [
@@ -724,8 +725,10 @@ const marksUnscanned = (sql: SqlStorage): boolean => {
  * New packs aren't marked: an ordinary fetch of a newer push still streams. Any other move to an
  * object (`moved`) may make a ref reach into a hidden pack (a restore, a branch at an old commit, a
  * merge onto one): the hidden packs are marked, so a clone isn't streamed without them. A push
- * never needs them (its check sees only the packs that aren't hidden), so the caller leaves pushes
- * out. Either way the scan is due soon: RECLAIM_STRAY_MS after the last at most.
+ * that relied on none (its check sees only marked ones) reaches into none, so the caller leaves it
+ * out. One that did marks them again: a scan whose roots were copied before it can't clear a mark it
+ * needs. That holds back no rewrite, which goes by what the scan counted (reclaimPick), and ends it.
+ * Either way the scan is due soon: RECLAIM_STRAY_MS after the last at most.
  */
 function noteHidden(
   sql: SqlStorage,
@@ -737,7 +740,25 @@ function noteHidden(
   // Not the hidden packs: a deletion or a forced update only takes reach away, so no ref comes to
   // reach into one, and a fetch's grant leaves them out while they're unmarked (packsFor).
   if (marks.kept) PacksSql.markUnknown(sql, "visible", PacksSql.MOVED_TIP);
-  if (hidden) PacksSql.markUnknown(sql, "hidden");
+  // A move takes nothing from what may be read by id, so what they hold still may be.
+  if (hidden) PacksSql.markUnknown(sql, "hidden", PacksSql.MOVED_TIP);
+  noteMarked(sql, now);
+}
+
+/**
+ * The repository was made public, or is no longer (`isPublic`), in the write's transaction:
+ * saved work (refs.ts isEnded) is shown to every clone but a public repository's (visibleQueries).
+ * - **Made public,** the packs may hold some beside what a clone may be given: each is marked, so none is
+ *   streamed, until the scan clears it or its rewrite splits the saves off. A cover made with it goes.
+ * - **No longer public,** a clone wants what the hidden packs hold: they're marked, as when a ref moves to
+ *   one.
+ */
+function noteVisibility(sql: SqlStorage, isPublic: boolean, now: number): void {
+  if (!RefsSql.mayHoldSaved(sql)) return;
+  if (isPublic) {
+    PacksSql.markUnknown(sql, "visible", PacksSql.SAVED_MARK);
+    CoverOps.dropAll(sql, "it may hold saved work, made public", now);
+  } else PacksSql.markUnknown(sql, "hidden", PacksSql.MOVED_TIP);
   noteMarked(sql, now);
 }
 
@@ -1351,12 +1372,13 @@ function adoptReach(
  */
 function swapRewrite(
   sql: SqlStorage,
-  repoId: number,
+  by: ShownBy,
   job: PacksSql.JobVal,
   value: RewriteResult,
   wrong: readonly string[] | undefined,
   now: number,
 ): boolean {
+  const { repoId } = by;
   const [pick] = job.inputs;
   const { kept } = value;
   const stored = [
@@ -1391,7 +1413,7 @@ function swapRewrite(
     markReclaim(sql, now + RECLAIM_RETRY_MS);
     return false;
   }
-  const moved = rootsChanged(sql, repoId);
+  const moved = rootsChanged(sql, by);
   const listWrong = wrong !== undefined && wrong.length > 0;
   if (moved || wrong === undefined || listWrong) {
     const refusals = (collect.moved ?? 0) + (listWrong ? 0 : 1);
@@ -1579,6 +1601,7 @@ export {
   markReclaim,
   noteHidden,
   noteExpired,
+  noteVisibility,
   noteMerged,
   noteReachChanged,
   noteReclaim,

@@ -62,6 +62,11 @@ A repack joins small packs and removes duplicates. It never drops an object, eve
 
 - **It copies entries and doesn't search for new deltas,** and reads at most 4 GiB. A pack over half of that is **frozen** and isn't merged again, so any two others always fit in one merge.
 - **Packs that only kept history needs are hidden from clones,** and are merged only with each other. So a merge never widens what a clone may be sent.
+- **Saved work in a public repository is hidden the same way** (githost#776). git never signs in to a public repository, because it's never asked to, so nearly every clone is a stranger's, and a stranger isn't shown an `ended/` branch. Its pack is hidden from the moment it's pushed, and the other packs stream on as if it weren't there. A clone that does want it gets a pack the engine builds.
+  - **A push isn't told of those branches.** Its check doesn't look in the hidden packs, so git has to send whatever the save also holds. That means `git push --delete` can't find one either: an administrator deletes it on the branches page or through the API.
+  - **A branch made from a save, or a pull request opened from one,** marks the hidden packs. Clones are built by the engine, and pushes are checked against those packs too, until a scan and a rewrite have moved what the branch needs into a pack clones are given.
+  - **A pack that holds a save beside something else** (both in one push, or a repository made public) is marked `may-hold-saved`. It isn't streamed until a rewrite has split it.
+  - **A save's commits that are pushed to a branch later** are then in two packs, and the scan sees that no clone needs the hidden one. Without that, every resumed agent would stop the streams until a rewrite.
 
 The Container's size follows the repository's (`apps/engine/src/engine-size.ts`): each start picks the smallest instance with the memory to index its objects and the disk to hold its packs, with room beside them for a merge's output.
 
