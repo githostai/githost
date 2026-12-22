@@ -6872,9 +6872,11 @@ jobs:
       );
       page = await hb.get(path);
       expect(
-        !sheet(page.html).includes("You approved") &&
-          sheet(page.html).includes('value="APPROVE"'),
-        "after a push, the full sheet with Approve",
+        sheet(page.html).includes("You approved an earlier commit") &&
+          sheet(page.html).includes(": 1 push since.") &&
+          sheet(page.html).includes('value="APPROVE"') &&
+          !sheet(page.html).includes("<details"),
+        "after a push, the full sheet with Approve, and which commit they approved",
       );
       await hb.post(path, { action: "close" });
     },
