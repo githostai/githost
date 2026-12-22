@@ -10228,6 +10228,41 @@ void describe("in a browser", () => {
       assert.equal(await count(), "2");
       assert.ok((await scrolledTo()) < 100);
       assert.ok((await scrolledTo()) >= 0);
+      // A phone's keyboard moves what's seen down, and the line goes with it.
+      const pushed = await ctx.newPage();
+      await pushed.addInitScript(() => {
+        const seen = Object.assign(new EventTarget(), {
+          offsetTop: 0,
+          offsetLeft: 0,
+        });
+        Object.defineProperty(globalThis, "visualViewport", { value: seen });
+        Object.assign(globalThis, {
+          pushDown: (by: number) => {
+            seen.offsetTop = by;
+            seen.dispatchEvent(new Event("scroll"));
+          },
+        });
+      });
+      for (const view of ["open", "blob"]) {
+        await pushed.goto(`${base}/acceptance/atlas/${view}?path=tally.html`);
+        await pushed.frameLocator("[data-page] iframe").locator("#n").waitFor();
+        const top = (): Promise<number> =>
+          pushed.locator(".rp-who").evaluate((who) => {
+            const r = who.getBoundingClientRect();
+            const on = document.elementFromPoint(r.left + 20, r.top + 5);
+            return on !== null && who.contains(on) ? r.top : -1;
+          });
+        const lay = await top();
+        assert.ok(lay >= 0, view);
+        const down = lay + 100;
+        await pushed.evaluate(`pushDown(${String(down)})`);
+        const went = await top();
+        assert.ok(went >= down && went < down + 20, `${view}: ${String(went)}`);
+        await pushed.evaluate("pushDown(0)");
+        assert.equal(await top(), lay, view);
+      }
+      await pushed.close();
+      await page.bringToFront();
       // A link goes nowhere by itself: the page around it offers it.
       await shown.getByRole("link", { name: "Soup" }).click();
       const leave = says.getByRole("link", {
