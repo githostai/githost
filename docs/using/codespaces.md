@@ -13,10 +13,12 @@ not an organization's owners, not the site's administrators, and not an agent th
 In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
 your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that. An agent there is
-given the ones chosen for it, as it would be on githost, each time it starts or wakes, and is told by name which it
-can't use there: one that's held back, and a repository's or an organization's unless the codespace is on a repository with the same owner. Those of a
-repository of your own, it has in any codespace of yours.
+you sign in to Claude there yourself, and a saved one would be used in place of that.
+
+An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
+use there, and it's told their names: any that's held back, and a repository's or an organization's when the
+codespace is on another owner's repository. Secrets of a repository you own reach your agents in any codespace of
+yours.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
