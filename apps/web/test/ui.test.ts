@@ -1561,6 +1561,12 @@ void describe("server rendering", () => {
       old,
       /href="\/agents\/ada\/old-bot\?confirm=restore#restore"[^>]*>[\s\S]*?Restore…/,
     );
+    // Revoked, nothing it left is saved anymore: its page says where that is, and opens the folder.
+    assert.match(
+      old,
+      /Anything old-bot hadn(?:'|&#39;)t pushed is only in its folder in the codespace harbor, and is lost if that codespace is deleted\.\s*<a href="\/codespaces\/harbor-2222222222222222\?agent=ada\/old-bot"[^>]*>Open old-bot(?:'|&#39;)s folder<\/a>/,
+    );
+    assert.doesNotMatch(old, /isn(?:'|&#39;)t saved until/);
     const toRestore = await (
       await get("/agents/ada/old-bot?confirm=restore")
     ).text();
