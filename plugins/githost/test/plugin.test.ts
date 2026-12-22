@@ -5,6 +5,7 @@
 //   node --test plugins/githost/test/*.test.ts
 
 import assert from "node:assert/strict";
+import { doneWords } from "../../../apps/auth/src/goal/goal.ts";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
@@ -1913,6 +1914,52 @@ void describe("the goal", () => {
     assert.equal(goalSection(null), undefined);
     assert.equal(parseSession({ session: null }), null);
     assert.equal(parseSession({}), undefined);
+  });
+
+  void test("a long paragraph is said to its end, spaced as it was written (githost/githost#831)", () => {
+    const paragraph = `${"The tide tables are off by a day. ".repeat(290)}Start with the harbor.`;
+    const code = "    if (tide === undefined)  return;";
+    const s = parseSession({
+      session: sessionAt("2026-12-14T10:00:00Z", `${paragraph}\n${code}`),
+    });
+    assert.ok(s !== null && s !== undefined);
+    assert.ok(paragraph.length > 9_800);
+    assert.deepEqual(renderGoal(s).split("\n").slice(1), [
+      "From maya:",
+      `> ${paragraph}`,
+      `> ${code}`,
+    ]);
+  });
+
+  void test("why a goal was called done is said whole, and where the rest is", () => {
+    // auth's own words, so rewording them there can't have the plugin cut them again.
+    const why = doneWords("The tide tables hold. ".repeat(40), "maya/scout");
+    assert.match(why, / \(cut here: .*maya%2Fscout\/goal has it whole\)$/);
+    const line = (change: string): string =>
+      renderLine({
+        thread: "9",
+        reason: "state_change",
+        subject: {
+          type: "session",
+          repo: "",
+          number: undefined,
+          title: "Goal called done",
+          url: "https://g.example/maya/scout",
+        },
+        change,
+        range: undefined,
+        message: undefined,
+        reach: undefined,
+        meantFor: undefined,
+        writtenAt: undefined,
+        tier: "in_it",
+        said: [],
+        at: undefined,
+        endedFirst: undefined,
+        givenBefore: undefined,
+      });
+    assert.ok(line(`goal: ${why}`).includes(why));
+    assert.ok(!line(`labels: ${why}`).includes(why));
   });
 
   void test("a goal in words is the goal itself, quoted; an issue's words come after it", () => {

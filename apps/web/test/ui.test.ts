@@ -1059,10 +1059,7 @@ void describe("server rendering", () => {
     const mine = await (await get(at)).text();
     assert.doesNotMatch(mine, /no longer in acceptance/);
     assert.match(mine, /Start it again…/);
-    assert.match(
-      mine,
-      /tidy begins a fresh conversation, on the same goal and in the same folder\./,
-    );
+    assert.match(mine, /tidy begins a fresh conversation, on the same goal\./);
   });
 
   void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async () => {
@@ -1478,15 +1475,17 @@ void describe("server rendering", () => {
       team,
       /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
     );
-    // What below it needs ada, above everything else it started: helper, stopped, in /agents' own row
-    // (AgentStatus), and ledger-bot, which needs nothing, not at all.
+    // What below it needs ada, above everything else it started, in /agents' own rows (AgentStatus): helper, whose
+    // key Claude refused, and quill, which asked her something. Not ledger-bot, at work, nor slate, which she stopped.
     assert.ok(page.indexOf('id="below-h"') < page.indexOf('id="started-h"'));
     const needs = page.slice(
       page.indexOf('id="below-h"'),
       page.indexOf('id="started-h"'),
     );
     assert.match(needs, /class="said-row"[^>]*data-agent="ada\/helper"/);
-    assert.doesNotMatch(needs, /ledger-bot/);
+    assert.match(needs, /class="said-row"[^>]*data-agent="ada\/quill"/);
+    assert.match(needs, /Asked you in a message <time/);
+    assert.doesNotMatch(needs, /data-agent="ada\/(?:ledger-bot|slate)"/);
     assert.doesNotMatch(needs, /first 100/);
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (
@@ -1495,7 +1494,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\./,
+      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\. What they hadn(?:'|&#39;)t pushed is kept where each one ran, /,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);
@@ -2846,9 +2845,12 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(message.status, 200);
+    const words = await message.text();
+    assert.match(words, /Quoted fields with commas split in two\./);
+    // Its Markdown is drawn, as on the agent's own page, and HTML in it stays words.
     assert.match(
-      await message.text(),
-      /Quoted fields with commas split in two\./,
+      words,
+      /<li>\s*<strong>North pier<\/strong> &lt;b&gt;first&lt;\/b&gt;/,
     );
     const pull = await fetch(`${base}/notifications/41`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -7987,7 +7989,10 @@ void describe("server rendering", () => {
       /Ran out of budget: <a[^>]*href="#a-ledger-bot"[^>]*>ledger-bot<\/a> and <a[^>]*>1 more<\/a>\./,
     );
     assert.doesNotMatch(mine.slice(0, order[0]), /builder-1/);
-    assert.match(part("ledger-bot"), /Stopped by itself/);
+    assert.match(
+      part("ledger-bot"),
+      /<strong[^>]*>Stopped <time[^>]*>[^<]*<\/time>: ran out of budget\.<\/strong>/,
+    );
     assert.match(
       part("ledger-bot"),
       /builder-1<[\s\S]*I asked for more budget for ledger-bot\./,
@@ -7996,7 +8001,7 @@ void describe("server rendering", () => {
     // A refused key: a new one wakes it, so the row says where that goes and never offers a restart (githost#470).
     assert.match(
       part("tide-reader"),
-      /save a new one, and it goes on by itself[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
+      /: Claude refused its key or sign-in\.<\/strong> Save a new one, and tide-reader goes on\.[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
     );
     assert.doesNotMatch(part("tide-reader"), /Restart…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
@@ -8192,7 +8197,7 @@ void describe("server rendering", () => {
       part("quiet"),
       /Stopped by you[\s\S]*the ledger moved to books/,
     );
-    assert.doesNotMatch(part("quiet"), /Stopped by itself|Restart…/);
+    assert.doesNotMatch(part("quiet"), /Stopped <time|Restart…/);
     // No list of what's ready for her.
     assert.doesNotMatch(mine, /Ready for you|Needs you/);
     // Signed out, both pages send you to sign in and back.

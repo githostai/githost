@@ -6191,6 +6191,13 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Each says when the next one comes, and the last that none does (githost#815).
+    expect(woke).toHaveLength(6);
+    expect(woke.at(-1)?.again).toBeUndefined();
+    for (const [i, m] of woke.slice(0, -1).entries()) {
+      expect(m.again).toBe(m.at + 60_000 * 2 ** i);
+      expect(at[i + 1] ?? 0).toBeGreaterThanOrEqual(m.again ?? Infinity);
+    }
     // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
     const gaveUp = (): readonly number[] =>
       fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
@@ -9487,19 +9494,36 @@ describe("what's ready (GET /ready)", () => {
       [2, false, false],
       [1, false, true],
     ]);
+    // The list says which of the mentions waits on an answer.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person")).threads.map((t) => [
+        t.subject.number,
+        t.asks,
+        t.answerAwaited === true,
+      ]),
+    ).toEqual([
+      [3, "assigned", false],
+      [2, "mention", false],
+      [1, "mention", true],
+    ]);
     await readAll();
     const one = { n: 1, read: true, asks: true, by: A.member, quoted: 1 };
     expect(await all()).toEqual([one]);
     // The Notifications page lists the same, and nothing counts as unread.
     const listed = (await threadsOf(name, "person", "?ready=true")).threads;
     expect(listed).toMatchObject([
-      { subject: { number: 1 }, unread: false, asks: "mention" },
+      {
+        subject: { number: 1 },
+        unread: false,
+        asks: "mention",
+        answerAwaited: true,
+      },
     ]);
     expect((await threadsOf(name, "person")).threads).toEqual([]);
     // What others write there later, read too, leaves the question and its words as they were.
-    await deliver(
-      name,
-      on(
+    await deliver(name, {
+      ...on(
         REPOS.personRepo,
         1,
         20,
@@ -9507,8 +9531,16 @@ describe("what's ready (GET /ready)", () => {
         { comments: "2" },
         { comments: "1" },
       ),
-    );
+      actor: { accountId: A.member, kind: "User", ownerId: null },
+    });
     await readAll();
+    // The line names whoever wrote last, who isn't the one waiting.
+    const [later] = (await threadsOf(name, "person", "?ready=true")).threads;
+    expect([
+      later?.actor?.accountId,
+      later?.asks,
+      later?.answerAwaited,
+    ]).toEqual([A.member, "mention", undefined]);
     expect(await all()).toEqual([one]);
     // An act of theirs that isn't writing there answers nobody; what they write there does.
     const act = (v: number, now: Record<string, string>) =>

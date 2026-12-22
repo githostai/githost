@@ -14448,6 +14448,9 @@ jobs:
           fresh.html.includes(start.words) &&
           fresh.html.includes("ada/valley-birds") &&
           fresh.html.includes("Tell your lead") &&
+          fresh.html.includes(
+            "What you write goes on your issue as a comment",
+          ) &&
           v.length === 0,
         `${minute}: ${fresh.status} ${v.join("\n    ")}`,
       );

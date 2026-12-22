@@ -989,6 +989,36 @@ describe("stopping an agent with everyone under it", () => {
     expect(spec).not.toHaveProperty("stopped_on");
   });
 
+  it.each([
+    ["asleep", null],
+    [
+      "asleep on a turn Claude refused",
+      "failed: its last turn failed: API Error: 400 refused",
+    ],
+  ])(
+    "taken over while it's %s, is started afresh by a press of Start, with what that says (#835, #821)",
+    async (_how, why) => {
+      const { id, session, move, open, take } = await heldByAnother();
+      await move(2, "asleep", why);
+      await take();
+      const started = await as("stranger", id, "POST", "/session", {
+        runner: null,
+        goal: null,
+        message: "start with the harbor's table",
+        fresh: false,
+        resume: true,
+      });
+      expect(started.status, JSON.stringify(started.body)).toBe(202);
+      expect(await open()).toMatchObject({
+        state: "starting",
+        renews: session,
+        resumes: null,
+        startedBy: ACCOUNTS.stranger,
+        message: "start with the harbor's table",
+      });
+    },
+  );
+
   it("taken over after a cancel, starts as whoever it answers to now, though whoever started it is still there (#835)", async () => {
     const { id, move, wake, open, take } = await heldByAnother();
     const canceled = await as("person", id, "DELETE", "/session");

@@ -34,3 +34,19 @@ export function causeWords(
     asleep,
   );
 }
+
+/**
+ * The same as sentences of their own, for a line about the agent `who` that has room for them: what stopped it, lower
+ * case, then what puts that right, where the cause says ("Save a new one, and helper goes on"); null where it doesn't.
+ */
+export function causeAndRemedy(
+  cause: string,
+  until: number | null,
+  asleep: boolean,
+  who: string,
+): { readonly why: string; readonly remedy: string | null } {
+  if (!Ending.isLack(cause))
+    return { why: causeWords(cause, until, asleep), remedy: null };
+  const { why, remedy } = Ending.lacks(cause, asleep, who);
+  return { why, remedy: remedy.charAt(0).toUpperCase() + remedy.slice(1) };
+}

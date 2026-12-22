@@ -613,6 +613,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/:account_id",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "The same by account id: its login (1), then as by login (≤4). rest getUserById.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/users/:agent/reach",
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,

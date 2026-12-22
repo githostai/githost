@@ -97,3 +97,9 @@ export function shownOf(
 /** An answer to a lead that says it's done, as its person's comment says it. */
 export const answerWords = (verdict: "done" | "not_yet", why: string): string =>
   `**${verdict === "done" ? "Done" : "Not yet"}:** ${why.trim()}`;
+
+/** Said beside a box whose words go on the issue, before they're sent: who can read them there. */
+export const whoReads = (full: string, isPublic: boolean | null): string =>
+  isPublic === true
+    ? `What you write goes on your issue as a comment. ${full} is public, so anyone can read it there.`
+    : `What you write goes on your issue as a comment, for everyone who can read ${full}.`;
