@@ -1724,8 +1724,12 @@ async function sessionRoutes(
       return new Response(null, { status: 204 });
     }
   }
-  // Started again, it's on its way (nothing here goes on to run it).
-  if (method === "POST" && path === "/session")
+  // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
+  if (
+    method === "POST" &&
+    path === "/session" &&
+    record(await request.clone().json()).runner !== "r1"
+  )
     return new Response(
       JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
       { status: 202, headers: { "content-type": "application/json" } },
