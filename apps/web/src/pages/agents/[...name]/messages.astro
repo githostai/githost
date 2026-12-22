@@ -66,7 +66,7 @@ const note = flash(Astro.url);
               {m.mine && (
                 <p class:list={["ex-heard", { "is-not": m.heard === null }]}>
                   {m.heard === null
-                    ? <><span class="ex-dot" aria-hidden="true"></span>{head.state.unbegun === true || head.revoked || head.retired ? notHeard(head.state) : "Not read yet"}</>
+                    ? <><span class="ex-dot" aria-hidden="true"></span>{head.state.unbegun === true || head.revoked || head.retired ? notHeard(head.state, m.at) : "Not read yet"}</>
                     : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionAtPath(login, m.heard.session, m.heard.at, "message")}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}

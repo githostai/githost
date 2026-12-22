@@ -39,6 +39,7 @@ import { READS_FIXTURES as F } from "./fixtures/reads.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import * as OutcomesOps from "../src/tenant/outcomes/outcomes-ops.ts";
+import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
 const LOGINS = { person: "mona", org: "kiosk-co", member: "lisa" } as const;
 type Who = keyof typeof LOGINS;
@@ -286,6 +287,72 @@ describe("the merged reads", () => {
     });
   });
 
+  it("keeps the list to public or private repositories, and to owners by what the reader is to them", async () => {
+    await addRepo(A.member, 601, "notes", "public");
+    await addRepo(A.member, 602, "diary", "private");
+    await addRepo(A.org, 603, "zeta", "public");
+    const names = async (q: string): Promise<string[]> =>
+      (await readRepos("member", "?limit=30" + q)).names;
+    expect(await names("")).toEqual(["diary", "ledger", "notes", "zeta"]);
+    expect(await names("&privacy=public")).toEqual(["notes", "zeta"]);
+    expect(await names("&privacy=private")).toEqual(["diary", "ledger"]);
+    expect(await names("&affiliations=owner")).toEqual(["diary", "notes"]);
+    expect(await names("&affiliations=organization_member")).toEqual([
+      "ledger",
+      "zeta",
+    ]);
+    expect(await names("&affiliations=collaborator")).toEqual([]);
+    expect(await names("&affiliations=owner,organization_member")).toEqual([
+      "diary",
+      "ledger",
+      "notes",
+      "zeta",
+    ]);
+    expect(await names("&affiliations=owner&privacy=private")).toEqual([
+      "diary",
+    ]);
+    for (const bad of ["affiliations=boss", "privacy=secret"])
+      expect(
+        (
+          await service(
+            "GET",
+            "/reads/repos?" + bad,
+            await readsClaim("member"),
+          )
+        ).status,
+      ).toBe(400);
+  });
+
+  it("reads a repository somebody was given as its collaborator, and not as a member", async () => {
+    const person = await principalSeal("person");
+    await tenant(A.person, "POST", "/reach/invitations", person, {
+      kind: "repo",
+      repoId: REPOS.personRepo,
+      inviteeId: A.member,
+      role: "write",
+    });
+    await tenant(
+      A.person,
+      "POST",
+      "/reach/invitations/1/accept",
+      await principalSeal("member"),
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.person)),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+        await instance.alarm();
+      },
+    );
+    const names = async (q: string): Promise<string[]> =>
+      (await readRepos("member", "?limit=30" + q)).names;
+    expect(await names("")).toEqual(["kiosk", "ledger"]);
+    expect(await names("&affiliations=collaborator")).toEqual(["kiosk"]);
+    expect(await names("&affiliations=organization_member")).toEqual([
+      "ledger",
+    ]);
+  });
+
   it("carries a source's sealed cursor past rows the reader can't see, and never their names", async () => {
     const person = await principalSeal("person");
     await tenant(A.org, "PUT", "/reach/base", person, { base: null });
@@ -339,6 +406,7 @@ describe("the merged reads", () => {
       await deliver(tenantId, { kind: "repo", id: repoId }, [
         {
           type: "repo/facts",
+          ...PLAIN_FACTS,
           seq: 2,
           at: updatedAt,
           repoId,
@@ -413,6 +481,7 @@ describe("the merged reads", () => {
       await deliver(tenantId, { kind: "repo", id: repoId }, [
         {
           type: "repo/facts",
+          ...PLAIN_FACTS,
           seq: 2,
           at: pushedAt,
           repoId,
@@ -1430,6 +1499,17 @@ describe("the merged reads", () => {
       assignees: [{ id: A.person, login: "mona", type: "User" }],
       more: false,
     });
+    // Who can be asked to review comes in the same answer, by a prefix of its own.
+    const both = await service(
+      "GET",
+      "/reads/assignable?owner=kiosk-co&name=ledger&q=MO&reviewers=li",
+      await readsClaim("member"),
+    );
+    expect(await both.json()).toMatchObject({
+      assignees: [{ login: "mona" }],
+      reviewers: [{ login: "lisa" }],
+      teams: [],
+    });
     // Not a member, and the repository is private: as if it weren't there.
     await addAccount(env.directory, { id: A.stranger, login: "hubot" });
     const stranger = await service(
@@ -1796,6 +1876,7 @@ describe("the merged reads", () => {
       description: string | null,
     ): Ingest.StreamEvent => ({
       type: "repo/facts",
+      ...PLAIN_FACTS,
       seq: 2,
       at: pushedAt,
       repoId,

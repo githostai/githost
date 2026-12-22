@@ -224,6 +224,53 @@ describe("ci workflows, runs and jobs", () => {
     expect((await get(stub, "/ci/runs?head=abc")).status).toBe(422);
   });
 
+  it("finds the runs made in a time, however many are newer, and the one a check suite is of", async () => {
+    const stub = await fresh("ci-runs-created");
+    const HOUR = 3_600_000;
+    await seed(stub, (sql) => {
+      const { workflowId } = CiRunsSql.registerWorkflow(
+        sql,
+        1,
+        { path: ".githost/workflows/ci.yml", name: "CI" },
+        AT,
+      );
+      // More than a page looks through after the ones asked for; run 3 is gone, as a deleted one is.
+      for (let i = 0; i < CiRunsSql.RUN_WINDOW + 20; i++)
+        CiRunsSql.insertRun(
+          sql,
+          1,
+          run(workflowId, { event: i % 2 === 0 ? "push" : "schedule" }),
+          AT + i * HOUR,
+        );
+      sql.exec("DELETE FROM ci_runs WHERE run_id = 3");
+    });
+    const asked = async (q: string): Promise<Ci.RunsPage> =>
+      (await get<Ci.RunsPage>(stub, "/ci/runs" + q)).body;
+    const ids = async (q: string): Promise<number[]> =>
+      (await asked(q)).items.map((r) => r.runId);
+    const at = (i: number): string => String(AT + i * HOUR);
+
+    const both = "?createdFrom=" + at(1) + "&createdTo=" + at(4);
+    expect(await asked(both)).toMatchObject({ next: null, total: null });
+    expect(await ids(both)).toEqual([5, 4, 2]);
+    expect(await ids(both + "&event=schedule")).toEqual([4, 2]);
+    expect(await ids("?createdTo=" + at(1))).toEqual([2, 1]);
+    expect(await ids("?createdTo=" + String(AT - 1))).toEqual([]);
+    expect(await ids("?createdFrom=" + at(5000))).toEqual([]);
+    const last = CiRunsSql.RUN_WINDOW + 20;
+    expect(await ids("?createdFrom=" + at(last - 2))).toEqual([last, last - 1]);
+    // A page's cursor goes on inside the time, and stops at its start.
+    const first = await asked(both + "&limit=2");
+    expect(first.items.map((r) => r.runId)).toEqual([5, 4]);
+    expect(await ids(both + "&cursor=" + String(first.next))).toEqual([2]);
+
+    const [five] = (await asked(both)).items;
+    const suite = "?suite=" + String(five?.suiteId);
+    expect(await ids(suite)).toEqual([5]);
+    expect(await ids(suite + "&event=schedule")).toEqual([]);
+    expect(await ids("?suite=999999")).toEqual([]);
+  });
+
   it("filters by actor, and answers totals kept as runs are made and settle (none past one filter)", async () => {
     const stub = await fresh("ci-runs-totals");
     const agent: Repo.Actor = { accountId: 2_000_001, ownerId: 11 };

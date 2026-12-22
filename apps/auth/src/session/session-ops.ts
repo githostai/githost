@@ -30,6 +30,7 @@ import {
   QUESTION_OPEN,
   type HeldOnPerson,
 } from "@githost/lib/causes";
+import { type DeletedWith, lostThere } from "@githost/lib/codespace-deleted";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -997,6 +998,7 @@ function aboutOf(
       return account(loginPersonOf(context) ?? ownerId ?? accountId);
     case "machine-lost":
     case "computer-removed":
+    case "codespace-deleted":
     case "credential":
     case "disk-full":
       // A container is its agent's alone.
@@ -1841,9 +1843,6 @@ async function readGuide(
     );
     return {
       ...read,
-      kit: read.kit ?? null,
-      // Absent from a Repo older than it: its file names neither.
-      runsOn: read.runsOn ?? { model: null, effort: null },
       program: role.program,
     };
   } catch (error) {
@@ -1966,10 +1965,14 @@ function leftBehind(
   const last = body.resume
     ? SessionSql.selectLastRan(sql, accountId)
     : undefined;
-  return last?.state === "ended" && last.stopCause === "computer-removed"
+  return last?.state === "ended" && tookItsMachine(last.stopCause)
     ? last
     : undefined;
 }
+
+/** Whether an end says its machine is off githost for good: a computer removed, or a codespace deleted. */
+const tookItsMachine = (cause: string | null | undefined): boolean =>
+  cause === "computer-removed" || cause === "codespace-deleted";
 
 /**
  * POST /session: start the agent's session (`fresh`: renew its live one, in the same folder on the
@@ -2432,8 +2435,9 @@ async function startAs(
     last !== undefined &&
     resumes === undefined &&
     (last === movesFrom ||
-      Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause ===
-        "computer-removed")
+      tookItsMachine(
+        Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause,
+      ))
       ? last
       : undefined;
   // Or it was stopped, and is started on another machine: a new conversation too, which is told the same
@@ -2503,6 +2507,7 @@ async function startAs(
             : {}),
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
+          deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
   const job: PrepareJob = {
@@ -4580,9 +4585,13 @@ const UNSAVED_WHY =
 
 const SAVING_WHY = "retired; what it hadn't pushed is being saved";
 
-/** Whether something `last` had may never have been pushed: it ran, and its end named nothing it saved, or a failure. */
+/**
+ * Whether something `last` had may never have been pushed, and can still be saved: it ran, its end named nothing it
+ * saved, or a failure, and its codespace wasn't deleted.
+ */
 const leftUnsaved = (last: Session.Val): boolean =>
   last.state === "ended" &&
+  last.deletedWith === null &&
   last.nativeId !== null &&
   (last.kept === null || last.kept.some((k) => k.result === "failed"));
 
@@ -8167,6 +8176,13 @@ async function sessionMoved(
       if (work !== undefined)
         caught.left = noteLeft(context, session, body, work, now);
     }
+    if (body.state === "ended" && body.deleted !== undefined)
+      caught.left ??= noteDeleted(
+        context,
+        session,
+        body.deleted,
+        after === undefined,
+      );
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
     // Whether or not the move wrote its row, as one with a new native id does.
@@ -8191,20 +8207,19 @@ async function sessionMoved(
       caught.refused = true;
     }
     // What it ran on, even on a move that changed nothing else: told each time it changes.
-    if (body.ran !== undefined && body.ran !== null)
-      SessionSql.setRan(context.sql, ref, body.ran);
+    if (body.ran !== null) SessionSql.setRan(context.sql, ref, body.ran);
     // Whether its link is live, likewise.
-    if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
+    if (body.remoteControlLink !== null)
       noteLink(context, ref, body.remoteControlLink, now);
     // The question open in it, or that it's gone, likewise.
     if (
-      body.asking !== undefined &&
+      (body.asking !== null || session.asking !== null) &&
       SessionSql.setAsking(context.sql, ref, body.asking) &&
       after === undefined
     )
       recordNow(context);
     // Its link, which only the login's person reads (withLink), likewise.
-    if (typeof body.remoteControlUrl === "string")
+    if (body.remoteControlUrl !== null)
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
     // Its home is told off this request (session/told): the move wrote its row as untold, and the
     // pass tells its run from the rows, with every end since told once (recompact). Only the telling
@@ -8237,7 +8252,7 @@ async function sessionMoved(
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
-      if (cause === "computer-removed") AgentsOps.bumpVersion(context, now);
+      if (tookItsMachine(cause)) AgentsOps.bumpVersion(context, now);
     }
     // Asleep, whyever, or ended with nothing open after it: whatever take its plugin held is dead. Its
     // Inbox ends it and judges what waits, keeping the backoff of wakes already said, so a refused wake
@@ -8481,6 +8496,34 @@ function noteLeft(
     return session.kept === null && body.kept !== null ? work : undefined;
   } else SessionSql.setRetiredWork(sql, session, work, null);
   return retired ? undefined : work;
+}
+
+/**
+ * In the caller's transaction: what went with its codespace. What there is to tell the agent now: nothing where this is
+ * its newest session, since its next start says it.
+ */
+function noteDeleted(
+  context: Account.Context,
+  session: Session.Val,
+  deleted: DeletedWith,
+  /** It had ended already. */
+  ended: boolean,
+): Inbound.RetiredWork | undefined {
+  const { sql, entity } = context;
+  if (session.deletedWith !== null) return undefined;
+  // It had saved everything before, so there's nothing to say nobody looked at.
+  if (ended && deleted.found === null && !leftUnsaved(session))
+    return undefined;
+  SessionSql.setDeletedWith(sql, session, deleted);
+  return ended &&
+    entity.type === "Bot" &&
+    entity.retiredAt === null &&
+    // A save still asked for there is answered by itself, and that answer tells the agent (noteLeft).
+    session.retiredWork !== "later" &&
+    SessionSql.selectNewest(sql, session.accountId)?.id !== session.id &&
+    lostThere(deleted.found)
+    ? "gone"
+    : undefined;
 }
 
 /** In the caller's transaction: its codespace is asked, at `at`, to save what its agent left there. */
@@ -9294,17 +9337,16 @@ function askedOf(
   body: Session.WakeCheckBody,
 ): Inbound.WakeAsked | undefined {
   const { asked } = body;
+  // Only messages can name somebody new. Most checks carry none, so they read nothing here.
+  const messages = (body.wrote ?? []).filter((w) => w.on === null);
+  if (messages.length === 0) return asked;
   const above = [context.entity.ownerId, ...chainOf(context)];
   if (asked !== undefined && above.includes(asked.by)) return asked;
   const ran = SessionSql.selectLastRan(context.sql, context.entity.accountId);
   if (ran === undefined || !beganUnderAnother(context, ran)) return asked;
   let newest: Inbound.WakeAsked | undefined;
-  for (const w of body.wrote ?? [])
-    if (
-      w.on === null &&
-      above.includes(w.by) &&
-      (newest === undefined || w.at > newest.at)
-    )
+  for (const w of messages)
+    if (above.includes(w.by) && (newest === undefined || w.at > newest.at))
       newest = { by: w.by, at: w.at };
   return newest ?? asked;
 }

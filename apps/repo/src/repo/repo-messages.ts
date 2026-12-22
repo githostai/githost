@@ -474,6 +474,7 @@ const SETTINGS: readonly (keyof Repo.Settings)[] = [
   "allowRebaseMerge",
   "allowAutoMerge",
   "deleteBranchOnMerge",
+  "allowUpdateBranch",
   "publicStatuses",
   "secretScanningPushProtection",
   "isTemplate",

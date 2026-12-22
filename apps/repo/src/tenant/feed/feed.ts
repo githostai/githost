@@ -38,6 +38,8 @@ interface RepoOrder {
 }
 
 interface PullQuery {
+  /** Repositories only: which of them. */
+  readonly repos?: Directory.ReposNarrow | undefined;
   readonly kind: PullKind;
   /** This source's position, opaque to the reader (the merge's compound cursor holds one per source). */
   readonly cursor: string | null;

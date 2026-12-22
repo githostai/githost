@@ -589,6 +589,9 @@ function rangeOf(
   }
 }
 
+/** GitHub's `created` of a list: a date or a time, or a range of them; undefined when it doesn't read. */
+export const datesOf = (v: string): Range | undefined => rangeOf(v, dayOf);
+
 /** A repository search as repo answers it: words in names or descriptions, and the qualifiers it narrows by. */
 export interface RepoQuery {
   /** The words, without qualifiers; empty for none. */

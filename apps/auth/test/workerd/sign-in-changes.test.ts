@@ -120,7 +120,9 @@ describe("a way to sign in", () => {
           provider: "github",
           identity: await SignInChanges.identityId(method),
           link: false,
+          line: [],
         },
+        others: [],
       },
     );
     expect(status).toBe(201);

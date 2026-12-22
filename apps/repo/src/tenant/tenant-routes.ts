@@ -632,8 +632,9 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). 422 too-many-slugs, never truncated.",
-    rows: { read: 10, written: 0 },
+      "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). With opens, a repository's id, at most 15 and only those that can open it, for a principal who can (404). 422 too-many-slugs, never truncated.",
+    // With opens, a grant for each team named (MAX_OPENS).
+    rows: { read: 60, written: 0 },
   },
   {
     aspect: "reach",
@@ -1065,7 +1066,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 0,
     summary:
-      "Who an issue or pull request may be assigned to (?repoId=): ids, at most 500, for the directory to name. Empty for a reader outside the Tenant below triage: it names the org's members.",
+      "Who an issue or pull request may be assigned to (?repoId=): ids, at most 500, for the directory to name; with ?reviews=1, `readers` too for triage and up: whoever else has a role, who can be asked to review, and to a reader inside the org the `teams` that can open it (≤100). Empty for a reader outside the Tenant below triage: it names the org's members.",
     // Ranks up to MAX_ASSIGNABLE_SCANNED candidates, about 13 rows each: measured 266 read with 20,
     // 7,113 with 480, and 24,199 with 2,200, where the scan stops (reach-rows.test.ts).
     rows: { read: 25_000, written: 0 },

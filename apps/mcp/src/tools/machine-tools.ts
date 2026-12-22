@@ -97,7 +97,7 @@ const comeBack: Tool = {
   name: "come_back",
   title: "Come back to this window",
   description:
-    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is another window of yours gone quiet (asleep on a machine): windows settle among themselves. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. So does a session of yours here that somebody ended on githost, until your person types in this window: `ended_by` says who. With `back` true, the rest is begin_session's answer.",
+    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is another window of yours gone quiet (asleep on a machine): windows settle among themselves. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. So does a session of yours here that somebody ended on githost, until your person types in this window: `ended_by` says who. `typed_ago` is how long ago they last did, in milliseconds, so what they typed after it was ended counts. With `back` true, the rest is begin_session's answer.",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -108,6 +108,12 @@ const comeBack: Tool = {
       machine_name: {
         type: "string",
         description: "The machine's name, as its person knows it.",
+      },
+      typed_ago: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "How long ago your person last typed in this window, in milliseconds. Left out: they haven't.",
       },
     },
     ["native_id", "machine_id", "machine_name"],
@@ -125,11 +131,19 @@ const comeBack: Tool = {
       return badArguments("machine_id is 8 to 64 letters, digits or dashes");
     if (typeof name !== "string" || name.trim() === "")
       return badArguments("machine_name is the machine's name");
+    const typedAgo = a.typed_ago ?? null;
+    if (
+      typedAgo !== null &&
+      (typeof typedAgo !== "number" ||
+        !Number.isSafeInteger(typedAgo) ||
+        typedAgo < 0)
+    )
+      return badArguments("typed_ago is a whole number of milliseconds");
     const begun: Machine.Back = await ctx.call("auth", (token) =>
       MachineClient.backOnMachine(
         { AccountDomain: ctx.bindings.AccountDomain, token },
         { accountId: ctx.principal.id },
-        { nativeId, machine: { id, name } },
+        { nativeId, machine: { id, name }, typedAgo },
       ),
     );
     // Whose run it is, on which githost: the plugin keeps every agent's conversations on a machine in

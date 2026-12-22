@@ -201,6 +201,10 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       Unsaved.sweep(sessionStorage, login);
       keepBoxes(sessionStorage, login);
       Write.sweep(sessionStorage, login);
+      // A page about what couldn't be sent gives its words another id (pages/-/kept.astro).
+      const again = document.querySelector<HTMLElement>("[data-kept][data-send-id]");
+      if (again !== null)
+        Write.renew(sessionStorage, login, [...again.querySelectorAll("textarea")].map((t) => t.defaultValue), again.dataset["sendId"] ?? "");
       // Said for the boxes above, with nothing to show: off the address.
       const quiet = url.searchParams.get("done") === "";
       if (quiet) url.searchParams.delete("done");

@@ -12,6 +12,7 @@
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { waitWords } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
+import { ApiError } from "../api-error";
 import * as InboxClient from "@githost/repo/inbox";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
@@ -322,7 +323,8 @@ export interface Sender {
  * Send `text` to `to` as a message to their Inbox. 404 when the directory hasn't the name (an
  * account gone); the Inbox refuses someone the viewer may not message, and passes a retired agent's on.
  * Why it won't be taken up now, as words after the agent's name, where the viewer's words would start
- * it and it won't (githost#200); undefined otherwise.
+ * it and it won't (githost#200); undefined otherwise. 409 (ApiError) where an earlier try with `sentId` arrived in
+ * other words: these didn't go.
  */
 export async function message(
   s: Services,
@@ -336,6 +338,8 @@ export async function message(
     readonly shownAt?: number | undefined;
     readonly answers?: string | undefined;
   } = {},
+  /** Its box's id (lib/sent.ts): sent again with it, the message arrives once. */
+  sentId?: string,
 ): Promise<string | undefined> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
@@ -351,8 +355,19 @@ export async function message(
       message: "Not Found",
     });
   const sent = await onInbox(s, "inbox message", (a) =>
-    InboxClient.message(a, { accountId }, { text, repoId: null, ...seen }),
+    InboxClient.message(
+      a,
+      { accountId },
+      { text, repoId: null, ...seen, sentId },
+    ),
   );
+  if (sent.sentBefore?.same === false) {
+    s.sendSaid = "spent";
+    throw new ApiError(
+      409,
+      "This was already sent, in the words it had before you changed them. Send it again to send these as well.",
+    );
+  }
   return sent.waits === undefined
     ? undefined
     : waitWords(sent.waits, sent.waitsOn);
@@ -551,8 +566,7 @@ const UNSAID: Left = { unread: null, thread: null };
 /**
  * The viewer has looked at `subject`: its notification is read, unless something about it happened after its page
  * was read, and pushes about it wait HELD_MS. Answers how many notifications are left unread, and the id of the
- * subject's own when it's now read, for Mark as unread; each null when the Inbox doesn't say (one still on the
- * version before, in a deploy).
+ * subject's own when it's now read, for Mark as unread; each null for somebody signed out.
  */
 export async function opened(
   s: Services,
@@ -571,14 +585,5 @@ export async function opened(
         viewingUntil: leaving ? now : now + HELD_MS,
       },
     ),
-  ).then(
-    (left: Partial<Left>) => ({
-      unread: left.unread ?? null,
-      thread: left.thread ?? null,
-    }),
-    (e: unknown) => {
-      if (e instanceof SyntaxError) return UNSAID;
-      throw e;
-    },
   );
 }

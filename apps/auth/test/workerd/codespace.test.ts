@@ -371,6 +371,11 @@ describe("an agent's codespace (program#394)", () => {
           nativeId: "n-1",
           workdir: "/work",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         }),
       });
       expect(moved.status, await moved.text()).toBe(204);

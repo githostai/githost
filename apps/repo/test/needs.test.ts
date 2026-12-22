@@ -604,8 +604,10 @@ describe("how a person's agents stand", () => {
     expect(Needs.groupsOf(of(3, {}))).toHaveLength(3);
     // What goes on by itself is one line, whoever made them.
     expect(Needs.groupsOf(of(3, { need: "waits" }))).toHaveLength(1);
-    expect(Needs.groupsOf(of(Needs.MAX_COUNTED, {}))).toMatchObject([
-      { count: Needs.MAX_COUNTED, lead: null },
+    const most = Needs.MAX_GROUPS;
+    expect(Needs.groupsOf(of(most, {}))).toHaveLength(most);
+    expect(Needs.groupsOf(of(most + 1, {}))).toMatchObject([
+      { count: most + 1, lead: null },
     ]);
   });
 

@@ -261,6 +261,11 @@ async function running(
       nativeId: "n-" + session.id,
       workdir: "/work/agent",
       kept: null,
+      until: null,
+      remoteControlUrl: null,
+      remoteControlLink: null,
+      asking: null,
+      ran: null,
     },
   );
   expect(moved.status, JSON.stringify(moved.body)).toBe(204);

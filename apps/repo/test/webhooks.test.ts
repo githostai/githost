@@ -184,6 +184,8 @@ async function repository(): Promise<{
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
         },
         settle: async () => {},

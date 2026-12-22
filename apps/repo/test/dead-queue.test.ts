@@ -33,6 +33,11 @@ const moved: Inbound.SessionMovedMessage = {
       notes: ["PRIVATE note"],
     },
   ],
+  until: null,
+  remoteControlUrl: "https://claude.ai/PRIVATE",
+  remoteControlLink: null,
+  asking: null,
+  ran: null,
 };
 const left: Inbound.MemberLeftMessage = {
   kind: "member-left",
