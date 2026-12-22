@@ -143,6 +143,7 @@ function actorOf(v: unknown): Inbox.ActorRef | undefined {
     ...ref,
     ...(isIdList(v.above) ? { above: v.above } : {}),
     ...(isStr(v.via) && v.via !== "" ? { via: v.via } : {}),
+    ...(isStr(v.template) && v.template !== "" ? { template: v.template } : {}),
   };
 }
 

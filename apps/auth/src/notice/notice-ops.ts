@@ -178,10 +178,13 @@ function usage(
       " on the " +
       n.plan +
       " plan." +
+      (storage
+        ? ""
+        : " Agents and codespaces on githost's machines use them too.") +
       (n.level === 100
         ? storage
           ? " Pushes and uploads are refused once the account is past its grace; nothing stored is removed."
-          : " New CI runs are refused once the account is past its grace; running jobs finish."
+          : " Once the account is past its grace, no CI run, agent or codespace starts on githost's machines until the month turns or the plan has more. What's already running goes on, and nothing saved is lost."
         : ""),
     null,
     now,

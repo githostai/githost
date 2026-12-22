@@ -17,6 +17,10 @@ import * as PlacesSql from "../src/tenant/places/places-sql.ts";
 
 const T0 = Date.UTC(2026, 11, 15, 12);
 const HOUR = 3600_000;
+const PAYER = {
+  login: "ann",
+  page: "https://githost.test/settings/billing",
+};
 const RATES = MachineTimeOps.ratesOf('{"standard-1": 0.1, "standard-4": 0.4}');
 const SMALL = { agentId: 7, size: "standard-1" } as const;
 const LARGE = { agentId: 8, size: "standard-4" } as const;
@@ -132,7 +136,7 @@ describe("machine time", () => {
   it("refuses a start at the limit, and allows one when it's raised, lifted, or the month turns", async () => {
     await withMachines((sql) => {
       const start = (at: number) => () => {
-        const refused = MachineTimeOps.refusal(sql, RATES, at);
+        const refused = MachineTimeOps.refusal(sql, RATES, PAYER, at);
         if (refused !== null) throw refused;
       };
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
@@ -215,7 +219,7 @@ describe("machine time", () => {
         return [s.siteLimitMicros, s.ownLimitMicros, s.limitMicros];
       };
       const said = () =>
-        MachineTimeOps.refusal(sql, RATES, T0 + 20 * HOUR)?.message;
+        MachineTimeOps.refusal(sql, RATES, PAYER, T0 + 20 * HOUR)?.message;
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       own(1_000_000);
       expect(limits()).toEqual([null, 1_000_000, 1_000_000]);
