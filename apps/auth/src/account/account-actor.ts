@@ -106,6 +106,7 @@ async function receiveAccountMessage(
       return await CodespaceActor.receive(access, message);
     case "connector/prune":
       return await ConnectorActor.receive(access, message);
+    case "goal/answered":
     case "goal/message":
     case "goal/look":
       return await GoalActor.receive(access, message);
@@ -142,6 +143,7 @@ async function receiveAccountMessage(
     case "session/resting":
     case "session/prepare":
     case "session/unheard":
+    case "session/owed":
     case "session/link":
     case "session/coming-up":
     case "session/listed":

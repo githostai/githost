@@ -424,6 +424,8 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly submittedAt: Repo.Millis | null;
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 /** POST /pulls/:n/reviews. Without `event`, the review stays pending (the author's draft). */
@@ -448,7 +450,8 @@ type DiffSide = "LEFT" | "RIGHT";
 interface ReviewCommentCreate {
   readonly path: string;
   readonly body: string;
-  readonly line: number;
+  /** The line it's on, or null for the whole file. */
+  readonly line: number | null;
   readonly side?: DiffSide | undefined;
   readonly startLine?: number | undefined;
   readonly startSide?: DiffSide | undefined;
@@ -474,7 +477,10 @@ interface ReviewCommentCreate {
   readonly mentionedTeams?: readonly string[] | undefined;
 }
 
-/** A comment on a line of the diff. A thread is a root comment and its replies. */
+/** What a review comment is on: a line of the diff, or a whole file of it (GitHub's subject_type). */
+type CommentSubject = "line" | "file";
+
+/** A comment on a line or a file of the diff. A thread is a root comment and its replies. */
 interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly commentId: number;
   readonly pull: number;
@@ -483,14 +489,21 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly authorRelation: Issues.AuthorRelation;
   readonly body: string;
   readonly path: string;
-  /** null once the line is outdated by a later push. */
+  readonly subject: CommentSubject;
+  /**
+   * A later push changed its line, or took its file out of the pull request. A push that only
+   * changes the file leaves a comment on the whole of it as it was.
+   */
+  readonly outdated: boolean;
+  /** null for a comment on a file, and once a line is outdated. */
   readonly line: number | null;
   readonly side: DiffSide;
   readonly startLine: number | null;
   readonly startSide: DiffSide | null;
   readonly commitOid: Repo.Oid;
   readonly originalCommitOid: Repo.Oid;
-  readonly originalLine: number;
+  /** The line it was written on; null for a comment on a file. */
+  readonly originalLine: number | null;
   readonly originalStartLine: number | null;
   readonly diffHunk: string;
   readonly inReplyTo: number | null;
@@ -501,6 +514,8 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly reach?: readonly Issues.ReachMark[];
   /** Whether its thread is resolved. */
   readonly threadResolved: boolean;
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 interface ReviewThreadVal {
@@ -663,6 +678,7 @@ export type {
   ReviewVal,
   ReviewCreate,
   DiffSide,
+  CommentSubject,
   ReviewCommentCreate,
   ReviewCommentVal,
   ReviewThreadVal,

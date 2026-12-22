@@ -122,7 +122,7 @@ interface Review {
 interface PullComment {
   id: number;
   path: string;
-  line: number;
+  line: number | null;
   start_line: number;
   side: string;
   subject_type: string;
@@ -1151,6 +1151,24 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         [1, 2, "line"],
         "multi-line",
       );
+      const whole = {
+        auth: bearer(walt),
+        body: { body: "in the wrong place", subject_type: "file" },
+      };
+      const file = await ok<PullComment>("POST", api(`/pulls/${n}/comments`), {
+        ...whole,
+        body: { ...whole.body, path: "b.txt" },
+      });
+      eq(
+        [file.path, file.line, file.subject_type],
+        ["b.txt", null, "file"],
+        "a comment on a whole file",
+      );
+      const elsewhere = await call("POST", api(`/pulls/${n}/comments`), {
+        ...whole,
+        body: { ...whole.body, path: "not-in-the-diff.txt" },
+      });
+      eq(elsewhere.status, 422, "a file the diff doesn't have");
       const rep = await ok<PullComment>(
         "POST",
         api(`/pulls/${n}/comments/${lc0.id}/replies`),
@@ -1363,6 +1381,8 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         [
           ["b.txt", false, 3, 3],
           ["b.txt", false, 1, 1],
+          // walt's comment on the whole file.
+          ["b.txt", false, 1, 1],
         ],
         "threads",
       );
@@ -1497,7 +1517,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
             { auth: bearer(rita) },
           )
         ).json.map((t) => t.is_resolved),
-        [true, false],
+        [true, false, false],
         "v3 threads",
       );
     },

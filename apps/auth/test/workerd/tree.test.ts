@@ -2,6 +2,7 @@
 // its owner's list; a restore brings it back with a new token, that agent only; a person revoked by
 // an administrator takes their agents with them through the cascade, and the directory says so; a
 // retirement frees the name, moves the children up and hands the repositories to the owner.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
 import {
   env,
@@ -10,6 +11,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as LeftSql from "../../src/left/left-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -730,22 +732,106 @@ describe("a token of an agent that ended", () => {
     );
   });
 
-  it("is information to its creator when it left them nothing", async () => {
+  /** Mona's agent, retired with nothing left to hand over, by `by`: what her Inbox was told of it. */
+  const retiredBy = async (
+    by: { readonly id: number; readonly owner: number | null },
+    /** Before it's retired, at the agent's own object. */
+    first: (sql: SqlStorage, id: number) => void = () => undefined,
+  ): Promise<string[]> => {
     await makeWorld(AGENTS_FIXTURES.create);
     const one = await makeAgent("one");
+    await runInDurableObject(agentStub(one.id), (_i, state) => {
+      first(state.storage.sql, one.id);
+    });
+    // The first to retire it is who did, whoever makes this call.
+    await runInDurableObject(agentStub(one.id), (_i, state) => {
+      TreeSql.setRetiredBy(state.storage.sql, { login: "someone", ...by });
+    });
     await call(agentStub(one.id), "person", "POST", "/retire", {
       reason: null,
     });
-    const told = async () =>
-      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
-        .map((sent) => JSON.stringify(sent.body))
-        .filter((body) => body.includes("was retired"));
-    for (let i = 0; i < 10 && (await told()).length === 0; i++)
-      await settle(one.id, 1);
-    expect(await told()).toHaveLength(1);
-    expect((await told())[0]).toContain('"title":"mona/one was retired"');
-    expect((await told())[0]).toContain('"reason":"state_change"');
-    expect((await told())[0]).toContain('"url":"/agents/mona/one"');
+    await settle(one.id, 16);
+    return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+  };
+
+  const loose = {
+    folder: "/files",
+    runner: "r1",
+    repository: null,
+    why: "in no repository",
+    download: { name: "left-files.zip", bytes: 483, files: 3 },
+    tries: 0,
+  };
+  const other = { id: ACCOUNTS.stranger, owner: null };
+
+  it("says in that line how many files it left in no repository, and opens them", async () => {
+    const told = await retiredBy(other, (sql) => {
+      LeftSql.put(sql, loose);
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      '"title":"mona/one was retired, and left 3 files in no repository"',
+    );
+    expect(told[0]).toContain('"url":"/agents/mona/one#left"');
+    expect(told[0]).toContain('"reason":"state_change"');
+  });
+
+  it("leaves them to the line about its unsaved work where there's one", async () => {
+    const told = await retiredBy(other, (sql) => {
+      LeftSql.put(sql, loose);
+      LeftSql.put(sql, { ...loose, folder: "site", repository: "mona/r501" });
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"title":"mona/one was retired"');
+  });
+
+  it("waits for githost's machine to say what it kept, and then tells it once", async () => {
+    let one = 0;
+    const told = await retiredBy(other, (sql, id) => {
+      one = id;
+      makePast(sql, id);
+      sql.exec(
+        "UPDATE Session SET retiredWork = 'later', place = 'githost' WHERE accountId = ? AND id = (SELECT max(id) FROM Session)",
+        id,
+      );
+    });
+    expect(told).toEqual([]);
+    await runInDurableObject(agentStub(one), async (_i, state) => {
+      const { sql } = state.storage;
+      LeftSql.put(sql, loose);
+      sql.exec("UPDATE Session SET retiredWork = NULL");
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'tree/notice'",
+      );
+      await state.storage.setAlarm(Date.now());
+    });
+    await runDurableObjectAlarm(agentStub(one));
+    const after = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+    expect(after).toHaveLength(1);
+    expect(after[0]).toContain("left 3 files in no repository");
+  });
+
+  it("is information to its creator when somebody else retired it and it left them nothing", async () => {
+    const told = await retiredBy({ id: ACCOUNTS.stranger, owner: null });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"title":"mona/one was retired"');
+    expect(told[0]).toContain('"reason":"state_change"');
+    expect(told[0]).toContain('"url":"/agents/mona/one"');
+    expect(told[0]).not.toContain('"quiet"');
+  });
+
+  it("isn't told to who retired it themselves, and arrives read when an agent of theirs did (githost#821)", async () => {
+    expect(await retiredBy({ id: ACCOUNTS.person, owner: null })).toEqual([]);
+    const byTheirs = await retiredBy({
+      id: 2 ** 40 + 900,
+      owner: ACCOUNTS.person,
+    });
+    expect(byTheirs).toHaveLength(1);
+    expect(byTheirs[0]).toContain('"quiet":true');
   });
 });
 
@@ -1040,6 +1126,13 @@ describe("retiring an agent", () => {
 
     // One that left nothing behind, retired twice: its maker still hears once.
     const idle = await makeAgent("idle");
+    await runInDurableObject(agentStub(idle.id), (_i, state) => {
+      TreeSql.setRetiredBy(state.storage.sql, {
+        login: "someone",
+        id: ACCOUNTS.stranger,
+        owner: null,
+      });
+    });
     for (let i = 0; i < 2; i++) {
       const again = await call(
         agentStub(idle.id),

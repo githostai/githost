@@ -58,6 +58,7 @@ import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
+import * as OwedOps from "../../src/session/owed-ops.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -302,6 +303,25 @@ async function move(message: Inbound.SessionMovedMessage): Promise<void> {
     c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/told'");
     SessionOps.tellMoved(c, Date.now());
   });
+  await owedSent();
+}
+
+/** What the agent's queue holds to tell whoever answers for it (owed-ops.ts), told; what fails stays for later. */
+async function owedSent(): Promise<void> {
+  await inAccount(AGENT, async (c) => {
+    const held = c.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'session/owed' RETURNING payload",
+      )
+      .toArray();
+    for (const { payload } of held) {
+      const m = JSON.parse(payload) as {
+        readonly to: number;
+        readonly attempt?: number;
+      };
+      await OwedOps.tell(c, m.to, m.attempt ?? 0);
+    }
+  });
 }
 
 /** The runner's move, its request alone. */
@@ -422,9 +442,16 @@ function endedSession(context: Account.Context, id: string, at: number): void {
 }
 
 /** What the agent's maker has been told about it, by title. */
-async function makerHeard(): Promise<string[]> {
+async function makerHeard(
+  /** Also what only says that an earlier line is over, which makes none of its own (owed-ops.ts). */
+  over: boolean = false,
+): Promise<string[]> {
   return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
-    .filter((s) => s.path === "/deliver")
+    .filter(
+      (s) =>
+        s.path === "/deliver" &&
+        (over || Reflect.get(Object(s.body), "settled") !== true),
+    )
     .map((s) =>
       String(
         Reflect.get(Object(Reflect.get(Object(s.body), "subject")), "title"),
@@ -1318,7 +1345,7 @@ describe("starting", () => {
     );
     await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
     // Whoever made it hears the renewal didn't start, and that the old session goes on.
-    expect(await makerHeard()).toEqual([
+    expect(await makerHeard(true)).toEqual([
       expect.stringContaining("didn't start"),
       "mona/scout is back at work in its session: its renewal didn't start, so that one goes on",
     ]);
@@ -2694,6 +2721,7 @@ describe("an agent revoked or retired while its session runs", () => {
       endedWhy: "stopped; its runner didn't finish stopping within the hour",
     });
     // It may still be running there, so whoever answers for it hears.
+    await owedSent();
     expect(
       (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).map(
         (s): unknown =>
@@ -6285,6 +6313,7 @@ describe("a computer that went offline with agents on it, to its person", () => 
 describe("a container's disk filling", () => {
   it("is told to the agent, so it can free space, and to whoever made it", async () => {
     await world();
+    await move(moveOf(await started(), 1, "running"));
     const answer = await call(
       AGENT,
       await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
@@ -6300,6 +6329,7 @@ describe("a container's disk filling", () => {
       },
     );
     expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    await owedSent();
     const told = async (to: number): Promise<string[]> =>
       (await sentTo(env.InboxDomain, "i" + String(to)))
         .filter((s) => s.path === "/deliver")
@@ -6872,14 +6902,7 @@ describe("whether a session's Remote Control link is live", () => {
 });
 
 describe("a session's run, for its supervisors", () => {
-  const toMaker = async (): Promise<string[]> =>
-    (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
-      .filter((s) => s.path === "/deliver")
-      .map((s) =>
-        String(
-          Reflect.get(Object(Reflect.get(Object(s.body), "subject")), "title"),
-        ),
-      );
+  const toMaker = (): Promise<string[]> => makerHeard();
 
   it("is its start, a wait, being back at work, a failure while it lasts, and its end", async () => {
     await world();
@@ -6942,10 +6965,12 @@ describe("a session's run, for its supervisors", () => {
       ["asleep", null],
       ["none", "stopped"],
     ]);
-    expect(await toMaker()).toEqual([
+    // Refused twice for one reason is said once, and its line then says it's back.
+    expect(await makerHeard(true)).toEqual([
       "mona/scout is waiting for its owner's Claude usage limit to reset, and carries on by itself then",
       "mona/scout is back at work",
       "mona/scout had its last turn refused by Claude",
+      "mona/scout didn't wake: githost couldn't run it just now",
       "mona/scout is back at work",
     ]);
   });
@@ -7467,6 +7492,8 @@ describe("what a move writes (#373)", () => {
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
     // An end looks for a transcript to let go only when its own has days set (#765): 12 R before.
+    // Each keeps what its maker has to put right, and queues the word of it, in the same step (#821): 9 R / 5 W
+    // and 11 R / 7 W before, with the word sent from the request, and lost where that failed.
     await told();
     await delivered();
     const failed = await rowsOf(
@@ -7478,8 +7505,8 @@ describe("what a move writes (#373)", () => {
       moveOf(id, 7, "ended", { why: "ended on the runner" }),
     );
     expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
-      [9, 5],
-      [11, 7],
+      [13, 8],
+      [15, 8],
     ]);
   });
 
@@ -8077,8 +8104,10 @@ describe("the wake check", () => {
       );
       expect(answer.status, JSON.stringify(answer.body)).toBe(204);
     };
-    const gaveUp = (at = Date.now()): Promise<void> =>
-      said({ at, gaveUp: true });
+    const gaveUp = async (at = Date.now()): Promise<void> => {
+      await said({ at, gaveUp: true });
+      await owedSent();
+    };
     const live = (): Promise<Session.Val | undefined> =>
       inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT));
     const told = async (): Promise<unknown[]> =>
@@ -8204,6 +8233,269 @@ describe("the wake check", () => {
           },
         },
       },
+    });
+  });
+
+  describe("what its maker has to put right about it (githost#821)", () => {
+    const LINE = "agent:" + String(AGENT);
+    interface Said {
+      readonly id: unknown;
+      readonly title: unknown;
+      readonly over: boolean;
+      readonly event: unknown;
+    }
+    /** What an account's Inbox was sent, by title, and whether it settles the line. */
+    const saidTo = async (to: number): Promise<Said[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(to)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => {
+          const of = (o: unknown, k: string): unknown =>
+            Reflect.get(Object(o), k);
+          const subject = of(m.body, "subject");
+          return {
+            id: of(subject, "id"),
+            title: of(subject, "title"),
+            over: of(m.body, "settled") === true,
+            event: of(m.body, "event"),
+          };
+        });
+    const said = (): Promise<Said[]> => saidTo(ACCOUNTS.person);
+    const owed = (): Promise<readonly Session.Owed[]> =>
+      inAccount(AGENT, (c) =>
+        Session.owedOf(SessionSql.selectState(c.sql, AGENT)?.owed ?? null),
+      );
+    /** What the person's Inbox answers its next deliveries. */
+    const inboxAnswers = (...statuses: readonly number[]): Promise<void> =>
+      runInDurableObject(
+        env.InboxDomain.getByName("i" + String(ACCOUNTS.person)),
+        async (_i, st) => {
+          await st.storage.put(
+            "answers:POST /deliver",
+            statuses.map((status) => ({
+              status,
+              body: { type: "unavailable", message: "The Inbox is down" },
+            })),
+          );
+        },
+      );
+    /** A session that ran and ended by itself. */
+    const stops = async (): Promise<void> => {
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await move(moveOf(id, 2, "ended", { why: "ended on the runner" }));
+    };
+
+    it("is one line that says the latest, unread again for each, and settled once it's started again", async () => {
+      await world();
+      await stops();
+      await stops();
+      const lines = await said();
+      expect(lines).toMatchObject([
+        {
+          id: LINE,
+          title: "mona/scout stopped without being asked",
+          over: false,
+        },
+        { id: LINE, title: "mona/scout was started again", over: true },
+        {
+          id: LINE,
+          title: "mona/scout stopped without being asked",
+          over: false,
+        },
+      ]);
+      expect(new Set(lines.map((l) => l.event)).size).toBe(3);
+      expect(await owed()).toHaveLength(1);
+    });
+
+    it("is settled when a refused wake got through, in place of a second line", async () => {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await move(moveOf(id, 2, "asleep"));
+      await move(
+        moveOf(id, 3, "asleep", {
+          why: "no Claude login on this machine",
+          cause: "credential",
+        }),
+      );
+      await move(moveOf(id, 4, "running"));
+      expect(await said()).toMatchObject([{ id: LINE, over: false }]);
+      await move(moveOf(id, 5, "asleep"));
+      expect((await said()).slice(1)).toMatchObject([
+        { id: LINE, title: "mona/scout is back at work", over: true },
+      ]);
+      expect(await owed()).toEqual([]);
+    });
+
+    it("says how things stand when a send is tried again, never old news", async () => {
+      await world();
+      // Down as it stops, and at the next try.
+      await inboxAnswers(503, 503);
+      await stops();
+      await owedSent();
+      await owedSent();
+      const tries = await said();
+      expect(tries).toHaveLength(3);
+      expect(new Set(tries.map((t) => t.event)).size).toBe(1);
+      expect(await owed()).toMatchObject([{ sent: true }]);
+
+      // Started again while its Inbox is down: the try after says that, and not that it stopped.
+      await inboxAnswers(503, 503);
+      await stops();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await owedSent();
+      expect((await said()).at(-1)).toMatchObject({
+        title: "mona/scout was started again",
+        over: true,
+      });
+      expect(await owed()).toEqual([]);
+
+      // Refused for good: let go.
+      await move(moveOf(id, 2, "asleep"));
+      await inboxAnswers(404);
+      await move(moveOf(id, 3, "ended", { why: "ended on the runner" }));
+      const before = (await said()).length;
+      await owedSent();
+      expect(await said()).toHaveLength(before);
+    });
+
+    it("is settled for whoever was told, and theirs who it answers to now, when it's handed on", async () => {
+      await world();
+      const LEAD = 2 ** 40 + 78;
+      await stops();
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ?",
+          LEAD,
+          JSON.stringify([LEAD, ACCOUNTS.person]),
+          AGENT,
+        );
+        OwedOps.makerMoved(c);
+      });
+      await owedSent();
+      expect((await said()).at(-1)).toMatchObject({
+        title: "mona/scout answers to somebody else now",
+        over: true,
+      });
+      expect(await saidTo(LEAD)).toMatchObject([
+        { title: "mona/scout stopped without being asked", over: false },
+      ]);
+      expect(await owed()).toMatchObject([{ to: LEAD, sent: true }]);
+      // An agent's Inbox keeps no line to settle: what's over is let go.
+      await started();
+      await inAccount(AGENT, (c) => {
+        SessionOps.tellMoved(c, Date.now());
+        OwedOps.lookNow(c);
+      });
+      await owedSent();
+      expect(await saidTo(LEAD)).toHaveLength(1);
+      expect(await owed()).toEqual([]);
+    });
+
+    it("takes the agent off a line it shares, before anything newer is said", async () => {
+      await world();
+      const SHARED = "computer-removed:r1";
+      const removed = async (id: string): Promise<void> => {
+        await move(moveOf(id, 1, "running"));
+        await moveOnly(
+          moveOf(id, 2, "ended", {
+            why: "its computer was removed",
+            incident: SHARED,
+          }),
+        );
+      };
+      await removed(await started());
+      await owedSent();
+      expect(await said()).toMatchObject([{ id: SHARED, over: false }]);
+      const again = await started();
+      await owedSent();
+      expect((await said()).slice(1)).toMatchObject([
+        { id: SHARED, title: "mona/scout was started again", over: true },
+      ]);
+      expect(await owed()).toEqual([]);
+
+      // It stops by itself before the line it shared was heard to be over.
+      await removed(again);
+      await owedSent();
+      await inboxAnswers(503, 503, 503);
+      await stops();
+      await owedSent();
+      await owedSent();
+      expect((await said()).slice(-2)).toMatchObject([
+        { id: SHARED, over: true },
+        {
+          id: LINE,
+          title: "mona/scout stopped without being asked",
+          over: false,
+        },
+      ]);
+      expect(await owed()).toMatchObject([{ line: true, shared: null }]);
+      await started();
+      await owedSent();
+      const all = await said();
+      expect(all.at(-1)).toMatchObject({
+        id: LINE,
+        title: "mona/scout was started again",
+        over: true,
+      });
+      // An Inbox takes each event once, so no two lines may share one.
+      const lineOf = new Map<unknown, unknown>();
+      for (const { event, id } of all) {
+        expect(lineOf.get(event) ?? id).toBe(id);
+        lineOf.set(event, id);
+      }
+    });
+
+    it("is over once the agent is revoked, bar a stop that nothing confirmed", async () => {
+      await world();
+      await stops();
+      await inAccount(AGENT, (c) => {
+        const session = SessionSql.selectNewest(c.sql, AGENT)?.id ?? "";
+        OwedOps.owe(
+          c,
+          {
+            to: 2 ** 40 + 78,
+            as: "above",
+            kind: "unconfirmed",
+            session,
+            title: "may still be running",
+            url: "/agents/mona/scout",
+          },
+          Date.now(),
+        );
+      });
+      expect(
+        (await call(AGENT, await seal("person"), "POST", "/revoke", {})).status,
+      ).toBe(200);
+      await owedSent();
+      expect((await said()).at(-1)).toMatchObject({
+        id: LINE,
+        title: "mona/scout was revoked",
+        over: true,
+      });
+      expect(await owed()).toMatchObject([{ kind: "unconfirmed" }]);
+    });
+
+    it("reads and writes within what its message declares", async () => {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await moveOnly(moveOf(id, 2, "ended", { why: "ended on the runner" }));
+      expectWithin(
+        "session/owed",
+        await inAccount(AGENT, (c) =>
+          spentBy(c, (counted) => OwedOps.tell(counted, ACCOUNTS.person, 0)),
+        ),
+      );
+      await started();
+      expectWithin(
+        "session/owed",
+        await inAccount(AGENT, (c) =>
+          spentBy(c, (counted) => OwedOps.tell(counted, ACCOUNTS.person, 0)),
+        ),
+      );
+      expect((await said()).at(-1)).toMatchObject({ over: true });
     });
   });
 
@@ -8574,8 +8866,8 @@ describe("an agent whose session was canceled", () => {
     };
     const few = await reads(1);
     const many = await reads(150);
-    // 12 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
-    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(12);
+    // 14 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
+    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(14);
     expect([few[1], many[1]]).toEqual([0, 0]);
     // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
     expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);

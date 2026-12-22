@@ -217,11 +217,15 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   with no name.
 
 - **A part that can be slow on its own** needn't hold up the page. A README is nearly always a few tenths of a second, and now
-  and then several seconds, so the Overview and Code give it one (`lib/repo/front.ts`), then go out saying it's being read, and an
-  island puts it in its place (`LateFront.astro`). Signed out they wait, since an island answers nobody signed out.
+  and then several seconds, so the Overview and Code give it 0.3 (`lib/repo/front.ts`), then go out saying it's being read, and an
+  island puts it in its place (`LateFront.astro`). How a fork stands beside its parent comes the same way (`LateFork.astro`). Signed out they wait, since an island answers nobody signed out.
+  What stands there meanwhile goes in `Coming.astro`, which says it couldn't be read if nothing ever comes.
   Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
+  A commit's syntax colors aren't waited for at all: the diff goes out with those that are ready, and when some aren't, the page asks
+  once for the same diff with the rest (`commit/[oid]/colors.astro`) and colors the lines where they are (`lib/late-colors.ts`).
+  That's a request of its own, because holding the page's answer open would hold back every script on it.
 
 A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
 often it's sent:** a comment, a review and a new issue carry an id of their own (`<SendId />` in the form, `sendIdOf(form)` to the

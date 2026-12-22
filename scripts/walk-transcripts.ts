@@ -556,7 +556,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "its own no is saved and said",
     own.includes(
-      `tidewater's transcripts from ${COMPUTER}, now stay on that computer, whatever you choose for it.`,
+      `tidewater's transcripts from ${COMPUTER} now stay on that computer, whatever you choose for it.`,
     ) && own.includes("kept only on the computer, for tidewater alone."),
     own.slice(0, 2000),
   );

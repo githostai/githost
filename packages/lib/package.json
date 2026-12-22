@@ -19,7 +19,6 @@
     "./body-changed": "./src/body-changed.ts",
     "./checked-body": "./src/checked-body.ts",
     "./content-digest": "./src/content-digest.ts",
-    "./since-last-release": "./src/since-last-release.ts",
     "./leaked": "./src/leaked.ts",
     "./conversation": "./src/conversation.ts",
     "./outside-tokens": "./src/outside-tokens.ts",

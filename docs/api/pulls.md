@@ -630,7 +630,8 @@ anyone who may merge can do this.
   - **The branch moving outside the queue** (a bypass push) rebuilds every group.
 - **Events.** Each entry and removal is a `pull_request` event (`enqueued`, and `dequeued` with
   GitHub's `reason`). The timeline gets `added_to_merge_queue` and
-  `removed_from_merge_queue` (`reason`, GitHub's, and `detail`). A pull request an agent entered leaves
+  `removed_from_merge_queue` (`reason`, GitHub's, `detail`, and for `CI_FAILURE` and `CI_TIMEOUT` ours, `checks`: the required checks its
+  group didn't pass, each `{name, reported, check_run_id, url}`; `reported` is false when nothing had reported it there, and the last two are null where there's none). A pull request an agent entered leaves
   once the agent is stopped, as `MANUAL` with no actor: when its group is next built or merges, or when the
   pull request or the queue is next read.
 
@@ -646,7 +647,7 @@ repository without a queue has none of this.
 #### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/reviews`, `GET|PUT …/reviews/:id`
 
 `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?, "commit_id"?, "comments"?: [{"path",
-"line", "side"?, "start_line"?, "start_side"?, "body"}]}` → review: `{"id", "user", "body",
+"line", "side"?, "start_line"?, "start_side"?, "subject_type"?, "body"}]}` → review: `{"id", "user", "body",
 "state": "APPROVED"|"CHANGES_REQUESTED"|"COMMENTED"|"DISMISSED", "commit_id",
 "submitted_at", "html_url", "pull_request_url", "revision"}`. Whoever can comment on a pull request can
 give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, nor can a credential
@@ -674,7 +675,7 @@ they're sent.
   "comments"?}` → the review with `"state": "PENDING"` and no `submitted_at`. One per reviewer per
   pull request (a second is `422`); at most 100 comments in it.
 - `POST …/reviews/:id/comments` (ours; GitHub does this in GraphQL) `{"path", "line", "side"?,
-  "start_line"?, "start_side"?, "commit_id"?, "body"}` or `{"in_reply_to", "body"}` (a reply to
+  "start_line"?, "start_side"?, "subject_type"?, "commit_id"?, "body"}` or `{"in_reply_to", "body"}` (a reply to
   a submitted thread) → `201` its comment. `PATCH|DELETE /pulls/comments/:id` edit or delete one.
 - `GET …/reviews` lists yours last, after every submitted one; `GET …/reviews/:id` and `…/reviews/:id/comments` show it.
   `PUT …/reviews/:id` edits its body.
@@ -698,8 +699,8 @@ The line comments submitted with that review, or the drafts in your own pending 
 
 #### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments`, `POST …/comments/:id/replies`
 
-Review comments on lines: `{"body", "path", "line", "side"?: "LEFT"|"RIGHT", "start_line"?,
-"start_side"?, "commit_id"?, "in_reply_to"?}` → `201
+Review comments on lines, or on a whole file: `{"body", "path", "line", "side"?: "LEFT"|"RIGHT",
+"start_line"?, "start_side"?, "subject_type"?: "line"|"file", "commit_id"?, "in_reply_to"?}` → `201
 comment`: `{"id", "pull_request_review_id", "path", "line", "side", "start_line",
 "start_side", "original_line", "original_start_line", "commit_id", "original_commit_id",
 "in_reply_to_id"?, "user", "body", "subject_type", "diff_hunk", "created_at", "updated_at",
@@ -708,8 +709,15 @@ current one). A reply takes its thread's anchor; replying to a reply joins the t
 comment. `diff_hunk` is GitHub's: the pull request's diff (from the merge base of the base
 branch's tip at the current revision) from the `@@` header of the hunk holding the line through
 that line, computed when the comment is made; replies share their thread's. A line the diff doesn't
-have is a 422, as on GitHub. `""` for one made while the diff couldn't be read. `subject_type` is
-always `"line"`; `line` is `null` once a later push has changed it.
+have is a 422, as on GitHub. `""` for one made while the diff couldn't be read. `line` is `null` once
+a later push has changed it.
+
+`"subject_type": "file"` comments on the whole file, with no `line`: `line` and `original_line` are
+`null` and `diff_hunk` is `""`. (GitHub answers `1` for both, which reads as a comment on line 1.) A file
+the pull request doesn't change is a 422. The comment stays current while the pull request still
+changes that path, whatever a push does inside the file; once it doesn't, the thread is outdated
+(`is_outdated`). A renamed file counts under its old path and its new one.
+
 Each review comment also carries `"thread_id"` (its thread's first comment) and
 `"thread_resolved"` (githost). A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
 
@@ -739,7 +747,7 @@ default message is "Apply suggestion(s) from code review". A branch pull request
 moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `refs/for` pull
 request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
 a branch pull request, anyone who may push the head branch, in the fork when it's in one; for a `refs/for` one, its author while
-they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, isn't on a line, or is on the
+they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, is on a whole file, or is on the
 LEFT side; 409 if the commented lines changed since (the suggestion is outdated) or the head
 moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
 

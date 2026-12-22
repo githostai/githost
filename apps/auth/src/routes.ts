@@ -178,7 +178,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "auth's service scope verifying a raw token for a front: {credential, aud, rid, meter, via}, `via` the front's iss from its own claim. As /verify, and a connector token only via mcp.",
-    rows: { read: 20, written: 0 },
+    // Written: the token's use, now and then, and once for each account that a credential of its own has been used
+    // (CredentialUsed, githost#813).
+    rows: { read: 20, written: 1 },
   },
   {
     aspect: "credential",
@@ -1335,7 +1337,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names, letGo?}, to 20, evenIfLocked and asBefore: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked or its person signed out everywhere, unless `evenIfLocked`, with which its person starts it; `asBefore`: one that was locked is as it was until then, asleep if it was, with their agents let in if they were. 401 for a seal from before that sign-out, or of a token since ended. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, evenIfLocked and asBefore: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked or its person signed out everywhere, unless `evenIfLocked`, with which its person starts it; `asBefore`: one that was locked is as it was until then, asleep if it was, with their agents let in if they were, and `asleep: true` for one that was up and that a limit for the month keeps from starting. 401 for a seal from before that sign-out, or of a token since ended. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1), but not `asBefore`. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1884,7 +1886,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{nudged?: {usedTool}}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. A nudge is counted on its live session. A goal it's idle on stays so.",
+      "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so.",
     rows: { read: 10, written: 1 },
   },
   {
@@ -2537,11 +2539,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
-    rows: { read: 10, written: 0 },
+    // A page is 2; one opened at a moment finds its place first (transcript-moment.ts READS, 15).
+    subrequests: 17,
+    // A page is at most 0 read past the floor (rows-from-units.ts); each of a moment's 15 looks finds its part, 3.
+    rows: { read: 60, written: 0 },
     summary:
-      "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session.",
+      "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session. From a byte, back from one, its latest, or from a moment.",
   },
   {
     aspect: "transcript",

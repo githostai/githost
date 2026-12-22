@@ -168,7 +168,7 @@ function cappedBy(
     ? null
     : {
         accountId: person,
-        login: loginOf(context, person),
+        login: heldLogin(context, person) ?? null,
         role: ReachSql.roleAt(lowest),
       };
 }
@@ -2765,7 +2765,8 @@ async function agentHomeToLearn(
 }
 
 /**
- * Who may take a role away here: the repository's administrators, and for an agent, anyone it answers to:
+ * Who may take a role away here: the repository's administrators; a person, their own, which is leaving, as on
+ * GitHub (one with none here hears what anybody would); and for an agent, anyone it answers to:
  * its person or an agent between them, on their own credential (githost#686). It's the same set that may
  * stop it (auth's tree: its person, its organization's owners, who administer every repository here, and
  * its chain). Taking away only narrows, and the agent's own makers decide what it works on, so they needn't
@@ -2780,6 +2781,14 @@ function requireMayRemove(
   path: string | null,
 ): void {
   const p = TenantAuth.principalOf(access);
+  if (
+    p.kind === "user" &&
+    p.id === accountId &&
+    ReachSql.selectAccess(access.context.sql, repoId, accountId) !== undefined
+  ) {
+    TenantAuth.requireWithin(access, p, repoId, "administration", "write");
+    return;
+  }
   const above =
     path === null ? [] : idsOf(path).filter((id) => id !== accountId);
   if (!isAgentId(accountId) || !above.includes(p.id)) {
@@ -3443,7 +3452,13 @@ async function peopleByRole(
       ? []
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
-  return { groups, shutOut, trimmed: r.trimmed };
+  const you = ownSources(access, r);
+  return {
+    groups,
+    shutOut,
+    trimmed: r.trimmed,
+    ...(you === undefined ? {} : { you }),
+  };
 }
 
 /**
@@ -4070,7 +4085,12 @@ async function invitations(
   for (const r of rows) {
     if (!sees(r)) continue;
     if (out.length === INVITATIONS_LISTED)
-      return { invitations: out, more: true, omitted, administers };
+      return {
+        invitations: await withPersonRoles(access, q, administers, out),
+        more: true,
+        omitted,
+        administers,
+      };
     out.push({ ...toInvitation(r), answerable: answers(r.inviteeId) });
   }
   if (outside && out.length === 0) refuse(404, "not-found", "Not Found");
@@ -4086,7 +4106,42 @@ async function invitations(
     }) === 0
   )
     refuse(404, "not-found", "Not Found");
-  return { invitations: out, more: false, omitted, administers };
+  return {
+    invitations: await withPersonRoles(access, q, administers, out),
+    more: false,
+    omitted,
+    administers,
+  };
+}
+
+/**
+ * One repository's invitations with each invited agent's `personRole`, for whoever administers it: they can see and
+ * change that person's role, and anyone else is told nothing of it. Any other list as it is. At most one call.
+ */
+async function withPersonRoles(
+  access: Tenant.ContextAccess,
+  { repoId }: InvitationsQuery,
+  administers: boolean,
+  listed: readonly InvitationListed[],
+): Promise<readonly InvitationListed[]> {
+  const agents = listed.map((i) => i.inviteeId).filter(isAgentId);
+  if (repoId === undefined || !administers || agents.length === 0)
+    return listed;
+  const persons = await personsOf(access.context, agents);
+  return listed.map((i) => {
+    const person = persons.get(i.inviteeId);
+    return person === undefined
+      ? i
+      : {
+          ...i,
+          personRole: ReachSql.roleAt(
+            ReachSql.rankOn(access.context.sql, repoId, person, {
+              public: true,
+              direct: true,
+            }),
+          ),
+        };
+  });
 }
 
 /** `DELETE /reach/invitations/:inviteId`: revoke (who could invite), or decline (the invitee, or whoever answers for an invited agent). */

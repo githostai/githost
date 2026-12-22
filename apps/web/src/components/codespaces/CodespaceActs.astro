@@ -5,10 +5,11 @@
  * so they go on waiting then; the press that sets them going again names them (program#474, 1570). The same beside its terminal and in a group folded to lines, and brought up
  * to date with it (lib/live-page.ts); one act is never turned into another under a finger.
  *
- * @example <CodespaceActs c={codespace} here={terminalsPath()} />
+ * @example <CodespaceActs c={codespace} here={terminalsPath()} limit={limit?.kind} />
  */
 import Button from "../Button.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
+import { offeredAt } from "../../lib/codespace-words";
 import { ownCodespacePath } from "../../lib/format";
 import { goOn, letAgentsWords, letGoWords } from "../../lib/held-agents";
 
@@ -16,12 +17,15 @@ interface Props {
   c: OwnCodespace;
   /** The page the forms post to, which acts and comes back. */
   here: string;
+  /** The limit for the month their machines have reached, if one: what it rules out isn't offered (offeredAt). */
+  limit: "minutes" | "cost" | undefined;
 }
-const { c, here } = Astro.props;
+const { c, here, limit } = Astro.props;
+const may = offeredAt(limit, c.state);
 const down = c.state === "Shutdown" || c.state === "Failed";
 const act = down
-  ? { value: "start", word: c.state === "Failed" ? "Start again" : "Wake", label: `${c.state === "Failed" ? "Start again" : "Wake"} ${c.displayName}` }
-  : c.state !== "Available"
+  ? !may.start ? null : { value: "start", word: c.state === "Failed" ? "Start again" : "Wake", label: `${c.state === "Failed" ? "Start again" : "Wake"} ${c.displayName}` }
+  : c.state !== "Available" || !may.agents
     ? null
     : !c.standingBy
       ? { value: c.held.count > 0 ? "stand-by-let-go" : "stand-by", word: letAgentsWords(c.held), label: `${letAgentsWords(c.held)}: ${c.displayName}` }

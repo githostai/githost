@@ -81,6 +81,13 @@ export interface Ready {
   readonly more: boolean;
   /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
   readonly partial: boolean;
+  /**
+   * The agents that asked and can't go on without the reader's answer, by login: of every ask read, shown or not, with a
+   * session or none (githost#157). An agent that has only a token says it nowhere else.
+   */
+  readonly asking: readonly string[];
+  /** Every ask was read, so nobody who asked is missing from `asking`. */
+  readonly whole: boolean;
 }
 
 /** What's ready for the viewer: the Inbox, then the repositories its asks are in and who wrote to them (3), none for a stranger. */
@@ -88,7 +95,8 @@ export async function readReady(
   s: Services,
   viewer: string | null,
 ): Promise<Ready> {
-  if (s.viewerId === null) return { lines: [], more: false, partial: false };
+  if (s.viewerId === null)
+    return { lines: [], more: false, partial: false, asking: [], whole: true };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
     s.budget.spend("repo reads readable");
@@ -175,12 +183,19 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   });
   const titled = lines.filter((l) => l.title !== "");
   const shown = folded(titled).slice(0, READY_SHOWN);
+  const asking = answer.groups.flatMap((g) =>
+    g.asks.flatMap((a) => {
+      const who = a.mention?.author ?? a.by;
+      return a.asks && who?.includes("/") === true ? [who] : [];
+    }),
+  );
+  const partial = lines.some((l) => l.title === "");
+  const more = answer.more || answer.groups.some((g) => g.more);
   return {
     lines: shown,
-    more:
-      answer.more ||
-      answer.groups.some((g) => g.more) ||
-      shown.length < titled.length,
-    partial: lines.some((l) => l.title === ""),
+    more: more || shown.length < titled.length,
+    partial,
+    asking: [...new Set(asking)],
+    whole: !more && !partial,
   };
 }

@@ -1,0 +1,50 @@
+---
+/**
+ * Repositories somebody else owns that the viewer was given a role on (lib/account/shared.ts), each with a way to
+ * leave, on Settings › Repositories. The question itself is asked on the repository's Members page, which knows
+ * where the role comes from.
+ *
+ * @example <SharedRepos shared={shared} />
+ */
+import Button from "./Button.astro";
+import Icon from "./Icon.astro";
+import { peoplePath, repoPath } from "../lib/format";
+import { ROLE_NAME } from "../lib/people";
+import type { Shared } from "../lib/account/shared";
+
+interface Props {
+  /** null: it couldn't be read. */
+  shared: Shared | null;
+}
+const { shared } = Astro.props;
+---
+<section class="set-sec" aria-labelledby="shared-h">
+  <h2 id="shared-h">Shared with you</h2>
+  {shared === null ? (
+    <p class="muted">githost couldn't list these. Reload to try again.</p>
+  ) : (
+    <>
+      {shared.repos.length === 0 ? (
+        <p class="muted">{shared.more ? "None of the 100 repositories pushed to most recently is shared with you." : "Nobody has given you a role on a repository of theirs."}</p>
+      ) : (
+        <ul class="set-sheet set-rows" aria-labelledby="shared-h">
+          {shared.repos.map((r) => (
+            <li>
+              <div class="set-row">
+                <div class="set-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="repo" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a class="set-name" href={repoPath(r.name)}>{r.name}</a></p>
+                    <p class="muted small">{ROLE_NAME[r.role]}</p>
+                  </div>
+                </div>
+                <div class="set-row-side"><Button size="sm" href={`${peoplePath(r.name)}?confirm=leave#leave`} aria-label={`Leave ${r.name}`}>Leave…</Button></div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {shared.more && <p class="muted small">These are among the 100 repositories pushed to most recently. For an older one, open it from <a href="/repos">your repositories</a> and choose Everyone with access.</p>}
+    </>
+  )}
+</section>

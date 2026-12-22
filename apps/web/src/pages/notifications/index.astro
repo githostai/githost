@@ -27,7 +27,7 @@ import { mentionWords, type On } from "../../lib/account/ask-words";
 import { agentOf } from "../../lib/inbox/subject";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
-import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
+import { asksWhenArchived, readyOrder } from "../../lib/ready-list";
 import { READY_WORDS, stillReady } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, loadFound } from "../../lib/page";
@@ -151,11 +151,10 @@ const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.i
   (t) => (view === "all" || !aside(t)) && !(view === "participating" && t.repository === null && t.repository_hidden === undefined && t.subject.type !== "Message"),
 );
 /**
- * Ready for you by lib/ready-list.ts's one rule, as Home has it: what's gone wrong (an incident first),
- * then what asks you by name, then what your agents have waiting on you; the longest waiting first.
+ * What Ready for you orders a thread by (lib/ready-list.ts readyOrder), as Home does: when it was last asked, so
+ * somebody else's comment there doesn't lift it; where nothing's asked, when its newest news came.
  */
-const tierOf = (t: Inbox.Thread): number => readyTier(threadKind(t), true);
-const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
+const sinceOf = (t: Inbox.Thread): number => Date.parse(t.asked_at ?? t.updated_at ?? "1970-01-01T00:00:00Z");
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
 /** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
 const asksYou = (t: Inbox.Thread): boolean => (isNotice(t) || t.tier === "ready_for_you") && stillReady(t);
@@ -243,11 +242,11 @@ const waitingFull = waitingRead?.full ?? false;
 const waiting = (waitingRead?.items ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
 /**
  * Folded by repository and act, as repeats are: a run of agents' trials in one repository is one line
- * that opens its pull requests, not a screen of them. The longest waiting leads its line.
+ * that opens its pull requests, not a screen of them. The newest leads its line.
  */
 const waitingLines = [
   ...Map.groupBy(
-    waiting.toSorted((a, b) => a.since - b.since),
+    waiting.toSorted((a, b) => b.since - a.since),
     (w) => `${w.repo}\u0000${w.kind}`,
   ).values(),
 ];
@@ -260,10 +259,10 @@ const askers = new Set(ready.flatMap((t) => (t.actor?.type === "Bot" && (t.reaso
 const agentLines = standing.items.filter((a) => a.kind === "done" || !(a.kind === "stopped" ? noticed : askers).has(a.login.toLowerCase()));
 /** Ready for you, threads and the index's pull requests together, in the rule's order. */
 const readyAll = [
-  ...readyLines.map((line) => ({ tier: tierOf(line[0]), since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),
-  ...agentLines.map((agent) => ({ tier: readyTier(agent.kind === "stopped" ? "failure" : "ask", true), since: agent.since ?? 0, line: undefined, w: undefined, agent, more: 0, others: 0 })),
+  ...readyLines.map((line) => ({ incident: line[0].subject.type === "Incident", since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),
+  ...agentLines.map((agent) => ({ incident: false, since: agent.since ?? 0, line: undefined, w: undefined, agent, more: 0, others: 0 })),
   ...waitingLines.map(([w, ...rest]) => ({
-    tier: Math.min(w!.tier, ...rest.map((r) => r.tier)),
+    incident: false,
     since: w!.since,
     line: undefined,
     w: w!,
@@ -365,7 +364,7 @@ const self = here();
           <ul class="nt-rows">
             {readyAll.map(({ line, w, agent, more, others }) =>
               line !== undefined ? (
-                <NoticeRow thread={line[0]} also={line[1]} asked={askedWords.get(line[0].id)} back={self} whose={whose} short={short} />
+                <NoticeRow thread={line[0]} also={line[1]} since={sinceOf(line[0])} asked={askedWords.get(line[0].id)} back={self} whose={whose} short={short} />
               ) : agent !== undefined ? (
                 <li class="nt-row nt-waiting">
                   <span class="n-kind" aria-hidden="true"><Icon name={agent.kind === "stopped" ? "alert" : agent.kind === "done" ? "check-circle" : "comment"} /></span>
@@ -380,7 +379,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
-                    <p class="facts-line n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">The newest, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open them: the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
                 </li>

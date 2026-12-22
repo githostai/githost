@@ -30,6 +30,8 @@ const STATS_PURPOSE = "notification-stats";
 
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
+/** How many kinds of ask there are (inbox.ts ASK_KIND_NAMES), each its own page of the index to GET /ready. */
+const ASK_KINDS = 12;
 /** The most lines a session is asked about as it starts, the newest it acknowledged (githost#742). */
 const RECHECKED = 50;
 
@@ -249,6 +251,17 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "threads",
     method: "POST",
+    path: "/subjects/answered",
+    accepts: [service(["auth"], "deliver")],
+    subrequests: 0,
+    summary:
+      "{repoId, number, from, at}: the owner answered, elsewhere, what the agent `from` had asked them on this issue or pull request by `at`, by calling its goal done. That question leaves what's ready, and is read with the mention that brought it. What it asked since, and what anyone else asked there, stands. Idempotent.",
+    // At most one slot looked at, as an act of the owner's own is, and its thread read.
+    rows: { read: 12, written: 9 },
+  },
+  {
+    aspect: "threads",
+    method: "POST",
     path: "/messages",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 5,
@@ -324,8 +337,14 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts): gone wrong first (the account's own notices, a failed build), then what asks them by name (a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes), the longest waiting first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
-    rows: { read: 80, written: 0 },
+      "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts), whatever its kind (the account's own notices, a failed build, a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes): the newest asked first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
+    // Its items are the kinds it's asked for: a page of the index each, at most (ready-ops.ts LOOKED).
+    // Besides, two rows for each ask it opens (OPENED).
+    rows: {
+      read: 120,
+      written: 0,
+      each: { read: 101, written: 0, most: ASK_KINDS },
+    },
   },
   {
     aspect: "slots",

@@ -1359,6 +1359,7 @@ const readyAsk = (
   by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
   read: kind === "review",
+  asks: kind === "review",
 });
 
 /**
@@ -1433,6 +1434,22 @@ export const READY: Inbox.ReadyAnswer = {
           "RepositoryInvitation",
           "/invitations",
           "Join the secret",
+          5,
+        ),
+      ],
+      more: false,
+    },
+    // Its repository was deleted since.
+    {
+      kind: "invitation",
+      repoId: DELETED.orgOld,
+      asks: [
+        readyAsk(
+          "invitation",
+          DELETED.orgOld,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join what's gone",
           5,
         ),
       ],
@@ -2117,6 +2134,8 @@ function collabHandler(
         commitOid: "e".repeat(40),
         originalCommitOid: "e".repeat(40),
         originalLine: 1,
+        subject: "line",
+        outdated: false,
         originalStartLine: null,
         diffHunk: "",
         inReplyTo: null,
