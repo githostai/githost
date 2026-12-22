@@ -15,7 +15,7 @@ const COLLAB = service(FRONTS, "collab");
 
 const admin = [principal, COLLAB];
 
-/** Deliveries kept per hook: older ones are pruned as new ones are recorded. */
+/** Good deliveries kept per hook, and as many failed: older ones are pruned as new ones are recorded. */
 const KEEP_DELIVERIES = 500;
 
 /** The service claim repo's delivery consumer calls prepare and record under. */
@@ -73,9 +73,9 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete a webhook and its deliveries (hooks:admin, else 404). 204.",
-    // Its log goes with it, a row read and written each, at most KEEP_DELIVERIES: measured at 533
-    // read and 513 written with a full log.
-    rows: { read: KEEP_DELIVERIES + 60, written: KEEP_DELIVERIES + 30 },
+    // Its log goes with it, a row read and written each, at most KEEP_DELIVERIES of each kind: measured at
+    // 1,033 read and 1,013 written with a full log.
+    rows: { read: 2 * KEEP_DELIVERIES + 60, written: 2 * KEEP_DELIVERIES + 30 },
   },
   {
     aspect: "webhooks",
@@ -94,8 +94,9 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     accepts: admin,
     subrequests: 1,
     summary:
-      "A page of the hook's deliveries, newest first (hooks:admin, else 404): ?limit (at most MAX_DELIVERY_PAGE) and ?cursor (a delivery id). Repo.Page of Webhooks.DeliverySummary.",
-    rows: { read: 10, written: 0 },
+      "A page of the hook's deliveries, newest first (hooks:admin, else 404): ?limit (at most MAX_DELIVERY_PAGE), ?cursor (a delivery id) and ?status (success or failure). Repo.Page of Webhooks.DeliverySummary.",
+    // Measured at 103 read for a page of 100 from a full log.
+    rows: { read: 120, written: 0 },
   },
   {
     aspect: "webhooks",
@@ -147,9 +148,9 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "For the delivery consumer: record what a delivery saw (Webhooks.DeliveryResult). 201 with its id, or 204 when the hook has gone.",
-    // Measured at 41 read and 5 written with a full log: the hook's oldest past KEEP_DELIVERIES go, and
-    // what's past its 30 days among the next few (webhooks-sql.ts TRIM_AGED).
-    rows: { read: 52, written: 7 },
+    // Measured at 66 read and 5 written with a full log: the hook's oldest past KEEP_DELIVERIES go, and
+    // what's past its 30 days among the next few, of the good and of the failed (webhooks-sql.ts TRIM_AGED).
+    rows: { read: 80, written: 7 },
   },
 ];
 

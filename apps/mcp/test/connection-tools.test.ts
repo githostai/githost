@@ -22,7 +22,7 @@ describe("what a person's connection can call", () => {
       [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name),
     );
     for (const name of [
-      "set_grant",
+      "set_access",
       "fund",
       "set_budget",
       "retire_agent",
@@ -36,6 +36,7 @@ describe("what a person's connection can call", () => {
     const others = ALL_TOOLS.filter((t) => !its.has(t.name));
     expect(others.map((t) => t.name).toSorted()).toEqual(
       [
+        "append_picture",
         "append_transcript",
         "ask_for_key",
         "begin_session",

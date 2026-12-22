@@ -90,7 +90,9 @@ function boundedBindings(env: Bindings): Bindings {
   return {
     ...env,
     AuthService: boundedStreamStub(env.AuthService),
-    AccountDomain: boundedNamespace(env.AccountDomain),
+    AccountDomain: {
+      getByName: (name) => boundedStreamStub(env.AccountDomain.getByName(name)),
+    },
     RepoDomain: boundedNamespace(env.RepoDomain),
     InboxDomain: boundedNamespace(env.InboxDomain),
     RepoService: boundedStreamStub(env.RepoService),

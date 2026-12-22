@@ -62,16 +62,6 @@ export async function run(t: Helpers) {
     }
   };
   const as = (a: { token: string }) => ({ auth: bearer(a) });
-  const ALL = {
-    permissions: {
-      contents: "write",
-      issues: "write",
-      pull_requests: "write",
-      metadata: "read",
-    },
-    repositories: "all",
-  };
-
   // The tree: a person, their lead, the lead's project lead, and its worker. An agent's first
   // token comes with its creation, as a full-access one.
   const person = await mk("rt-person", "user");
@@ -89,33 +79,29 @@ export async function run(t: Helpers) {
   const plead = asAgent(
     await ok<Agent>("POST", "/api/v3/user/agents", {
       ...as(lead),
-      body: { name: `rt-plead-${R}`, grant: ALL },
+      body: { name: `rt-plead-${R}` },
     }),
   );
   const pleadLogin = plead.name;
   const madeWorker = await ok<Agent>("POST", "/api/v3/user/agents", {
     ...as(plead),
-    body: { name: `rt-worker-${R}`, grant: ALL },
+    body: { name: `rt-worker-${R}` },
   });
   const worker = asAgent(madeWorker);
   const workerLogin = worker.name;
   const stranger = await mk("rt-stranger", "user");
   // The worker made agents too: a sub-agent, and that one's own.
-  const NARROW = {
-    permissions: { contents: "read", metadata: "read" },
-    repositories: "all",
-  };
   const sub = asAgent(
     await ok<Agent>("POST", "/api/v3/user/agents", {
       ...as(worker),
-      body: { name: `rt-sub-${R}`, grant: NARROW },
+      body: { name: `rt-sub-${R}` },
     }),
   );
   const subLogin = sub.name;
   const subsub = asAgent(
     await ok<Agent>("POST", "/api/v3/user/agents", {
       ...as(sub),
-      body: { name: `rt-subsub-${R}`, grant: NARROW },
+      body: { name: `rt-subsub-${R}` },
     }),
   );
   const subsubLogin = subsub.name;

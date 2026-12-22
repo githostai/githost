@@ -342,21 +342,12 @@ try {
   }
   say(`pushed ${String(CLONE_MB)} MB in ${String((Date.now() - t) / 1000)} s`);
 
-  // A grant only bounds an agent: to read the repository it needs a role there too.
   const agent = `${PERSON}/sleeper`;
   await rest("POST", "/api/v3/user/agents", token, {
     name: "sleeper",
-    grant: {
-      permissions: { contents: "write" },
-      repositories: [`${PERSON}/big`],
-    },
+    repositories: [`${PERSON}/big`],
+    role: "write",
   });
-  await rest(
-    "PUT",
-    `/api/v3/repos/${PERSON}/big/collaborators/${encodeURIComponent(agent)}`,
-    token,
-    { permission: "push" },
-  );
   await tool(token, "start_agent", {
     agent: "sleeper",
     goal: { text: "It sleeps, and a message wakes it" },

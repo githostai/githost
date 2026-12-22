@@ -143,7 +143,7 @@ const unrecoverable = (error: unknown): boolean =>
 
 /** What going back undoes, which whoever asked may have to do again. */
 const BACK =
-  "The account is as it was at that moment. Tokens and keys revoked since work again, and a stop, a revocation, a retirement or a narrower grant given since is undone: do again any you still want";
+  "The account is as it was at that moment. Tokens and keys revoked since work again, and a stop, a revocation, a retirement, or a limit set on what it may start, since then is undone: do again any you still want";
 
 /**
  * @route POST /api/admin/pitr

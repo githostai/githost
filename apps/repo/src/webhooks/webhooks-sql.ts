@@ -1,5 +1,5 @@
 // The webhooks tables, on a repository's object or its organization's (webhooks-keep.ts): hooks, at most MAX_HOOKS, and their delivery log, newest first, at most
-// KEEP_DELIVERIES per hook and none older than DELIVERY_KEEP_MS (pruned as each delivery is
+// KEEP_DELIVERIES good and as many failed per hook, and none older than DELIVERY_KEEP_MS (pruned as each delivery is
 // recorded, and never shown once past it). Every statement reads or writes a bounded set of rows.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Audit from "@githost/lib/audit";
@@ -7,6 +7,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/webhooks/0003-tables.sql";
 import migration0004 from "../../migrations/webhooks/0004-logged.sql";
 import migration0005 from "../../migrations/webhooks/0005-repo.sql";
+import migration0006 from "../../migrations/webhooks/0006-failed.sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Webhooks from "./webhooks.ts";
 import {
@@ -23,10 +24,11 @@ const webhooksMigrations: readonly Migration[] = [
   { aspect: "webhooks", version: 3, name: "tables", sql: migration0003 },
   { aspect: "webhooks", version: 4, name: "logged", sql: migration0004 },
   { aspect: "webhooks", version: 5, name: "repo", sql: migration0005 },
+  { aspect: "webhooks", version: 6, name: "failed", sql: migration0006 },
 ];
 
 /**
- * The most of a hook's oldest deliveries one recorded looks at for being past DELIVERY_KEEP_MS: a
+ * The most of a hook's oldest deliveries of a kind, good or failed, that one recorded looks at for being past DELIVERY_KEEP_MS: a
  * log left quiet for a month clears over its next few, and no read shows them meanwhile.
  */
 const TRIM_AGED = 8;
@@ -42,6 +44,7 @@ type WebhookRow = {
   readonly lastCode: number | null;
   readonly lastStatus: string;
   readonly lastMessage: string | null;
+  readonly lastFailedAt: number | null;
   readonly version: number;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -49,7 +52,7 @@ type WebhookRow = {
 
 const HOOK_COLUMNS =
   "webhook_id AS webhookId, active, events, url, content_type AS contentType, insecure_ssl AS insecureSsl, " +
-  "secret, last_code AS lastCode, last_status AS lastStatus, last_message AS lastMessage, version, " +
+  "secret, last_code AS lastCode, last_status AS lastStatus, last_message AS lastMessage, last_failed_at AS lastFailedAt, version, " +
   "created_at AS createdAt, updated_at AS updatedAt";
 
 /** A stored hook: its value, and its sealed secret (null: none). */
@@ -86,6 +89,7 @@ function fromWebhookRow(r: WebhookRow): StoredHook {
         status: lastStatusOf(r.lastStatus),
         message: r.lastMessage,
       },
+      lastFailedAt: r.lastFailedAt,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       version: String(r.version),
@@ -171,7 +175,7 @@ function updateHook(
   );
 }
 
-/** Delete a hook and its log (at most KEEP_DELIVERIES rows). Whether it was there. */
+/** Delete a hook and its log (at most KEEP_DELIVERIES rows of each kind). Whether it was there. */
 function deleteHook(sql: SqlStorage, webhookId: number): boolean {
   const n = sql.exec(
     "DELETE FROM webhooks WHERE webhook_id = ?",
@@ -236,20 +240,31 @@ function fromDeliveryRow(r: DeliveryRow): Webhooks.DeliverySummary {
   };
 }
 
-/** A hook's deliveries newest first, before delivery `before` (null: the newest), within the window. */
+/**
+ * A hook's deliveries newest first, before delivery `before` (null: the newest), within the window: all,
+ * or those of one `kind`. Each kind is in order on the hook's index, so all of them is the two merged, read
+ * no further than the page.
+ */
 function listDeliveries(
   sql: SqlStorage,
   webhookId: number,
+  kind: Webhooks.DeliveryKind | undefined,
   before: number | null,
   limit: number,
   now: Repo.Millis,
 ): Webhooks.DeliverySummary[] {
+  const of = (failed: 0 | 1) =>
+    "SELECT " +
+    SUMMARY_COLUMNS +
+    " FROM webhook_deliveries WHERE webhook_id = ?1 AND failed = " +
+    String(failed) +
+    " AND delivery_id < ?2 AND delivered_at >= ?3";
   return sql
     .exec<DeliveryRow>(
-      "SELECT " +
-        SUMMARY_COLUMNS +
-        " FROM webhook_deliveries WHERE webhook_id = ? AND delivery_id < ? AND delivered_at >= ? " +
-        "ORDER BY delivery_id DESC LIMIT ?",
+      (kind === undefined
+        ? of(0) + " UNION ALL " + of(1)
+        : of(kind === "failure" ? 1 : 0)) +
+        " ORDER BY deliveryId DESC LIMIT ?4",
       webhookId,
       before ?? Number.MAX_SAFE_INTEGER,
       now - DELIVERY_KEEP_MS,
@@ -318,9 +333,9 @@ function cutBody(
 }
 
 /**
- * Record one attempt, set the hook's last response, and prune its log: what's past
- * KEEP_DELIVERIES goes, and what's past DELIVERY_KEEP_MS among its TRIM_AGED oldest, read from the
- * start of the hook's index. Its id.
+ * Record one attempt, set the hook's last response, and prune its log, the good and the failed each by
+ * itself: what's past KEEP_DELIVERIES goes, and what's past DELIVERY_KEEP_MS among the TRIM_AGED oldest,
+ * read from the start of that kind on the hook's index. Its id.
  */
 function insertDelivery(
   sql: SqlStorage,
@@ -328,11 +343,11 @@ function insertDelivery(
   now: Repo.Millis,
 ): number {
   const m = r.message;
-  const id = sql
-    .exec<{ id: number }>(
+  const { id, failed } = sql
+    .exec<{ id: number; failed: number }>(
       "INSERT INTO webhook_deliveries (webhook_id, repo_id, guid, event, action, event_seq, redelivery, status_code, status, " +
         "duration_ms, delivered_at, attempt, request, response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "RETURNING delivery_id AS id",
+        "RETURNING delivery_id AS id, failed",
       m.webhookId,
       m.tenantId === undefined ? null : m.repoId,
       m.guid,
@@ -348,38 +363,47 @@ function insertDelivery(
       JSON.stringify(cutBody(r.request.headers, r.request.payload)),
       JSON.stringify(cutBody(r.response.headers, r.response.payload)),
     )
-    .one().id;
-  // `logged` stays true because this is the one write that changes a log and keeps its hook (a hook's
-  // delete takes its log with it): a write that clears a hook's log sets it too.
-  // Ids rise with time, so the oldest are first on the hook's index, both those past
+    .one();
+  // `logged` and `logged_failed` stay true because this is the one write that changes a log and keeps its hook (a hook's
+  // delete takes its log with it): a write that clears a hook's log sets them too.
+  // Ids rise with time, so a kind's oldest are first on the hook's index, both those past
   // KEEP_DELIVERIES (the `over` oldest) and those past DELIVERY_KEEP_MS.
-  const logged =
-    sql
-      .exec<{ logged: number }>(
-        "SELECT logged FROM webhooks WHERE webhook_id = ?",
-        m.webhookId,
-      )
-      .toArray()[0]?.logged ?? 0;
-  const over = Math.max(logged + 1 - KEEP_DELIVERIES, 0);
-  const gone = sql
-    .exec(
-      "DELETE FROM webhook_deliveries WHERE delivery_id IN (" +
-        "SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ?1 ORDER BY delivery_id LIMIT ?2) " +
-        "AND (delivered_at < ?3 OR delivery_id IN (" +
-        "SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ?1 ORDER BY delivery_id LIMIT ?4)) " +
-        "RETURNING delivery_id",
+  const log = sql
+    .exec<{ logged: number; loggedFailed: number }>(
+      "SELECT logged, logged_failed AS loggedFailed FROM webhooks WHERE webhook_id = ?",
       m.webhookId,
-      over + TRIM_AGED,
-      now - DELIVERY_KEEP_MS,
-      over,
     )
-    .toArray().length;
-  const ok = r.statusCode >= 200 && r.statusCode < 300;
+    .toArray()[0] ?? { logged: 0, loggedFailed: 0 };
+  /** Prune those of one kind, now `count` of them: how many are left. */
+  const pruned = (kind: 0 | 1, count: number): number => {
+    const over = Math.max(count - KEEP_DELIVERIES, 0);
+    const gone = sql
+      .exec(
+        "DELETE FROM webhook_deliveries WHERE delivery_id IN (" +
+          "SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ?1 AND failed = ?2 ORDER BY delivery_id LIMIT ?3) " +
+          "AND (delivered_at < ?4 OR delivery_id IN (" +
+          "SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ?1 AND failed = ?2 ORDER BY delivery_id LIMIT ?5)) " +
+          "RETURNING delivery_id",
+        m.webhookId,
+        kind,
+        over + TRIM_AGED,
+        now - DELIVERY_KEEP_MS,
+        over,
+      )
+      .toArray().length;
+    return count - gone;
+  };
+  const ok = failed === 0;
+  const failedLeft = pruned(1, log.loggedFailed + failed);
+  const goodLeft = pruned(0, log.logged - log.loggedFailed + 1 - failed);
   sql.exec(
-    "UPDATE webhooks SET logged = ?, last_code = ?, last_status = ?, last_message = ?, " +
+    "UPDATE webhooks SET logged = ?, logged_failed = ?, last_failed_at = CASE WHEN ? THEN last_failed_at ELSE ? END, last_code = ?, last_status = ?, last_message = ?, " +
       "failures = CASE WHEN ? THEN 0 ELSE failures + 1 END, " +
       "failing_since = CASE WHEN ? THEN NULL ELSE COALESCE(failing_since, ?) END WHERE webhook_id = ?",
-    logged + 1 - gone,
+    goodLeft + failedLeft,
+    failedLeft,
+    failed === 0 ? 1 : 0,
+    now,
     r.statusCode === 0 ? null : r.statusCode,
     ok ? "active" : "failed",
     r.status,
