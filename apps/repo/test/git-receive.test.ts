@@ -64,6 +64,7 @@ import type { ReceiveHead } from "../src/packs/packs.ts";
 import { cloneDeclined } from "../src/packs/plan.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReceivesOps from "../src/packs/receives-ops.ts";
+import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
 import { ownRowsOf, rowsOf } from "./rows-of.ts";
@@ -5622,6 +5623,21 @@ describe("a stopped agent's push", () => {
     expect(
       await sql(r.repoId, (q) => PacksSql.selectReadable(q).fresh.length),
     ).toBe(4);
+    // Once a ref may reach into the save's pack, git sends none of what it holds: the check looks there too, last.
+    await sql(r.repoId, (q) => {
+      ReclaimOps.noteHidden(q, { kept: false, moved: true }, Date.now());
+    });
+    await send(OWNER, [["refs/heads/on-it", "4".repeat(40)]]);
+    const hidden = await sql(r.repoId, (q) =>
+      PacksSql.select(q).flatMap((p) => (p.hidden ? [p.key] : [])),
+    );
+    const keys = seen.at(-1)?.scope.keys ?? [];
+    expect(keys.length).toBe(4);
+    expect(keys.slice(-1)).toEqual(hidden);
+    // And what it may read by id is what it was.
+    expect(
+      await sql(r.repoId, (q) => PacksSql.selectReadable(q).fresh),
+    ).toEqual(expect.arrayContaining(hidden));
   });
 
   it("lists a private repository's save as any push, and marks what each reader's clone may lack or mayn't have as it's made public and private again (githost#776)", async () => {
@@ -5671,7 +5687,7 @@ describe("a stopped agent's push", () => {
     await become("private");
     expect((await listed()).at(-1)).toEqual({
       hidden: true,
-      stray: [PacksSql.UNKNOWN_TIP],
+      stray: [PacksSql.MOVED_TIP],
     });
   });
 

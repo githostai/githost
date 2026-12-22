@@ -73,8 +73,8 @@ interface PackVal {
   readonly stray?: readonly string[] | undefined;
   /**
    * What only kept tips, drafts, the queue and a public repository's saved work reach: never streamed,
-   * merged or given to a push's check. Marked stray while a ref move may have made a ref reach
-   * into it.
+   * merged, or given to a push's check unless it's marked. Marked stray while a ref move may have made
+   * a ref reach into it.
    */
   readonly hidden: boolean;
 }
@@ -82,7 +82,8 @@ interface PackVal {
 /** A stray tip nobody can name: only a scan or a rewrite clears it. */
 const UNKNOWN_TIP = "unknown";
 /**
- * A deletion's or forced update's mark (ReclaimOps.noteHidden): the old tip is reached now only by
+ * A move's mark (ReclaimOps.noteHidden). On a hidden pack: a ref may reach into it now. On the
+ * others, a deletion's or forced update's: the old tip is reached now only by
  * its kept tip, which no clone may be streamed, so the pack is stray to streaming as UNKNOWN_TIP is.
  * But what a kept tip reaches may be read by its id (a kept tip is a staying root, and the scan's set
  * holds what it reaches), so a pack marked only this is still one a read by id may be given
@@ -1639,7 +1640,7 @@ function replaceLive(
       writePacks(
         sql,
         `UPDATE packs SET stray = CASE WHEN stray IS NULL THEN ?1 ELSE stray || ',' || ?1 END WHERE key = ?2 AND hidden = 1 AND instr(',' || COALESCE(stray, '') || ',', ',' || ?1 || ',') = 0`,
-        UNKNOWN_TIP,
+        MOVED_TIP,
         p.key,
       );
   }

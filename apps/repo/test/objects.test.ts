@@ -377,9 +377,9 @@ describe("POST /objects", () => {
     });
     expect(out.atRoot).toEqual([]);
     expect(out.inClosed).toEqual([]);
-    expect(out.onRefused).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.onRefused).toEqual([PacksSql.MOVED_TIP]);
     expect(out.pointed).toBe("7".repeat(40));
-    expect(out.inHidden).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.inHidden).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("in a fork, fences out what's borrowed from a repository its writer can't read, asking only when an id is named", async () => {
@@ -533,7 +533,7 @@ describe("POST /objects", () => {
     );
     // A ref at what's made may reach into a hidden pack through what it names: the write marks it.
     expect(out.before).toBeUndefined();
-    expect(out.after).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.after).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("keeps what's made as one root, charged to the payer, until a ref lands on it", async () => {

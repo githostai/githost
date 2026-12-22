@@ -725,8 +725,10 @@ const marksUnscanned = (sql: SqlStorage): boolean => {
  * New packs aren't marked: an ordinary fetch of a newer push still streams. Any other move to an
  * object (`moved`) may make a ref reach into a hidden pack (a restore, a branch at an old commit, a
  * merge onto one): the hidden packs are marked, so a clone isn't streamed without them. A push
- * never needs them (its check sees only the packs that aren't hidden), so the caller leaves pushes
- * out. Either way the scan is due soon: RECLAIM_STRAY_MS after the last at most.
+ * that relied on none (its check sees only marked ones) reaches into none, so the caller leaves it
+ * out. One that did marks them again: a scan whose roots were copied before it can't clear a mark it
+ * needs. That holds back no rewrite, which goes by what the scan counted (reclaimPick), and ends it.
+ * Either way the scan is due soon: RECLAIM_STRAY_MS after the last at most.
  */
 function noteHidden(
   sql: SqlStorage,
@@ -738,7 +740,8 @@ function noteHidden(
   // Not the hidden packs: a deletion or a forced update only takes reach away, so no ref comes to
   // reach into one, and a fetch's grant leaves them out while they're unmarked (packsFor).
   if (marks.kept) PacksSql.markUnknown(sql, "visible", PacksSql.MOVED_TIP);
-  if (hidden) PacksSql.markUnknown(sql, "hidden");
+  // A move takes nothing from what may be read by id, so what they hold still may be.
+  if (hidden) PacksSql.markUnknown(sql, "hidden", PacksSql.MOVED_TIP);
   noteMarked(sql, now);
 }
 
@@ -755,7 +758,7 @@ function noteVisibility(sql: SqlStorage, isPublic: boolean, now: number): void {
   if (isPublic) {
     PacksSql.markUnknown(sql, "visible", PacksSql.SAVED_MARK);
     CoverOps.dropAll(sql, "it may hold saved work, made public", now);
-  } else PacksSql.markUnknown(sql, "hidden");
+  } else PacksSql.markUnknown(sql, "hidden", PacksSql.MOVED_TIP);
   noteMarked(sql, now);
 }
 

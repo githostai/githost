@@ -6,7 +6,13 @@
 import { deepStrictEqual, ok, rejects, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -437,7 +443,62 @@ void describe("a full clone the stored packs don't cover", () => {
     const shown = await clone(stranger);
     await sound(shown);
     await shows(shown);
+
+    // Work goes on from there at once: git sends only the new commit, since it's told the save's is here.
+    const pushedOn = async (
+      c: Cloned,
+      branch: string,
+      file: string,
+    ): Promise<string> => {
+      await git(c.dir, "checkout", "-q", branch);
+      writeFileSync(join(c.dir, file), "went on\n");
+      await git(c.dir, "add", file);
+      await git(c.dir, "commit", "-q", "-m", "Went on");
+      await git(c.dir, "push", "-q", gitUrl(), `HEAD:refs/heads/${branch}`);
+      return git(c.dir, "rev-parse", "HEAD");
+    };
+    const on = await pushedOn(shown, "shown", "more.txt");
+    const after = await clone(stranger);
+    await sound(after);
+    ok(await has(after.dir, on), "what was pushed on it");
     await streamed(stranger, shows);
+
+    // And from a merge of saved work: main then has files only the save's pack holds.
+    await git(work, "checkout", "-q", "-b", "unpushed-too", "main");
+    mkdirSync(join(work, "both"));
+    writeFileSync(join(work, "both", "kept.bin"), randomBytes(FILE_BYTES));
+    writeFileSync(join(work, "both", "changed.txt"), "saved\n");
+    await git(work, "add", "both");
+    await git(work, "commit", "-q", "-m", "Unpushed too");
+    const second = `ended/${agent}/20261221T010000Z`;
+    await git(
+      work,
+      "push",
+      "-q",
+      gitUrl().replace(ada, token),
+      `HEAD:refs/heads/${second}`,
+    );
+    await git(work, "checkout", "-q", "main");
+    const opened: unknown = JSON.parse(
+      await api("POST", `/repos/${REPO}/pulls`, {
+        title: "Land what was saved",
+        head: second,
+        base: "main",
+      }),
+    );
+    const number = String(Reflect.get(Object(opened), "number"));
+    await api("PUT", `/repos/${REPO}/pulls/${number}/merge`, {});
+    const merged = await clone(stranger);
+    await sound(merged);
+    const landed = await pushedOn(merged, "main", join("both", "changed.txt"));
+    const holdsLanded = async (c: Cloned): Promise<void> => {
+      ok(await has(c.dir, landed), "main as it is now");
+      ok(await has(c.dir, `${landed}:both/kept.bin`), "a file from the save");
+    };
+    const last = await clone(stranger);
+    await sound(last);
+    await holdsLanded(last);
+    await streamed(stranger, holdsLanded);
   });
 
   void it("keeps every request within its route's subrequests", async () => {

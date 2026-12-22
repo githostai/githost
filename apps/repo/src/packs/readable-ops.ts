@@ -95,7 +95,7 @@ function visibleAmong(
  *   branch made at an old commit); or
  * - an id isn't a visible root's: a kept tip, a review ref, the queue, or a read by id, whose reach
  *   the Repo DO can't tell without a walk.
- * A push's own check never takes them (git-receive.ts), so no pushed ref reaches into one unmarked.
+ * A push's own check takes only marked ones (git-receive.ts), so no pushed ref reaches into one unmarked.
  */
 function packsFor(
   context: Repo.Context,
