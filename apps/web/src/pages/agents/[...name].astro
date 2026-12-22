@@ -878,7 +878,10 @@ const haltRunner = live === undefined ? null : (() => {
     </p>
   )}
   {retired !== null && !imported && workSaid !== null && (left === null || left.left.every((l) => l.folder === NO_REPOSITORY)) && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
-  {revokedOn !== undefined && (
+  {revokedThere?.githosts === true && (
+    <p class="profile-flash retired-line"><span>Anything {short} hadn't pushed is kept in its folder on githost's machine. To get it, restore {short} and start it there again.</span></p>
+  )}
+  {revokedThere?.githosts !== true && revokedOn !== undefined && (
     <p class="profile-flash retired-line work-left">
       <span class="work-mark"><Icon name="alert" /></span>
       <span>Anything {short} hadn't pushed is only in its folder {revokedIn !== undefined ? <>in the codespace {revokedOn}, and is lost if that codespace is deleted. <a href={placeInCodespace(revokedIn.name, login)}>Open {short}'s folder</a></> : <>on {revokedOn}.</>}</span>
@@ -1002,7 +1005,7 @@ const haltRunner = live === undefined ? null : (() => {
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>} What {madeCount === 0 ? "it" : "they"} hadn't pushed isn't saved to githost, and stays where {madeCount === 0 ? "it" : "they"} ran.
+          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
@@ -1166,7 +1169,7 @@ const haltRunner = live === undefined ? null : (() => {
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
               {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>} What {madeCount === 0 ? "it" : "they"} hadn't pushed isn't saved to githost, and stays where {madeCount === 0 ? "it" : "they"} ran.
+              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
             </Confirm>
           ) : (
             <ul class="sheet pf-creds">
