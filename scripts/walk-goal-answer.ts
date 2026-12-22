@@ -36,7 +36,7 @@ export default async function walk(w: Walk): Promise<void> {
     "/agents/harbor/tide-tables",
     "/agents/harbor/harbor-notes",
     "/agents/harbor/keys-door",
-    "/orgs/harbor",
+    "/harbor",
     "/orgs/harbor/projects",
     "/orgs/harbor/people",
     "/harbor/host",
