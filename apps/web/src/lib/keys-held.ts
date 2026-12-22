@@ -1,6 +1,7 @@
 // Who has a key kept for a person or an organization (Settings › Keys), what used it last, and which other key
 // of the same name an agent uses in its place: what the list and a key's own page say. Pure, so it's tested
 // without a Worker. The server decides which key an agent uses; nothing here works that out again.
+import type * as Inbound from "@githost/lib/inbound";
 import type * as KeyPlace from "@githost/lib/key-place";
 
 /** Who did something to a key, and when. */
@@ -43,6 +44,34 @@ export type UsedIn =
 /** Where an agent runs, as its last start had it. It can use no key on somebody's own computer. */
 export type RunsOn = "githost" | "codespace" | "computer";
 
+/** What the agent's machine said of a key given while it ran: `notSet` null, it's set there. */
+export interface KeyThere {
+  readonly at: number;
+  readonly notSet: Inbound.KeyNotSet | null;
+}
+
+/**
+ * Why an agent hasn't a key it was given, where somebody can do something about it or would wonder; undefined where
+ * it has it, will have it by itself, or has used it since.
+ */
+export function notSetText(
+  there: KeyThere | null,
+  usedAt: number | null,
+): string | undefined {
+  if (there === null || (usedAt !== null && usedAt >= there.at))
+    return undefined;
+  switch (there.notSet) {
+    case "name-taken":
+      return "It was running with another key or secret of this name, which it keeps until it next starts.";
+    case "no-room":
+      return "It had keys for as many addresses as its machine takes. Take away one it doesn't need, and it has this one when it next starts.";
+    case "no-host":
+      return "It can't use this: it's only for addresses of githost's own or Claude's, and no saved key is sent there.";
+    default:
+      return undefined;
+  }
+}
+
 /** An agent a key was given to. */
 export interface KeyHolder {
   readonly agentId: number;
@@ -59,6 +88,8 @@ export interface KeyHolder {
   readonly runsOn: RunsOn | undefined;
   /** When it last sent a request with it in each place it was working, latest first. */
   readonly used: readonly { readonly at: number; readonly in: UsedIn }[];
+  /** What its machine said of the key, where it was given while the agent ran. */
+  readonly there: KeyThere | null;
   /** The agents below it that it passed the key on to: they have it for as long as it does. */
   readonly passedTo: readonly {
     readonly agentId: number;
