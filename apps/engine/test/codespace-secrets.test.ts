@@ -626,8 +626,7 @@ void describe("what an agent is told it isn't given", () => {
       }),
     );
     const got = await CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE);
-    const env = CodespaceSecrets.leftEnv(got);
-    assert.deepEqual(JSON.parse(env.GITHOST_SECRETS_LEFT ?? ""), [
+    assert.deepEqual(CodespaceSecrets.atLaunch(got, {}).left, [
       goal,
       { name: "OLD", why: "unreadable" },
     ]);
@@ -637,20 +636,12 @@ void describe("what an agent is told it isn't given", () => {
   void it("adds nothing when there's none, and an api that says nothing of it is no failure", async () => {
     const { githost } = githostWith(() => answered([]));
     const got = await CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE);
-    assert.deepEqual(CodespaceSecrets.leftEnv(got), {});
-  });
-
-  void it("stays small, however many there are", () => {
-    const env = CodespaceSecrets.leftEnv({
-      ...CodespaceSecrets.NONE,
-      left: Array.from({ length: 2000 }, () => goal),
-    });
-    assert.ok((env.GITHOST_SECRETS_LEFT ?? "").length <= 16_000);
+    assert.deepEqual(CodespaceSecrets.atLaunch(got, {}).left, []);
   });
 });
 
 void describe("a start with codespace secrets", () => {
-  void it("names them in GITHOST_SECRET_ENV, never in GITHOST_PASS_ENV, and a saved key's stand-in keeps its name", async () => {
+  void it("names them and its keys' stand-ins in GITHOST_SECRET_ENV, never in GITHOST_PASS_ENV, and gives the same at a launch", async () => {
     const secrets = [
       await entry("API_TOKEN", "r12", "made-up-repo-value"),
       await entry("NPM_TOKEN", "r12", "made-up-real-npm"),
@@ -661,20 +652,28 @@ void describe("a start with codespace secrets", () => {
       OPENS,
       ELSEWHERE,
     );
-    const standIns = { NPM_TOKEN: "npm_stand-in" };
+    const made = { NPM_TOKEN: "npm_stand-in", SSL_CERT_FILE: "/ca" };
     const start = agentStart(
       undefined,
       ORIGIN,
       "key",
-      standIns,
+      { SSL_CERT_FILE: "/ca" },
       undefined,
-      CodespaceSecrets.besides(got, standIns),
+      CodespaceSecrets.ofAgent(got, made),
     );
     const env = start.env ?? {};
     assert.equal(env["API_TOKEN"], "made-up-repo-value");
     assert.equal(env["NPM_TOKEN"], "npm_stand-in");
-    assert.equal(env["GITHOST_SECRET_ENV"], "API_TOKEN");
-    assert.equal(env["GITHOST_PASS_ENV"], "NPM_TOKEN");
+    assert.equal(env["GITHOST_SECRET_ENV"], "API_TOKEN NPM_TOKEN");
+    assert.equal(env["GITHOST_PASS_ENV"], "SSL_CERT_FILE");
+    assert.deepEqual(CodespaceSecrets.atLaunch(got, made), {
+      secrets: {
+        API_TOKEN: "made-up-repo-value",
+        NPM_TOKEN: "npm_stand-in",
+      },
+      left: [],
+      standIns: [],
+    });
   });
 
   void it("are named as its person's in a codespace, stand-ins too, and never where an agent's are", () => {

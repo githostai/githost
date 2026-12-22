@@ -50,7 +50,7 @@ A request to one of those hosts that `calls` doesn't allow is refused with 403, 
 the call. A request to any other host goes out as the machine wrote it, carrying only the stand-in.
 If a host repeats the value in its answer, githost puts asterisks in its place, but a host that sends
 it back in another form can still show it to the machine. Deleting the secret, or taking it away from an agent or a repository, stops its use
-within 10 seconds.
+within 10 seconds. One that isn't held back is gone from an agent's next session, and one at work may keep it until it ends.
 
 ### Change where it goes
 

@@ -2,12 +2,11 @@
 //! named in `GITHOST_SECRET_ENV`, and in a person's own codespace theirs, named in
 //! `GITHOST_PERSONS_SECRET_ENV`. Taken out of githostd's own environment at startup (`take`), so no
 //! child githostd starts without an explicit environment (git for clones and memory, a session's
-//! environment probe) inherits them; githostd hands them on only where it means to (runner.rs
-//! `base_env`, the session's `CLAUDE_ENV_FILE`, the machine door's shell).
+//! environment probe) inherits them; githostd hands them on only where it means to.
 //!
-//! An agent working in a person's codespace has its own too. That machine wasn't started for it, so
-//! githostd asks for them as its session is launched there (`OfAgent`), and they go in that
-//! session's `CLAUDE_ENV_FILE` alone.
+//! An agent's are asked for again as each session is launched (`OfAgent`, runner.rs `agents_secrets`), on its own
+//! machine and in a person's codespace, and take the place of any it had. Those its own machine started with are for
+//! what runs before the first: its repository's setup, and a person who opens it.
 
 /// The environment variable naming the agent's secrets, space-separated.
 const AGENTS_ENV: &str = "GITHOST_SECRET_ENV";
@@ -15,12 +14,6 @@ const AGENTS_ENV: &str = "GITHOST_SECRET_ENV";
 /// The one naming a person's, in their own codespace. Apart from the agent's, so whose a secret is
 /// never rests on what else githostd knows of the machine it's on.
 const PERSONS_ENV: &str = "GITHOST_PERSONS_SECRET_ENV";
-
-/// What the agent isn't given and is told of, as JSON (`Left`).
-const LEFT_ENV: &str = "GITHOST_SECRETS_LEFT";
-
-/// Which of what it's given are stand-ins, as JSON (`StandIn`).
-const STAND_INS_ENV: &str = "GITHOST_STAND_INS";
 
 /// Secrets by name, in the order named.
 type Secrets = Vec<(String, String)>;
@@ -44,9 +37,6 @@ const RESERVED: &[&str] = &[
 /// The secrets `take` read: the agent's, and its person's.
 static TAKEN: std::sync::OnceLock<(Secrets, Secrets)> = std::sync::OnceLock::new();
 
-/// What `take` read of what the agent is told.
-static TOLD: std::sync::OnceLock<Told> = std::sync::OnceLock::new();
-
 /// Whether `name` is a shell variable's name, as GitHub requires a secret's to be.
 pub fn valid(name: &str) -> bool {
     let mut b = name.bytes();
@@ -69,21 +59,6 @@ pub fn reserved(name: &str, pass_env: &[String]) -> bool {
 /// sound.
 pub fn take() {
     let _ = TAKEN.set((take_named(AGENTS_ENV), take_named(PERSONS_ENV)));
-    let read = |name: &str| std::env::var(name).unwrap_or_default();
-    let _ = TOLD.set(Told {
-        left: serde_json::from_str(&read(LEFT_ENV)).unwrap_or_default(),
-        stand_ins: serde_json::from_str(&read(STAND_INS_ENV)).unwrap_or_default(),
-    });
-    // SAFETY: as in `take_named`.
-    unsafe {
-        std::env::remove_var(LEFT_ENV);
-        std::env::remove_var(STAND_INS_ENV);
-    }
-}
-
-/// What the agent whose own machine this is is told of its secrets.
-pub fn told() -> Told {
-    TOLD.get().cloned().unwrap_or_default()
 }
 
 /// The secrets `list` names, taken out of the environment with it. A name that isn't a variable's is
@@ -127,7 +102,7 @@ pub fn persons(pass_env: &[String]) -> Secrets {
         .unwrap_or_default()
 }
 
-/// What an agent's session in a person's codespace is given of the secrets chosen for it.
+/// What an agent's session is given of the secrets chosen for it.
 #[derive(serde::Deserialize)]
 pub struct OfAgent {
     pub secrets: std::collections::BTreeMap<String, String>,

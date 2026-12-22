@@ -39,6 +39,9 @@
 //   hold(session, held)  ContainerEgress, by RPC: a stand-in for each held-back secret of an agent whose session is
 //                  launched in this codespace, their hosts on its key door (held-there.ts)
 //
+//   launch(of)     ContainerEgress, by RPC: an agent's secrets and saved keys as its session is launched in its own
+//                  machine, in place of those the machine had, on its key door too (githost#815)
+//
 //   give(session, key)   ContainerEgress, by RPC: a stand-in for a saved key just given to an agent at work here, in its
 //                  own machine or a codespace, if githost says it's the agent's (githost#757)
 //
@@ -461,7 +464,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         HeldThere.settledOf(repoId, plain, held, keys),
       ),
     );
-    await this.openAgain(container, caller, keys);
+    await this.openAgain(container, caller, keys.hosts.keys());
     return Object.fromEntries(
       Object.entries(keys.env).filter(
         ([name]) => !(name in AgentKeys.TRUST_ENV),
@@ -469,13 +472,66 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
   }
 
-  /** Each host of `keys` on the running container's key door, with every stand-in kept for it. */
+  /**
+   * What an agent has as its session is launched in its own machine, which may have started long before: asked by the
+   * rules of a start, and in place of what it had (githost#815). So a change to them holds from here on, on
+   * the key door too. When they can't be read, what it had stays, and its session isn't launched.
+   */
+  async launch(
+    of: AgentGithost.Of,
+  ): Promise<CodespaceSecrets.AgentsSecrets | CodespaceSecrets.Unread> {
+    const { container } = this;
+    const { kv } = this.ctx.storage;
+    const now = (): HeldThere.HeldThere | undefined =>
+      kv.get<HeldThere.HeldThere>(HELD_THERE);
+    const caller = { kind: "agent", of } as const;
+    let read: Awaited<ReturnType<typeof this.secretsFor>>;
+    try {
+      read = await this.secretsFor(caller, (held) => {
+        const there = now();
+        return there === undefined ? [] : HeldThere.fitting(there, null, held);
+      });
+    } catch (error) {
+      if (!(error instanceof ContainerLife.StartRefused)) throw error;
+      return { unread: { final: error.final, message: error.message } };
+    }
+    if (container?.running !== true)
+      return { unread: { final: false, message: "its machine stopped" } };
+    const { secrets, keys } = read;
+    if (secrets.userOf === null) kv.delete(SECRETS_OF);
+    else kv.put(SECRETS_OF, secrets.userOf);
+    const there = now();
+    if (there !== undefined) {
+      kv.put(
+        HELD_THERE,
+        HeldThere.again(
+          there,
+          keys,
+          HeldThere.settledOf(
+            secrets.repoId,
+            secrets.secretNames,
+            secrets.held,
+            keys,
+          ),
+        ),
+      );
+      // Those it had too: a host nothing goes to any more keeps its door, with nothing to put in.
+      await this.openAgain(
+        container,
+        caller,
+        new Set([...there.persons.map(([host]) => host), ...keys.hosts.keys()]),
+      );
+    }
+    return CodespaceSecrets.atLaunch(secrets, keys.env);
+  }
+
+  /** Each of `hosts` on the running container's key door, with every stand-in kept for it. */
   private async openAgain(
     container: ContainerOf,
     caller: AgentKeys.KeyCaller,
-    keys: AgentKeys.AgentKeys,
+    hosts: Iterable<string>,
   ): Promise<void> {
-    for (const host of keys.hosts.keys()) {
+    for (const host of hosts) {
       const there = this.ctx.storage.kv.get<HeldThere.HeldThere>(HELD_THERE);
       if (there === undefined) return;
       await container.interceptOutboundHttps(
@@ -543,7 +599,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (last === undefined || HeldThere.settledFor(last, whose) === undefined)
       return { notSet: "next-start" };
     kv.put(HELD_THERE, HeldThere.given(last, whose, key, keys));
-    await this.openAgain(container, caller, keys);
+    await this.openAgain(container, caller, keys.hosts.keys());
     return { name: key.name, hosts: key.hosts, standIn };
   }
 
@@ -555,6 +611,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
    */
   private async secretsFor(
     caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
+    /** Those there's room for, on a machine that's up already. */
+    fitting: (
+      held: readonly AgentKeys.HeldKey[],
+    ) => readonly AgentKeys.HeldKey[] = (held) => held,
   ): Promise<{
     readonly secrets: CodespaceSecrets.StartSecrets;
     readonly keys: AgentKeys.AgentKeys;
@@ -571,7 +631,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const keys = await AgentKeys.keysFor(
       env.KEYS_PRIVATE_KEYS,
       caller,
-      secrets.held,
+      fitting(secrets.held),
       AgentKeys.githostHosts(env),
     ).catch((error: unknown) => {
       console.error("keys and held-back secrets: left out", error);
@@ -704,12 +764,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       this.nextImage(container),
       env.RUNNER_GATEWAY,
       claude,
-      door ? { ...AgentKeys.TRUST_ENV, ...keys.env } : keys.env,
+      door ? AgentKeys.TRUST_ENV : {},
       this.nextSize(),
-      {
-        ...CodespaceSecrets.besides(secrets, keys.env),
-        ...CodespaceSecrets.leftEnv(secrets, keys.env),
-      },
+      CodespaceSecrets.ofAgent(secrets, keys.env),
       this.newDoor(),
     );
   }
