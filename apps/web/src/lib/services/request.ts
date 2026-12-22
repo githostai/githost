@@ -60,8 +60,8 @@ export interface Services {
   ): Promise<string>;
   /** What the sign-in pages and the header show: one call a request, shared. */
   signInInfo(): Promise<Service.SignInInfo>;
-  /** Charge the caller's address one refusal on the AnonLimiter: whether it's still under. */
-  chargeAddress(): Promise<boolean>;
+  /** Charge the caller's address one: a refused credential, or a step of signing in. Whether it's still under. */
+  chargeAddress(limit: "AnonLimiter" | "SignInLimiter"): Promise<boolean>;
   /** The directory's reads (names for ids, display only). */
   directory(): Promise<Reads>;
   /** The repository this page has read, which its reader may see: `owner/name` (lib/repo/read.ts readRepo). */
@@ -306,18 +306,19 @@ export function services(init: ServicesInit): Services {
       dir ??= reads((await env()).directory);
       return dir;
     },
-    async chargeAddress() {
+    async chargeAddress(limit) {
       const e = await env();
       return chargeAddress(
         address.key,
         {
-          name: "AnonLimiter",
-          binding: addressLimiter(e.LimitDomain, "AnonLimiter"),
+          name: limit,
+          binding: addressLimiter(e.LimitDomain, limit),
         },
         {
           spend: (what) => budget.spend(what),
           now: Date.now(),
-          over: address.over,
+          // What's remembered refuses credentials, so only their own limit is.
+          over: limit === "AnonLimiter" ? address.over : new Map(),
         },
       );
     },
