@@ -307,6 +307,14 @@ pub(crate) fn or_missed<T, E: std::fmt::Display>(what: &str, r: Result<T, E>) ->
     .ok()
 }
 
+/// `read`'s answer, or None when it went on without something it couldn't read (`or_missed`).
+pub(crate) fn unmissed<T>(read: impl FnOnce() -> Res<T>) -> Res<Option<T>> {
+    let before = MISSED.replace(false);
+    let out = read();
+    let missed = MISSED.replace(before);
+    out.map(|out| (!missed).then_some(out))
+}
+
 /// The view a code read runs on. `lazy` are the listed packs set apart as hidden (repo's
 /// `packsFor`): they hold only what no visible root reaches, and nothing visible ever comes to
 /// depend on one unmarked. So a read whose named objects are all in the other packs reads only
@@ -1717,7 +1725,7 @@ fn object(g: &gix::Repository, o: &Value) -> Res<Out> {
 }
 
 /// Largest README source rendered; past it the rest is cut (and `truncated` set).
-const README_MAX: usize = 512 << 10;
+pub(crate) const README_MAX: usize = 512 << 10;
 
 /// The extensions GitHub renders as Markdown.
 const MARKDOWN_EXT: [&str; 5] = [".md", ".markdown", ".mdown", ".mkdn", ".mkd"];
@@ -1732,7 +1740,7 @@ const MARKDOWN_EXT: [&str; 5] = [".md", ".markdown", ".mdown", ".mkdn", ".mkd"];
 /// With `file: true`, `path` may also name a Markdown file (any extension in `MARKDOWN_EXT`), which
 /// is rendered the same way, its relative links resolved from its own directory; any other file is
 /// a 422. Same bounds: one blob, at most `README_MAX` of it.
-fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
+pub(crate) fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = api::oid(o, "commit")?;
     let mut dir = api::clean_path(o);
     let is_md = |lower: &str| MARKDOWN_EXT.iter().any(|x| lower.ends_with(x));
