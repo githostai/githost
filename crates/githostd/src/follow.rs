@@ -15,6 +15,8 @@
 //! - `{"now": {…, "running"}}`: what's going on, as its session's plugin says in `NOW`, with `running` as the ids of
 //!   the steps that are, and any `path` as the steps have it. The rest is passed on as the plugin wrote it
 //!   (docs/using/claude-code-plugin.md): `turn_since`, `waiting_since`, `thinking_since`, each absent when it isn't so.
+//!   `asking` is githostd's own: the question Claude Code has open, `{"for", "since"}`, `for` in its own words for the
+//!   kind. A command it asks about is among `running` meanwhile, though it waits.
 //! - `{"writing": id, "more": text}`: what it has written since the last one, of the command or the edit it's
 //!   writing, or all of it with `again`. `now` says its tool, and its file once that's known.
 //! - `{"folder": path}`: the agent's folder on the machine, first and whenever it's another, so a page can show
@@ -293,6 +295,8 @@ impl Record {
 #[derive(Default)]
 struct Now {
     read: Option<(SystemTime, u64)>,
+    /// The question that was open at the last look.
+    asking: Option<Value>,
     said: Value,
     /// Calls it has said are running, whose steps the page has.
     begun: HashSet<String>,
@@ -302,14 +306,15 @@ struct Now {
 
 impl Now {
     /// What's new in it: calls that have begun, then how things stand.
-    fn look(&mut self, path: &Path, folder: &Path) -> Vec<Value> {
+    fn look(&mut self, path: &Path, folder: &Path, asking: Option<&Value>) -> Vec<Value> {
         let look = std::fs::metadata(path)
             .ok()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
-        if look == self.read {
+        if look == self.read && asking == self.asking.as_ref() {
             return vec![];
         }
         self.read = look;
+        self.asking = asking.cloned();
         let v: Value = std::fs::read(path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -331,6 +336,9 @@ impl Now {
         let ids: Vec<String> = running.into_iter().map(id).collect();
         let mut now = v.as_object().cloned().unwrap_or_default();
         now.insert("running".into(), ids.into());
+        if let Some(a) = asking {
+            now.insert("asking".into(), a.clone());
+        }
         if let Some(path) = now
             .get_mut("writing")
             .and_then(|w| w.get_mut("path"))
@@ -581,7 +589,7 @@ pub fn run(
                 }
                 news.extend(steps);
             }
-            news.extend(now.look(&f.now, &f.folder));
+            news.extend(now.look(&f.now, &f.folder, f.asking.as_ref()));
             if first {
                 first = false;
                 asked = None;
@@ -987,6 +995,7 @@ mod tests {
         line(said("u2", "just before"));
 
         let gone = AtomicBool::new(false);
+        let asking = Mutex::new(None::<Value>);
         let (tx, rx) = std::sync::mpsc::channel::<Value>();
         std::thread::scope(|s| {
             // Whatever fails below, the follower stops, or the scope would wait for it for good.
@@ -1003,6 +1012,7 @@ mod tests {
                         folder: d.join("work"),
                         record: Some(record.clone()),
                         now: now.clone(),
+                        asking: asking.lock().unwrap().clone(),
                     })
                 };
                 let saved = |p: &Path, _: Instant| p.ends_with("mine.txt");
@@ -1045,6 +1055,14 @@ mod tests {
             going["writing"]["text"] = "one more".into();
             plugin(&going);
             assert_eq!(next()["more"], "e more");
+
+            // Claude Code asks somebody something, and is answered.
+            let open = json!({ "for": "permission prompt", "since": 9 });
+            *asking.lock().unwrap() = Some(open.clone());
+            let v = next();
+            assert_eq!((&v["now"]["asking"], &v["now"]["turn_since"]), (&open, &json!(5)));
+            *asking.lock().unwrap() = None;
+            assert_eq!(next()["now"]["asking"], Value::Null);
 
             // Its files are watched from a moment after the page came.
             std::thread::sleep(Duration::from_secs(2));

@@ -2752,6 +2752,7 @@ impl Runner {
         Ok(crate::machine_door::Following {
             record: self.transcript_path(&s),
             now: self.files_dir(&s).join(crate::follow::NOW),
+            asking: s.asking.as_ref().map(|a| json!(a)),
             folder: s.workdir,
         })
     }
@@ -6390,7 +6391,6 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
-                x.asking = None;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
