@@ -181,8 +181,12 @@ function parseMake(fields: Fields): Codespace.Make {
     throw invalid("repoId: a repository's id, or null for none");
   const ref = lineOrNull(fields, "ref", MAX_REF);
   const devcontainerPath = lineOrNull(fields, "devcontainerPath", MAX_PATH);
-  const setup = flag(fields, "setup");
-  if (repoId === null && (ref !== null || devcontainerPath !== null || setup))
+  const setup =
+    fields["setup"] === "if-yours" ? "if-yours" : flag(fields, "setup");
+  if (
+    repoId === null &&
+    (ref !== null || devcontainerPath !== null || setup !== false)
+  )
     throw invalid("ref, devcontainerPath and setup: only with a repository");
   return {
     displayName: displayName(fields),

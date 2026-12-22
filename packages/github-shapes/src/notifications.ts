@@ -152,6 +152,8 @@ export interface ThreadFacts {
     readonly ownerId: number | null;
     /** The program a person did it through, their token's name then (githost#112). */
     readonly via?: string | undefined;
+    /** The issue template that did it, on the issue they filed from it (githost#711). */
+    readonly template?: string | undefined;
   } | null;
   readonly retiredMentionId: number | null;
   /** When it was written, where that agent hadn't heard it as it was retired. */
@@ -196,6 +198,8 @@ export interface ThreadActor {
   readonly owner_deleted?: true | undefined;
   /** Ours: the program a person did it through, their token's name (githost#112). */
   readonly via?: string | undefined;
+  /** Ours: the issue template that did it, by name, on the issue they filed from it (githost#711). */
+  readonly template?: string | undefined;
 }
 
 const threadUrl = (origin: string, threadId: number): string =>
@@ -261,7 +265,10 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
   if (a === undefined) return null;
   // The Inbox may not know an agent's owner; the agent's own name comes with one.
   const owner = t.actor.ownerId === null ? a.owner : s.people(t.actor.ownerId);
-  const via = t.actor.via === undefined ? {} : { via: t.actor.via };
+  const via = {
+    ...(t.actor.via === undefined ? {} : { via: t.actor.via }),
+    ...(t.actor.template === undefined ? {} : { template: t.actor.template }),
+  };
   const named: ThreadActor =
     owner === undefined || owner === null
       ? { login: a.login, type: t.actor.kind, ...via }
@@ -774,6 +781,10 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
       ? []
       : (t.change?.by ?? []).flatMap((id) => s.people(id)?.login ?? []);
   const words = t.change?.text ?? "";
+  // What a template set is its doing: whoever filed the issue is `actor`.
+  const template = items.every((c) => c.kind === "assigned")
+    ? t.actor?.template
+    : undefined;
   const done = t.change?.items.find((c) => c.kind === "done");
   const actor = actorOf(t, {
     origin: s.origin,
@@ -803,7 +814,12 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
         ? doneWords(done, by)
         : words === ""
           ? t.reason.replace(/_/g, " ")
-          : words + (by.length === 0 ? "" : " by " + by.join(", ")),
+          : words +
+            (template !== undefined
+              ? " by the " + template + " template"
+              : by.length === 0
+                ? ""
+                : " by " + by.join(", ")),
     /** What was written, each by its own author, quoted (githost#96). */
     ...(said.length === 0 ? {} : { said }),
     /** Meant for this agent, retired since: you're its nearest active ancestor. */
@@ -1067,7 +1083,9 @@ function whyOf(s: SummaryFacts): string {
     case "team_mention":
       return "You were mentioned";
     case "assign":
-      return "Assigned to you";
+      return s.actor?.template === undefined
+        ? "Assigned to you"
+        : "Assigned to you by the " + s.actor.template + " template";
     case "review_requested":
       return "Review requested";
     case "approval_requested":

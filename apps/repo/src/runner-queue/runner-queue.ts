@@ -669,8 +669,6 @@ interface Report {
    * can't be read, so nobody knows. Absent: not a codespace.
    */
   readonly unpushed?: MachineUnpushed | null | undefined;
-  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
-  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

@@ -1121,13 +1121,12 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
     summary:
-      "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads what runs now as a row a size, and only where a limit is set.",
+      "May an agent's or a codespace's machine start, {runnerId}: 204, or 403 over-limit with `planLimit` once the month's limit on what cloud machines cost is reached, or past the plan's minutes for the period, which it shares with CI. Refused, the runner is told when it may (a limit raised, another plan, or the month turning). Reads what runs now as a row a size, and only where a limit is set.",
     // Up to LAPSE places that ran out taken out with their machines (machines/lapsed), then at a limit
     // the month: the limits, what was charged, and what runs now by size. 17 R at a limit beside 1, 20
     // or 60 machines, 14 R with none; a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
-    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts). The
-    // meters release up to RELEASE (10) expired reservations, and queue usage/expired past them.
-    rows: { read: 25 + 70 + 20, written: 5 + 70 + 20 },
+    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts).
+    rows: { read: 25 + 70, written: 5 + 70 },
   },
   {
     aspect: "usage",
@@ -1140,10 +1139,11 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates}, what runs now included; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads what runs now as a row a size, however many run.",
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates, refused}, what runs now included; `refused` is why no machine would start now, {message, limit}, or null; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads what runs now as a row a size, however many run.",
     // The limits, the month and what runs now by size; and up to LAPSE places that ran out, with their
-    // machines, taken out first (7 R and 7 W each).
-    rows: { read: 20 + 70, written: 70 },
+    // machines, taken out first (7 R and 7 W each); then whether a start would be refused: the limits
+    // again, the plan's, its minutes and whose account it is.
+    rows: { read: 35 + 70, written: 70 },
   },
   {
     aspect: "usage",
@@ -1475,7 +1475,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespace-use")],
     subrequests: 4,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true}, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where it's their own or an organization's they're a member of, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {

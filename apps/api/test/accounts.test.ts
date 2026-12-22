@@ -565,6 +565,8 @@ describe("a plan's refusal", () => {
       used: 900,
       included: 1000,
       refusedAt: 1100,
+      setBy: "plan",
+      until: Date.UTC(2027, 0, 1),
       page,
     } as const;
     const r = planLimitResponse(
@@ -590,6 +592,8 @@ describe("a plan's refusal", () => {
         used: 900,
         included: 1000,
         refused_at: 1100,
+        set_by: "plan",
+        lifts_at: "2027-01-01T00:00:00.000Z",
       },
       documentation_url: "https://githost.test/docs/api/billing",
     });
