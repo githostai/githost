@@ -413,7 +413,6 @@ const release: Releases.Val = {
 };
 
 const webhook: Webhooks.Val = {
-  repoId: 1001,
   webhookId: 1,
   name: "web",
   active: true,

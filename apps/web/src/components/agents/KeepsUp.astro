@@ -1,7 +1,7 @@
 ---
 /**
- * Keeps an open agent's page true (githost#653): asks one small question every few seconds
- * (pages/-/read/agent.ts), and when something has changed, reads the page again and writes what
+ * Keeps an open agent's page true (githost#653): asks one small question every few seconds, less and
+ * less often while nothing changes (`paceMs`; pages/-/read/agent.ts), and when something has changed, reads the page again and writes what
  * differs into its live parts (lib/live-page.ts). A background tab doesn't ask; it catches up as soon
  * as it's looked at. What the small question can't see, such as an agent below this one, a comment
  * taken in, a pull request or the steady spend, comes with a slower read of the page.
@@ -23,8 +23,9 @@ interface Props {
 const { agent, at, until } = Astro.props;
 ---
 <p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined}></p>
+<p class="flash flash-attention" role="status" data-not-live hidden></p>
 <script>
-  import { LIVE_MS, REFUSED_MS, update } from "../../lib/live-page";
+  import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update } from "../../lib/live-page";
   import { localizeAll } from "../../lib/local-times";
   import { bindWriteBox } from "../../lib/write-box";
   /** The page read again at least this often while it's looked at. */
@@ -42,15 +43,37 @@ const { agent, at, until } = Astro.props;
     let readAt = Date.now();
     let timer = 0;
     let asking = false;
+    /** When something last changed, or the reader last did something here: the asks slow down from there (githost#749). */
+    let moved = Date.now();
+    /** Refused for the hour's pages until then: nothing the reader does asks sooner. */
+    let refusedUntil = 0;
+    const line = document.querySelector<HTMLElement>("[data-not-live]");
 
-    /** The page again, written into this one; false when what came back isn't it. */
-    const again = async (): Promise<boolean> => {
+    /** What it shows may be old: said on the page, so it's never taken for how things stand now. */
+    const sayOld = (until: number | undefined): void => {
+      if (line === null) return;
+      const words = notLive(until);
+      line.hidden = false;
+      if (line.textContent !== words) line.textContent = words;
+    };
+    /** An answer that isn't what was asked for: how long to wait. */
+    const refused = (res: Response): number => {
+      const wait = refusedMs(res.headers.get("retry-after"));
+      if (res.status === 429) refusedUntil = Date.now() + wait;
+      // Not theirs to read (404), nothing here was ever kept live, so nothing is said of it.
+      if (res.status !== 404) sayOld(res.status === 429 ? refusedUntil : undefined);
+      else if (line !== null) line.hidden = true;
+      return wait;
+    };
+
+    /** The page again, written into this one: null once it is, or how long to wait where what came back isn't it. */
+    const again = async (): Promise<number | null> => {
       const res = await fetch(location.href, { credentials: "same-origin", headers: { accept: "text/html" } });
-      if (!res.ok) return false;
+      if (!res.ok) return refused(res);
       const read = new DOMParser().parseFromString(await res.text(), "text/html");
       const was = state();
       const held = document.activeElement;
-      if (update(document, read) === null) return false;
+      if (update(document, read) === null) return refused(res);
       readAt = Date.now();
       const next = read.querySelector<HTMLElement>("[data-keeps-up]");
       since = num(next, "atRead") - LAG_MS;
@@ -66,37 +89,59 @@ const { agent, at, until } = Astro.props;
       }
       const now = state();
       if (now !== was && now !== "") say.textContent = `${say.dataset["keepsUp"]?.split("/")[1] ?? "It"} is now: ${now}.`;
-      return true;
+      return null;
     };
 
     const tick = async (): Promise<void> => {
       if (document.hidden || asking) return;
       asking = true;
-      let wait = LIVE_MS;
+      let wait: number | null = null;
       try {
         const res = await fetch(ask, { credentials: "same-origin" });
-        if (!res.ok) wait = REFUSED_MS;
+        if (!res.ok) wait = refused(res);
         else {
           const now = (await res.json()) as { stamp: string; at: number };
-          const moved = stamp === null ? now.at > since : now.stamp !== stamp;
+          const changed = stamp === null ? now.at > since : now.stamp !== stamp;
           const due = (until > 0 && Date.now() >= until) || Date.now() - readAt >= SLOW_MS;
-          if ((moved || due) && !(await again())) wait = REFUSED_MS;
-          else stamp = now.stamp;
+          if (changed) moved = Date.now();
+          if (changed || due) wait = await again();
+          if (wait === null) {
+            stamp = now.stamp;
+            if (line !== null) line.hidden = true;
+          }
         }
       } catch {
         // Offline for a moment: the next ask catches up.
         wait = REFUSED_MS;
+        sayOld(undefined);
       } finally {
         asking = false;
       }
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void tick(), wait);
+      timer = window.setTimeout(() => void tick(), wait ?? paceMs(Date.now() - moved));
     };
     timer = window.setTimeout(() => void tick(), 2_000);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
+      moved = Date.now();
+      window.clearTimeout(timer);
+      // Refused, it waits that out, looked at or not.
+      if (moved < refusedUntil) timer = window.setTimeout(() => void tick(), refusedUntil - moved);
+      else void tick();
+    });
+    // The reader is here: ask at once if it had slowed down.
+    const here = (): void => {
+      const now = Date.now();
+      const slowed = paceMs(now - moved) > LIVE_MS;
+      moved = now;
+      if (!slowed || now < refusedUntil) return;
       window.clearTimeout(timer);
       void tick();
+    };
+    window.addEventListener("pointerdown", here, { passive: true });
+    // Enter, not every key: somebody writing to it all afternoon would keep it asking at its quickest.
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") here();
     });
   }
 </script>
