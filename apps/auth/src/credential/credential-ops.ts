@@ -3308,9 +3308,11 @@ function sealBehindSession(
  * Whether the credential whose hash is `hash` (Credential.hash: SHA-256, hex) still stands for
  * this account: the account live, and the hash a live token of its own (a personal token or a web
  * session), an agent's session token whose session may still hold one (a retired agent's while its
- * runner stops it: Session.mayHoldToken), a codespace's terminal's or keep's, or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
- * credential revoked or expired stops on its next request, as main's verify did, not when the
- * cached seal ends. Reads only.
+ * runner stops it: Session.mayHoldToken), a codespace's terminal's, its keep's or what saves a retired agent's work
+ * there, or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST
+ * /rate/charge), so a credential revoked or expired stops on its next request, as main's verify did, not when the
+ * cached seal ends. Every kind verify answers for has to be known here too, or a push stops at its second request.
+ * Reads only.
  */
 function standsByHash(
   context: Account.Context,

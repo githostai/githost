@@ -2945,14 +2945,9 @@ describe("an agent revoked or retired while its session runs", () => {
   const pushes = async (token: string): Promise<boolean> => {
     const first = (await front(token)).status === 200;
     const hash = await Credential.hash(token);
-    const rest = await runInDurableObject(stubOf("person"), (instance) => {
-      if (
-        !(instance instanceof AccountDomain) ||
-        instance.context === undefined
-      )
-        throw new Error("not an Account");
-      return CredentialOps.standsByHash(instance.context, hash, Date.now());
-    });
+    const rest = await inAccount(ACCOUNTS.person, (c) =>
+      CredentialOps.standsByHash(c, hash, Date.now()),
+    );
     expect(rest).toBe(first);
     return first;
   };
