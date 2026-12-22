@@ -9389,7 +9389,8 @@ const MOVED_THERE = "moved to another window";
  * Why a run on a person's machine ended, where somebody pressed End session: they wanted it over, so its
  * window doesn't begin it again by itself (backOnMachine). A stopped agent's isn't this: starting it
  * again is the word that it may. Sessions are stored with these words and a rule reads them, so they stay
- * as they are: reworded, a session already ended would begin again.
+ * as they are: reworded, a session already ended would begin again. ending.ts
+ * reads the cause from "stopped" at their start, too.
  */
 const ENDED_BY_HAND = "stopped; its session was ended on githost";
 

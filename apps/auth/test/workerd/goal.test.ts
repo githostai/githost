@@ -864,7 +864,7 @@ describe("an agent's goal", () => {
     });
   });
 
-  it("tells a window whose session was replaced or ended that it was, and counts nothing for it (githost/githost#250)", async () => {
+  it("tells a window whose session was replaced or ended that it was, and counts nothing for it (githost/githost#818)", async () => {
     await set();
     await start(null);
     const session = await inAgent((c) => {

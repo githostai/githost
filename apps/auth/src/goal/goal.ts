@@ -146,7 +146,7 @@ interface GoalTurnBody {
 interface GoalTurn {
   /**
    * The window that asked, by its generation, isn't the agent's live session: another took its place, or
-   * it ended. Its goal isn't said then, as it isn't that window's to go on with (githost/githost#250).
+   * it ended. Its goal isn't said then, as it isn't that window's to go on with (githost/githost#818).
    */
   readonly moved: boolean;
   readonly goal: {
