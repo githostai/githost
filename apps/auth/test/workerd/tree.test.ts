@@ -2,6 +2,7 @@
 // its owner's list; a restore brings it back with a new token, that agent only; a person revoked by
 // an administrator takes their agents with them through the cascade, and the directory says so; a
 // retirement frees the name, moves the children up and hands the repositories to the owner.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
 import {
   env,
