@@ -37,6 +37,10 @@ const REFUSAL_CALLS = 2 + 3;
  */
 const BESIDE_CALLS = 2;
 
+/** Whether a route is under a repository's path, so that REFUSAL_CALLS and BESIDE_CALLS are past its number. */
+const underRepo = (path: string): boolean =>
+  /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(path);
+
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
  * past it before any call), the caller's three and opening its repositories included. 11 for what a
@@ -7110,9 +7114,7 @@ function apiMaxSubrequests(): number {
   return Math.max(
     maxSubrequests(API_ROUTES, []),
     maxSubrequests(
-      API_ROUTES.filter((r) =>
-        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(r.path),
-      ),
+      API_ROUTES.filter((r) => underRepo(r.path)),
       [],
     ) +
       REFUSAL_CALLS +
@@ -7135,4 +7137,5 @@ export {
   RUNNER_ROUTES,
   TUNNEL_ROUTES,
   apiMaxSubrequests,
+  underRepo,
 };

@@ -64,4 +64,16 @@ function leftLead(rows: readonly LeftRow[]): string {
   );
 }
 
-export { leftLead, leftSays, leftSize, leftTitle, leftWhy };
+/**
+ * Beside what became of the work it hadn't pushed: "It left 3 files in no repository." Null where there are none, or
+ * where some work in a repository couldn't be saved either, since the list then leads with that.
+ */
+function leftLoose(rows: readonly LeftRow[]): string | null {
+  const [loose] = rows;
+  if (loose === undefined || rows.some((l) => l.folder !== NO_REPOSITORY))
+    return null;
+  const n = loose.files;
+  return `It left ${n === null ? "files" : n === 1 ? "1 file" : `${n.toLocaleString("en-US")} files`} in no repository.`;
+}
+
+export { leftLoose, leftLead, leftSays, leftSize, leftTitle, leftWhy };

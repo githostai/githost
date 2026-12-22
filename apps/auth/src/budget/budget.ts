@@ -187,13 +187,11 @@ interface BudgetLandMessage {
   readonly tries?: number | undefined;
 }
 
-/** What an agent spent, on its way to the budget that let it. */
+/** What an agent spent before its budget was set up, counted once it is. */
 interface BudgetSpendMessage {
   readonly type: "budget/spend";
   readonly budgetId: number | null;
   readonly entries: readonly Ledger.Entry[];
-  /** Spent before its budget was set up, so counted nowhere yet. Absent: from before running totals. */
-  readonly uncounted?: true | undefined;
   /** Failures before this one. */
   readonly tries?: number | undefined;
 }
@@ -401,7 +399,7 @@ type BudgetBelowSpendBody = BudgetBelowBody & {
   readonly letGo: boolean;
 } & (
     | { readonly runs: readonly Ledger.Run[] }
-    /** An entry a call, from a message queued before running totals. */
+    /** An entry a call, as an Account on the last release sends them while a deploy goes round. */
     | { readonly entries: readonly Ledger.Entry[] }
   );
 

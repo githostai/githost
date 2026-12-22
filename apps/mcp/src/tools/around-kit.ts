@@ -10,7 +10,6 @@
 // those beside it such a status is left out the same way. Whoever made an agent sees all it says.
 import { failureOf } from "../failure.ts";
 import type { Named } from "@githost/directory/read";
-import { sinceLastRelease } from "@githost/lib/since-last-release";
 import { readable } from "@githost/repo/reads";
 import * as SaidNamed from "@githost/repo/said-named";
 import * as TenantClient from "@githost/repo/tenant";
@@ -232,9 +231,8 @@ const issueOf = (s: Val): string | null =>
  * isn't working, as a `cause` of the causes table. Null when its session is unknown.
  */
 function sessionNowView(
-  sent: Val["sessionNow"] | undefined,
+  now: Val["sessionNow"],
 ): Record<string, unknown> | null {
-  const now = sinceLastRelease(sent, null);
   return now === null
     ? null
     : {
@@ -251,7 +249,7 @@ function sessionNowView(
 function agentNowView(
   s: Pick<Val, "session" | "agentNow">,
 ): Record<string, unknown> {
-  const now = sinceLastRelease<Val["agentNow"]>(s.agentNow, null);
+  const now = s.agentNow;
   return now === null || now.session === s.session
     ? {}
     : { agent_now: { session: now.session, ...sessionNowView(now) } };

@@ -250,6 +250,11 @@ export function toolWhat(name: string, input: Json, cwd = ""): string {
       return s(input.description) !== ""
         ? s(input.description)
         : first(s(input.prompt));
+    // Whom it's to is an id only Claude Code knows.
+    case "SendMessage":
+      return s(input.summary) !== ""
+        ? s(input.summary)
+        : first(s(input.message));
     case "TodoWrite":
       return Array.isArray(input.todos) ? `${input.todos.length} to-dos` : "";
   }

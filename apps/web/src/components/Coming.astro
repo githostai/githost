@@ -1,0 +1,32 @@
+---
+/**
+ * What stands in for a part that comes after its page (`server:defer`), while it does. A part that can't be read says
+ * so itself; one that never comes at all, because the connection dropped or githost didn't answer, would leave
+ * this saying it's on its way for good. So once the longest a read may take has passed, it says that instead.
+ *
+ * @example <Coming what="the README" href={here}><p class="muted">Reading the README…</p></Coming>
+ */
+import CouldntRead from "./CouldntRead.astro";
+interface Props {
+  /** What didn't come, as CouldntRead has it. */
+  what: string;
+  /** Where Reload goes: the page, since this may be drawn inside a part of it. */
+  href?: string | undefined;
+}
+const { what, href } = Astro.props;
+---
+<div data-coming><slot /></div>
+<div hidden><CouldntRead what={what} href={href} /></div>
+
+<script>
+  import { CODE_WITHIN_MS } from "../lib/unanswered";
+  // What came has taken its place by then, and taken it off the page.
+  setTimeout(() => {
+    for (const coming of document.querySelectorAll<HTMLElement>("[data-coming]")) {
+      const never = coming.nextElementSibling;
+      if (!(never instanceof HTMLElement)) continue;
+      coming.hidden = true;
+      never.hidden = false;
+    }
+  }, CODE_WITHIN_MS + 5_000);
+</script>

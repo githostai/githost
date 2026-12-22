@@ -251,6 +251,14 @@ export default async function walk(w: Walk): Promise<void> {
       told.filter((t) => t.includes("already merged")).length === 1,
     told,
   );
+  for (const [i, tab] of tabs.entries()) {
+    const box = (await tab.locator("#merge").innerText()).replace(/\s+/g, " ");
+    check(
+      `tab ${String(i + 1)} shows it merged, and no refusal`,
+      box.startsWith("Merged ") && !box.includes("Not done"),
+      box,
+    );
+  }
   await other.close();
   await four("merged-twice-pressed");
   check(
@@ -259,4 +267,68 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const moved = (await merges()) - pushes;
   check("and its branch moved once", moved === 1, moved);
+
+  // Merged by somebody else while this page was open, then pressed here: the box itself says who merged it and as what,
+  // so the answer in the address isn't repeated above it.
+  const write = async (
+    method: string,
+    path: string,
+    body: unknown,
+  ): Promise<Record<string, unknown>> => {
+    const r = await fetch(`${base}/api/v3/repos/${REPO}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const said = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${said}`);
+    return JSON.parse(said) as Record<string, unknown>;
+  };
+  const tip = await api<{ readonly object: { readonly sha: string } }>(
+    `/git/ref/heads/${into.ref}`,
+  );
+  await write("POST", "/git/refs", {
+    ref: "refs/heads/already",
+    sha: tip.object.sha,
+  });
+  await write("PUT", "/contents/already.txt", {
+    message: "Add already.txt",
+    content: Buffer.from("already\n").toString("base64"),
+    branch: "already",
+  });
+  const second = Number(
+    (
+      await write("POST", "/pulls", {
+        title: "Merged while you looked",
+        head: "already",
+        base: into.ref,
+      })
+    )["number"],
+  );
+  await page.goto(`${base}/${REPO}/pull/${String(second)}`);
+  const press = page.locator("#merge form[method=post] button[type=submit]", {
+    hasText: /merge/i,
+  });
+  await press.first().waitFor();
+  await write("PUT", `/pulls/${String(second)}/merge`, {});
+  await press.first().click();
+  await page.waitForURL(/(?:done|failed)=/, { timeout: 60_000 });
+  const inBox = async (): Promise<string> =>
+    (await page.locator("#merge").innerText()).replace(/\s+/g, " ");
+  const first = await inBox();
+  check(
+    "merged by somebody else first: the box says it's merged and by whom, and nothing was refused",
+    /^Merged .* merged this into /.test(first) && !first.includes("Not done"),
+    first,
+  );
+  check(
+    "and that sentence has the focus, as after a merge",
+    (await page.evaluate(
+      `document.activeElement?.matches("#merge .mb-merged") === true`,
+    )) === true,
+  );
+  await four("merged-already");
 }

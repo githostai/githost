@@ -451,6 +451,8 @@ void test("a start held on its person's codespace says what to do to them, and o
     [],
   );
   assert.equal(head.held?.yours, true);
+  // And what's sent to it isn't said to be on its way: nothing is waking (githost#200).
+  assert.deepEqual(head.state.held, { didnt: false });
 });
 
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {

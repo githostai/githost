@@ -22,7 +22,7 @@ interface Props {
   confirm: string | null;
 }
 const { page, short, here, confirm } = Astro.props;
-const some = page.left.some((l) => l.may && l.bytes !== null);
+const some = page.left.some((l) => l.may && l.bytes !== null && l.folder !== NO_REPOSITORY);
 const ask = (id: number) => `${here}?confirm=left&of=${String(id)}#left-delete`;
 const zip = (id: number) => `${here}/left?of=${String(id)}`;
 ---
