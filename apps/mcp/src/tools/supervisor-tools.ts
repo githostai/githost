@@ -1386,7 +1386,8 @@ const startAgent: Tool = {
         session: started.id,
         state: started.state,
         runner: started.runner,
-        place: started.place,
+        // Not `place`, whose "codespace" is githost's own container: a chat told its person it was in a
+        // codespace, as one of theirs would be (githost#583).
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
         ...(kept === undefined ? {} : { kept }),

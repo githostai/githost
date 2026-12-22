@@ -156,6 +156,7 @@ describe("what a person's connection says of stopping, in their words", () => {
                   id: "s1",
                   state,
                   runner: "r1",
+                  place: "codespace",
                   resumes: null,
                   pending: [],
                   ...more,
@@ -166,6 +167,9 @@ describe("what a person's connection says of stopping, in their words", () => {
       const r = await callTool(w, w.accounts.connector.token, "start_agent", {
         agent: "scout",
       });
+      expect(at(r.body, "result", "structuredContent")).not.toHaveProperty(
+        "place",
+      );
       return (
         String(at(r.body, "result", "content", 0, "text")).split("\n{")[0] ?? ""
       );
