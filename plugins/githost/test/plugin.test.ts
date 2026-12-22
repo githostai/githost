@@ -762,7 +762,8 @@ void describe("the message", () => {
       },
     });
     assert.ok(d !== null && d !== undefined);
-    assert.ok(render(d).split("\n")[1]?.startsWith(`- "${title}": `));
+    const line = render(d).split("\n")[1] ?? "";
+    assert.ok(line.startsWith(`- "${title}": `), line);
   });
 
   void test("an issue by its number; a reason or type this version doesn't know, in githost's word", () => {
