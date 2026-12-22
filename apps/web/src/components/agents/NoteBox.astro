@@ -9,6 +9,7 @@
  * @example <NoteBox to="ines/builder-7" short="builder-7" action="/agents/ines/builder-7" />
  */
 import Button from "../Button.astro";
+import SendId from "../SendId.astro";
 interface Props {
   /** The agent it goes to, `owner/name`; null when the person names one in the box. */
   to: string | null;
@@ -32,6 +33,7 @@ const whom = short ?? "it";
 <section class:list={["note-box", { "is-in-card": inCard }]} aria-labelledby={`${id}-h`}>
   <H id={`${id}-h`} class:list={["note-box-h", { "sr-only": inCard }]}>{to === null ? "New message to an agent" : `Message ${whom}`}</H>
   <form method="post" action={action} class="note-box-form">
+    <SendId />
     {to === null && (
       <div class="field">
         <label for={`${id}-to`}>To</label>

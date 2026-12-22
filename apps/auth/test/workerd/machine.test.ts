@@ -346,7 +346,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(await alone("machine")).toBe(200);
     expect(await list()).toEqual([]);
 
-    // An ask that says only which machine keeps it, as an agent's object still on the version before `look` sends.
+    // An ask that only looks keeps nothing, and one that doesn't keeps the machine, unasked.
     const ask = async (body: object) =>
       (
         await call(
@@ -1153,11 +1153,12 @@ describe("an agent's session on a person's own machine", () => {
   it("a window whose own session somebody ended on githost stays left until its person types there; after a stop is lifted, it comes back (githost#818)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const a = await begin();
-    const back = async () =>
+    const back = async (typedAgo?: number) =>
       (
         await call(AGENT, await agent(), "POST", "/session/machine/back", {
           nativeId: NATIVE,
           machine: MACHINE,
+          ...(typedAgo === undefined ? {} : { typedAgo }),
         })
       ).body;
     const ended = await call(AGENT, await person(), "DELETE", "/session", null);
@@ -1169,11 +1170,23 @@ describe("an agent's session on a person's own machine", () => {
     });
     for (let turn = 0; turn < 2; turn++)
       expect(await back()).toMatchObject({ back: false, endedBy: PERSON });
+    // Typed before it was ended, it's still ended.
+    expect(await back(60_000)).toMatchObject({
+      back: false,
+      endedBy: PERSON,
+    });
     expect(await liveCount()).toBe(0);
     // Its person types there: a start, which nothing holds.
     const again = await begin();
     expect(await liveCount()).toBe(1);
     expect(await back()).toMatchObject({ back: true, session: again.session });
+
+    // Ended again, and typed in since, before the window had heard: that turn's end brings it back.
+    const twice = await call(AGENT, await person(), "DELETE", "/session", null);
+    expect(twice.status, JSON.stringify(twice.body)).toBeLessThan(300);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await back(0)).toMatchObject({ back: true });
+    expect(await liveCount()).toBe(1);
 
     // Stopped, it's refused; started again, that's the word that it may go on.
     const stopped = await call(AGENT, await person(), "PUT", "/stop", null);

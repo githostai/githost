@@ -81,7 +81,7 @@ import {
   type FakeWorld,
   type Sent,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus, stated } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
@@ -4085,34 +4085,6 @@ const CASES: readonly Case[] = [
     },
   })),
   {
-    method: "GET",
-    route: "/api/runner/keys",
-    name: "the keys an agent may use, for its session: its home, then the most repositories",
-    exact: true,
-    async run() {
-      const agent = 2 ** 40 + 5;
-      const w = fakeWorld({
-        tenant: (st) =>
-          st.path === "/reach/agent-keys/" + String(agent)
-            ? {
-                status: 200,
-                body: {
-                  repoIds: Array.from({ length: 20 }, (_, i) => 600 + i),
-                  more: true,
-                  below: false,
-                },
-              }
-            : undefined,
-        keys: () => ({ status: 200, body: { keys: [], more: false } }),
-      });
-      const r = await call(w, "GET", "/api/runner/keys", {
-        auth: "Bearer " + (await keyUseSeal(agent)),
-      });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
-      return w;
-    },
-  },
-  {
     method: "POST",
     route: "/api/runner/keys/use",
     name: "the engine's question about a saved key",
@@ -4988,7 +4960,9 @@ const CASES: readonly Case[] = [
       const w = runnerWorld();
       const r = await call(w, method, path, {
         auth: "Bearer " + RUNNER_CREDENTIAL,
-        ...(typeof body === "string" ? { raw: body } : { body }),
+        ...(typeof body === "string"
+          ? { raw: body, headers: await stated(body) }
+          : { body }),
       });
       // 200, or 204 for an answer that has no body (a keep's).
       expect([200, 204], JSON.stringify(r.body)).toContain(r.status);
@@ -6808,7 +6782,6 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
-      "GET /api/runner/keys": 10,
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,

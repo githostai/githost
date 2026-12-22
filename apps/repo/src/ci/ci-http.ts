@@ -280,6 +280,9 @@ function parseRunFilter(
     event: text("event"),
     status: Parse.queryOneOf(url, "status", RUN_STATUSES),
     actorId: Parse.queryInt(url, "actor"),
+    createdFrom: Parse.queryInt(url, "createdFrom"),
+    createdTo: Parse.queryInt(url, "createdTo"),
+    suiteId: Parse.queryInt(url, "suite"),
   };
 }
 

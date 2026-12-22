@@ -27,6 +27,7 @@ import {
   type AgentOwner,
 } from "@githost/github-shapes/users";
 import { repos as readRepos } from "@githost/repo/reads";
+import type { Directory } from "@githost/repo/tenant";
 import { invalid, text, type Body } from "./body.ts";
 import type { Deps } from "./deps.ts";
 import { BY_NAME, type RepoOrder, tenantRepoPage } from "./listing.ts";
@@ -211,11 +212,14 @@ export async function accountRepos(
   deps: Deps,
   q: PageQuery,
   order: RepoOrder = BY_NAME,
+  /** GitHub's `type`, or its `visibility` and `affiliation`. */
+  only: Directory.ReposNarrow = {},
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const { limit, skip } = spanOf(q, MAX_MERGED_SKIP);
   const after = keyOf(q, "reads");
   if (deps.viewer === undefined) return emptyPage();
   const answer = await readRepos(deps.reads, {
+    ...only,
     sort: order.sort,
     ...(order.direction === null ? {} : { direction: order.direction }),
     cursor: after ?? null,

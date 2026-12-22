@@ -8,12 +8,19 @@
 // then only means sending the same keys again with the new one, if they were typed just now by this page's own
 // clock. The two clocks are never compared.
 //
+// A new time ends a refusal, so it goes back only once everything sent is answered. Given sooner, while a refusal
+// may be on its way here, it would let in the end of a command ahead of the middle that was refused.
+//
 // Kept in the page's memory alone, and only until it's answered or given up.
 
 /** How long what's typed may wait. Opening takes up to about 9 s on githost.ai, and githostd's TYPED_LATE is the same. */
 export const HOLD_MS = 10_000;
-/** How long the machine may leave typing unanswered before the page says so. */
+/**
+ * How long the machine may leave typing unanswered before the page says so: twice as long as its last answer took,
+ * within these. On a slow connection, such as a train's, a fixed 2 s would say it at every word and take it back.
+ */
 export const QUIET_MS = 2_000;
+export const QUIET_MOST_MS = 6_000;
 
 /**
  * What became of it. `waits`: for the connection, or for an answer. `unsent`: thrown away. `unsure`: the connection
@@ -50,6 +57,8 @@ export interface TypedIn {
 interface Piece {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly at: number;
+  /** When it last went out, which times the machine's answer; `at` until it does. */
+  sent: number;
   /** Given up here, though the machine may yet say it had it. */
   dropped: boolean;
 }
@@ -68,6 +77,7 @@ export function typedIn(on: {
     | { now: number | undefined; gave: number | undefined; took: number }
     | undefined;
   let heardAt = 0;
+  let quiet = QUIET_MS;
   /** Something typed was left out, after what was given up. */
   let leftOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -77,12 +87,15 @@ export function typedIn(on: {
     state = next;
     on.told(next);
   };
+  /** Give the machine back its newest time. */
+  const give = (): void => {
+    if (line?.now === undefined || line.now === line.gave) return;
+    line.gave = line.now;
+    on.knowing(line.now);
+  };
   const send = (piece: Piece): void => {
     if (line === undefined) return;
-    if (line.now !== undefined && line.now !== line.gave) {
-      line.gave = line.now;
-      on.knowing(line.now);
-    }
+    piece.sent = Date.now();
     on.send(piece.bytes);
   };
   const giveUp = (): void => {
@@ -107,9 +120,9 @@ export function typedIn(on: {
       giveUp();
       return;
     }
-    const says = line === undefined || waited >= QUIET_MS;
+    const says = line === undefined || waited >= quiet;
     now(says ? "waits" : "none");
-    timer = setTimeout(look, (says ? HOLD_MS : QUIET_MS) - waited);
+    timer = setTimeout(look, (says ? HOLD_MS : quiet) - waited);
   };
 
   return {
@@ -118,11 +131,14 @@ export function typedIn(on: {
         leftOut = true;
         return;
       }
+      const at = Date.now();
       const piece = {
         bytes: encode.encode(text),
-        at: Date.now(),
+        at,
+        sent: at,
         dropped: false,
       };
+      if (pieces.length === 0) give();
       send(piece);
       if (line !== undefined && line.now === undefined) return;
       pieces.push(piece);
@@ -131,6 +147,7 @@ export function typedIn(on: {
     opened: (at) => {
       line = { now: at, gave: undefined, took: 0 };
       heardAt = Date.now();
+      give();
       for (const piece of pieces) send(piece);
       if (at === undefined) pieces = [];
       look();
@@ -149,6 +166,10 @@ export function typedIn(on: {
         const piece = pieces.shift();
         if (piece === undefined) break;
         more -= piece.bytes.length;
+        quiet = Math.min(
+          Math.max(2 * (Date.now() - piece.sent), QUIET_MS),
+          QUIET_MOST_MS,
+        );
         had ||= piece.dropped;
       }
       if (said.refused) {
@@ -159,6 +180,7 @@ export function typedIn(on: {
           giveUp();
           pieces = [];
         }
+        if (pieces.length > 0) give();
         for (const piece of pieces) send(piece);
       } else if (
         // Given up, and it went in after all.

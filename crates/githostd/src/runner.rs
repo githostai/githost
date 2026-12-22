@@ -667,6 +667,42 @@ const RESTORE_AGAIN: [Duration; 4] = [
 /// offered ten times as never answered (jobs-sql.ts MAX_TRIES).
 const ENDING_WAIT: Duration = Duration::from_secs(15 * 60);
 
+/// How long an end waits for githost to take the last of its session: what's left of the conversation, its
+/// subagents', and what it spent (githost#858). A deploy of githost takes less. The end's answer waits meanwhile,
+/// so the session's token still works and githost shows it stopping; with the wait for its clones it's never more
+/// than ENDING_WAIT.
+const LAST_WORDS_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// How an end waits for githost to take the last of its session.
+#[derive(Clone, Copy)]
+enum Waits {
+    /// Where it is: until then, or LAST_WORDS_WAIT from when it's asked.
+    Here(Option<Instant>),
+    /// Never where it is: what githost can't take yet is left for the next time the end is asked for, until then.
+    NextTry(Instant),
+}
+
+/// What became of something sent to githost.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Took {
+    /// githost has all of it.
+    All,
+    /// It won't have the rest, or not at this try, whatever is asked again now.
+    NotAll,
+    /// githost wasn't there to take it, or couldn't: it may at the next try.
+    NotYet,
+}
+
+/// Whether what failed with `why` may go when it's sent again: githost wasn't reached, or answered that it
+/// couldn't, and not that it won't.
+fn may_go_yet(why: &str) -> bool {
+    let status = why
+        .split_once("githost answered ")
+        .and_then(|(_, w)| w.get(..3))
+        .and_then(|w| w.parse::<u16>().ok());
+    status.is_none_or(|n| n >= 500 || n == 408 || n == 429)
+}
+
 /// Beside a clone that couldn't be made, or put back: why.
 fn failed_note(dest: &Path) -> PathBuf {
     let mut n = dest.as_os_str().to_owned();
@@ -1175,6 +1211,8 @@ pub struct Runner {
     subagents_at_work: Mutex<HashMap<(String, String), u64>>,
     /// Per session: when githost couldn't take a subagent's conversation, to try again a while later.
     subagents_wait: Mutex<HashMap<String, Instant>>,
+    /// Sessions a report's answer asked to end that aren't yet, and since when (`end_until`).
+    asked_to_end: Mutex<HashMap<String, Instant>>,
     /// By session, where in its conversation what's next waits for Claude Code to say whether a data rule
     /// covers it (`Said::waits`), and since when.
     rules_waits: Mutex<HashMap<String, (usize, Instant)>>,
@@ -1551,6 +1589,10 @@ fn sourcing(file: &Path) -> String {
 /// container ends, and the folder stays saved.
 const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's clones were back from its saved \
                        folder, so the job is left to the next one";
+
+/// The same, of the last of its conversation or what it spent.
+const LEFT_UNSENT: &str =
+    "githost couldn't take the last of the session yet, so its end is left to the next try";
 
 /// Why githost gives a codespace's person no credential, in words.
 fn persons_refusal(why: &str, by: Option<&str>) -> String {
@@ -2412,42 +2454,51 @@ fn on_tmpfs(p: &Path) -> bool {
     }
 }
 
-/// The newest write, in seconds since the epoch, to any conversation file in `dir` or a folder in
-/// it (a conversation's subagents write beside it), or None when there's none to see.
-fn newest_write(dir: &Path) -> Option<i64> {
-    let secs = |p: &Path| {
-        std::fs::metadata(p)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-    };
-    let mut newest: Option<i64> = None;
-    let mut look = |p: &Path| {
-        if p.extension().is_some_and(|e| e == "jsonl")
-            && let Some(t) = secs(p)
-        {
-            newest = Some(newest.map_or(t, |n| n.max(t)));
-        }
-    };
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let p = entry.path();
-        if p.is_dir() {
-            for inner in std::fs::read_dir(&p).into_iter().flatten().flatten() {
-                let q = inner.path();
-                if q.is_dir() {
-                    for deep in std::fs::read_dir(&q).into_iter().flatten().flatten() {
-                        look(&deep.path());
-                    }
-                } else {
-                    look(&q);
+/// The conversation files in `dir` or a folder in it (a conversation's subagents write beside it), each with when it
+/// was last written, in seconds since the epoch.
+fn conversations_in(dir: &Path) -> Vec<(i64, PathBuf)> {
+    fn look(dir: &Path, deeper: u32, found: &mut Vec<(i64, PathBuf)>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if deeper > 0 {
+                    look(&p, deeper - 1, found);
                 }
+            } else if p.extension().is_some_and(|e| e == "jsonl")
+                && let Ok(t) = std::fs::metadata(&p).and_then(|m| m.modified())
+                && let Ok(d) = t.duration_since(std::time::UNIX_EPOCH)
+            {
+                found.push((d.as_secs() as i64, p));
             }
-        } else {
-            look(&p);
         }
     }
-    newest
+    let mut found = Vec::new();
+    look(dir, 2, &mut found);
+    found
+}
+
+/// The newest write to any conversation file in `dir`, or None when there's none to see.
+fn newest_write(dir: &Path) -> Option<i64> {
+    conversations_in(dir).into_iter().map(|(at, _)| at).max()
+}
+
+/// When anything was last said in `dir`'s conversations, or None when there's none to see. By the time the last of it
+/// says it was written: Claude Code also touches a conversation's file every hour without adding to it (2.1.348), which
+/// by the file's own time read as an agent that's never quiet for longer than that (program#474). A file that has no
+/// times in it goes by its own.
+fn last_said(dir: &Path) -> Option<i64> {
+    let mut files = conversations_in(dir);
+    files.sort_unstable_by_key(|(at, _)| std::cmp::Reverse(*at));
+    let mut last: Option<i64> = None;
+    for (wrote, p) in files {
+        // Nothing in it is later than its last write.
+        if last.is_some_and(|l| l >= wrote) {
+            break;
+        }
+        let said = crate::harness::last_time(&p).map_or(wrote, |t| t.min(wrote));
+        last = last.max(Some(said));
+    }
+    last
 }
 /// Whether Claude has answered in the conversation since `at`, be it with an error.
 fn answered_since(conversation: &Path, at: i64) -> bool {
@@ -2749,6 +2800,7 @@ impl Runner {
             transcript_stopped: Mutex::default(),
             subagents_at_work: Mutex::default(),
             subagents_wait: Mutex::default(),
+            asked_to_end: Mutex::default(),
             rules_waits: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
@@ -8591,6 +8643,17 @@ impl Runner {
     /// its transcript. Its token stays valid until githost has this job's ack. The answer says how
     /// it ended (`crate::cause::Report`): `completed`, for `cause`.
     fn end(&self, session: &str, cause: Cause, why: &str) -> Res<serde_json::Value> {
+        self.end_until(session, cause, why, Waits::Here(None))
+    }
+
+    /// `end`, waiting for githost to take the last of the session as `waits` says.
+    fn end_until(
+        &self,
+        session: &str,
+        cause: Cause,
+        why: &str,
+        waits: Waits,
+    ) -> Res<serde_json::Value> {
         let s = self
             .state
             .lock()
@@ -8599,6 +8662,7 @@ impl Runner {
             .get(session)
             .cloned()
             .ok_or_else(|| format!("session {session} isn't on this runner"))?;
+        let began = Instant::now();
         let token = self.token_for(session);
         let env = self.base_env();
         let stopped = self.stop_here(&s, &env);
@@ -8617,10 +8681,17 @@ impl Runner {
         let Some(missing) = self.clones_back_to_end(&s.workdir) else {
             return Ok(json!({ "unanswered": LEFT_TO_NEXT, "swept": swept }));
         };
-        let uncounted = match &token {
-            Ok(t) => self.settle_uncounted(&s, &t.token),
-            Err(e) => json!({ "error": format!("no token to report with: {e}") }),
-        };
+        let uncounted = self.count_rest(&s);
+        // Before its work is saved, which each try would do again, on one more branch where it has changes.
+        if let Waits::NextTry(until) = waits
+            && Instant::now() < until
+        {
+            let subagents = self.send_subagents(&s, true);
+            let conversation = self.upload_transcript(&s, false);
+            if uncounted.is_err() || [subagents, conversation].contains(&Took::NotYet) {
+                return Ok(json!({ "unanswered": LEFT_UNSENT, "swept": swept }));
+            }
+        }
         self.nothing_now(&s);
         // What it started while it was being ended: the first sweep had already looked.
         swept.extend(sweep::sweep(
@@ -8669,9 +8740,17 @@ impl Runner {
             // What of it may leave this machine is known once it's all been looked at.
             self.upload_transcript(&s, false);
         }
-        // Before the conversation is closed.
-        self.send_subagents(&s, true);
-        self.upload_transcript(&self.session(session).unwrap_or(s.clone()), true);
+        let last = match waits {
+            Waits::NextTry(until) => self.last_words(&s, uncounted, until, false),
+            Waits::Here(until) => {
+                let until = until
+                    .unwrap_or_else(|| (Instant::now() + LAST_WORDS_WAIT).min(began + ENDING_WAIT));
+                self.last_words(&s, uncounted, until, true)
+            }
+        };
+        let Some((uncounted, unsent)) = last else {
+            return Ok(json!({ "unanswered": LEFT_UNSENT, "swept": swept }));
+        };
         self.with_state(|st| {
             st.sessions.remove(session);
             st.ended.insert(
@@ -8709,8 +8788,103 @@ impl Runner {
             self.remove_tmp(dir);
         }
         let mut v = json!({ "ok": true, "kept": kept, "work": work, "swept": swept, "uncounted": uncounted });
+        if !unsent.is_empty() {
+            v["unsent"] = json!(unsent);
+        }
         Report::ended(cause, why.to_string()).put(&mut v);
         Ok(v)
+    }
+
+    /// The last of a session that's over, to githost, tried again until `until` while githost can't take it: its
+    /// folder goes next, and its token with the end's answer, so what isn't sent by then is lost (githost#858).
+    /// Answers what was counted, and what's lost, in words. None where this githostd was told to stop meanwhile,
+    /// or it may not wait here (`stay`): it isn't ended, and the next try finds it all here.
+    fn last_words(
+        &self,
+        s: &Session,
+        mut uncounted: Result<serde_json::Value, serde_json::Value>,
+        until: Instant,
+        stay: bool,
+    ) -> Option<(serde_json::Value, Vec<&'static str>)> {
+        let mut pause = Duration::from_secs(1);
+        let (mut waited, mut told) = (false, false);
+        loop {
+            // As it's recorded now: the try before may have sent some of it.
+            let now = self.session(&s.session).unwrap_or_else(|| s.clone());
+            // Before the conversation is closed.
+            let subagents = self.send_subagents(&now, true);
+            let conversation = self.upload_transcript(&now, true);
+            let mut unsent = Vec::new();
+            if conversation == Took::NotYet {
+                unsent.push("the end of its conversation");
+            }
+            if subagents == Took::NotYet {
+                unsent.push("what some of its subagents did");
+            }
+            if uncounted.is_err() {
+                unsent.push("some of what it spent");
+            }
+            if unsent.is_empty() || Instant::now() >= until {
+                if !unsent.is_empty() {
+                    let lost = format!(
+                        "githost couldn't take {} before {}'s session ended",
+                        unsent.join(", or "),
+                        s.agent.login
+                    );
+                    record(&self.home, json!({ "session": s.session, "warning": lost }));
+                    self.tell_person(&format!("{lost}."));
+                }
+                return Some((uncounted.unwrap_or_else(|e| e), unsent));
+            }
+            if !waited {
+                waited = true;
+                record(
+                    &self.home,
+                    json!({ "session": s.session, "ending_with_unsent": unsent }),
+                );
+            }
+            if !stay {
+                return None;
+            }
+            // Said once it's more than a moment, so nobody wonders what it's waiting for.
+            if !told && pause > Duration::from_secs(4) {
+                told = true;
+                self.tell_person(&format!(
+                    "{}'s session is over. githost can't take {} yet, so githost-runner keeps trying for a few minutes.",
+                    s.agent.login,
+                    unsent.join(", or ")
+                ));
+            }
+            let next = (Instant::now() + pause).min(until);
+            while Instant::now() < next {
+                if self.stopping.load(Ordering::Relaxed) {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            pause = (pause * 2).min(Duration::from_secs(15));
+            if uncounted.is_err() {
+                uncounted = self.count_rest(s);
+            }
+        }
+    }
+
+    /// `settle_uncounted` with the session's token. An error may go better at another try.
+    fn count_rest(&self, s: &Session) -> Result<serde_json::Value, serde_json::Value> {
+        if !self.files_dir(s).join(UNCOUNTED).exists() {
+            return Ok(json!({ "reports": 0, "noted": false }));
+        }
+        let v = match self.token_for(&s.session) {
+            Ok(t) => self.settle_uncounted(s, &t.token),
+            Err(e) => {
+                json!({ "error": format!("no token to report with: {e}"), "again": may_go_yet(&e) })
+            }
+        };
+        if v["again"] == json!(true) {
+            Err(v)
+        } else {
+            Ok(v)
+        }
     }
 
     /// Nothing goes on in a session that's over, whatever its plugin's file said last.
@@ -8755,7 +8929,7 @@ impl Runner {
                     reports.len()
                 );
                 record(&self.home, json!({ "warning": w }));
-                return json!({ "reports": i, "error": e });
+                return json!({ "reports": i, "error": e, "again": may_go_yet(&e) });
             }
         }
         let _ = std::fs::remove_file(&path);
@@ -9616,15 +9790,29 @@ impl Runner {
                         .sessions
                         .contains_key(&sid)
                     {
+                        let since = *self
+                            .asked_to_end
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .entry(sid.clone())
+                            .or_insert_with(Instant::now);
                         // githost has already ended it, for a cause of its own; this answer is
-                        // only recorded here.
+                        // only recorded here. Not waited for: the next report would wait too, and
+                        // githost would take this machine for gone. It asks for it again.
                         let v = self
-                            .end(
+                            .end_until(
                                 &sid,
                                 Cause::Stopped,
                                 "ended: githost doesn't expect it to run",
+                                Waits::NextTry(since + LAST_WORDS_WAIT),
                             )
                             .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
+                        if v["ok"] == json!(true) {
+                            self.asked_to_end
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .remove(&sid);
+                        }
                         record(&self.home, json!({ "session": sid, "ended_by_report": v }));
                     }
                 }
@@ -9661,9 +9849,9 @@ impl Runner {
     /// an older file's time read as the session's made one that had just answered look long idle
     /// and put it to sleep mid-conversation (#145). Its launch or wake counts too.
     fn quiet_for(&self, s: &Session) -> (i64, bool) {
-        let wrote = self.project_dir(s).and_then(|d| newest_write(&d));
-        let last = wrote.unwrap_or(0).max(s.woken).max(s.started);
-        (now() - last, wrote.is_some())
+        let said = self.project_dir(s).and_then(|d| last_said(&d));
+        let last = said.unwrap_or(0).max(s.woken).max(s.started);
+        (now() - last, said.is_some())
     }
 
     /// The folder Claude Code keeps this session's conversations in: the known file's folder, or
@@ -9876,12 +10064,12 @@ impl Runner {
         });
     }
 
-    fn upload_transcript(&self, s: &Session, last: bool) {
+    fn upload_transcript(&self, s: &Session, last: bool) -> Took {
         if !self.cfg.transcripts
             || !s.transcripts
             || self.transcript_refused.lock().unwrap().contains(&s.session)
         {
-            return;
+            return Took::NotAll;
         }
         self.transcript_at
             .lock()
@@ -9894,14 +10082,16 @@ impl Runner {
             self.stopped_short(s, Stopped::NoFile, || {
                 format!("its conversation isn't under {}", at.display())
             });
-            if last {
-                let _ = self
-                    .api
-                    .transcript(&s.session, s.transcript_offset, &[], true);
-            }
-            return;
+            return match last.then(|| {
+                self.api
+                    .transcript(&s.session, s.transcript_offset, &[], true)
+            }) {
+                Some(Ok(_)) => Took::All,
+                Some(Err(Err(m))) if may_go_yet(&m) => Took::NotYet,
+                _ => Took::NotAll,
+            };
         };
-        self.send_conversation(s, &path, last);
+        self.send_conversation(s, &path, last)
     }
 
     /// The pictures that what's sent in `piece` begins to name (githost#764), before it goes. One githost won't
@@ -9987,31 +10177,38 @@ impl Runner {
     /// What the session's subagents did, each when it's finished, and again if it was sent on since
     /// (githost#612). `stopped`: the session's process is gone, so one that wasn't finished was cut off, and goes
     /// as that. None of it holds up the session's own conversation.
-    fn send_subagents(&self, s: &Session, stopped: bool) {
+    fn send_subagents(&self, s: &Session, stopped: bool) -> Took {
         if !self.cfg.transcripts
             || !s.transcripts
             || self.transcript_refused.lock().unwrap().contains(&s.session)
         {
-            return;
+            return Took::NotAll;
         }
         // As its record is now: sending the conversation may just have changed it.
         if let Some(s) = self.session(&s.session)
             && let Some(path) = self.transcript_path(&s)
         {
             let found = subagents::of(&self.subagents_in(&s), SystemTime::now());
-            self.send_these(&s, &path, found, stopped);
+            return self.send_these(&s, &path, found, stopped);
         }
+        Took::NotAll
     }
 
-    fn send_these(&self, s: &Session, path: &Path, found: Vec<subagents::Subagent>, stopped: bool) {
+    fn send_these(
+        &self,
+        s: &Session,
+        path: &Path,
+        found: Vec<subagents::Subagent>,
+        stopped: bool,
+    ) -> Took {
         let tried = self.subagents_wait.lock().unwrap().get(&s.session).copied();
         let waits = !stopped && tried.is_some_and(|at| at.elapsed() < SUBAGENTS_AGAIN);
         if waits {
-            return;
+            return Took::NotYet;
         }
         let rules = self.data_rules(s, file_of(path));
         if !self.no_rule_applies(s, path, rules.as_ref(), stopped) {
-            return;
+            return Took::NotAll;
         }
         let home = person_home();
         let sent = Sent::from(&home.to_string_lossy());
@@ -10055,7 +10252,7 @@ impl Runner {
                         .lock()
                         .unwrap()
                         .insert(s.session.clone(), Instant::now());
-                    return;
+                    return Took::NotYet;
                 }
                 Err(Some(m)) => {
                     let first = self
@@ -10077,6 +10274,7 @@ impl Runner {
                 }
             });
         }
+        Took::All
     }
 
     /// Some of the transcript didn't go, and why, recorded once for each cause: the next upload tries again.
@@ -10109,28 +10307,31 @@ impl Runner {
     }
 
     /// What's new of the conversation in `path`, to githost (said.rs says what of it).
-    fn send_conversation(&self, s: &Session, path: &Path, last: bool) {
-        let Some(s) = self.in_step(s, path) else {
-            return;
+    fn send_conversation(&self, s: &Session, path: &Path, last: bool) -> Took {
+        let s = match self.in_step(s, path) {
+            Ok(s) => s,
+            Err(took) => return took,
         };
-        if let Ok(whole) = std::fs::read(path) {
-            self.send_lines(&s, path, &whole, last, false);
+        match std::fs::read(path) {
+            Ok(whole) => self.send_lines(&s, path, &whole, last, false),
+            Err(_) => Took::NotAll,
         }
     }
 
-    /// `s` once githost's copy goes no further than its conversation did when githostd started, or None where
-    /// that isn't known yet. A machine that came back on an older save has less of the conversation than
+    /// `s` once githost's copy goes no further than its conversation did when githostd started, or why that isn't
+    /// known yet. A machine that came back on an older save has less of the conversation than
     /// githost: its copy stays as it is, and goes on with a line that says so and what's written from here.
     /// Asked before anything newer is sent, so an answer lost on the way is never taken for it.
-    fn in_step(&self, s: &Session, path: &Path) -> Option<Session> {
+    fn in_step(&self, s: &Session, path: &Path) -> Result<Session, Took> {
         let Some(stood) = &s.stood else {
-            return Some(s.clone());
+            return Ok(s.clone());
         };
         let old = path.with_file_name(format!("{}.jsonl", stood.file));
         if let Ok(mut whole) = std::fs::read(&old) {
             whole.truncate(stood.len as usize);
-            if !self.send_lines(s, &old, &whole, false, true) {
-                return None;
+            let took = self.send_lines(s, &old, &whole, false, true);
+            if took != Took::All {
+                return Err(took);
             }
         }
         self.with_state(|st| {
@@ -10138,6 +10339,7 @@ impl Runner {
             x.stood = None;
             Some(x.clone())
         })
+        .ok_or(Took::NotAll)
     }
 
     /// Before `said` goes, what it says stayed here in `file`, so the next try says the same whatever its answer.
@@ -10168,7 +10370,7 @@ impl Runner {
         whole: &[u8],
         last: bool,
         standing: bool,
-    ) -> bool {
+    ) -> Took {
         let file = path
             .file_stem()
             .and_then(|x| x.to_str())
@@ -10219,6 +10421,8 @@ impl Runner {
         let mut had = s.transcript_offset;
         let mut off = 0;
         let mut resent = 0;
+        // githost has its last piece, or couldn't take one now.
+        let (mut closed, mut not_yet) = (false, false);
         // Where this upload stops for now, so a backlog of pictures never holds up the loop it's in: the next
         // one goes on from there. A last one has no next.
         let stop = said
@@ -10237,6 +10441,7 @@ impl Runner {
                 break;
             }
             if !self.send_pictures(s, whole, &said, off..end) {
+                not_yet = true;
                 break;
             }
             match self
@@ -10245,6 +10450,7 @@ impl Runner {
             {
                 Ok(w) if fin => {
                     self.heard_watched(w);
+                    closed = true;
                     off = end;
                     break;
                 }
@@ -10290,6 +10496,7 @@ impl Runner {
                             &self.home,
                             json!({ "session": s.session, "warning": format!("a piece of the transcript kept arriving changed: {m}") }),
                         );
+                        not_yet = true;
                         break;
                     }
                     resent += 1;
@@ -10313,6 +10520,7 @@ impl Runner {
                     break;
                 }
                 Err(Err(m)) => {
+                    not_yet = may_go_yet(&m);
                     self.stopped_short(s, Stopped::NotTaken, || m);
                     break;
                 }
@@ -10333,7 +10541,8 @@ impl Runner {
         if short && in_step {
             went_back = Some(had);
         } else if short && went_back.is_none() {
-            return false; // Not answered: the record stays as it is, since it's what says so.
+            // Not answered: the record stays as it is, since it's what says so.
+            return if not_yet { Took::NotYet } else { Took::NotAll };
         }
         // Between lines: a piece of a longer one is found again by what githost says it has.
         let (read, sent) = said.place(if went_back.is_some() {
@@ -10362,7 +10571,13 @@ impl Runner {
                 x.transcript_file = file;
             }
         });
-        in_step && off == said.text.len() || went_back.is_some()
+        if closed || !last && (in_step && off == said.text.len() || went_back.is_some()) {
+            Took::All
+        } else if not_yet || went_back.is_some() {
+            Took::NotYet
+        } else {
+            Took::NotAll
+        }
     }
 
     /// At start, before Claude Code goes on with any of them, what each conversation is: compared with
@@ -10533,7 +10748,8 @@ impl Runner {
         let running: Vec<Session> = self
             .sessions()
             .into_iter()
-            .filter(|s| s.state == "running" && !s.cut)
+            // One githostd stopped itself was being ended, and still is: the job comes again.
+            .filter(|s| s.state == "running" && !s.cut && !s.stopped_here)
             .collect();
         if running.is_empty() {
             return;
@@ -10628,6 +10844,8 @@ impl Runner {
         let mut unsaved = Vec::new();
         let mut told = Vec::new();
         let env = self.base_env();
+        // One wait for all of them: whatever githost can't take, it's the same outage.
+        let until = Instant::now() + LAST_WORDS_WAIT;
         for s in self.sessions() {
             let login = &s.agent.login;
             let folder = s.workdir.display();
@@ -10649,7 +10867,12 @@ impl Runner {
                 continue;
             }
             let v = self
-                .end(&s.session, Cause::Stopped, LEFT_WHY)
+                .end_until(
+                    &s.session,
+                    Cause::Stopped,
+                    LEFT_WHY,
+                    Waits::Here(Some(until)),
+                )
                 .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
             if v["ok"] != json!(true) {
                 let why = v["error"]
@@ -11304,6 +11527,13 @@ fn plain(text: &str, most: usize) -> String {
 /// What an agent that moved here is told of where it was (githost#237): this conversation knows nothing of the
 /// last one, and what it left unpushed there isn't in its folder here.
 fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
+    if let Some(deleted) = &from.deleted {
+        return format!(
+            "\nYou're in a new conversation, in a new folder, because the codespace you worked in was deleted. {}{}",
+            deleted_line(deleted),
+            left_there(from, login)
+        );
+    }
     let (why, work) = from.computer.as_deref().map_or_else(
         || {
             (
@@ -11344,20 +11574,70 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
-    let work = saves_line(from).map_or_else(
-        || {
-            format!(
-                "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
-                 unless that failed: look for it, and for what else is pushed, before you do anything again."
-            )
-        },
-        |saves| format!("{saves} See what's already pushed before you do anything again."),
-    );
+    let work = if let Some(deleted) = &from.deleted {
+        format!(
+            "The codespace you worked in has been deleted. What was saved as you were stopped is on a branch named \
+             `ended/{login}/<time>` in each repository. {}",
+            deleted_line(deleted)
+        )
+    } else if let Some(saves) = saves_line(from) {
+        format!("{saves} See what's already pushed before you do anything again.")
+    } else {
+        format!(
+            "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
+             unless that failed: look for it, and for what else is pushed, before you do anything again."
+        )
+    };
     format!(
         "\nYou were stopped, and you're started again on another machine: this is a new conversation \
          in a new folder. {work}{}",
         left_there(from, login)
     )
+}
+
+/// What an agent is told of its folder in a codespace that was deleted (githost#860): it may remember a commit that
+/// nobody has any more, and say so to its person.
+fn deleted_line(deleted: &crate::api::DeletedWith) -> String {
+    let counted = |n: u64, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let lost = deleted.found.as_ref().map(|f| {
+        [
+            counted(f.commits, "commit", "commits"),
+            counted(f.files, "changed file", "changed files"),
+            counted(f.stashes, "stash", "stashes"),
+            counted(
+                f.loose.unwrap_or(0),
+                "file in no repository",
+                "files in no repository",
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+    });
+    let gone = "Anything you hadn't pushed there is gone for good";
+    let check = "See what's pushed before you count on something you remember making.";
+    match lost {
+        None => format!("{gone}, and githost couldn't look at what that was. {check}"),
+        Some(l) if !l.is_empty() => {
+            let (last, rest) = l.split_last().expect("not empty");
+            let l = if rest.is_empty() {
+                last.clone()
+            } else {
+                format!("{} and {last}", rest.join(", "))
+            };
+            format!("{gone}. When githost last looked, that was {l}. {check}")
+        }
+        Some(_) if deleted.found.as_ref().is_some_and(|f| f.whole) => {
+            format!("{gone}, though githost found nothing unpushed when it last looked. {check}")
+        }
+        Some(_) => format!(
+            "{gone}. githost found nothing unpushed when it last looked, but couldn't look everywhere. {check}"
+        ),
+    }
 }
 
 /// What githost is to do about what an agent may have left unpushed on the machine it was on, where that's one of
@@ -11719,6 +11999,44 @@ mod tests {
     }
 
     #[test]
+    fn a_conversation_touched_with_nothing_added_is_still_quiet() {
+        let d = crate::util::TestDir::new("githostd-last-said");
+        assert_eq!(last_said(&d), None);
+        let put = |rel: &str, text: &str, wrote: &str| {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            let at = crate::util::parse_time(wrote).unwrap() as u64;
+            std::fs::File::options()
+                .append(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(at))
+                .unwrap();
+        };
+        let at = |t: &str| crate::util::parse_time(t);
+        // As Claude Code leaves it an hour after a turn: its last lines have no time of their own.
+        let said = "{\"type\":\"user\",\"timestamp\":\"2026-12-22T19:41:12.730Z\"}\n\
+                    {\"type\":\"system\",\"timestamp\":\"2026-12-22T19:41:22.100Z\"}\n\
+                    {\"type\":\"tools-used\"}\n";
+        put("p.jsonl", said, "2026-12-22T21:41:11Z");
+        assert_eq!(last_said(&d), at("2026-12-22T19:41:22Z"));
+        // A subagent at work since, in a file written before that touch.
+        let sub = "{\"type\":\"assistant\",\"timestamp\":\"2026-12-22T20:10:00.000Z\"}\n";
+        put("p/subagents/a.jsonl", sub, "2026-12-22T20:10:00Z");
+        assert_eq!(last_said(&d), at("2026-12-22T20:10:00Z"));
+        // Never later than the file was written, and by that where nothing in it says.
+        put("p/subagents/a.jsonl", sub, "2026-12-22T20:05:00Z");
+        assert_eq!(last_said(&d), at("2026-12-22T20:05:00Z"));
+        put(
+            "q.jsonl",
+            "{\"type\":\"tools-used\"}\n",
+            "2026-12-22T21:00:00Z",
+        );
+        assert_eq!(last_said(&d), at("2026-12-22T21:00:00Z"));
+    }
+
+    #[test]
     fn an_agent_taken_over_is_told_whom_it_answers_to() {
         let taken = serde_json::from_value(
             serde_json::json!({ "by": "kim", "at": "2026-12-22T17:10:00.000Z" }),
@@ -11796,6 +12114,53 @@ mod tests {
             stopped.ends_with("\nWhat you were started with there:\n> Read the logs."),
             "{stopped}"
         );
+    }
+
+    #[test]
+    fn an_agent_whose_codespace_was_deleted_is_told_what_went_with_it() {
+        let from = |found: serde_json::Value| -> crate::api::MovedFrom {
+            serde_json::from_value(json!({
+                "session": "s1",
+                "deleted": { "why": "person", "at": 5, "found": found },
+            }))
+            .unwrap()
+        };
+        let found = |commits: u64, loose: Option<u64>, whole: bool| {
+            json!({
+                "lookedAt": 1, "commits": commits, "files": commits * 2, "stashes": 0,
+                "loose": loose, "whole": whole,
+            })
+        };
+        for (found, says) in [
+            (
+                found(1, Some(1), true),
+                "When githost last looked, that was 1 commit, 2 changed files and 1 file in no repository.",
+            ),
+            (
+                found(0, Some(3), true),
+                "that was 3 files in no repository.",
+            ),
+            (
+                found(0, Some(0), true),
+                "though githost found nothing unpushed when it last looked.",
+            ),
+            (found(0, None, false), "but couldn't look everywhere."),
+            (json!(null), "and githost couldn't look at what that was."),
+        ] {
+            let from = from(found);
+            for told in [
+                moved_line(&from, "ada/wren"),
+                stopped_line(&from, "ada/wren"),
+            ] {
+                assert!(
+                    told.contains("Anything you hadn't pushed there is gone for good"),
+                    "{told}"
+                );
+                assert!(told.contains(says), "{told}");
+                assert!(!told.contains("stayed there"), "{told}");
+                assert!(!told.contains("computer"), "{told}");
+            }
+        }
     }
 
     #[test]
@@ -14182,6 +14547,60 @@ mod tests {
             "{seen:?}"
         );
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_githost_wont_take_isnt_asked_again() {
+        for later in [
+            "transcript: io: Connection refused",
+            "/api/v3/user/sessions/s/usage: githost answered 503: Try again",
+            "transcript: githost answered 429: slow down",
+            "transcript: githost answered 408: ",
+        ] {
+            assert!(may_go_yet(later), "{later}");
+        }
+        for never in [
+            "transcript: githost answered 404: Not Found",
+            "/api/v3/user/sessions/s/usage: githost answered 422: turns",
+            "transcript: githost answered 401: ",
+        ] {
+            assert!(!may_go_yet(never), "{never}");
+        }
+    }
+
+    #[test]
+    fn an_ends_last_words_have_a_limit_and_a_stop_leaves_them_to_the_next_githostd() {
+        let d = crate::util::TestDir::new("githostd-last-words");
+        // Nothing listens there.
+        let cfg = Config {
+            host: "http://127.0.0.1:9".into(),
+            transcripts: true,
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        let heard = r.tell_me();
+        let s: Session = serde_json::from_value(json!({
+            "session": "s-1", "agent": { "login": "a1", "name": "a1", "email": "a1@x.example" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": "/w",
+            "state": "running", "started": 0, "transcripts": true
+        }))
+        .unwrap();
+        let owed = || Err(json!({ "error": "githost answered 503" }));
+        let (counted, unsent) = r.last_words(&s, owed(), Instant::now(), true).unwrap();
+        assert_eq!(counted, json!({ "error": "githost answered 503" }));
+        assert_eq!(
+            unsent,
+            ["the end of its conversation", "some of what it spent"]
+        );
+        let told: Vec<String> = heard.try_iter().collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("couldn't take"), "{told:?}");
+        let long = Instant::now() + Duration::from_secs(600);
+        // As a report's answer ends one: never waited for there, which would hold up the next report.
+        assert_eq!(r.last_words(&s, owed(), long, false), None);
+        r.stopping.store(true, Ordering::Relaxed);
+        assert_eq!(r.last_words(&s, owed(), long, true), None);
+        assert_eq!(heard.try_iter().count(), 0);
     }
 
     #[cfg(unix)]

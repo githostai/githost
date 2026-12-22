@@ -13,6 +13,7 @@
 //
 // Interleaving: each write's can() awaits (the Tenant); its transaction re-reads every row it
 // depends on.
+import { completeUpload } from "@githost/lib/r2-complete";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -1058,7 +1059,7 @@ async function assetPart(
  * removes it. With `as`, it takes that name and the file that had it goes, in the transaction that
  * makes it `uploaded`: a reader finds the old file or the new, and an upload that fails or is
  * abandoned leaves the old. Completing an uploaded asset answers it again. Subrequests: can()'s
- * Tenant call, R2's complete.
+ * Tenant call, R2's complete, and its head after a refusal.
  */
 async function completeAssetParts(
   access: Repo.ContextAccess,
@@ -1084,9 +1085,11 @@ async function completeAssetParts(
   let size: number;
   try {
     size = (
-      await context.env.packs
-        .resumeMultipartUpload(target.key, target.uploadId)
-        .complete(complete.parts.map((p) => ({ ...p })))
+      await completeUpload(
+        context.env.packs,
+        { key: target.key, uploadId: target.uploadId },
+        complete.parts,
+      )
     ).size;
   } catch (error) {
     throw new HttpError({

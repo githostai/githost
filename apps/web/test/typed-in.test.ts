@@ -1,7 +1,13 @@
 // What's typed in a terminal goes in while it's fresh, once and in order, or not at all (githost/program#474).
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { HOLD_MS, QUIET_MS, type Typed, typedIn } from "../src/lib/typed-in.ts";
+import {
+  HOLD_MS,
+  QUIET_MOST_MS,
+  QUIET_MS,
+  type Typed,
+  typedIn,
+} from "../src/lib/typed-in.ts";
 
 /**
  * A page, and a machine that takes and refuses as githostd's `Typing` does. Its clock is an hour and more off the
@@ -17,6 +23,8 @@ const world = (t: TestContext) => {
   let took = 0;
   let knowing: number | undefined;
   let refused = false;
+  let up: { due: number; said: Uint8Array | number }[] = [];
+  let down: { due: number; said: (typeof toPage)[number] }[] = [];
   const page = typedIn({
     send: (bytes) => toMachine.push(bytes),
     knowing: (now) => toMachine.push(now),
@@ -52,6 +60,7 @@ const world = (t: TestContext) => {
     clock,
     ran: () => ran,
     reads,
+    answers,
     /** Everything on its way arrives, both ways, until nothing is. */
     settles: () => {
       while (toMachine.length > 0 || toPage.length > 0) {
@@ -60,6 +69,28 @@ const world = (t: TestContext) => {
       }
     },
     passes: (ms: number) => t.mock.timers.tick(ms),
+    /** Time passes on a connection where everything arrives `each` ms after it's sent, both ways. */
+    flows: (ms: number, each: number) => {
+      const step = 10;
+      for (let gone = 0; gone < ms; gone += step) {
+        t.mock.timers.tick(step);
+        const due = Date.now() + each;
+        up.push(...toMachine.map((said) => ({ due, said })));
+        toMachine = up
+          .filter((one) => one.due <= Date.now())
+          .map((one) => one.said);
+        up = up.filter((one) => one.due > Date.now());
+        const waiting = toPage;
+        toPage = [];
+        reads();
+        down.push(...[...waiting, ...toPage].map((said) => ({ due, said })));
+        toPage = down
+          .filter((one) => one.due <= Date.now())
+          .map((one) => one.said);
+        down = down.filter((one) => one.due > Date.now());
+        answers();
+      }
+    },
   };
 };
 
@@ -105,6 +136,66 @@ void test("on a slow connection each key still goes in once, and nothing is said
   settles();
   assert.equal(ran(), "make test");
   assert.deepEqual(told, []);
+});
+
+void test("a line that passes ten seconds halfway goes in as it was typed", (t) => {
+  const line = "echo one >> two; echo three\r";
+  // On a quick connection and on slow ones, after each pause around the machine's limit.
+  for (const each of [50, 200, 500, 1_500])
+    for (let pause = HOLD_MS - 5_000; pause <= HOLD_MS + 500; pause += 50) {
+      const { page, clock, ran, flows } = world(t);
+      page.opened(clock());
+      page.typed("a");
+      flows(pause, each);
+      for (const key of line) {
+        page.typed(key);
+        flows(60, each);
+      }
+      flows(6 * each + 100, each);
+      assert.equal(
+        ran(),
+        `a${line}`,
+        `${String(each)} ms, ${String(pause)} ms`,
+      );
+      page.stop();
+      t.mock.timers.reset();
+    }
+});
+
+void test("a connection slower than the page expects is said once, then waited for", (t) => {
+  const { page, told, clock, ran, reads, answers, settles, passes } = world(t);
+  page.opened(clock());
+  for (const key of "abc") {
+    page.typed(key);
+    passes(QUIET_MS);
+    reads();
+    passes(500);
+    answers();
+  }
+  assert.equal(ran(), "abc");
+  assert.deepEqual(told, ["waits", "none"]);
+  // One that then goes quiet is still said, well before what's typed is given up.
+  page.typed("d");
+  passes(QUIET_MOST_MS);
+  assert.deepEqual(told, ["waits", "none", "waits"]);
+  // Quick again, it's told as soon as it was at first.
+  settles();
+  page.typed("e");
+  settles();
+  page.typed("f");
+  passes(QUIET_MS);
+  assert.deepEqual(told.slice(3), ["none", "waits"]);
+});
+
+void test("a slow opening isn't taken for a slow connection", (t) => {
+  const { page, told, clock, settles, passes } = world(t);
+  page.typed("a");
+  passes(HOLD_MS - 1);
+  page.opened(clock());
+  settles();
+  page.typed("b");
+  passes(QUIET_MS);
+  assert.deepEqual(told, ["waits", "none", "waits"]);
 });
 
 void test("a computer that sleeps runs nothing typed meanwhile, and the page says it waits, then that it's gone", (t) => {

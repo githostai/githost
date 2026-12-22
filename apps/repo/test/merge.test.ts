@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CodeOwners } from "@githost/engine/contract";
 import * as CiOps from "../src/ci/ci-ops.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
-import { evaluate } from "../src/merge/merge-gate.ts";
+import { evaluate, isBehind } from "../src/merge/merge-gate.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as MergeOwners from "../src/merge/merge-owners.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
@@ -646,6 +646,14 @@ describe("merge: the gate", () => {
         strict,
       ),
     ).toEqual([]);
+    // The same question for a repository that always suggests an update, whatever its rule asks.
+    const tip = "a".repeat(40);
+    expect(isBehind({ tip, methods })).toBe(true);
+    expect(isBehind({ tip, methods: { ...methods, merge: ahead } })).toBe(
+      false,
+    );
+    expect(isBehind({ tip: null, methods })).toBe(false);
+    expect(isBehind({ tip, methods: null })).toBe(false);
   });
 
   it("merges nobody's pull past the base's merge queue, and still calls it clean", () => {
@@ -878,13 +886,17 @@ describe("merge: mergeability", () => {
     expect(out.pushed).toEqual(unknown);
   });
 
-  it("records nothing when the engine throws, and a refusal as unavailable", async () => {
+  it("records nothing when the engine throws, to try again later (githost#858), and a refusal as unavailable", async () => {
     const out = await withCollab(async (plain) => {
       const n = openPull(plain);
-      const thrownAway = await receive(withEngine(plain, noEngine), n).then(
-        () => "resolved",
-        () => "rejected",
-      );
+      await receive(withEngine(plain, noEngine), n);
+      const later = plain.context.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'merge/compute' AND scheduled > ?",
+          Date.now(),
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.payload));
       const before = MergeSql.selectCheck(plain.context.sql, n);
       await receive(
         withEngine(
@@ -897,13 +909,13 @@ describe("merge: mergeability", () => {
         n,
       );
       return {
-        thrownAway,
+        later,
         before,
         after: MergeSql.selectCheck(plain.context.sql, n)?.methods.merge,
         mergeable: PullsSql.selectRow(plain.context.sql, n)?.mergeable,
       };
     });
-    expect(out.thrownAway).toBe("rejected");
+    expect(out.later).toMatchObject([{ tries: 1 }]);
     expect(out.before).toBeUndefined();
     expect(out.after).toEqual({
       state: "unavailable",

@@ -51,6 +51,15 @@ interface MachineBeginBody {
   readonly machine: MachineRef;
 }
 
+/** POST /session/machine/back: the same, at a turn's end in a window the agent isn't live in. */
+interface MachineBackBody extends MachineBeginBody {
+  /**
+   * How long ago its person last typed in that window, ms: null when they haven't. How long and not when,
+   * as the computer's clock isn't githost's.
+   */
+  readonly typedAgo: number | null;
+}
+
 /** What holds an agent whose window it left: where, in what state, and since when (githost#725). */
 interface MachineHeld {
   /** Null where githost doesn't say. */
@@ -214,6 +223,7 @@ export type {
   MachineSession as Session,
   MachineBack as Back,
   MachineHeld as Held,
+  MachineBackBody as BackBody,
   MachineBeginBody as BeginBody,
   MachineBegun as Begun,
   MachineEndBody as EndBody,

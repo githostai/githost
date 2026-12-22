@@ -914,24 +914,31 @@ async function transferRepo(
   let renamed: string | null = null;
   if (moved === "taken" && t.reason === "retire") {
     renamed = await retireName(context, before, t);
-    if (renamed !== null)
-      moved = await context.ports.directory.move(
-        before.repoId,
-        t.to,
-        t.toTenant,
-      );
-  }
-  if (moved !== "moved" && renamed !== null) {
-    // Renamed under the agent but not moved: the row keeps the name the directory now has.
     const name = renamed;
-    context.storage.transactionSync(() => {
-      context.entity = RepoSql.update(
-        context.sql,
-        liveRow(context),
-        { name },
-        now,
-      );
-    });
+    if (name !== null) {
+      // Renamed under the agent but not moved: the row keeps the name the directory now has.
+      const keepName = (): void =>
+        context.storage.transactionSync(() => {
+          context.entity = RepoSql.update(
+            context.sql,
+            liveRow(context),
+            { name },
+            now,
+          );
+        });
+      try {
+        moved = await context.ports.directory.move(
+          before.repoId,
+          t.to,
+          t.toTenant,
+        );
+      } catch (error) {
+        // Asked again, it moves under this name: without it, the two would differ from then on (githost#858).
+        keepName();
+        throw error;
+      }
+      if (moved !== "moved") keepName();
+    }
   }
   if (moved !== "moved")
     throw new HttpError({

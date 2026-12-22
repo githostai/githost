@@ -102,6 +102,8 @@ type AuditWhy =
   | "team-deleted"
   /** An agent its person brought, gone after the organization said no to them from the queue; `act` is the no's. */
   | "writers-said-no"
+  /** An invitation of an account a site administrator removed, which nobody had ever used (githost#320). */
+  | "account-removed"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */
@@ -477,11 +479,8 @@ interface AuditListed {
   readonly origin: string | null;
   readonly entry: AuditEntry;
   readonly names: readonly AuditNamedAccount[];
-  /**
-   * The accounts it names that were deleted, by id: their names went with them, so `names` hasn't them.
-   * Absent from a Tenant still on the version before this, for the minutes of a deploy: not known (githost#435).
-   */
-  readonly deleted?: readonly number[] | undefined;
+  /** The accounts it names that were deleted, by id: their names went with them, so `names` hasn't them. */
+  readonly deleted: readonly number[];
   /** The teams it names (as `who` or `on`), by slug: as they were then where that's known, else as now. */
   readonly teams: readonly AuditNamedAccount[];
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */

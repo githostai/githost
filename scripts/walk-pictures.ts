@@ -5,6 +5,7 @@
 //   node scripts/look.ts --walk scripts/walk-pictures.ts
 import type { Page } from "playwright-core";
 import type { Walk } from "./look.ts";
+import { stated } from "../tests/runner/stated.ts";
 
 // tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as look.ts does.
 interface Capture {
@@ -40,7 +41,7 @@ export default async function ({
     (
       await fetch(`${base}/api/runner/sessions/${session}/transcript${path}`, {
         method: "PUT",
-        headers: { authorization: `Bearer ${runner.token}` },
+        headers: { authorization: `Bearer ${runner.token}`, ...stated(body) },
         body,
       })
     ).status;

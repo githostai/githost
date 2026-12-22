@@ -3134,6 +3134,7 @@ const REPO_VIEW: Repo.View = {
       allowRebaseMerge: true,
       allowAutoMerge: false,
       deleteBranchOnMerge: false,
+      allowUpdateBranch: false,
       publicStatuses: false,
     },
     createdAt: 1,
@@ -3189,6 +3190,7 @@ function editedRepo(asked: unknown): Repo.Val {
       allowRebaseMerge: flag("allowRebaseMerge"),
       allowAutoMerge: flag("allowAutoMerge"),
       deleteBranchOnMerge: flag("deleteBranchOnMerge"),
+      allowUpdateBranch: flag("allowUpdateBranch"),
       publicStatuses: flag("publicStatuses"),
     },
   };
@@ -4398,6 +4400,7 @@ function fakePulls(s: Sent): Answer | undefined {
         autoMerge: null,
         canMerge: true,
         canAutoMerge: true,
+        suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
       } satisfies Merge.MergeBox,

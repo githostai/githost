@@ -1230,7 +1230,7 @@ async function profileOf(
   const me = s.viewerId === null ? null : String(s.viewerId);
   const needing = below.filter((m) => {
     const spoke = spokeOfListed(owner, m, String);
-    return needsYou(spoke, s.viewerId) || idleForYou(spoke, me) !== null;
+    return needsYou(spoke, s.viewerId, me) || idleForYou(spoke, me) !== null;
   });
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),

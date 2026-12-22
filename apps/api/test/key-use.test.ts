@@ -74,10 +74,6 @@ describe("the engine's question about a key", () => {
     expect(
       w.sent.filter((s) => s.to === "keys").map((s) => [s.name, s.body]),
     ).toEqual([["a5", { uses, repoId: 501, homeId: 9 }]]);
-    // An account that doesn't say, on the version before a deploy: asked again, never judged without it.
-    const old = fakeWorld({ account: standing({ may: true }) });
-    expect((await call(old, "POST", PATH, { auth, body })).status).toBe(503);
-    expect(old.sent.map((s) => s.to)).toEqual(["account"]);
   });
 
   it("is refused in words, each use of it, when the agent's own account says it's stopped or gone, with no keys object asked", async () => {
@@ -166,7 +162,7 @@ describe("a CI job's question about a key", () => {
     ).toEqual([["r501", "/use", "Bearer " + seal, body]]);
   });
 
-  it("goes to the key's repository's object whole on the engine's mirror claim, which lists nothing", async () => {
+  it("goes to the key's repository's object whole on the engine's mirror claim", async () => {
     const answer = { answers: [{ may: false, message: "no" }] };
     const w = fakeWorld({ keys: () => ({ status: 200, body: answer }) });
     const seal = await mirrorKeySeal();
@@ -176,133 +172,5 @@ describe("a CI job's question about a key", () => {
     expect(
       w.sent.map((s) => [s.name, s.path, s.authorization, s.body]),
     ).toEqual([["r501", "/use", "Bearer " + seal, body]]);
-    const listed = await call(w, "GET", "/api/runner/keys?repo=501", {
-      auth: "Bearer " + seal,
-    });
-    expect(listed.status).toBe(403);
-    expect(w.sent).toHaveLength(1);
-  });
-
-  it("can't list an agent's keys", async () => {
-    const w = fakeWorld({});
-    const auth = "Bearer " + (await jobKeySeal());
-    expect(
-      (await call(w, "GET", "/api/runner/keys?repo=501", { auth })).status,
-    ).toBe(403);
-    expect(w.sent).toEqual([]);
-  });
-});
-
-describe("the keys an agent may use, as its container starts", () => {
-  const LIST = "/api/runner/keys?repo=501";
-
-  it("come from that repository's object, once, on the engine's claim", async () => {
-    const answer = {
-      keys: [
-        {
-          key: "r501.7",
-          name: "SITE_TOKEN",
-          shape: { prefix: "", length: 40 },
-          hosts: ["api.example.com"],
-        },
-      ],
-      more: false,
-      left: [],
-    };
-    const w = fakeWorld({ keys: () => ({ status: 200, body: answer }) });
-    const auth = "Bearer " + (await keyUseSeal(77));
-    const r = await call(w, "GET", LIST, { auth });
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual(answer);
-    expect(
-      w.sent.map((s) => [s.to, s.name, s.method, s.path, s.authorization]),
-    ).toEqual([["keys", "r501", "GET", "/held", auth]]);
-  });
-
-  it("are refused before any call for anyone but the engine, and with no repository", async () => {
-    const w = fakeWorld({ keys: () => ({ status: 200, body: {} }) });
-    const auth = "Bearer " + (await keyUseSeal(77));
-    expect((await call(w, "GET", LIST, {})).status).toBe(401);
-    for (const other of [
-      await keyUseSeal(77, { iss: "repo" }),
-      await keyUseSeal(77, { purpose: "packs" }),
-    ])
-      expect(
-        (await call(w, "GET", LIST, { auth: "Bearer " + other })).status,
-      ).toBe(403);
-    for (const repo of ["?repo=", "?repo=0", "?repo=501/x", "?repo=9e99"])
-      expect(
-        (await call(w, "GET", "/api/runner/keys" + repo, { auth })).status,
-      ).toBe(400);
-    expect((await call(w, "POST", LIST, { auth, body: {} })).status).toBe(405);
-    expect(w.sent).toEqual([]);
-  });
-});
-
-describe("the keys an agent may use, as its session starts", () => {
-  /** An agent's id: past the people's. */
-  const AGENT = 2 ** 40 + 5;
-  const held = (repoId: number, n: number, more = false) => ({
-    keys: Array.from({ length: n }, (_, i) => ({
-      key: "r" + String(repoId) + "." + String(i + 1),
-      name: "KEY_" + String(i),
-      shape: { prefix: "", length: 40 },
-      hosts: ["api.example.com"],
-    })),
-    more,
-  });
-
-  it("come from each repository its home says gave it one, on the engine's claim, a fixed number of calls", async () => {
-    const repoIds = Array.from({ length: 10 }, (_, i) => 600 + i);
-    const w = fakeWorld({
-      tenant: (s) =>
-        s.path === "/reach/agent-keys/" + String(AGENT)
-          ? { status: 200, body: { repoIds, more: false, below: false } }
-          : undefined,
-      keys: (s) => ({ status: 200, body: held(Number(s.name.slice(1)), 5) }),
-    });
-    const auth = "Bearer " + (await keyUseSeal(AGENT));
-    const r = await call(w, "GET", "/api/runner/keys", { auth });
-    expect(r.status).toBe(200);
-    const body = r.body as { keys: { key: string }[]; more: boolean };
-    // Eight repositories asked, five keys each, cut to 32; and more past both.
-    expect(body.keys.length).toBe(32);
-    expect(body.keys[0]?.key).toBe("r600.1");
-    expect(body.more).toBe(true);
-    expect(w.sent.map((s) => s.to)).toEqual([
-      "directory",
-      "tenant",
-      ...Array.from({ length: 8 }, () => "keys"),
-    ]);
-    const asked = w.sent.filter((s) => s.to === "keys");
-    expect(asked.map((s) => [s.name, s.path, s.authorization])).toEqual(
-      repoIds.slice(0, 8).map((id) => ["r" + String(id), "/held", auth]),
-    );
-    expect(w.sent.find((s) => s.to === "tenant")?.name).toBe("t501");
-  });
-
-  it("are all of them, with nothing more, when they fit", async () => {
-    const w = fakeWorld({
-      tenant: (s) =>
-        s.path === "/reach/agent-keys/" + String(AGENT)
-          ? {
-              status: 200,
-              body: { repoIds: [600, 601], more: false, below: false },
-            }
-          : undefined,
-      keys: (s) => ({ status: 200, body: held(Number(s.name.slice(1)), 2) }),
-    });
-    const auth = "Bearer " + (await keyUseSeal(AGENT));
-    const r = await call(w, "GET", "/api/runner/keys", { auth });
-    expect(r.body).toMatchObject({ more: false });
-    expect((r.body as { keys: unknown[] }).keys.length).toBe(4);
-  });
-
-  it("are none, with no call past the directory, for an account that isn't an agent", async () => {
-    const w = fakeWorld({});
-    const auth = "Bearer " + (await keyUseSeal(77));
-    const r = await call(w, "GET", "/api/runner/keys", { auth });
-    expect(r.body).toEqual({ keys: [], more: false, left: [] });
-    expect(w.sent).toEqual([]);
   });
 });

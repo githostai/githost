@@ -2,6 +2,7 @@
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
 import type * as Session from "@githost/auth/session";
 import type { CannotStart } from "@githost/lib/cannot-start";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Started from "@githost/auth/started";
@@ -93,6 +94,8 @@ export interface AgentSession {
   endedWhy: string | null;
   /** Why it isn't working, as a key of the causes table (auth's Session.stopCause); null where none was named. */
   stopCause: string | null;
+  /** Its codespace was deleted, and what went with it (githost#860); null for any other. */
+  deletedWith: DeletedWith | null;
   /** Who asked it to end (stop, renew, retire), where the API says. */
   endedBy: string | null;
   /** Running, but nothing has taken its deliveries since then. */

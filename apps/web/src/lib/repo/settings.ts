@@ -153,6 +153,7 @@ export type MergeSettings = Pick<
   | "allowRebaseMerge"
   | "allowAutoMerge"
   | "deleteBranchOnMerge"
+  | "allowUpdateBranch"
 >;
 
 export async function setMergeSettings(

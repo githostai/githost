@@ -8,12 +8,17 @@
 // the names audit_names kept as they were then, and for what it never heard a name for (an agent,
 // someone who was never a member here, a team) the name as now: accounts and agents in one directory
 // read for the page (≤ 3 ids an entry, under MAX_NAMED), teams from this Tenant's own table, and a
-// Project by its title as now, in the same directory read (≤ 1 an entry, under MAX_PROJECTS_PAGE).
+// Project by its title as now, in the same directory read (≤ 1 an entry, under MAX_PROJECTS_PAGE). The same read says
+// which of those accounts were deleted, since this log has no kept name to mark for somebody it only ever mentioned.
 //
 // Bounds, in subrequests: 1 (the directory, once a page, only when a name is missing).
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { namedByIdsWithProjects } from "@githost/directory/read";
+import {
+  isAgentId,
+  isBuiltinBot,
+  namedByIdsWithProjects,
+} from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/audit-read/0001-by-when.sql";
 import * as ReachSql from "./reach/reach-sql.ts";
@@ -28,6 +33,9 @@ const readMigrations: readonly Migration[] = [
 
 /** A filter's word: a `what` or a `why`, which are short fixed words. */
 const WORD = /^[a-z][a-z-]{0,39}$/;
+
+/** How long an account may be missing from the copy of the directory that's read only because it's new. */
+const NEW_ACCOUNT_MS = 3600_000;
 
 /** The most ids one statement binds: Durable Object SQL's limit on parameters. */
 const BIND_LIMIT = 100;
@@ -73,12 +81,15 @@ async function named(
     if (p !== undefined) projects.add(p);
     for (const id of AuditSql.accountIds(l.entry))
       // A deleted one's name stays gone, though the directory may still have it for a moment.
-      if (!l.names.some((n) => n.id === id) && l.deleted?.includes(id) !== true)
+      if (!l.names.some((n) => n.id === id) && !l.deleted.includes(id))
         unnamed.add(id);
     for (const id of AuditSql.teamIds(l.entry))
       if (!l.teams.some((n) => n.id === id)) teams.add(id);
   }
   const now = new Map<number, string>();
+  /** Those the directory was asked about and no longer has, and those it keeps as deleted. */
+  const missing = new Set<number>();
+  const deleted = new Set<number>();
   let titles = new Map<number, string>();
   if (unnamed.size > 0 || projects.size > 0) {
     try {
@@ -87,7 +98,18 @@ async function named(
         [...unnamed],
         [...projects],
       );
-      for (const [id, a] of found.accounts) now.set(id, a.login);
+      for (const [id, a] of found.accounts)
+        if (a.retiredAt === undefined) now.set(id, a.login);
+        else deleted.add(id);
+      // An agent's row is never taken out, and an id is never given to anyone else.
+      for (const id of unnamed)
+        if (
+          id > 0 &&
+          !isAgentId(id) &&
+          !isBuiltinBot(id) &&
+          !found.accounts.has(id)
+        )
+          missing.add(id);
       for (const [id, a] of found.agents) now.set(id, a.login);
       titles = found.projects;
     } catch (e) {
@@ -103,8 +125,17 @@ async function named(
       ids.slice(i, i + BIND_LIMIT),
     ))
       slugs.set(t.teamId, t.slug);
+  const settled = Date.now() - NEW_ACCOUNT_MS;
   return entries.map((l) => ({
     ...l,
+    deleted: [
+      ...new Set([
+        ...l.deleted,
+        ...AuditSql.accountIds(l.entry).filter(
+          (id) => deleted.has(id) || (missing.has(id) && l.entry.at < settled),
+        ),
+      ]),
+    ],
     names: [
       ...l.names,
       ...AuditSql.accountIds(l.entry).flatMap((id) => {

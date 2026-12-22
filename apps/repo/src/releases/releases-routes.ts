@@ -291,9 +291,9 @@ const RELEASES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/releases/assets/:assetId(\\d+)/parts/complete",
     accepts: callers,
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "{parts: [{partNumber, etag}]} → AssetVal `uploaded` (contents:write, its uploader): R2's multipart upload completed (can() 1, R2 1). 400 parts R2 refuses (the upload stays); 422 a size other than the one reserved, the asset removed; 403 not its uploader; 409 not uploaded in parts. An uploaded asset is answered again.",
+      "{parts: [{partNumber, etag}]} → AssetVal `uploaded` (contents:write, its uploader): R2's multipart upload completed (can() 1, R2 1, and 1 to look for it after a refusal: a complete whose answer was lost worked). 400 parts R2 refuses (the upload stays); 422 a size other than the one reserved, the asset removed; 403 not its uploader; 409 not uploaded in parts. An uploaded asset is answered again.",
     // Measured at 11 read and 3 written.
     rows: { read: 14, written: 4 },
   },

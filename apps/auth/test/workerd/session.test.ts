@@ -292,6 +292,11 @@ const moveOf = (
   nativeId: "n-" + session,
   workdir: "/work/scout",
   kept: null,
+  until: null,
+  remoteControlUrl: null,
+  remoteControlLink: null,
+  asking: null,
+  ran: null,
   ...over,
 });
 
@@ -1850,6 +1855,62 @@ describe("starting", () => {
     expect(await newest()).toMatchObject({
       guide: { role: "lead", program: "mona/program" },
     });
+  });
+
+  it("a start after its codespace was deleted begins a new conversation that's told what went with it, and saves nothing there (githost#860)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = 'codespace' WHERE id = ?", first);
+    });
+    await laptopReplaced();
+    const deleted = {
+      why: "person" as const,
+      at: 9,
+      found: {
+        lookedAt: 7,
+        commits: 1,
+        files: 0,
+        stashes: 0,
+        loose: 2,
+        whole: true,
+      },
+    };
+    const ends = moveOf(first, 2, "ended", {
+      why: "its codespace was deleted",
+      cause: "codespace-deleted",
+      deleted,
+    });
+    expect(Inbound.isSessionMovedMessage(ends)).toBe(true);
+    await move(ends);
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      stopCause: "codespace-deleted",
+      deletedWith: deleted,
+    });
+    const next = await start({ resume: true, goal: null });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({
+      runner: "r3",
+      resumes: null,
+      goal: { repo: "mona/site", number: 7 },
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    const asked = (await sentTo(env.RunnerQueueDomain, "rr3")).filter(
+      (x) => x.path === "/jobs",
+    );
+    const from = field(asked.at(-1)?.body, "spec", "moved_from");
+    expect(from).toMatchObject({ session: first, deleted });
+    expect(field(from, "saves")).toBeUndefined();
+    expect(
+      await inAccount(
+        AGENT,
+        (c) =>
+          SessionSql.select(c.sql, { accountId: AGENT, id: first })
+            ?.retiredWork,
+      ),
+    ).toBeNull();
   });
 
   it("a resume whose computer is offline begins a new conversation on another that's on, and says why (githost#237)", async () => {
@@ -3640,6 +3701,47 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await waitedWork(id)).toBe("saved");
     expect(await heard()).toHaveLength(2);
     expect(await tokenThere(id)).toEqual({ refused: "ended" });
+  });
+
+  it("gone on from a codespace that's deleted since with some of its work, is told that's gone (githost#860)", async () => {
+    const goneWith = async (commits: number): Promise<unknown[]> => {
+      const { id } = await wentOn("codespace");
+      await answersThere(id, 4, "left", onBranch("failed"));
+      const before = (await heard()).length;
+      const said = (seq: number, found: number) =>
+        move(
+          moveOf(id, seq, "ended", {
+            runner: "r0",
+            deleted: {
+              why: "unused",
+              at: 9,
+              found: {
+                lookedAt: 7,
+                commits: found,
+                files: 0,
+                stashes: 0,
+                loose: 0,
+                whole: true,
+              },
+            },
+          }),
+        );
+      await said(5, commits);
+      // Said again, it changes nothing.
+      await said(6, 9);
+      expect(
+        await inAccount(
+          AGENT,
+          (c) =>
+            SessionSql.select(c.sql, { accountId: AGENT, id })?.deletedWith,
+        ),
+      ).toMatchObject({ why: "unused", found: { commits } });
+      return (await heard()).slice(before);
+    };
+    expect(await goneWith(2)).toEqual([
+      "The codespace you worked in before was deleted before what you hadn't pushed there was saved",
+    ]);
+    expect(await goneWith(0)).toEqual([]);
   });
 
   /** Gone on from a codespace, and stopped since: that codespace is r1 from here, and where it was since is r2. */
@@ -7297,8 +7399,8 @@ describe("a question open in a session (githost#760)", () => {
     await move(moveOf(id, 1, "running", { asking: open }));
     expect(await read("person")).toEqual(open);
     expect(await read("agent")).toEqual({ for: null, since: 1_000 });
-    // A move from a queue that says nothing of it leaves it, and so does a sleep: nobody answered.
-    await move(moveOf(id, 2, "asleep"));
+    // The queue says it again with each move while it's open, a sleep's too: nobody answered.
+    await move(moveOf(id, 2, "asleep", { asking: open }));
     expect(await read("person")).toEqual(open);
     await move(moveOf(id, 3, "running", { asking: null }));
     expect(await read("person")).toBeNull();

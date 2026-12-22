@@ -552,7 +552,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, the member leaving, or an agent's person), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, the member leaving, or an agent's person), or cancel the invitation to join of somebody who isn't one yet: their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     // A person's places on teams and their rows go after, from the queue (reach/withdrawn), refused by the
     // mark of their leaving meanwhile. Measured 76 read and 23 written for a member on no team, 56 and 22
     // for one on every team, at 5 and 120 of everything alike, and 66 and 19 for an agent, on no team
@@ -632,8 +632,9 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). 422 too-many-slugs, never truncated.",
-    rows: { read: 10, written: 0 },
+      "{slugs ≤100} to {teams: [{slug, teamId}]}, the ones this org has (Repo's code owners; auth naming an org's agent). With opens, a repository's id, at most 15 and only those that can open it, for a principal who can (404). 422 too-many-slugs, never truncated.",
+    // With opens, a grant for each team named (MAX_OPENS).
+    rows: { read: 60, written: 0 },
   },
   {
     aspect: "reach",
@@ -1065,7 +1066,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 0,
     summary:
-      "Who an issue or pull request may be assigned to (?repoId=): ids, at most 500, for the directory to name. Empty for a reader outside the Tenant below triage: it names the org's members.",
+      "Who an issue or pull request may be assigned to (?repoId=): ids, at most 500, for the directory to name; with ?reviews=1, `readers` too for triage and up: whoever else has a role, who can be asked to review, and to a reader inside the org the `teams` that can open it (≤100). Empty for a reader outside the Tenant below triage: it names the org's members.",
     // Ranks up to MAX_ASSIGNABLE_SCANNED candidates, about 13 rows each: measured 266 read with 20,
     // 7,113 with 480, and 24,199 with 2,200, where the scan stops (reach-rows.test.ts).
     rows: { read: 25_000, written: 0 },

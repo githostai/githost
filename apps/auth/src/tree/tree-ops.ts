@@ -35,7 +35,6 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
-import { upgrading } from "../error-response.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
@@ -1279,8 +1278,6 @@ function parseChild(body: unknown): Agents.ChildBody {
 function parseMaking(body: unknown): Agents.MakingBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
   const { childId, budget, tokenId } = body;
-  // An owner's Account on older code: nothing is recorded, and its agent's next try goes on.
-  if (tokenId === undefined) throw upgrading();
   if (
     typeof childId !== "number" ||
     !Number.isSafeInteger(childId) ||
@@ -1974,10 +1971,10 @@ function adoptedNotices(
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
     title: [
-      `${by} adopted ${login}: it answers to them now, and ` +
+      `${by} took over ${login}. ${login} answers to ${by} now, and ` +
         (chain.includes(to)
           ? "you're still above it"
-          : "you can't read its transcripts anymore. Your own messages with it are still yours to read"),
+          : `you can't read ${login}'s conversations anymore. Your own messages with ${login} are still yours to read`),
       to === loginOf
         ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
         : undefined,
@@ -2001,7 +1998,7 @@ function stoppedWords(
     return `${login}'s session in Claude Code on ${at} has ended. The folder ${login} worked in is still on that computer`;
   const refused =
     why === "not-theirs" ? `, which ${by} can't start agents on` : "";
-  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. ${login}'s folder is still on that computer`;
+  return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. Anything ${login} hadn't pushed is being saved to githost, on a branch named ended/${login}/…, and ${login}'s folder is still on that computer`;
 }
 
 /** How many tokens a notice names. */
