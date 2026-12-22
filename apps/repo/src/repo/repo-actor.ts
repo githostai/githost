@@ -18,6 +18,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as ImportsOps from "../imports/imports-ops.ts";
+import { MAX_OPEN_IMPORTS } from "../imports/imports.ts";
 import * as ObjectPurgeOps from "../object-purge/object-purge-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as SiteAdmins from "../notify/site-admins.ts";
@@ -544,8 +545,8 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step uncounting its images from two of their uploaders' payers is its own run (2), and so is one emptying its images', release assets' and CI's objects, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
-    cost: 10,
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is a purge that began early, with every part still to do: marked, uncounted, its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), its open imports' uploads aborted (1 each), then a page of its objects listed and deleted, or its images uncounted from two payers (2). The packs' page (3) is a later run's. One that waited a day reads who the site administrators are (1).",
+    cost: 11 + MAX_OPEN_IMPORTS,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 40, written: 20 },
   },
@@ -573,7 +574,8 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   "repo/transfer": {
     kind: "must-not-be-lost",
     why: "Usage counted at both payers until it settles: losing it over-counts the old payer forever. Ordered after the move's transaction.",
-    cost: 3,
+    // Its keys' home told, the old payer settled, the directory's row moved and the new payer settled.
+    cost: 4,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 20, written: 10 },
   },

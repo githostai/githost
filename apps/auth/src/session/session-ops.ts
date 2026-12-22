@@ -2743,7 +2743,7 @@ function prepareRetryMs(attempt: number): number {
  * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2) and
  * queue its job on its runner (1); one back on githost because its computer was removed tells whoever
  * answers for it so (1, githost#237). A recast's guide is said to the agent
- * (session/line) and wakes it if asleep (1), as setRole did when it read the guide itself. Tried
+ * (session/line) and wakes it if asleep (its budget asked, then 1), as setRole did when it read the guide itself. Tried
  * again with backoff; a refusal that will answer the same (no such role, a runner that refuses), or
  * PREPARE_MS gone by, fails the start (its session ends `failed: …`), or lets a recast go with the
  * role as it was. Done or let go, its row goes. Never throws.
@@ -5156,7 +5156,7 @@ function stopCreatorLeft(
 
 /**
  * The session/stop message, at the agent: tell the session's runner to stop it (1), unless it has
- * ended. Must not be lost: whatever the failure, it's tried again with backoff while the session is
+ * ended; past its hour, whoever should hear is found, or told (1). Must not be lost: whatever the failure, it's tried again with backoff while the session is
  * open, since it goes on spending until its runner hears. Told, it looks again when the runner's hour
  * is up, and ends a session still stopping then, telling the runner a last time in case it never
  * heard. Never throws.
@@ -8395,7 +8395,7 @@ function waitOf(body: Session.MovedBody, now: number): number | null {
 
 /**
  * The agent's own queue at the end of a wait (session/waited): its session, still asleep on the
- * limit, is woken by githost for the agent to carry on (1). A wait moved later since is queued again
+ * limit, is woken by githost for the agent to carry on (wakeFromQueue's calls). A wait moved later since is queued again
  * for then; a session that ran or ended since, or a spent budget, ends it here. A refused wake ends
  * the wait (the runner's answer is the session's next move); one that may pass is tried again. A
  * queued wake leaves the wait on the session until it runs.
@@ -8498,7 +8498,8 @@ function heldBack(context: Account.Context, now: number): void {
 
 /**
  * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent or the repository it works
- * in is deleted, whose restore wakes it (2 calls at most, the wake among them). `later`: it may pass when tried again.
+ * in is deleted, whose restore wakes it (the budget it spends from,
+ * at most Budget.MAX_PASSES, and the wake, 1). `later`: it may pass when tried again.
  */
 async function wakeFromQueue(
   context: Account.Context,

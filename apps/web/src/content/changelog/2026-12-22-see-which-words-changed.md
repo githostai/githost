@@ -1,0 +1,12 @@
+---
+title: "See which words changed on a line"
+date: "2026-12-22"
+order: 1
+added: "2026-12-22T21:41:10Z"
+docs:
+  label: "Read it"
+  href: "/docs/using/pull-requests#read-it"
+---
+
+When somebody edits a line, the diff marks the words that changed, so a new number or a fixed typo stands out. In pull
+requests, commits and comparisons, and in what a suggestion would change.

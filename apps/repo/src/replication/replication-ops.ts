@@ -701,7 +701,9 @@ class Gather {
     if (
       part === undefined
         ? this.parts.size >= FANOUT_DESTS
-        : part.items.length >= MAX_DELIVER_EVENTS ||
+        : // A call carries one epoch's: a recovery began another since (pitr-ops.ts), and the next step sends it.
+          part.items.at(-1)?.epoch !== item.epoch ||
+          part.items.length >= MAX_DELIVER_EVENTS ||
           part.bytes + json.length > MAX_DELIVER_BYTES
     ) {
       this.stopped = this.through > 0;
@@ -884,36 +886,15 @@ async function send(
   }
 }
 
-/** The runs of one epoch in `items`, in order. */
-function byEpoch(
-  items: readonly ReplicationSql.HeldItem[],
-): ReplicationSql.HeldItem[][] {
-  const runs: ReplicationSql.HeldItem[][] = [];
-  for (const i of items) {
-    const run = runs.at(-1);
-    if (run !== undefined && run[0]?.epoch === i.epoch) run.push(i);
-    else runs.push([i]);
-  }
-  return runs;
-}
-
-/**
- * Send a destination's part, epoch by epoch in order; what wasn't taken, to hold. An epoch the
- * destination has moved past (410) is dropped and the next one goes on.
- */
+/** Send a destination's part, all of one epoch (Gather): one subrequest. What wasn't taken, to hold. */
 async function sendPart(
   context: Repo.Context,
   part: Part,
 ): Promise<readonly ReplicationSql.HeldItem[]> {
-  const runs = byEpoch(part.items);
-  for (let r = 0; r < runs.length; r++) {
-    const run = runs[r] ?? [];
-    const sent = await send(context, part.kind, part.id, run, 0);
-    if (!sent.ok && sent.gone) continue;
-    const left = sent.ok ? run.filter((i) => i.seq > sent.acked) : run;
-    if (left.length > 0) return [...left, ...runs.slice(r + 1).flat()];
-  }
-  return [];
+  const sent = await send(context, part.kind, part.id, part.items, 0);
+  if (sent.ok) return part.items.filter((i) => i.seq > sent.acked);
+  // One the destination has moved past (410) is dropped.
+  return sent.gone ? [] : part.items;
 }
 
 /** When a destination behind `attempt` failures in a row is next tried. */

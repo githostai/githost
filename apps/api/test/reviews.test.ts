@@ -43,6 +43,39 @@ describe("REST v3 reviews", () => {
     ]);
   });
 
+  it("answers a submission sent again with its key with the review it submitted, though nothing's pending now (githost#787)", async () => {
+    let pending = true;
+    const w = fakeWorld({
+      repo: (s) => {
+        if (s.path === "/pulls/5/reviews/pending" && !pending)
+          return {
+            status: 404,
+            body: { type: "not-found", message: "you have no pending review" },
+          };
+        return undefined;
+      },
+    });
+    const submit = async (id: number, key?: string) =>
+      await call(w, "POST", `${PIN}/pulls/5/reviews/${String(id)}/events`, {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { event: "COMMENT", body: "Done." },
+        ...(key === undefined ? {} : { headers: { "idempotency-key": key } }),
+      });
+    const sentIds = () =>
+      w.sent
+        .filter((s) => s.path === "/pulls/5/reviews/pending/events")
+        .map((s) => (s.body as { sentId?: string }).sentId);
+    expect((await submit(4, "one")).status).toBe(200);
+    pending = false;
+    const again = await submit(4, "one");
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body).toMatchObject({ id: 4, body: "Done." });
+    expect(sentIds()).toEqual(["one", "one"]);
+    // Without a key, or for another review than the key's, it's submitted already.
+    expect((await submit(3)).status).toBe(422);
+    expect((await submit(3, "one")).status).toBe(422);
+  });
+
   it("tells the teams a submitted review names, and says who it left out", async () => {
     const { ask, writes } = signedIn();
     const logins = Array.from({ length: 21 }, (_, i) => "u" + String(i));
@@ -99,8 +132,11 @@ describe("REST v3 reviews", () => {
       201,
     );
     expect(writes().map((s) => s[2])).toEqual([
-      { path: "a", line: 1, body: "b" },
-      { path: "", line: 1, body: "r", inReplyTo: 2 },
+      { comments: [{ path: "a", line: 1, body: "b" }], review: 4 },
+      {
+        comments: [{ path: "", line: 1, body: "r", inReplyTo: 2 }],
+        review: 4,
+      },
     ]);
     const onSubmitted = await ask("POST", "/pulls/5/reviews/3/comments", {
       body: "b",
