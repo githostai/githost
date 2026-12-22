@@ -184,7 +184,7 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
         )}
         {idle > 0 && <p class="cs-next">{idle} standing by, with no agents there. <a href={agentsPath()}>Start an agent</a></p>}
         </div>
-        {stoppedOut.length > 0 && <StoppedBySignOut of={stoppedOut} action={here} asking={(name) => asking("delete", name)} />}
+        {stoppedOut.length > 0 && <StoppedBySignOut of={stoppedOut} action={here} asking={(name) => asking("delete", name)} limited={limit !== undefined} />}
         <section aria-labelledby="cs-h">
           <h2 id="cs-h" class="sr-only">{stoppedOut.length > 0 ? "Other codespaces" : "Codespaces"}</h2>
           <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>

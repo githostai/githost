@@ -960,6 +960,47 @@ describe("locked, once its person signs out everywhere", () => {
     });
   });
 
+  it("comes back at a limit for the month too, what was up asleep until it can start (githost#163)", async () => {
+    await world();
+    const stood = await makeOne({ ...PLAIN, standingBy: true });
+    const asleep = await makeOne();
+    await settle();
+    await longAgo();
+    await machineSays(stood.id, { standing: { on: true, choice: 1 } });
+    await machineSays(asleep.id, { state: "Shutdown" });
+    await signOut();
+    await settle();
+    await machineSays(stood.id, { state: "Shutdown" });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
+    await set(queueOf(stood.id), { overLimit: true });
+    const names = [stood.name, asleep.name];
+    expect(
+      await send("POST", "/codespaces/start", {
+        names,
+        evenIfLocked: true,
+        asBefore: true,
+      }),
+    ).toMatchObject({
+      status: 200,
+      body: [
+        { name: stood.name, done: true, asleep: true },
+        { name: asleep.name, done: true },
+      ],
+    });
+    await settle();
+    expect(await read(stood.id)).toMatchObject({
+      state: "Shutdown",
+      stateWhy: null,
+      standingBy: true,
+      locked: null,
+    });
+    expect(await read(asleep.id)).toMatchObject({
+      state: "Shutdown",
+      standingBy: false,
+      locked: null,
+    });
+  });
+
   it("isn't started, nor another made, by a seal from before", async () => {
     await world();
     const c = await makeOne();

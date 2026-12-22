@@ -79,7 +79,8 @@ function askUp(
  * can't be opened, and one that's locked unless `evenIfLocked`: its person was shown that it is, and said to start it.
  * 403 `over-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
  * comes up. `asBefore`: one that's locked is as it was until then: up only if it was, with their agents
- * let in only if they were, and what the lock's stop held goes on.
+ * let in only if they were, and what the lock's stop held goes on. That stands at a limit for the month too, which
+ * only keeps those that were up asleep (putOrSleep): they're told as `asleep`.
  */
 async function start(
   access: Account.ContextAccess,
@@ -92,9 +93,12 @@ async function start(
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
-  await MachineLimitOps.requireRoom(context, rid);
+  let limited = false;
+  if (how.asBefore) limited = !(await MachineLimitOps.hasRoom(context, rid));
+  else await MachineLimitOps.requireRoom(context, rid);
   const now = Date.now();
-  return context.storage.transactionSync(() =>
+  const asleep = new Set<string>();
+  const acted = context.storage.transactionSync(() =>
     each(access, names, (c) => {
       const shut = Codespace.shutBy(c);
       if (shut === "access-ended" || (shut === "locked" && !how.evenIfLocked))
@@ -114,15 +118,20 @@ async function start(
       // It was asleep, so it stays so until something needs it, and what an earlier Stop held stays held.
       if (before?.wasUp === false)
         CodespaceActor.ask(context.sql, c.id, standing, now);
-      else
+      else {
         askUp(
           context.sql,
           c,
           { letGo: how.letGo || before?.stood === true, ...standing },
           now,
         );
+        if (limited) asleep.add(c.name);
+      }
       return undefined;
     }),
+  );
+  return acted.map((a) =>
+    a.done && asleep.has(a.name) ? { ...a, asleep: true } : a,
   );
 }
 

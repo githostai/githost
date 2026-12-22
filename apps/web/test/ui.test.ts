@@ -9890,6 +9890,9 @@ void describe("server rendering", () => {
         assert.doesNotMatch(row, /Sign in|sign in|Standing by|Wakes when/);
       }
       assert.match(rowOf(list, "harbor-2"), /Waiting for you to sign in/);
+      // Those signing out everywhere stopped come back, but none starts.
+      assert.match(list, /They come back asleep, with agents let in/);
+      assert.match(list, />\s*Put them back\s*</);
       const terminals = await (await ask("/codespaces/terminals")).text();
       assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
       assert.match(terminals, /1 codespace is waiting for you to sign in/);
