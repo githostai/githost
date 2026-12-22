@@ -39,13 +39,14 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Machine from "../machine/machine.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
-import type * as Session from "../session/session.ts";
+import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
 import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
+import * as SubagentsSql from "./transcript-subagents-sql.ts";
 
 const noSession = (): HttpError =>
   new HttpError({
@@ -725,6 +726,108 @@ async function readPicture(
   return { picture, body: object.body };
 }
 
+/** `yet`: it may still come, as its session is running and has room for it. */
+const noSubagent = (yet = false): HttpError =>
+  new HttpError({
+    status: 404,
+    type: yet ? Session.SUBAGENT_NOT_YET : Session.SUBAGENT_NOT_KEPT,
+    message: yet
+      ? "What that subagent did comes once it has finished"
+      : "What that subagent did isn't kept",
+  });
+
+/**
+ * PUT /transcripts/:session/subagents/:call: what a subagent did (githost/githost#612), from its session's
+ * runner, in place of what was there under the call that started it. What's stored of it is what's
+ * stored of the session's own conversation (transcript-leaks.ts).
+ */
+async function putSubagent(
+  access: Account.ContextAccess,
+  session: string,
+  callId: string,
+  state: Session.SubagentState,
+  bytes: Uint8Array,
+  now: number,
+): Promise<Session.SubagentTaken> {
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { row } = appending;
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, session };
+  const refusal = (): Session.SubagentTaken | undefined => {
+    const t = transcriptOf(context, session);
+    if (t.deletedAt !== null) return { refused: "deleted" };
+    if (!stillTaken(t, row.endedAt, now)) return { refused: "closed" };
+    return SubagentsSql.select(context.sql, ref, callId) === undefined &&
+      SubagentsSql.count(context.sql, ref) >= Transcript.MAX_SUBAGENTS
+      ? { refused: "full" }
+      : undefined;
+  };
+  const refused = refusal();
+  if (refused !== undefined) return refused;
+  const stored = await TranscriptLeaks.scanSubagent(access, ref, bytes);
+  const objectKey = Transcript.subagentKey(ref, crypto.randomUUID());
+  await context.env.transcripts.put(objectKey, stored, {
+    httpMetadata: { contentType: "application/x-ndjson" },
+  });
+  // After the put: what the record holds now decides.
+  return context.storage.transactionSync((): Session.SubagentTaken => {
+    const after = now + Transcript.GONE_GRACE_MS;
+    const since = refusal();
+    const old = SubagentsSql.select(context.sql, ref, callId);
+    const goes = since === undefined ? old?.objectKey : objectKey;
+    if (goes !== undefined)
+      TranscriptSql.markGone(context.sql, ref.accountId, goes, after);
+    if (since === undefined)
+      SubagentsSql.put(
+        context.sql,
+        ref,
+        callId,
+        { objectKey, state, bytes: stored.byteLength },
+        now,
+      );
+    // It may have made the row of a session that has ended, which goes when its days pass.
+    if (row.endedAt === null) scheduleGone(context);
+    else scheduleAfterChange(context);
+    return since ?? { kept: true };
+  });
+}
+
+/** GET /transcripts/:session/subagents/:call: one of them, to whoever may read the transcript. */
+async function readSubagent(
+  access: Account.ContextAccess,
+  session: string,
+  callId: string,
+): Promise<{
+  readonly subagent: SubagentsSql.Subagent;
+  readonly body: R2ObjectBody["body"];
+}> {
+  await requireReader(access, session);
+  const { context } = access;
+  if (transcriptOf(context, session).deletedAt !== null) throw deleted();
+  const ref = { accountId: context.entity.accountId, session };
+  const subagent = SubagentsSql.select(context.sql, ref, callId);
+  const object =
+    subagent === undefined
+      ? null
+      : await context.env.transcripts.get(subagent.objectKey);
+  if (subagent === undefined) {
+    const row = SessionSql.select(context.sql, {
+      accountId: ref.accountId,
+      id: session,
+    });
+    // As its session sleeps or ends, its runner sends what there is: what isn't here then isn't coming. A person's
+    // own computer sends none.
+    throw noSubagent(
+      row?.state === "running" &&
+        !Machine.onMachine(row.runner) &&
+        SubagentsSql.count(context.sql, ref) < Transcript.MAX_SUBAGENTS,
+    );
+  }
+  if (object === null) throw noSubagent();
+  return { subagent, body: object.body };
+}
+
 /**
  * GET /transcripts/:session?from=: a page, the part holding `from` read from there (1). Before
  * what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from the
@@ -1395,6 +1498,9 @@ export {
   forgetUnstarted,
   putPicture,
   readPicture,
+  noSubagent,
+  putSubagent,
+  readSubagent,
   putChanges,
   readChanges,
   appendTranscript,

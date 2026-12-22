@@ -40,6 +40,7 @@ import * as CodeOps from "./rest/code-ops.ts";
 import * as GitObjectsOps from "./rest/git-objects-ops.ts";
 import * as ContentsOps from "./rest/contents-ops.ts";
 import * as ProvenanceOps from "./rest/provenance-ops.ts";
+import * as AccountKeysOps from "./rest/account-keys-ops.ts";
 import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute } from "./rest/export-ops.ts";
@@ -2759,6 +2760,25 @@ async function routeRunnerJob(
   return notFound();
 }
 
+/**
+ * An account's keys for its agents, /api/accounts/:login/keys, and a key an agent passes on, /api/keys/:name/agents/:agent.
+ */
+async function routeKeys(
+  at: "accounts" | "keys",
+  path: string,
+  { env, directory, request, url }: ApiRouting,
+): Promise<Response> {
+  const s = segmentsOf(path);
+  if (s === undefined) return notFound();
+  const call = { env, directory, request, url };
+  if (at === "keys")
+    return await AccountKeysOps.routePassKey(call, request.method, s);
+  const [login, area, ...rest] = s;
+  return login === undefined || login === "" || area !== "keys"
+    ? notFound()
+    : await AccountKeysOps.routeAccountKeys(call, request.method, login, rest);
+}
+
 async function routeApi(routing: ApiRouting): Promise<Response> {
   const [v3, rest] = nextPathSegment(routing.path);
   if (v3 === "v3") {
@@ -2812,6 +2832,8 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
       : notAllowed();
   if (v3 === "runner") return await routeRunner({ ...routing, path: rest });
   if (v3 === "repos") return await routeRepos({ ...routing, path: rest });
+  if (v3 === "accounts" || v3 === "keys")
+    return await routeKeys(v3, rest, routing);
   if (v3 === "graphql" && isPathEnd(rest))
     return await postGraphql({
       env: routing.env,

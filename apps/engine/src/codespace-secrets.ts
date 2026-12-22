@@ -25,6 +25,7 @@ import { openBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
 import * as AgentKeys from "./agent-keys.ts";
 import * as ContainerLife from "./container-life.ts";
+import * as SecretUse from "./secret-use.ts";
 
 /** The names that take Remote Control's place in Claude Code, so a container under it never has them. */
 const NOT_UNDER_REMOTE_CONTROL: ReadonlySet<string> = new Set([
@@ -60,7 +61,10 @@ interface StartSecrets {
    * asks to open this machine is refused (container-domain's SECRETS_OF): it holds that person's secrets.
    */
   readonly userOf: number | null;
-  /** The held-back ones, as the key door takes them: a stand-in each, toward its hosts only. */
+  /**
+   * As the key door takes them, a stand-in each toward its hosts only: an agent's saved keys first (a person's own
+   * codespace has none), then the held-back secrets. A name is there once, and `env` never has it too.
+   */
   readonly held: readonly AgentKeys.HeldKey[];
   /** What the agent is told it isn't given (leftEnv). */
   readonly left: readonly Left[];
@@ -132,6 +136,51 @@ function entriesOf(answer: unknown): {
   return { entries, remoteControl: answer.remoteControl !== false };
 }
 
+/**
+ * The agent's saved keys in the answer, each with where it works. One that goes only to `elsewhere` (githost's hosts
+ * and Claude's, which something else answers: AgentKeys.answeredElsewhere) is `left`.
+ */
+function savedOf(
+  answer: unknown,
+  elsewhere: ReadonlySet<string>,
+): { readonly saved: AgentKeys.HeldKey[]; readonly left: Left[] } {
+  if (!isRecord(answer) || !Array.isArray(answer.keys))
+    throw new Error("/api/runner/secrets: no keys");
+  const repoId =
+    typeof answer.repoId === "number" && Number.isSafeInteger(answer.repoId)
+      ? answer.repoId
+      : null;
+  const saved = AgentKeys.listedKeys(answer.keys).map((key) => ({
+    ...key,
+    hosts: key.hosts.filter((h) => !elsewhere.has(h.toLowerCase())),
+    repoId,
+  }));
+  return {
+    saved: saved.filter((key) => key.hosts.length > 0),
+    left: saved
+      .filter((key) => key.hosts.length === 0)
+      .map(({ name }) => ({ name, why: "no-host" })),
+  };
+}
+
+/**
+ * Those of `held` with no stand-in in `standIns`, and why: a saved key had no room, and a held-back secret couldn't
+ * be set up. Undefined when no stand-in could be made at all.
+ */
+const unheldOf = (
+  held: readonly AgentKeys.HeldKey[],
+  standIns: Readonly<Record<string, string>> | undefined,
+): Left[] =>
+  held
+    .filter(({ name }) => standIns === undefined || !(name in standIns))
+    .map(({ key, name }) => ({
+      name,
+      why:
+        standIns === undefined || SecretUse.isSecretId(key)
+          ? "held-back"
+          : "too-many",
+    }));
+
 /** Whether a secret of `name` can't go in as a variable, for its name or for Remote Control. */
 const kept = (name: string, remoteControl: boolean): boolean =>
   refused(name) !== null ||
@@ -188,6 +237,8 @@ async function forAgent(
   of: AgentGithost.CodespaceOf,
   session: string,
   opens: string | undefined,
+  /** Hosts no saved key goes to (savedOf). */
+  elsewhere: ReadonlySet<string>,
   /** The codespace's own object makes the stand-ins: each by its secret's name, and none for one it can't. */
   hold: (
     held: readonly AgentKeys.HeldKey[],
@@ -222,6 +273,7 @@ async function forAgent(
   }
   let read: ReturnType<typeof entriesOf>;
   let notGiven: readonly unknown[];
+  let keys: ReturnType<typeof savedOf>;
   try {
     const answer: unknown = await response.json();
     // Only an answer about an agent's session has `left`. One without it lists what the codespace's person is given.
@@ -229,13 +281,17 @@ async function forAgent(
       throw new Error("no left");
     notGiven = answer.left;
     read = entriesOf(answer);
+    keys = savedOf(answer, elsewhere);
   } catch {
     throw unread(503, "gave an answer of no known form");
   }
   const secrets: Record<string, string> = {};
   const unopened: string[] = [];
-  const held: AgentKeys.HeldKey[] = [];
+  // In one call to `hold`, since a session's next one replaces what it had. A saved key keeps its name.
+  const held: AgentKeys.HeldKey[] = [...keys.saved];
+  const names = new Set(held.map((key) => key.name));
   for (const e of read.entries) {
+    if (names.has(e.name)) continue;
     const goesIn = !kept(e.name, read.remoteControl);
     if (e.standIn !== null && goesIn && SCOPE.test(e.scope)) {
       held.push(e.standIn);
@@ -256,15 +312,18 @@ async function forAgent(
         unopened.join(" "),
     );
   const standIns = held.length === 0 ? {} : await hold(held);
-  const unheld: Left[] = [];
   for (const { name } of held) {
     const standIn = standIns[name];
-    if (standIn === undefined) unheld.push({ name, why: "held-back" });
-    else secrets[name] = standIn;
+    if (standIn !== undefined) secrets[name] = standIn;
   }
   return {
     secrets,
-    left: [...leftOf(notGiven), ...unreadable(unopened), ...unheld],
+    left: [
+      ...leftOf(notGiven),
+      ...keys.left,
+      ...unreadable(unopened),
+      ...unheldOf(held, standIns),
+    ],
   };
 }
 
@@ -273,10 +332,13 @@ async function forStart(
   githost: AgentGithost.Githost,
   of: AgentGithost.MachineOf,
   opens: string | undefined,
+  /** Hosts no saved key goes to (savedOf). */
+  elsewhere: ReadonlySet<string>,
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
   let read: { entries: Entry[]; remoteControl: boolean };
   let notGiven: Left[];
+  let keys: ReturnType<typeof savedOf>;
   try {
     const response = await AgentGithost.callAs(
       githost,
@@ -296,6 +358,9 @@ async function forStart(
     }
     const answer: unknown = await response.json();
     read = entriesOf(answer);
+    // None is an api on the version before a deploy: asked again, since nothing would say a key is missing.
+    keys =
+      "agentId" in of ? savedOf(answer, elsewhere) : { saved: [], left: [] };
     // An api from before `left` says nothing of it.
     notGiven =
       isRecord(answer) && Array.isArray(answer.left) ? leftOf(answer.left) : [];
@@ -312,9 +377,12 @@ async function forStart(
   }
   const env: Record<string, string> = {};
   const left: string[] = [];
-  const held: AgentKeys.HeldKey[] = [];
+  // A saved key keeps its name.
+  const held: AgentKeys.HeldKey[] = [...keys.saved];
+  const names = new Set(held.map((key) => key.name));
   let userOf: number | null = null;
   for (const e of read.entries) {
+    if (names.has(e.name)) continue;
     if (
       e.standIn !== null &&
       SCOPE.test(e.scope) &&
@@ -345,7 +413,7 @@ async function forStart(
         left.join(" "),
     );
   const secretNames = Object.keys(env).sort();
-  const told = [...notGiven, ...unreadable(left)];
+  const told = [...notGiven, ...keys.left, ...unreadable(left)];
   return secretNames.length === 0 && held.length === 0 && told.length === 0
     ? NONE
     : {
@@ -362,6 +430,15 @@ async function forStart(
 
 /** Most of GITHOST_SECRETS_LEFT, so a start's environment stays small: past it, the rest go unsaid. */
 const MAX_LEFT_BYTES = 16_000;
+
+/** `secrets`, also naming those `made` has no stand-in for: undefined when none could be made (unheldOf). */
+const naming = (
+  secrets: StartSecrets,
+  made: AgentKeys.AgentKeys | undefined,
+): StartSecrets => ({
+  ...secrets,
+  left: [...secrets.left, ...unheldOf(secrets.held, made?.env)],
+});
 
 /** What githostd tells the agent it isn't given, as JSON (crates/githostd secrets.rs Left); nothing without any. */
 function leftEnv(secrets: StartSecrets): Readonly<Record<string, string>> {
@@ -432,4 +509,5 @@ export {
   forAgent,
   forStart,
   leftEnv,
+  naming,
 };

@@ -1,16 +1,17 @@
 // The saved keys an agent's container uses (the wiki's How-an-agent-uses-a-key-it-never-sees): which it holds as
 // the container starts, the stand-in for each, the hosts whose HTTPS calls go through the key door
-// (key-egress.ts), and each use's question, all asked of api's /api/runner/keys as the engine, for the
+// (key-egress.ts), and each use's question, asked of api as the engine, for the
 // agent, on a claim made here for a minute. Never a key's value: that comes only in a box, per use.
 //
-//   GET  /api/runner/keys        as the container starts: {keys: [{key, name, shape, hosts}], more}
-//   POST /api/runner/keys/use    {uses: [{key, host, method, path, headers}]}: {answers: [verdict]}
+//   POST /api/runner/secrets     as the container starts, with its secrets (codespace-secrets.ts): the keys
+//   POST /api/runner/keys/use    {uses: [{key, host, method, path, headers}], repoId}: {answers: [verdict]}
+//   POST /api/runner/session-keys/use   the same for one use by an agent's session in a person's own codespace
 //
 // Quiet by construction: without KEYS_PRIVATE_KEYS, or with no key held, a container starts exactly as it
 // did before keys, with no intercept, no certificate to trust and no variable added. A list that can't be
-// had starts it without keys too, since a program then fails as it would with no key, and nothing leaks.
+// had is asked for again before it starts, and a key there's no room for is named to the agent.
 //
-// Subrequests: one at a start; one for each key a request uses (key-egress.ts), at most MAX_KEYS.
+// Subrequests: one for each key a request uses (key-egress.ts), at most MAX_KEYS.
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { refusedName } from "@githost/lib/key-names";
@@ -71,6 +72,8 @@ interface HeldKey {
   readonly name: string;
   readonly shape: StandIn.Shape;
   readonly hosts: readonly string[];
+  /** A saved key's: where its agent works (KeySwap.StandIn). */
+  readonly repoId?: number | null | undefined;
 }
 
 /** What a start adds to a container for its keys. Empty when it holds none. */
@@ -205,21 +208,6 @@ function heldOf(item: unknown): HeldKey | undefined {
   return StandIn.isShape(made) ? { key, name, shape: made, hosts } : undefined;
 }
 
-/** The keys the agent may use now, across its repositories: api's list, read with care. */
-async function heldKeys(
-  githost: AgentGithost.Githost,
-  of: AgentGithost.Of,
-): Promise<readonly HeldKey[]> {
-  const answer = await askApi(
-    githost,
-    { kind: "agent", of },
-    "/api/runner/keys",
-  );
-  const keys: unknown = isRecord(answer) ? answer.keys : undefined;
-  if (!Array.isArray(keys)) throw new Error("/api/runner/keys: no list");
-  return listedKeys(keys);
-}
-
 /** The keys in a list (api's for an agent, repo's in a job), each read with care; past MAX_HELD, none. */
 function listedKeys(items: readonly unknown[]): HeldKey[] {
   const held: HeldKey[] = [];
@@ -313,36 +301,17 @@ async function keysFor(
     );
     env[name] = standIn;
     for (const host of goes)
-      hosts.set(host, [...(hosts.get(host) ?? []), { key: key.key, standIn }]);
+      hosts.set(host, [
+        ...(hosts.get(host) ?? []),
+        {
+          key: key.key,
+          standIn,
+          ...(key.repoId === undefined ? {} : { repoId: key.repoId }),
+        },
+      ]);
   }
   if (hosts.size === 0) return NONE;
   return { env: { ...env, ...TRUST_ENV }, hosts };
-}
-
-/**
- * The start's keys for the agent, or none: without KEYS_PRIVATE_KEYS, holding none, or when the list
- * can't be had (logged; the agent's programs then fail as they would with no key).
- */
-async function agentKeys(
-  githost: AgentGithost.Githost,
-  of: AgentGithost.Of,
-  opens: string | undefined,
-  taken: ReadonlySet<string>,
-): Promise<AgentKeys> {
-  if (opens === undefined || opens.trim() === "") return NONE;
-  try {
-    const held = await heldKeys(githost, of);
-    return held.length === 0
-      ? NONE
-      : await keysFor(opens, { kind: "agent", of }, held, taken);
-  } catch (error) {
-    console.error(
-      "agent-keys: started without keys",
-      whoOf({ kind: "agent", of }),
-      error,
-    );
-    return NONE;
-  }
 }
 
 /** One verdict, read with care: anything else is no answer, and the key isn't sent. */
@@ -389,6 +358,8 @@ async function askUse(
   githost: AgentGithost.Githost,
   caller: KeyCaller,
   question: KeyEgress.Question,
+  /** Where a saved key's agent works, as its stand-in has it. */
+  repoId: number | null = null,
 ): Promise<KeyEgress.Answer> {
   if (SecretUse.isSecretId(question.key)) {
     if (caller.kind !== "agent" && caller.kind !== "codespace")
@@ -419,14 +390,36 @@ async function askUse(
       },
     );
   }
-  if (caller.kind === "codespace")
-    return { may: false, message: "a codespace has no saved keys" };
+  if (caller.kind === "codespace") {
+    // Its person has none there: only an agent's session does, and the id says whose.
+    const there = SecretUse.savedThere(question.key);
+    if (there === undefined)
+      return { may: false, message: "a codespace has no saved keys" };
+    const response = await AgentGithost.callAs(
+      githost,
+      caller.of,
+      "POST",
+      "/api/runner/session-keys/use",
+      {
+        session: there.session,
+        repoId,
+        use: { ...question, key: there.key },
+      },
+    );
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new Error(
+        "/api/runner/session-keys/use: " + String(response.status),
+      );
+    }
+    return verdictOf(await response.json());
+  }
   const answer = await askApi(
     githost,
     caller,
     "/api/runner/keys/use",
     caller.kind === "agent"
-      ? { uses: [question] }
+      ? { uses: [question], repoId }
       : caller.kind === "mirror"
         ? // The mirror's repository: its keys object answers only for that repository's own key given to the
           // mirror, and refuses a use that names another.
@@ -520,34 +513,15 @@ function answeredElsewhere(
   return hosts;
 }
 
-/** Two starts' keys as one: each host's stand-ins together, so a host has one door; past MAX_HOSTS, the rest left out. */
-function together(a: AgentKeys, b: AgentKeys): AgentKeys {
-  if (b.hosts.size === 0) return a;
-  if (a.hosts.size === 0) return b;
-  const hosts = new Map<string, KeySwap.StandIn[]>();
-  for (const [host, standIns] of [...a.hosts, ...b.hosts]) {
-    if (!hosts.has(host) && hosts.size >= MAX_HOSTS) {
-      console.error(
-        "agent-keys: more hosts than a container intercepts, left out",
-      );
-      continue;
-    }
-    hosts.set(host, [...(hosts.get(host) ?? []), ...standIns]);
-  }
-  return { env: { ...a.env, ...b.env }, hosts };
-}
-
 export type { AgentKeys, HeldKey, KeyCaller, KeyDoorProps };
 export {
   INTERCEPT_CA,
   answeredElsewhere,
   githostHosts,
-  together,
   keyDoor,
   MAX_HOSTS,
   NONE,
   TRUST_ENV,
-  agentKeys,
   askUse,
   callerOf,
   isKeyName,

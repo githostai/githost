@@ -5641,6 +5641,22 @@ describe("a person's own codespace", () => {
     expect(states(f).at(-1)).toBe("Available");
   });
 
+  it("is up as soon as its person's Start calls off their Stop, before its githostd says anything", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report({ machine: { state: "Available", since: 1 } });
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    await report();
+    const before = states(f).length;
+    f.booted = { kind: "up", error: null, stays: true };
+    await putOk({ start: true });
+    await later(0);
+    expect(states(f).slice(before)).toEqual(["Available"]);
+  });
+
   it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {
     const wake = (asked?: RunnerQueue.EnqueueBody["asked"]): Promise<unknown> =>
       ok(CS, "POST", "/jobs", session("wake"), {

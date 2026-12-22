@@ -5906,8 +5906,10 @@ describe("the supervisor tools", () => {
       body: WORKER,
     },
     started?: Answer,
+    tenant?: () => Answer,
   ) =>
     fakeWorld({
+      ...(tenant === undefined ? {} : { tenant }),
       reads: (s) => ({
         status: 200,
         body: {
@@ -6075,6 +6077,42 @@ describe("the supervisor tools", () => {
       expect(JSON.stringify(r.body)).toContain(told);
       expect(w.repoCalls().some((c) => c.path === "/session")).toBe(false);
     }
+  });
+
+  it("start_agent passes on keys the caller has before it starts, and says which it can't", async () => {
+    const pass = async (answer: { status: number; body: unknown }) => {
+      const w = making(undefined, undefined, () => answer);
+      const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+        agent: "worker",
+        new: {},
+        keys: ["npm_token", "NPM_TOKEN", "SITE"],
+      });
+      return { r, calls: w.repoCalls() };
+    };
+    const id = String(2 ** 40 + 9);
+    const good = await pass({ status: 204, body: null });
+    expect(good.calls.map((c) => [c.name, c.method, c.path, c.body])).toEqual([
+      expect.arrayContaining(["a101", "POST", "/agents"]),
+      ...["NPM_TOKEN", "SITE"].map((name) => [
+        "t101",
+        "PUT",
+        "/account-keys/passed/" + name + "/agents/" + id,
+        { ownerId: 101, until: null, scope: null },
+      ]),
+      expect.arrayContaining(["a" + id, "POST", "/session"]),
+    ]);
+    const claim = await claimAt(good.calls[1]!, "repo");
+    expect(claim.purpose).toBe("keys");
+    const bad = await pass({
+      status: 403,
+      body: { type: "not-yours-to-pass", message: "you may not pass it on" },
+    });
+    expect(at(bad.r.body, "result", "isError")).toBe(true);
+    expect(at(bad.r.body, "result", "structuredContent")).toMatchObject({
+      made: true,
+      error: "it can't have your key NPM_TOKEN: you may not pass it on",
+    });
+    expect(bad.calls.some((c) => c.path === "/session")).toBe(false);
   });
 
   it("start_agent says so when the agent was made but didn't start", async () => {

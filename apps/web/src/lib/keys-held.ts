@@ -12,8 +12,8 @@ export interface KeyAct {
 
 /** The last use of a key that ended: whose, who ended it, and when. */
 export interface KeyTaken {
-  readonly who: "agent" | "workflows" | "mirror";
-  /** The agent's `owner/name` and id; null for the repository's workflows or its mirror. */
+  readonly who: "agent" | "repository" | "workflows" | "mirror";
+  /** The agent's `owner/name` and id; null for a repository, its workflows or its mirror. */
   readonly agent: {
     readonly id: number;
     readonly login: string | undefined;

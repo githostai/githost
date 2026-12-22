@@ -674,6 +674,36 @@ impl Client {
         }
     }
 
+    /// What one of a session's subagents did, in place of what githost had of it (githost#612). `Err(None)` where
+    /// trying again later could go better; otherwise what githost said.
+    pub fn subagent(
+        &self,
+        session: &str,
+        call: &str,
+        finished: bool,
+        lines: &[u8],
+    ) -> Result<(), Option<String>> {
+        let state = if finished { "finished" } else { "cut-off" };
+        let url = format!(
+            "{}/api/runner/sessions/{session}/transcript/subagents/{call}?state={state}",
+            self.host
+        );
+        let r = self
+            .http
+            .put(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/x-ndjson")
+            .header("Content-Digest", crate::machine_door::content_digest(lines))
+            .send(lines)
+            .map_err(|_| None)?;
+        match r.status().as_u16() {
+            200..=299 => Ok(()),
+            // 422: it arrived changed.
+            422 | 429 | 500.. => Err(None),
+            s => Err(Some(format!("githost answered {s}"))),
+        }
+    }
+
     /// What a session's agent has changed and not pushed, in place of what githost had. `Err(true)` where trying
     /// again could go better: githost wasn't reached, or couldn't answer.
     pub fn changes(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
