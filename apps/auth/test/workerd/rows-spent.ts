@@ -1,5 +1,6 @@
 // What a queued message's handler reads and writes, counted at its own SQL, and held to what its type declares.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { expect } from "vitest";
 import * as AccountActor from "../../src/account/account-actor.ts";
 import type * as Account from "../../src/account/account.ts";
@@ -39,6 +40,24 @@ const spentBy = (
   run: (context: Account.Context) => unknown,
 ): Promise<Spent> => counted(context.sql, (sql) => run({ ...context, sql }));
 
+/**
+ * The calls `run` makes through the bindings of the context it's given, held to what `type` declares: its cost
+ * alone, without the retry the drain allows every message.
+ */
+async function callsWithin(
+  type: keyof typeof AccountActor.policies,
+  context: Account.Context,
+  run: (context: Account.Context) => unknown,
+): Promise<number> {
+  const calls = new Budget(Number.POSITIVE_INFINITY);
+  await run({ ...context, env: budgeted(context.env, calls) });
+  expect(
+    calls.used,
+    type + " calls: " + JSON.stringify(calls.spent()),
+  ).toBeLessThanOrEqual(AccountActor.policies[type].cost);
+  return calls.used;
+}
+
 /** Within what `type` declares, for a run of `items`. */
 function expectWithin(
   type: keyof typeof AccountActor.policies,
@@ -52,4 +71,4 @@ function expectWithin(
   expect(spent.written, type + " written").toBeLessThanOrEqual(most("written"));
 }
 
-export { counted, expectWithin, spentBy };
+export { callsWithin, counted, expectWithin, spentBy };

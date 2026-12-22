@@ -41,6 +41,7 @@ import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
+import * as Budget from "../../src/budget/budget.ts";
 import * as Money from "./money.ts";
 import { makePast } from "./past-sessions.ts";
 import * as Credential from "../../src/credential/credential.ts";
@@ -90,7 +91,7 @@ import {
   storeRunner,
 } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
-import { expectWithin, spentBy } from "./rows-spent.ts";
+import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
 
 /** Matchers, typed (vitest types them `any`). */
 const anyNumber: unknown = expect.any(Number);
@@ -2760,6 +2761,63 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("still stopping past its hour, tells its runner and asks which agent above hears, within what its message declares (githost#855)", async () => {
+    const { id } = await running();
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    const LEAD = 2 ** 40 + 78;
+    const calls = await inAccount(AGENT, async (c) => {
+      c.sql.exec(
+        "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?, ?, ?) " +
+          "ON CONFLICT (accountId) DO UPDATE SET creatorId = excluded.creatorId, chain = excluded.chain",
+        AGENT,
+        LEAD,
+        JSON.stringify([LEAD, ACCOUNTS.person]),
+      );
+      c.sql.exec(
+        "UPDATE Session SET since = ? WHERE id = ?",
+        Date.now() - Session.LAST_HOUR_MS,
+        id,
+      );
+      return await callsWithin("session/stop", c, (counted) =>
+        SessionOps.tellStop(counted, { session: id }),
+      );
+    });
+    expect(calls).toBe(2);
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+  });
+
+  it("woken as its wait ends, its budget passed on as often as it may be, within what its message declares (githost#855)", async () => {
+    await world();
+    const holders = Array.from(
+      { length: Budget.MAX_PASSES },
+      (_, i) => 1_099_511_790_000 + i,
+    );
+    for (const [i, holder] of holders.entries()) {
+      const next = holders[i + 1];
+      await Money.holder(holder, next === undefined ? 5_000_000 : 0);
+      if (next !== undefined)
+        await inAccount(holder, (c) => {
+          Money.spendsFrom(c, next);
+        });
+    }
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
+    const calls = await inAccount(AGENT, async (c) => {
+      Money.spendsFrom(c, holders[0] ?? 0);
+      c.sql.exec(
+        "UPDATE Session SET waitsUntil = ? WHERE id = ?",
+        Date.now() - 1,
+        id,
+      );
+      return await callsWithin("session/waited", c, (counted) =>
+        SessionOps.tellWaited(counted, { session: id }),
+      );
+    });
+    expect(calls).toBe(Budget.MAX_PASSES + 1);
   });
 
   /** Stopped as it slept on githost's own machine, which wasn't started to save anything, and then retired. */

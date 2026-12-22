@@ -8,6 +8,7 @@
 // one's to save what it left (session/retire).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as Budget from "../budget/budget.ts";
 import * as OwedOps from "./owed-ops.ts";
 import type * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
@@ -223,6 +224,9 @@ type SessionMessage =
   | SessionRestedMessage
   | SessionRetireMessage;
 
+/** A wake from the queue (wakeFromQueue): the budget it spends from, asked and passed on, and the wake. */
+const WAKE_COST = Budget.MAX_PASSES + 1;
+
 const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/resting": {
     kind: "may-be-dropped",
@@ -318,7 +322,8 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/stop": {
     kind: "must-not-be-lost",
     why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
-    cost: 1,
+    // Its runner told; and past its hour, who above it should hear looked up, or its person told.
+    cost: 2,
     // Most runs read the session and queue the next look. One that ends an overdue session writes its
     // end and what its home is told.
     rows: { read: 80, written: 40 },
@@ -326,7 +331,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/waited": {
     kind: "must-not-be-lost",
     why: "Scheduled for when its owner's Claude limit resets: an agent asleep on it is woken only by this, since its Inbox's wakes are held until then. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good ends the wait.",
-    cost: 1,
+    cost: WAKE_COST,
     // The session, stop and budget read, and the wake's mark written; or, the budget spent, the wait
     // ended, the hold and what its home is told.
     rows: { read: 45, written: 10 },
@@ -348,7 +353,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/cut": {
     kind: "must-not-be-lost",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
-    cost: 2,
+    cost: WAKE_COST,
     // Its session, stop, goal and budget read, the wake's mark written, and a successor queued; or the
     // hold, as session/waited's.
     rows: { read: 45, written: 12 },
@@ -356,7 +361,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/rested": {
     kind: "must-not-be-lost",
     why: "Scheduled for the wake-up an agent set itself before resting: once its process is put to sleep, the harness's timer is gone, and only this starts it again. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
-    cost: 2,
+    cost: WAKE_COST,
     // As session/waited's, and its rest read.
     rows: { read: 45, written: 10 },
   },

@@ -34,12 +34,6 @@ import * as Budget from "./budget.ts";
 import * as Ledger from "./ledger.ts";
 import * as LedgerSql from "./ledger-sql.ts";
 
-/**
- * The most accounts one question is passed on to: each is one that has changed whose budget it spends
- * from since the last time it was asked, so it's nearly always one, and two just after a change.
- */
-const MAX_PASSES = 6;
-
 const unreachable = (): HttpError =>
   new HttpError({
     status: 503,
@@ -63,7 +57,7 @@ async function follow<A extends object>(
   ) => Promise<A | Budget.Ask>,
   {
     self = context.entity.accountId,
-    most = MAX_PASSES,
+    most = Budget.MAX_PASSES,
   }: {
     readonly self?: number | undefined;
     readonly most?: number | undefined;
@@ -88,7 +82,7 @@ async function askBudget<A extends object>(
   context: Account.Context,
   rid: string,
   ask: Parameters<typeof follow<A>>[3],
-  most = MAX_PASSES,
+  most = Budget.MAX_PASSES,
 ): Promise<{ readonly at: number; readonly answer: A } | undefined> {
   const from = LedgerSql.from(context);
   const self = context.entity.accountId;
