@@ -205,6 +205,11 @@ describe("what the start form asks", () => {
 
     await answers({ kept: false });
     expect(await credential()).toEqual({ state: "none" });
+    await answers({ kept: false, elsewhere: "ANTHROPIC_API_KEY" });
+    expect(await credential()).toEqual({
+      state: "none",
+      elsewhere: "ANTHROPIC_API_KEY",
+    });
     await answers({ kept: true });
     expect(await credential()).toEqual({ state: "kept" });
     const notFor = { kept: false, notChosen: "CLAUDE_CODE_OAUTH_TOKEN" };

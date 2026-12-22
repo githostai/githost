@@ -14441,7 +14441,9 @@ jobs:
       );
       const told = await b.post(minute, { body: "Only the ones that nest." });
       expect(
-        told.status === 303 && (told.location ?? "").includes("done="),
+        told.status === 303 &&
+          told.location === minute &&
+          (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );
       await b.post("/agents/ada/birds-lead", {

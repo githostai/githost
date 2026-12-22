@@ -138,6 +138,8 @@ function noContainerWords(
     return "This githost doesn't run agents in its own containers. Start it on a computer instead";
   if (pick.because === "not-chosen")
     return SecretNames.notForAgent(pick.secret);
+  if (pick.because === "elsewhere")
+    return SecretNames.notForClaude(pick.secret);
   return (
     "There's no Claude credential for this agent to run on in githost's containers: " +
     (pick.ownerType === "Organization"

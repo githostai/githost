@@ -1190,7 +1190,10 @@ async function credentialFor(
   readonly has: boolean;
   /** The secret it's kept as. */
   readonly name?: string | undefined;
+  /** With none: one kept that isn't for this agent. */
   readonly notChosen?: string | undefined;
+  /** With none, nor one to choose: one its owner limited to other hosts or calls than messages to Claude. */
+  readonly elsewhere?: string | undefined;
 }> {
   const { context, rid } = access;
   const { accountId } = context.entity;
@@ -1221,6 +1224,7 @@ async function credentialFor(
     has: secret.kept,
     name: secret.name,
     notChosen: secret.notChosen,
+    elsewhere: secret.elsewhere,
   };
 }
 
@@ -1490,7 +1494,8 @@ function decide(
     return !contained &&
       holds === null &&
       ran === null &&
-      credential?.notChosen === undefined
+      credential?.notChosen === undefined &&
+      credential?.elsewhere === undefined
       ? { picked: false, why: "none" }
       : noContainer(context, credential);
   }
@@ -1588,7 +1593,10 @@ function decide(
   if (!pick.picked && pick.why === "none") {
     if (overflows) return acts.container();
     // No computer either: the secret they have, not "set one".
-    if (credential?.notChosen !== undefined)
+    if (
+      credential?.notChosen !== undefined ||
+      credential?.elsewhere !== undefined
+    )
       return noContainer(context, credential);
   }
   // A start its person makes brings their own codespace up, by the place they chose or the conversation it
@@ -1867,14 +1875,21 @@ function namedIn(
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */
 function noContainer(
   context: Account.Context,
-  credential: { readonly notChosen?: string | undefined } | undefined,
+  credential:
+    | {
+        readonly notChosen?: string | undefined;
+        readonly elsewhere?: string | undefined;
+      }
+    | undefined,
 ): Runner.Placed {
   const because =
     credential === undefined
       ? { because: "off" as const }
-      : credential.notChosen === undefined
-        ? { because: "no-key" as const }
-        : { because: "not-chosen" as const, secret: credential.notChosen };
+      : credential.notChosen !== undefined
+        ? { because: "not-chosen" as const, secret: credential.notChosen }
+        : credential.elsewhere !== undefined
+          ? { because: "elsewhere" as const, secret: credential.elsewhere }
+          : { because: "no-key" as const };
   return {
     picked: false,
     why: "no-container",

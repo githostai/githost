@@ -1459,6 +1459,14 @@ describe("pick", () => {
         because: "not-chosen",
         secret: "CLAUDE_CODE_OAUTH_TOKEN",
       });
+    // Limited to other hosts: no credential either, and named.
+    await answers({ kept: false, elsewhere: "ANTHROPIC_API_KEY" });
+    for (const runner of ["githost", null, own])
+      expect((await pickBy(ACCOUNTS.person, runner)).body).toMatchObject({
+        picked: false,
+        because: "elsewhere",
+        secret: "ANTHROPIC_API_KEY",
+      });
     // With a computer, one not named goes there.
     const a = await register("person", "person", "a");
     await standing(a.id, 1000, 0);
