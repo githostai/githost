@@ -9022,7 +9022,12 @@ impl Runner {
                             // Out of a turn, busy is a command left running. What it has listening is timed from
                             // the start, so githost hears the session stayed up for that.
                             let left = busy && !in_turn && quiet >= after;
-                            let may = r.may_sleep(quiet, after, asked, in_turn);
+                            let done = quiet >= after
+                                && r.id.as_deref().is_some_and(|id| {
+                                    let note = claude_dir().join("jobs").join(id).join("state.json");
+                                    crate::harness::left_nothing(&note, now() - quiet)
+                                });
+                            let may = r.may_sleep(quiet, after, asked, in_turn, done);
                             let up = (left || may) && self.stays_up(&s, quiet);
                             let waits = left && self.waits_for_a_command(&s, quiet);
                             // Looked at only as it stops: `stays_up` has said by now what's listening.
