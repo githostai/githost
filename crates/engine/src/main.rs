@@ -62,6 +62,7 @@ mod make;
 mod markdown;
 mod rawdiff;
 mod linediff;
+mod lines;
 mod session;
 mod overlap;
 mod pushhooks;

@@ -201,6 +201,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             "dirs" => super::mirror::dirs(&g, o)?,
             // A new line comment's diff hunk, stored with it (Repo's pulls aspect).
             "hunks" => api::hunks(&g, o)?,
+            // Where a pull request's line comments are in its head now (lines.rs; githost#849).
+            "lines" => super::lines::action(&g, o)?,
             // Repo's own writes (commits, a fork's sync) judged by the repository's push hooks.
             "push-hooks" => api::push_hooks(&g, o)?,
             "mergeability" => api::mergeability(g, o, max_objects)?,
@@ -1404,7 +1406,7 @@ fn commits_ahead_capped(g: &gix::Repository, base: ObjectId, head: ObjectId, tim
 }
 
 /// The commits `from` reaches and `hide` doesn't, newest first, to MAX_COUNT, and whether there are more.
-fn walk_commits(caps: &Caps, from: ObjectId, hide: &[ObjectId]) -> Res<(Vec<(i64, ObjectId)>, bool)> {
+pub(crate) fn walk_commits(caps: &Caps, from: ObjectId, hide: &[ObjectId]) -> Res<(Vec<(i64, ObjectId)>, bool)> {
     let mut v = Vec::new();
     for info in gix::traverse::commit::Simple::new([from], caps).hide(hide.iter().copied())? {
         let info = info?;

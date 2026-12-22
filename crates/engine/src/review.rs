@@ -63,10 +63,14 @@ pub fn lines_at(
     Ok(Some(String::from_utf8_lossy(text).into_owned()))
 }
 
+/// Whether git takes `d` for a binary file: a NUL among its first 8,000 bytes.
+pub(crate) fn binary(d: &[u8]) -> bool {
+    d[..d.len().min(8000)].contains(&0)
+}
+
 /// The unified diff of one file with 3 lines of context, as `git diff` and the diff API show it:
 /// hunks only, no file headers. None for binary files.
 pub fn unified(old: &[u8], new: &[u8]) -> Option<String> {
-    let binary = |d: &[u8]| d[..d.len().min(8000)].contains(&0);
     if binary(old) || binary(new) {
         return None;
     }
