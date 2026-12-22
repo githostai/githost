@@ -44,6 +44,7 @@ import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { ALL_WRITE, withCollab } from "./fixtures/collab-world.ts";
+import { endPitr, goBack, type Moment, momentOf } from "./fixtures/recovery.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
@@ -2300,6 +2301,150 @@ describe("forks", () => {
     // Restored: back.
     await hear(true, 4);
     expect(await count()).toBe(1);
+  });
+
+  it("knows its forks and the pulls elsewhere from it again once it's recovered to before them, and tells where its branches stand (githost#779)", async () => {
+    const owner = 4306;
+    await addAccount(env.directory, { id: owner, login: "recoverer" });
+    const who = user(owner, "recoverer");
+    const claim = await createClaim(who);
+    const made = await service("/repos", claim, {
+      owner: { id: owner },
+      name: "went-back",
+      visibility: "public",
+    });
+    const parentId = (made.body as { repoId: number }).repoId;
+    await seed(parentId, 1, `r${String(parentId)}/w1.pack`);
+    const fork = async (name: string): Promise<number> =>
+      (
+        (
+          await service("/forks", claim, {
+            parent: { id: parentId },
+            owner: { id: owner },
+            name,
+          })
+        ).body as Forks.Created
+      ).repoId;
+    const state = (repoId: number) =>
+      runInDurableObject(
+        domain(repoId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) => ({
+          network: ForksSql.selectNetwork(sql),
+          count: ForksSql.selectForkCount(sql),
+          forks: ForksSql.selectForksHeld(sql, 10).map((f) => [
+            f.repoId,
+            f.gone,
+          ]),
+        }),
+      );
+    const end = async (repoId: number, name: string, moment: Moment) => {
+      const was = await goBack(domain(repoId), moment);
+      expect(
+        await endPitr(domain(repoId), {
+          at: Date.now(),
+          ownerId: owner,
+          name,
+          was,
+        }),
+      ).toMatchObject({ status: 200 });
+    };
+
+    // The parent, back to before it had a fork: one still there, one deleted since.
+    const beforeForks = await momentOf(domain(parentId), [
+      "fork_network",
+      "forks",
+      "fork_count",
+    ]);
+    const [forkId, goneId] = [await fork("kept"), await fork("deleted")];
+    await runInDurableObject(
+      domain(parentId),
+      (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+        ForksSql.markForkGone(sql, goneId, true),
+    );
+    const knew = await state(parentId);
+    expect(knew).toMatchObject({ network: parentId, count: 1 });
+    expect(knew.forks).toHaveLength(2);
+    await end(parentId, "went-back", beforeForks);
+    expect(await state(parentId)).toEqual(knew);
+
+    // The fork, back to before a push and the pull that was opened on it.
+    const [older, newer] = [oid(0xaaa1), oid(0xaaa2)];
+    const push = (old: string, to: string) =>
+      runInDurableObject(
+        domain(forkId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+          RefsSql.apply(
+            sql,
+            [{ name: "refs/heads/feature", old, new: to }],
+            { act: Acts.nobody, reason: "push", session: null },
+            Date.now(),
+            false,
+          );
+        },
+      );
+    await push(ZERO_OID, older);
+    await runInDurableObject(
+      domain(forkId),
+      (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+        addPack(sql, `r${String(forkId)}/w2.pack`),
+    );
+    const beforePush = await momentOf(domain(forkId), [
+      "refs",
+      "fork_outgoing",
+    ]);
+    await push(older, newer);
+    const opened = await domain(parentId).fetch("https://repo/pulls", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + (await seal(who)),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        title: "From the fork",
+        head: { ref: "feature", repoId: forkId, oid: newer },
+        base: { ref: "main", repoId: parentId },
+      }),
+    });
+    expect(opened.status).toBe(201);
+    const { number } = await opened.json<{ number: number }>();
+    await end(forkId, "kept", beforePush);
+    // Its queue's other messages need an engine: each of these runs alone.
+    const run = async <M extends Queue.Message>(
+      repoId: number,
+      type: M["type"],
+      step: (context: Repo.Context, message: M) => Promise<void>,
+    ): Promise<number> =>
+      runInDurableObject(domain(repoId), async (instance: RepoDomain) => {
+        instance.context = undefined;
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no repository");
+        const messages = QueueSql.messages<M>(context.sql, type);
+        for (const m of messages) await step(context, m);
+        return messages.length;
+      });
+    expect(
+      await run(forkId, "forks/sync-outgoing", ForksOps.syncOutgoingStep),
+    ).toBe(1);
+    expect(
+      await run(parentId, "forks/follow", (c, m: ForksOps.FollowMessage) =>
+        ForksOps.followStep(c, m, Date.now()),
+      ),
+    ).toBe(1);
+    expect(
+      await runInDurableObject(
+        domain(parentId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          PullsSql.selectRow(sql, number)?.headOid,
+      ),
+    ).toBe(older);
+    // Its next push there goes to the pull too.
+    expect(
+      await runInDurableObject(
+        domain(forkId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          ForksSql.selectOutgoing(sql, "feature", 0, 10),
+      ),
+    ).toEqual([parentId]);
   });
 
   it("counts a reader's own private forks for them, by owner or maker, and nobody else's", async () => {

@@ -1010,6 +1010,8 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
             : 0,
           version: 4,
           counters: { issue_numbers: 9 },
+          forks: { network: null, forks: [], heads: [], cut: false },
+          projects: { projects: [], autoAdds: [], cut: false },
         },
       } satisfies Pitr.Set,
     };

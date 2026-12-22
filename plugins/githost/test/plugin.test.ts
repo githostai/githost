@@ -1651,6 +1651,38 @@ void describe("delivery, against githost's wire", () => {
     assert.equal((await c.beside())?.text, CUT_OFF_TEXT);
   });
 
+  void test("reconnected, the line goes within seconds, not at the end of a long wait (githost#775)", async () => {
+    const s = await stub();
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    let cut = true;
+    const waits: number[] = [];
+    const c = new Courier(
+      {
+        ...port(host(s, new Session(), [])),
+        take: (wait) => {
+          if (cut) return Promise.reject(GAVE_UP("take_delivery"));
+          waits.push(wait);
+          return Promise.resolve({ delivery: null });
+        },
+      },
+      () => now,
+    );
+    let line: string | undefined;
+    c.onDeaf = (l) => void (line = l);
+    const second = async (): Promise<void> => {
+      now += 1000;
+      await c.tick();
+    };
+    for (let i = 0; i < 400; i++) await second();
+    assert.equal(line, CUT_OFF_LINE);
+    cut = false;
+    for (let i = 0; i < 5; i++) await second();
+    assert.equal(line, undefined);
+    // Asked without waiting the first time, and then as ever.
+    assert.equal(waits[0], 0);
+    assert.ok((waits[1] ?? 0) > 0);
+  });
+
   void test("githost answers with errors, and Claude Code gives up on it later: the line becomes the one that helps (githost#775)", async () => {
     const s = await stub();
     let now = Date.parse("2026-12-21T12:00:00Z");

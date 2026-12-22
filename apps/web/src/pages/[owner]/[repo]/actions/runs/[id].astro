@@ -214,7 +214,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
       </div>
     </div>
     <div class="stack-lg" data-live-part="reviews">
-      {reviews !== null && attempt === undefined && <RunReviews repo={name} here={here} reviews={reviews} jobs={jobs} head={run.head_sha} signedIn={me !== null} />}
+      {reviews !== null && attempt === undefined && <RunReviews repo={name} here={here} reviews={reviews} jobs={jobs} head={run.head_sha} viewer={me?.name} />}
     </div>
     <div class="stack-lg" data-live-part="jobs">
     <section aria-labelledby="jobs-h" class="stack">
