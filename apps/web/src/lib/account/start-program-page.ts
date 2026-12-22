@@ -487,6 +487,9 @@ export async function programPage(
         "Claude changed this after you opened it, so nothing was started. Open it again to see what it says now.",
         { changed: true },
       );
+    // Nowhere for it to run: said beside where that's chosen.
+    if (e.type === "no-codespace")
+      return refuse("where", `Nothing was started. ${e.message}`);
     return refuse(
       "form",
       `Nothing was started: ${e.message.replace(/\.$/, "")}.`,

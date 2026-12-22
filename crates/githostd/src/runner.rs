@@ -55,6 +55,10 @@ pub struct Session {
     /// middle of its turn), so it may have stopped in the middle of something. Until a wake tells it.
     #[serde(default)]
     pub cut: bool,
+    /// Its codespace came back with its disk older than its last work: a conversation kept outside it was
+    /// later than the disk's own. Until a wake tells it.
+    #[serde(default)]
+    pub went_back: bool,
     /// Claude Code died in the middle of its turn with nobody stopping it (githost#240): githost hears
     /// `harness-failed` as it goes to sleep, wakes it to carry on, and the wake says what happened.
     /// Until a wake tells it.
@@ -1634,7 +1638,7 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             "clones_later": r.clones_later, "clone_bytes_later": r.clone_bytes_later,
         }),
     );
-    settle_in(home, cfg, &person)?;
+    settle_in(home, cfg, &person, false)?;
     Ok(memory)
 }
 
@@ -1661,6 +1665,9 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             done => break done,
         }
     };
+    // After an ordinary stop there's nothing later to put back: the disk is saved last. One that couldn't be
+    // asked may have been.
+    let went_back = restored.as_ref().map_or(true, |files| !files.is_empty());
     match restored {
         Ok(files) if files.is_empty() => {}
         Ok(files) => record(home, json!({ "conversations_later": files.len() })),
@@ -1670,7 +1677,7 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             json!({ "warning": format!("putting back the agents' conversations: {e}") }),
         ),
     }
-    settle_in(home, cfg, &person)?;
+    settle_in(home, cfg, &person, went_back)?;
     Ok(kept)
 }
 
@@ -1698,7 +1705,8 @@ fn conversations(st: &State, home: &Path, claude: &Path) -> Vec<PathBuf> {
 
 /// A new container on what the last one kept: nothing it was running is still there, Claude Code's first
 /// run is behind it, and it trusts the agents' folder.
-fn settle_in(home: &Path, cfg: &Config, person: &Path) -> Res<()> {
+/// `went_back`: its disk is older than what was kept of its last work.
+fn settle_in(home: &Path, cfg: &Config, person: &Path, went_back: bool) -> Res<()> {
     for p in &CLAUDE_PROCESSES.map(|p| person.join(".claude").join(p)) {
         if p.is_dir() {
             std::fs::remove_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -1721,6 +1729,7 @@ fn settle_in(home: &Path, cfg: &Config, person: &Path) -> Res<()> {
             serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", record.display()))?;
         for s in st.sessions.values_mut() {
             lay_down(s);
+            s.went_back |= went_back;
         }
         crate::util::write_private(&record, &serde_json::to_vec_pretty(&st).unwrap())
             .map_err(|e| e.to_string())?;
@@ -1753,13 +1762,34 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
      conversation, since Claude Code ended before it was written down: if it may be what crashed \
      it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
+/// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
+const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
+
+/// How githost says a githostd put a session to sleep in the middle of its turn, as its machine was stopped
+/// (repo's cut-ops.ts MACHINE_STOPPED). A machine that ended by itself has other words, from the engine.
+const PUT_TO_SLEEP: &str = "its machine stopped in the middle of its turn";
+
+/// What a session is told once somebody has signed in again: only its sign-in ended, and its computer is
+/// the same one. The codespace may have slept meanwhile, so nothing it ran is still running.
+const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in the middle of your last \
+     turn, and somebody has signed in again since. You're in the same conversation, on the same \
+     computer, with your files as they were. Commands that were running are gone, and so is anything \
+     you'd started in the background. What you had already pushed or posted did happen. Check where \
+     things stand before you repeat anything, then carry on. If you had finished, end your turn.";
+
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
-/// as they were; in a container, its home folder is as last saved, and in a person's codespace the whole disk
-/// is, which `how` says the age of.
-fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
-    if codespace {
+/// as they were; in a container, its home folder is as last saved. A person's codespace that they stopped, or
+/// that went to sleep, saved its whole disk first; one that ended by itself has it as last saved, which `how`
+/// says the age of.
+fn cut_off(how: Option<&str>, in_container: bool, codespace: bool, went_back: bool) -> String {
+    if how == Some(SIGNED_OUT) && !went_back {
+        return SIGNED_IN.to_string();
+    }
+    // Told its files are whole when they aren't, it would never look, so both signs have to say so.
+    let saved_first = codespace && how == Some(PUT_TO_SLEEP) && !went_back;
+    if codespace && !saved_first {
         return format!(
             "{CUT_OFF} while this session was running{}. It was started again, and you're in the same \
              conversation, which may be missing its last minute. Its whole disk went back further, to when it was \
@@ -1771,7 +1801,7 @@ fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
             how.map(|h| format!(" ({h})")).unwrap_or_default()
         );
     }
-    if !in_container {
+    if !in_container || saved_first {
         return format!(
             "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
              computer, with your files as they were when it stopped. Commands that were running are \
@@ -5102,6 +5132,7 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            went_back: false,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -6005,6 +6036,7 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            went_back: false,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -6198,12 +6230,14 @@ impl Runner {
                 job.cut.as_deref(),
                 self.cfg.container.is_some(),
                 self.own.is_some(),
+                s.went_back,
             );
         }
-        match self
-            .unheard(&s)
-            .filter(|w| !w.text.starts_with(CUT_OFF) && !w.text.starts_with(CRASHED))
-        {
+        match self.unheard(&s).filter(|w| {
+            ![CUT_OFF, CRASHED, SIGNED_IN]
+                .iter()
+                .any(|t| w.text.starts_with(t))
+        }) {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -8154,6 +8188,7 @@ impl Runner {
                     "asleep".into()
                 },
                 cut: false,
+                went_back: false,
                 crashed: false,
                 stopped_here: false,
                 launched_size: 0,
@@ -12025,6 +12060,29 @@ mod tests {
         r.stop_by_signal();
         assert_eq!(*manifests.lock().unwrap(), 1);
         assert!(r.stopping.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn one_whose_sign_in_ended_isnt_told_its_machine_stopped() {
+        let told = cut_off(Some(SIGNED_OUT), true, true, false);
+        assert!(told.starts_with("Claude stopped taking the sign-in"));
+        assert!(!told.contains("new one") && !told.contains("packages"));
+    }
+
+    #[test]
+    fn in_a_codespace_an_agent_is_told_its_files_are_whole_only_when_both_signs_say_so() {
+        let told = |how, went_back| cut_off(Some(how), true, true, went_back);
+        let stopped = told(PUT_TO_SLEEP, false);
+        assert!(stopped.starts_with(CUT_OFF));
+        assert!(stopped.contains("with your files as they were when it stopped"));
+        // A crash, in the engine's words; a crash githostd told of first; and one after a sign-in ended.
+        for older in [
+            told("its container stopped", false),
+            told(PUT_TO_SLEEP, true),
+            told(SIGNED_OUT, true),
+        ] {
+            assert!(older.contains("Its whole disk went back further"));
+        }
     }
 
     #[test]

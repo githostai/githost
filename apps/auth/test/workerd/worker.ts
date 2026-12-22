@@ -625,12 +625,10 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
-    // What the payer's cloud machines cost this month: a limit of $10, and what a test set used (`used`; $1).
+    // Whether a limit for the month refuses the payer a start, as a test set it (`refused`).
     if (request.method === "GET" && url.pathname === "/usage/machines")
       return Response.json({
-        limitMicros: 10_000_000,
-        usedMicros: (await this.ctx.storage.get<number>("used")) ?? 1_000_000,
-        endsAt: Date.UTC(2027, 0, 1),
+        refused: (await this.ctx.storage.get("refused")) ?? null,
       });
     // The refusal a test set (`portsRefuse`, any status), for what listens in its machine and for its tunnel.
     if (

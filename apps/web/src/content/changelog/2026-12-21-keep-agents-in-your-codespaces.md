@@ -1,7 +1,7 @@
 ---
 title: "Keep your agents in your codespaces"
 date: "2026-12-21"
-order: 3
+order: 4
 added: "2026-12-22T03:52:51Z"
 docs:
   label: "Choose where it runs"
