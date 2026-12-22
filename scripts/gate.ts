@@ -308,6 +308,13 @@ const SUITES: Suite[] = [
     after: "cargo",
     env: () => ({ CARGO_TARGET_DIR: join(targetDir, "gate-cargo") }),
   },
+  // githost-runner for Windows, compiled and linted from Linux (scripts/windows.ts); on GitHub's machines alone.
+  {
+    name: "windows",
+    cmd: [node, "scripts/windows.ts"],
+    build: false,
+    after: "clippy",
+  },
   ...apiSuites,
   // With its real-browser pass (axe, in the platform Chrome).
   {
@@ -524,7 +531,7 @@ if (args.includes("--plan")) {
   const MACHINES: readonly (readonly string[])[] = [
     ["system"],
     ["billing", "rows"],
-    ["cargo", "clippy"],
+    ["cargo", "clippy", "windows"],
     ["api/3"],
     ["api/2"],
     ["ui", "signin"],
