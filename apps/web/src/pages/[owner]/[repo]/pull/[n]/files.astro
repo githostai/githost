@@ -44,6 +44,7 @@ import { flash, load } from "../../../../../lib/page";
 import type { Sides } from "../../../../../lib/picture-diff";
 import { bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
+import { teamNames } from "../../../../../lib/repo/asked-teams";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pullChanges } from "../../../../../lib/repo/pull-changes";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
@@ -146,18 +147,20 @@ const data = await load(Astro, async () => {
     ]);
     const lines = ts.items.flatMap((t) => t.comments);
     const drafts = pending?.comments ?? [];
-    const [who, html, owners] = await Promise.all([
+    const [who, html, owners, teams] = await Promise.all([
       named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
       bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
       // Whose fork the head is in, for the header's owner:branch (none from this repository).
       headOwners(s, page.pull),
+      // The teams asked to review it, for whose move it is (1, only where one was asked).
+      teamNames(s, { id: found.view.repo.ownerId, login: name.split("/")[0] ?? "" }, page.pull.requestedTeams),
     ]);
-    return { page, pending, ts, who, owners, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+    return { page, pending, ts, who, owners, teams, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
   });
 });
 if (data instanceof Response) return data;
 const { page, who } = data;
-const pull = { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), viewer: pullViewerOf(page.viewer, page.pull) };
+const pull = { ...withHeadOwner(pullOf(page.pull, who, null, data.teams), page.pull, data.owners), viewer: pullViewerOf(page.viewer, page.pull) };
 const drafted = data.pending === null ? null : pendingOf(data.pending, who, Date.now());
 // Each comment's Markdown as HTML, as the conversation draws it.
 const withHtml = <T extends { body_html?: string | undefined }>(x: T, h: string | undefined): T => (h === undefined ? x : { ...x, body_html: h });

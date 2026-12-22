@@ -997,6 +997,16 @@ export function names(xs: string[]): string {
   return `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 }
 
+/** The teams asked to review, as a sentence lists them: by name, and "a team" or "2 teams" for those the viewer can't know. */
+export function teamsSaid(teams: readonly AskedTeam[]): string[] {
+  const known = teams.flatMap((t) =>
+    t.named === undefined ? [] : [t.named.name],
+  );
+  const rest = teams.length - known.length;
+  if (rest === 0) return known;
+  return [...known, rest === 1 ? "a team" : `${String(rest)} teams`];
+}
+
 const conflictAt = (p: Pull) =>
   `${p.head.sha.slice(0, 8)} conflicts with \`${p.base.ref}\``;
 

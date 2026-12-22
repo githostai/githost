@@ -12654,6 +12654,23 @@ jobs:
       expect(teamId !== "", "the reviewers menu doesn't offer the team");
       ok(await b.post(gp, { action: "reviewers", team: teamId }), "ask a team");
       const teamAsked = await b.get(gp);
+      for (const [tab, page] of [
+        ["", "index"],
+        ["/commits", "commits"],
+        ["/files", "files"],
+      ] as const) {
+        const there = await b.get(gp + tab);
+        expect(
+          /Ready for [^<]* to review/.test(there.html) &&
+            !there.html.includes("Ready for a team"),
+          `${gp}${tab} doesn't say which team it waits on`,
+        );
+        expect(
+          there.calls <=
+            (CEILINGS[`[owner]/[repo]/pull/[n]/${page}.astro`] ?? 0),
+          `${gp}${tab}: ${there.calls} subrequests`,
+        );
+      }
       expect(
         teamAsked.calls <=
           (CEILINGS["[owner]/[repo]/pull/[n]/index.astro"] ?? 0),

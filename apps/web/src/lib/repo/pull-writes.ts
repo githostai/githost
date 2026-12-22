@@ -92,12 +92,12 @@ function headMoved(e: unknown): never {
   throw e;
 }
 
-/** Whether the viewer may ask every one of `teams` to review here: one the Tenant leaves out can't open it. */
+/** What `teams` are called, where the viewer may ask every one to review here: one the Tenant leaves out can't open it. */
 async function canAsk(
   s: Services,
   repo: { readonly repoId: number; readonly ownerId: number },
   teams: readonly number[],
-): Promise<boolean> {
+): Promise<readonly string[] | undefined> {
   const { TenantDomain } = await s.env();
   const known = await s.withSeal((on) => {
     s.budget.spend("tenant teams to ask");
@@ -107,14 +107,15 @@ async function canAsk(
       { ids: teams, opens: repo.repoId },
     );
   });
-  const can = new Set(known.teams.map((t) => t.teamId));
-  return teams.every((t) => can.has(t));
+  const called = new Map(known.teams.map((t) => [t.teamId, t.name]));
+  const named = teams.flatMap((t) => called.get(t) ?? []);
+  return named.length === teams.length ? named : undefined;
 }
 
 /** Refused the answer, somebody outside the organization can ask none. Anything else is a failure. */
-function notTheirs(e: unknown): false {
+function notTheirs(e: unknown): undefined {
   if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-    return false;
+    return undefined;
   throw e;
 }
 
@@ -174,10 +175,11 @@ export function repoPullWrites(
       // so only somebody inside the organization asks one, and only one that can open this (1, as REST does).
       if (adding.length + add.teams.length > MAX_REVIEWERS)
         throw refused(`At most ${String(MAX_REVIEWERS)} reviewers at once.`);
-      if (
-        add.teams.length > 0 &&
-        !(await canAsk(s, repo, add.teams).catch(notTheirs))
-      )
+      const asked =
+        add.teams.length === 0
+          ? []
+          : await canAsk(s, repo, add.teams).catch(notTheirs);
+      if (asked === undefined)
         throw refused(
           add.teams.length === 1
             ? "That team can't be asked to review here."
@@ -205,6 +207,7 @@ export function repoPullWrites(
             "remove",
           ),
         );
+      return { asked };
     },
     comment: (body, sendId) =>
       repoIssueWrites(s, repo, number).comment(body, sendId),

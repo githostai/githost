@@ -15,7 +15,7 @@ interface Props {
 }
 const { team, link = true } = Astro.props;
 ---
-<span class="team-asked"><Icon name="people" size={16} />{team.named === undefined ? <span>a team</span> : !link ? <span>{team.named.name}</span> : <a href={teamPath(team.named.org, team.named.slug)}>{team.named.name}</a>}</span>
+<span class="team-asked"><Icon name="people" size={16} inline />{team.named === undefined ? <span>a team</span> : !link ? <span>{team.named.name}</span> : <a href={teamPath(team.named.org, team.named.slug)}>{team.named.name}</a>}</span>
 <style>
-  .team-asked { display: inline-flex; align-items: center; gap: var(--space-pair); }
+  .team-asked { display: inline-flex; align-items: baseline; gap: var(--space-pair); }
 </style>
