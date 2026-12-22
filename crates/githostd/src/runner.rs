@@ -799,12 +799,12 @@ const UNANSWERED: usize = 6;
 /// is left for its last records to land before it's put to sleep for it.
 const HELD_SECS: i64 = 5;
 
-/// The plugin's file, in the session's folder, while Claude Code has lost githost's server: 2.1.354 gives up on
-/// it for good, and 2.1.355 tries again about two minutes apart, so a wake is quicker (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
+/// The plugin's file, in the session's folder, while Claude Code has given up on githost's server
+/// (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
 const CUT_OFF_NOTE: &str = "cut-off.json";
 #[derive(serde::Deserialize)]
 struct CutOffNote {
-    /// When Claude Code lost it (ms); null while it's connected.
+    /// When Claude Code gave up on it (ms); null while it's connected.
     since: Option<i64>,
     /// Its last turn ended while githost couldn't be asked about its goal, and it hasn't been since.
     #[serde(default)]
@@ -3511,7 +3511,7 @@ impl Runner {
         now() - self.reached_at.load(Ordering::Relaxed) <= 30
     }
 
-    /// Whether the plugin says Claude Code has lost githost's server, since the session last came up: a
+    /// Whether the plugin says Claude Code has given up on githost's server, since the session last came up: a
     /// note from before (a machine that stopped under it) is of a process that's gone.
     fn cut_off_from_githost(&self, s: &Session) -> bool {
         self.cut_off_note(s)
@@ -3711,7 +3711,7 @@ impl Runner {
                 "GITHOST_NOW",
                 dir.join(crate::follow::NOW).display().to_string(),
             ),
-            // Where it says that Claude Code has lost githost's server (`cut_off_from_githost`).
+            // Where it says that Claude Code has lost githost's server for good (`cut_off_from_githost`).
             (
                 "GITHOST_CUT_OFF",
                 dir.join(CUT_OFF_NOTE).display().to_string(),
@@ -8658,8 +8658,8 @@ impl Runner {
                     });
                 // Idle, as Row::may_sleep says. Claude Code would keep the finished process for an
                 // hour; stop it, keeping the conversation, and it's asleep. Cut off from githost, it's idle
-                // sooner: it hears nothing it's sent until Claude Code connects again, which can be minutes or never
-                // (CUT_OFF_NOTE), but what waits for it wakes it with a new connection (githost#775). By the same rules, so one
+                // sooner: it hears nothing it's sent, and Claude Code doesn't connect again by itself, but
+                // what waits for it wakes it with a new connection (githost#775). By the same rules, so one
                 // set never to sleep is left up, and githost says it isn't getting its messages. Only while
                 // githostd itself has githost: with the network still away, its work couldn't be saved, nor
                 // could a wake connect it.
