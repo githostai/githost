@@ -174,9 +174,10 @@ const TOKEN_MS = 60 * 60_000;
 const TOKENS_KEPT = 5;
 /**
  * What it may do in each repository its person can reach, as far as they may there: what a day's work takes,
- * workflow files included. Not what makes a repository, or a credential that would outlast it, or changes who
- * may do what (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't a repository's
- * (Projects). GitHub's leaves those out too.
+ * workflow files included. Not what makes a repository or a credential that would outlast it, or invites people
+ * or changes their roles (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't a
+ * repository's (Projects). GitHub's leaves those out too. An agent of their own they may give a role where they
+ * write, as any credential of theirs that writes there may (repo's cannotBring).
  */
 const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
   metadata: "read",
