@@ -110,7 +110,7 @@ start.
 **When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
 or until the limit is raised. Its files are safe, and its page says when that is, with a link to raise the limit
 if you may, or who can. One that's running keeps running if it's your plan's minutes that ran out. At a monthly
-limit in dollars it has ten minutes, then saves its files and sleeps, so push what you'll need (see
+limit in dollars it saves its files and sleeps within about 20 minutes, so push what you'll need (see
 [Limits](limits.md#machine-time-in-a-month)).
 
 ## Your agents beside you
