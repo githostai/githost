@@ -2727,12 +2727,13 @@ const RECHECK_TRIES = 3;
 export const DEAF_LINE =
   "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
 /**
- * The same where Claude Code has given up on githost's server: it tries a few times, then never again
- * by itself, and `$.mcp.connect` doesn't redial it, so only the person can (seen with 2.1.354).
+ * The same where Claude Code isn't connected to githost's server. 2.1.354 gave up after a few tries, and only
+ * the person could bring it back. 2.1.355 went on trying, with up to two minutes between tries five minutes
+ * into an outage, and came back by itself; how long it goes on isn't known. `$.mcp.connect` doesn't redial it.
  */
 export const CUT_OFF_LINE =
   DEAF_LINE +
-  " To reconnect, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+  " It may reconnect by itself. To try now, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
 /** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
 const notConnected = (err: unknown): boolean =>
   /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
@@ -2767,7 +2768,7 @@ export const DEAF_TEXT =
 /** The model's, with CUT_OFF_LINE: so it can tell somebody who asks why nothing arrives. */
 export const CUT_OFF_TEXT =
   DEAF_TEXT +
-  " Claude Code has lost its connection to githost and won't reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
+  " Claude Code has lost its connection to githost, and may take a while to reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
@@ -2975,10 +2976,13 @@ export class Courier {
     if (!this.took || this.saidCutOff) this.onCutOff?.(null);
     this.took = true;
     this.saidCutOff = false;
-    if (this.deaf === undefined) return;
-    this.deaf = undefined;
-    this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
-    this.onDeaf?.(undefined);
+    // Said again the next time githost is out of reach: that one is news too.
+    const unreachable = this.warned.delete("unreachable");
+    if (this.deaf !== undefined) {
+      this.deaf = undefined;
+      this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
+      this.onDeaf?.(undefined);
+    } else if (!unreachable) return;
     this.port.log("messages reach this session again");
   }
 
@@ -5770,6 +5774,13 @@ const shut = (s: Sent): [number, number | null][] =>
     to !== null ? [[from, to]] : from < s.local ? [[from, s.local]] : [],
   );
 const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
+/** What the window says as its conversation starts going to githost, and as it stops. */
+const GOES =
+  "githost: this conversation goes to githost now, as you said yes to sharing it: change that on the agent's page there";
+const STOPPED =
+  "githost: this conversation isn't going to githost now, as your answer about sharing it changed. What was sent stays there until it's deleted";
+/** That it stays, as nobody has said yes: said once (Shipper.once). */
+const NOT_CHOSEN = "not-chosen";
 /** What a no changes: the next yes skips again, and no more pictures go, nor what subagents did. */
 const taken = (s: Sent): Partial<Sent> => ({
   yes: undefined,
@@ -6055,16 +6066,28 @@ export class Shipper {
         };
   }
 
+  /**
+   * Said in its own window as the conversation starts going to githost and as it stops, since the yes and the no
+   * are given on a page elsewhere: not as its session `begins`, under an answer that already stood.
+   */
   private async keepSent(
     id: string,
     was: Sent,
     change: Partial<Sent>,
+    begins = false,
   ): Promise<void> {
+    const now = { ...was, ...change };
     await this.dock.store.set(SENT + id, {
-      ...was,
-      ...change,
+      ...now,
       at: new Date(this.dock.now()).toISOString(),
     });
+    if (begins || id !== this.own) return;
+    if (was.yes === undefined && now.yes !== undefined) this.dock.log(GOES);
+    if (was.yes !== undefined && now.yes === undefined) {
+      this.dock.log(STOPPED);
+      // It says enough: that they haven't said yes isn't said after it.
+      this.told.add(NOT_CHOSEN);
+    }
   }
 
   /**
@@ -6138,15 +6161,20 @@ export class Shipper {
             late: [],
             resent: 0,
           };
-    await this.keepSent(id, from, {
-      done: false,
-      ...(again &&
-      answer.transcripts === "githost" &&
-      !answer.earlier &&
-      !(stood && was === undefined)
-        ? {}
-        : await this.heard(own.path, from, answer, size)),
-    });
+    await this.keepSent(
+      id,
+      from,
+      {
+        done: false,
+        ...(again &&
+        answer.transcripts === "githost" &&
+        !answer.earlier &&
+        !(stood && was === undefined)
+          ? {}
+          : await this.heard(own.path, from, answer, size)),
+      },
+      true,
+    );
     await this.note(id, {});
     return id;
   }
@@ -6769,7 +6797,7 @@ export class Shipper {
         await this.keepAnswer(own.who, undefined);
         if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
         this.once(
-          "not-chosen",
+          NOT_CHOSEN,
           "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
