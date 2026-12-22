@@ -288,9 +288,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <h2 id="tx-h" class="sr-only">Conversation</h2>
       {pluginOld && (
         <Flash variant="attention" live={false} class="ss-old" title={keptThere ? "This conversation isn't here." : "The rest of this conversation isn't here."}>
-          githost's plugin on {keptOn} is too old to send it. To update it, run these there, then open the conversation again:
+          The githost plugin on <strong>{keptOn}</strong> is too old to send it. In a terminal on that computer, run:
           <pre tabindex="0"><code>claude plugin marketplace update githost{"\n"}claude plugin update githost@githost</code></pre>
-          If a repository turns the plugin on, run them in its folder. What's said until then stays on that computer.
+          Then start Claude Code again. What's said before that stays on that computer, and this note goes once you've written to your agent again.
+          <p class="ss-old-else">If it says the plugin isn't found, run both in the folder of the repository you're working in.</p>
         </Flash>
       )}
       {deleted !== null ? (
@@ -353,6 +354,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-note { margin-top: var(--space-inline); }
   .ss-conv :global(.ss-old) { margin-block-end: var(--space-4); }
   .ss-old pre { margin-block: var(--space-2); overflow-x: auto; }
+  .ss-old-else { margin-block-start: var(--space-2); font-size: var(--text-sm); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }

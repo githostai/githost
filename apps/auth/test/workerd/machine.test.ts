@@ -621,6 +621,16 @@ describe("an agent's session on a person's own machine", () => {
     expect(await append(session, held, LINE, false, first)).toEqual(changed);
     await takes(second);
 
+    // An old plugin, then a no: what stays there now is their choice, so its readers aren't sent to update it.
+    expect(await append(session, held, LINE, false, null)).toEqual(changed);
+    expect(await old()).toBe(true);
+    await machine("machine");
+    expect(await append(session, held, LINE, false, null)).toEqual({
+      refused: "not-chosen",
+    });
+    expect(await old()).toBe(false);
+    await machine("githost");
+
     // A no for this agent alone, taken back: the computer's yes never changed, this agent's answer did.
     await alone("machine");
     await alone(null);

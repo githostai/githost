@@ -416,7 +416,7 @@ export default async function walk(w: Walk): Promise<void> {
     "its page says why, and how to update it",
     stale.includes(old) &&
       stale.includes(
-        `githost's plugin on ${COMPUTER} is too old to send it.`,
+        `The githost plugin on ${COMPUTER} is too old to send it.`,
       ) &&
       stale.includes("claude plugin update githost@githost") &&
       !stale.includes("new words appear"),
@@ -433,11 +433,25 @@ export default async function walk(w: Walk): Promise<void> {
     ) && !(await main()).includes(old),
   );
 
-  // 5. No again: nothing more goes, and what went stays.
+  // 5. No again, with the old plugin back: nothing more goes, what went stays, and nobody is told to
+  // update a plugin for words they've chosen to keep.
+  oldPlugin = true;
+  await b.say("B: said on the old plugin again");
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  check(
+    "an old plugin again, and the page says so again",
+    (await main()).includes(old),
+  );
   await page.goto(computerPage);
   await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
   await page.waitForLoadState();
   await b.say("B: said after the second no");
+  oldPlugin = false;
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  check(
+    "after a no, the page doesn't ask for an update",
+    !(await main()).includes(old),
+  );
   const bAfter = await transcript(seed.token, b.s.session);
   check(
     "a second no sends nothing more",

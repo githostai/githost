@@ -197,7 +197,11 @@ async function machinesSession(
     id: on.machineId,
     name: on.name,
   });
-  if (answer.answer !== "githost") return "not-chosen";
+  if (answer.answer !== "githost") {
+    // What stays there now is their choice, not an old plugin's doing: the page stops asking for an update.
+    MachineSql.setPluginOld(context.sql, ref.accountId, session, false);
+    return "not-chosen";
+  }
   // After the await: the session as it stands now.
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
