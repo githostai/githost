@@ -203,11 +203,15 @@ async function makeAgent(
 const live = async (id: number, token: string): Promise<boolean> =>
   (await verify(id, token)).status === 200;
 
-/** The agents recorded under the person's token `tokenId`. */
-async function recorded(tokenId: string): Promise<unknown[]> {
+/** The agents recorded under a person's token `tokenId`, read on `seal`: the person's own, signed in, by default. */
+async function recorded(
+  tokenId: string,
+  whose: "person" | "admin" = "person",
+  seal?: string,
+): Promise<unknown[]> {
   const page = await call(
-    ACCOUNTS.person,
-    await signedIn("person"),
+    ACCOUNTS[whose],
+    seal ?? (await signedIn("person")),
     "GET",
     "/tokens/" + tokenId + "/agents",
   );
@@ -1246,19 +1250,40 @@ describe("replacing an agent's token", () => {
     expect(
       credentialIn(await sealFor(agent.id, agent.token)),
     ).not.toHaveProperty("madeSignedIn");
-    // One a site administrator makes for the person, signed in themselves: not the person's own
-    // choice, so it never gives the person's keys.
-    const byAdmin = await call(
-      ACCOUNTS.person,
+  });
+
+  it("is made, changed and renewed for a person only by them: not by a site administrator", async () => {
+    const theirs = await makeToken("person");
+    const admins = [
       await principalSeal("admin", "session"),
-      "POST",
-      "/tokens",
-      { ...FINE, agentsOrg: ACCOUNTS.org },
-    );
-    expect(byAdmin.status).toBe(201);
+      await sealFor(
+        ACCOUNTS.admin,
+        await rawToken("admin", "personal", "admin"),
+      ),
+    ];
+    for (const admin of admins) {
+      const asks = [
+        ["POST", "/tokens", { ...FINE, agentsOrg: ACCOUNTS.org }],
+        ["POST", "/tokens/" + theirs.tokenId + "/rotate", null],
+        ["PATCH", "/tokens/" + theirs.tokenId, { name: "renamed" }],
+      ] as const;
+      for (const [method, path, body] of asks)
+        expect(
+          (await call(ACCOUNTS.person, admin, method, path, body)).status,
+          method + " " + path,
+        ).toBe(403);
+    }
+    // Ending one gives nobody anything, so an administrator still may.
     expect(
-      credentialIn(await sealFor(ACCOUNTS.person, text(byAdmin.body, "token"))),
-    ).not.toHaveProperty("madeSignedIn");
+      (
+        await call(
+          ACCOUNTS.person,
+          admins[0] ?? "",
+          "DELETE",
+          "/tokens/" + theirs.tokenId,
+        )
+      ).status,
+    ).toBe(204);
   });
 
   it("is made and rotated on its owner's token though they administer the site too, and ended on any administrator's", async () => {
@@ -1293,12 +1318,12 @@ describe("replacing an agent's token", () => {
     expect(
       (await call(helper.id, manages, "POST", "/tokens/replace")).status,
     ).toBe(201);
-    // Another administrator's full-access token is them: it makes one here, and ends this one.
+    // Another administrator's full-access token is them: it makes none here, and ends this one.
     const admin = await sealFor(
       ACCOUNTS.admin,
       await rawToken("admin", "personal", "admin"),
     );
-    expect((await call(id, admin, "POST", "/tokens", ends)).status).toBe(201);
+    expect((await call(id, admin, "POST", "/tokens", ends)).status).toBe(403);
     const token = text(rotated.body, "token");
     expect(await live(id, token)).toBe(true);
     const ended = await call(
@@ -1309,6 +1334,14 @@ describe("replacing an agent's token", () => {
     );
     expect(ended.status).toBe(204);
     expect(await live(id, token)).toBe(false);
+    // Restored on it, the agent comes back with no token, so it isn't one of those the token gave one.
+    expect((await call(id, admin, "POST", "/revoke")).status).toBe(200);
+    const restored = await call(id, admin, "POST", "/restore");
+    expect([restored.status, field(restored.body, "token")]).toEqual([
+      200,
+      null,
+    ]);
+    expect(await recorded("t-personal", "admin", admin)).not.toContain(id);
   });
 
   it("never restores: a revoked or a retired agent is 409", async () => {

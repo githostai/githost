@@ -244,14 +244,15 @@ function isIssuerName(value: unknown): value is IssuerName {
 
 function isMeter(value: unknown): value is Rate.Meter {
   if (!AccountOps.isRecord(value)) return false;
-  const { resource, cost, write, conditional } = value;
+  const { resource, cost, write, conditional, byPage } = value;
   return (
     (resource === "core" || resource === "graphql" || resource === "web") &&
     typeof cost === "number" &&
     Number.isSafeInteger(cost) &&
     cost >= 0 &&
     typeof write === "boolean" &&
-    typeof conditional === "boolean"
+    typeof conditional === "boolean" &&
+    (byPage === undefined || byPage === true)
   );
 }
 
@@ -359,6 +360,10 @@ async function verify(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: token.kind === "s" ? null : token.tokenId,
+          signedIn:
+            entity.type === "User" &&
+            token.kind === "s" &&
+            token.openedBy === null,
           now: params.now,
         });
   const answer = {
@@ -489,6 +494,7 @@ async function verifySessionToken(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: null,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -571,6 +577,7 @@ async function verifyCodespaceToken(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: null,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1243,6 +1250,7 @@ async function verifyBrowser(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: null,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1306,6 +1314,7 @@ async function verifyAgentBrowser(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: token.tokenId,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -1412,6 +1421,7 @@ async function verifyConnector(
           accountId: entity.accountId,
           meter: params.meter,
           tokenId: "connector:" + stands.grant.id,
+          signedIn: false,
           now: params.now,
         });
   const answer = {
@@ -2345,6 +2355,8 @@ function revokeToken(
   tokenId: string,
   now: number,
   actor: Audit.Actor,
+  /** What it follows from, when nobody pressed for it; the audit log says it. */
+  from?: Audit.From,
 ): boolean {
   const ref = { accountId: context.entity.accountId, tokenId };
   const token = CredentialSql.select(context.sql, ref);
@@ -2357,7 +2369,7 @@ function revokeToken(
   // One act: the token, the codespaces that it and all that came from it made, and the first page of what came from
   // it: tokens, and connected apps.
   const act = crypto.randomUUID();
-  const made = AuditActs.act(context, { actor, now, act }, () => {
+  const made = AuditActs.act(context, { actor, now, act, from }, () => {
     CredentialSql.revoke(context.sql, ref, now);
     CodespaceActOps.lock(
       context,
@@ -2546,7 +2558,6 @@ async function rotateToken(
     throw noSuchToken();
   if (old.full && (context.entity.type !== "Bot" || !mayFull))
     throw fullIsMadeInASession();
-  // Its next is made as the first was: by its administrator, signed in.
   // One act: the new token made and the old one ended.
   const act = crypto.randomUUID();
   const minted = await mint(
