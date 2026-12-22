@@ -745,9 +745,6 @@ function machineSaid(machine: unknown): Report["machine"] {
 }
 
 /** `POST /ended`. */
-/** The longest a container runs between its start and its end, with time to spare: a day and an hour. */
-const MAX_RUN_MS = 25 * 60 * 60 * 1000;
-
 function parseEnded(body: Json): EndedBody {
   const cut = cutStr(body, "cut", MAX_WHY);
   const failed = body.failed ?? false;
@@ -765,7 +762,10 @@ function crashOf(crash: unknown): EndedBody["crash"] {
     : contract("crash must be {savedAt}: a time in ms, or null");
 }
 
-/** A stretch of a container's run: `start` ≤ `from` ≤ `to`, all within a day and an hour. */
+/**
+ * A stretch of a container's run: `start` ≤ `from` ≤ `to`, however long. A codespace runs for as long as it's used,
+ * and one whose end was refused could never start again.
+ */
 function parseRan(ran: unknown): Ran {
   const from: unknown = Reflect.get(Object(ran), "from");
   const to: unknown = Reflect.get(Object(ran), "to");
@@ -775,11 +775,10 @@ function parseRan(ran: unknown): Ran {
     !isCount(from) ||
     !isCount(to) ||
     from < start ||
-    to < from ||
-    to - start > MAX_RUN_MS
+    to < from
   )
     return contract(
-      "ran must be {start?, from, to}: times in ms, in that order, at most a day and an hour apart",
+      "ran must be {start?, from, to}: times in ms, in that order",
     );
   return { start, from, to };
 }
