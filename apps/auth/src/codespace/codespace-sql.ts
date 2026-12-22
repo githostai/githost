@@ -12,8 +12,10 @@ import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
+import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
+import type { Maker } from "../audit/audit-acts.ts";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
@@ -36,6 +38,7 @@ const migrations: readonly Migration[] = [
     sql: migration0008,
   },
   { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "made-with", sql: migration0010 },
 ];
 
 const COLUMNS =
@@ -175,13 +178,13 @@ function insert(
     readonly on: Codespace.On | null;
     readonly standingBy: boolean;
     readonly key: string | null;
-  },
+  } & Maker,
   now: number,
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?)",
+      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey, madeWith, madeWithId) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?, ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -204,6 +207,8 @@ function insert(
     now,
     c.standingBy ? 1 : 0,
     c.key,
+    c.madeWith,
+    c.madeWithId,
   );
 }
 

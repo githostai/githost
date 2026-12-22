@@ -4436,6 +4436,16 @@ function blocksOf(method: string, url: URL): Response | undefined {
         type: "has-standing",
         message:
           "They're a member of this organization: remove them first, then block them",
+        errors: [{ resource: "Member", field: "role", code: "custom" }],
+      },
+      422,
+    );
+  if (method === "PUT" && url.pathname === "/blocks/104")
+    return json(
+      {
+        type: "has-standing",
+        message: "They have a role on atlas: remove it first, then block them",
+        errors: [{ resource: "Repository", field: "atlas", code: "custom" }],
       },
       422,
     );
@@ -6363,7 +6373,18 @@ export class RunnerQueueDomain {
               ownerType: "Organization",
               name: "rack",
             }
-          : null;
+          : // ada's codespace harbor (mock/auth.ts), with two agents at work in it.
+            this.name === "rr902"
+            ? {
+                runnerId: "r902",
+                ownerId: 101,
+                ownerType: "User",
+                name: "harbor",
+              }
+            : null;
+    // Her codespace docs, whose queue doesn't answer.
+    if (this.name === "rr907")
+      return json({ type: "unavailable", message: "Try again" }, 503);
     const key = `${request.method} ${url.pathname}`;
     // A runner registered here (desk, r9) gets its queue constructed, as repo's POST / does.
     if (key === "POST /" && this.name === "rr9") {
@@ -6446,7 +6467,7 @@ export class RunnerQueueDomain {
           since: now - 2 * H,
           why: null,
         },
-        ...(this.name === "rr2"
+        ...(this.name !== "rr1"
           ? [
               {
                 id: "s2",

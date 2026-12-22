@@ -21373,9 +21373,18 @@ describe("blocks (githost/githost#363)", () => {
     await grantByInvitation(mine(), REPOS.personRepo, "member", {
       role: "write",
     });
-    expect(
-      await said(await call(mine(), "PUT", blocks(A.member), as("person"))),
-    ).toEqual([422, "has-standing"]);
+    // Which repository, so a page can lead to where the role is taken away.
+    const held = await call(mine(), "PUT", blocks(A.member), as("person"));
+    const refusal: {
+      type: string;
+      errors: { resource: string; field: string }[];
+    } = await held.json();
+    expect([held.status, refusal.type, refusal.errors[0]?.resource]).toEqual([
+      422,
+      "has-standing",
+      "Repository",
+    ]);
+    expect(refusal.errors[0]?.field).toMatch(/./);
     // stranger was invited to the organization, and hasn't accepted.
     const pending = async () =>
       runInDurableObject(
