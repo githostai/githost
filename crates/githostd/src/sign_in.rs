@@ -12,19 +12,29 @@ pub const GOES_ON: &str = "It goes on when you close this page or your laptop.";
 pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 
 /// Claude Code's own sign-in, at this terminal, until it ends or is skipped. Whether anybody is signed in
-/// after it is the caller's to ask. An error is that it couldn't be run.
-pub fn open(claude: &str) -> std::io::Result<()> {
-    println!(
+/// after it is the caller's to ask. An error is that it couldn't be run. Once `over` says so, it's ended: with
+/// githost-runner gone, nothing should be left reading this terminal.
+pub fn open(claude: &str, over: impl Fn() -> bool) -> std::io::Result<()> {
+    crate::say!(
         "Sign in to Claude first: your agents here work on your sign-in. To sign in another way, such as \
          with an API account, run `claude` and choose /login. Ctrl-C skips this.\n"
     );
     let ran = passing_over_ctrl_c(|| {
-        std::process::Command::new(claude)
+        let mut login = std::process::Command::new(claude)
             .args(["auth", "login"])
-            .status()
+            .spawn()?;
+        while login.try_wait()?.is_none() {
+            if over() {
+                let _ = login.kill();
+                login.wait()?;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Ok(())
     });
     println!();
-    ran.map(|_| ())
+    ran
 }
 
 /// Run `f`, in which Ctrl-C is for the program it runs at this terminal, and not for this one.

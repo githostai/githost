@@ -59,6 +59,8 @@ const CAUSE_TABLE = {
   stopped: asked,
   /** Stopped, but its machine never confirmed the stop. */
   "stop-unconfirmed": asked,
+  /** The repository it worked in was deleted: a restore brings it back (githost#628). */
+  "repo-deleted": asked,
   /** The agent was retired. */
   retired: { ...asked, audited: true },
   /** Its access was revoked. */
@@ -126,6 +128,11 @@ const CAUSE_TABLE = {
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
   "harness-failed": { ...waits, messageWakes: true },
+  /**
+   * githost couldn't be asked about its goal as its turn ended, several times in a row (GOAL_UNASKED), so it
+   * isn't woken to ask again. Nothing it did failed: a message starts a turn, whose end asks.
+   */
+  "goal-unasked": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -177,6 +184,12 @@ const HELD_ON_PERSON = {
     `is in ${on}, where agents can't run until its person allows it: it reads this then`,
   "computer-offline": (on: string) =>
     `is on ${on}, which is offline: it reads this once that's back`,
+  "computer-claude-missing": (on: string) =>
+    `is on ${on}, where Claude Code is missing or too old: it reads this once that's put right`,
+  "computer-not-trusted": (on: string) =>
+    `is on ${on}, where Claude Code doesn't trust the agents' folder yet: it reads this once it does`,
+  "computer-signing-in": (on: string) =>
+    `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
 } as const satisfies Record<string, (on: string) => string>;
 
 type HeldOnPerson = keyof typeof HELD_ON_PERSON;
@@ -192,7 +205,7 @@ const isHeldOnPerson = (v: string): v is HeldOnPerson =>
 function waitWords(cause: string, on?: string): string | undefined {
   if (isHeldOnPerson(cause))
     return HELD_ON_PERSON[cause](
-      on ?? (cause === "computer-offline" ? "a computer" : "a codespace"),
+      on ?? (cause.startsWith("computer-") ? "a computer" : "a codespace"),
     );
   if (!isCause(cause))
     return "isn't running: it reads this when it's started again";
@@ -220,6 +233,15 @@ function waitWords(cause: string, on?: string): string | undefined {
   }
 }
 
+/**
+ * What a session's turn ended without, where nothing else cut it off: its plugin asks githost whether an agent
+ * short of its goal should go on, and couldn't (githost#777). Said by a runner's queue as how its turn was cut
+ * off. auth wakes only an agent still working on a goal for it, and githostd says nothing of it to the agent,
+ * whose plugin asks again (crates/githostd/src/runner.rs GOAL_UNASKED).
+ */
+const GOAL_UNASKED =
+  "githost couldn't be asked about its goal as its last turn ended";
+
 export type {
   AuditedCause,
   Cause,
@@ -228,4 +250,4 @@ export type {
   CauseRow,
   HeldOnPerson,
 };
-export { CAUSES, causeOfWire, causeRow, isCause, waitWords };
+export { CAUSES, GOAL_UNASKED, causeOfWire, causeRow, isCause, waitWords };

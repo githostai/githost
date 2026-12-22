@@ -70,6 +70,7 @@ const OPS = new Set([
   "draft",
   "commit",
   "unpushed",
+  "clear",
   "health",
 ]);
 type MachineOp =
@@ -89,6 +90,7 @@ type MachineOp =
   | "draft"
   | "commit"
   | "unpushed"
+  | "clear"
   | "health";
 
 /**
@@ -111,7 +113,7 @@ const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
 /** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
-  if (op === "commit") return method === "PUT";
+  if (op === "commit" || op === "clear") return method === "PUT";
   if (op === "file" || op === "draft")
     return method === "GET" || method === "PUT";
   return method === "GET";
@@ -192,6 +194,9 @@ const PASSED = [
   "author_name",
   "author_email",
   "asked",
+  // Whose folder `clear` deletes, and when the page's word on it was from.
+  "retired",
+  "looked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

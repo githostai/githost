@@ -65,14 +65,25 @@ export function keepAsking(saying: (state: string) => string): void {
       });
       const was = state();
       const stood = standing(page);
-      const held = document.activeElement;
       const read = res.ok
         ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
+      const held = document.activeElement;
       const gone = read === null ? undefined : movedOn(document, read);
       if (gone !== undefined) {
         sayNotLive(undefined);
         sayNotLive(gone.getAttribute("data-live-gone") ?? "", gone);
+        // What it says is past, and what it offers would be refused.
+        gone.setAttribute("data-live-past", "");
+        for (const b of gone.querySelectorAll<HTMLButtonElement>(
+          "button[type=submit]",
+        )) {
+          if (b === held) {
+            off?.setAttribute("tabindex", "-1");
+            off?.focus({ preventScroll: true });
+          }
+          b.disabled = true;
+        }
         page.removeAttribute("data-live");
         delete page.dataset["asking"];
         return;

@@ -286,10 +286,7 @@ try {
   // An agent put there before anyone signed in, or said agents may work there, waits.
   const started = await tool(token, "start_agent", {
     agent: AGENT,
-    grant: {
-      permissions: { contents: "read" },
-      repositories: [`${PERSON}/${REPO}`],
-    },
+    new: { repositories: [`${PERSON}/${REPO}`], role: "read" },
     message: "RUN echo hello from $(hostname) > hello.txt; ls -la",
     runner: name,
   });

@@ -298,11 +298,9 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
   };
 }
 
-/** Whether the agent has ever had a session here, one since let go included. */
+/** Whether the agent has ever had a session here: its newest always stay rows of Session. */
 const everRan = ({ sql, entity }: Account.Context): boolean =>
-  SessionSql.selectNewest(sql, entity.accountId) !== undefined ||
-  (SessionSql.selectState(sql, entity.accountId)?.prunedBefore ?? null) !==
-    null;
+  SessionSql.selectNewest(sql, entity.accountId) !== undefined;
 
 /**
  * The goal its last done met, for whoever may read its sessions, who read it whole while it was held: null
