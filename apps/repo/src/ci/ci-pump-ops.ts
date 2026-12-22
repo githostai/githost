@@ -37,10 +37,12 @@ import type * as RunnerQueue from "../runner-queue/runner-queue.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiComputersOps from "./ci-computers-ops.ts";
 import * as CiComputersSql from "./ci-computers-sql.ts";
+import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import { messageOf, retryDelay } from "./ci-retry.ts";
+import * as CiReviewsAgain from "./ci-reviews-again.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
@@ -367,6 +369,11 @@ async function start(
       });
       return;
     }
+    // Its environment's rules may have changed while it queued, or while its secrets were opened.
+    if (!CiReviewsAgain.mayLeave(accessOf(context), job.jobId, now)) {
+      await endKeys(context, job.jobId);
+      return;
+    }
     // Before the call: whatever comes of it, there may be a container to stop.
     CiPlansSql.setSent(sql, job.jobId, now, now + RESEND_MS);
     sent = await ports.jobs.start(req);
@@ -432,6 +439,12 @@ async function jobFor(
   const secrets = plan.trusted
     ? await CiSecretsOps.secretsFor(context, job.secrets)
     : {};
+  // Its environment's, by the job's own names, over any other of the name. Its rules were met before it
+  // came this far (ci-reviews-ops.ts), and are looked at once more after this, and a run that's given none of the repository's gets none of these.
+  const deploys =
+    plan.trusted && job.environment !== undefined
+      ? await CiEnvironmentSecretsOps.secretsFor(context, job.environment)
+      : {};
   // A fork's run gets no key, as it gets no secret. Nor does a job on a person's computer: a key's
   // stand-in is answered only behind githost's own way out of a Container.
   const keys: Keys.JobAnswer =
@@ -469,17 +482,27 @@ async function jobFor(
     github: plan.github,
     inputs: call?.inputs ?? plan.inputs,
     vars: CiSecretsOps.varsOf(context, plan.orgVars),
-    secrets: Object.fromEntries(
-      Object.entries(secrets).flatMap(([name, value]) =>
-        calledNames(call, name).map((n) => [n, value]),
+    secrets: {
+      ...Object.fromEntries(
+        Object.entries(secrets).flatMap(([name, value]) =>
+          calledNames(call, name).map((n) => [n, value]),
+        ),
       ),
-    ),
+      ...deploys,
+    },
     allSecrets: job.secrets === "all",
     instance: job.instance,
     keys: keys.keys.flatMap((k) =>
-      calledNames(call, k.name).map((name) => ({ ...k, name })),
+      calledNames(call, k.name)
+        .filter((name) => !(name in deploys))
+        .map((name) => ({ ...k, name })),
     ),
-    shadowed: keys.shadowed.flatMap((name) => calledNames(call, name)),
+    shadowed: [
+      ...keys.shadowed.flatMap((name) => calledNames(call, name)),
+      ...keys.keys.flatMap((k) =>
+        calledNames(call, k.name).filter((name) => name in deploys),
+      ),
+    ],
     everyKey: plan.trusted && keyed && job.secrets === "all",
     githubToken: await mintJobClaims(env.SERVICE_KEYS, {
       repoId: entity.repoId,
@@ -585,6 +608,7 @@ async function startOnComputer(
     });
     return;
   }
+  if (!CiReviewsAgain.mayLeave(accessOf(context), job.jobId, now)) return;
   // Before the call: only this computer may take it from now, and the next job tries another first.
   storage.transactionSync(() => {
     CiPlansSql.setComputer(sql, job.jobId, {
@@ -761,6 +785,19 @@ async function takeOnComputer(
     passOn(context, jobId, runnerId, now);
     throw notSent();
   }
+  // Sent to a computer that was offline, it may have waited long for it.
+  if (
+    job.phase === "starting" &&
+    !CiReviewsAgain.mayLeave(accessOf(context), jobId, now)
+  )
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message:
+        "job " +
+        String(jobId) +
+        " waits again: its environment's rules changed",
+    });
   if (req === undefined || !CiPlansSql.heard(sql, jobId, now))
     throw new HttpError({
       status: 409,

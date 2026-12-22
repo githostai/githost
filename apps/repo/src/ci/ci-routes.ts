@@ -25,11 +25,14 @@ const jobWrite = [principal, job, COLLAB];
 /** The most commits of one repository here that an event's calls of its workflows may name. */
 const MAX_COMMITS = 4;
 
+/** A run's jobs, of a few attempts, that waited at an environment: each attempt has at most 256. */
+const MAX_REVIEWS = 1024;
+
 /**
  * A page of a run's jobs: the attempt's jobs read once for its counts (at most 256, MAX_JOBS), then at
  * most 100 shown, each with its plan, its summary and whether its run is held.
  */
-const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
+const JOBS_PAGE_ROWS = { read: 256 + 100 * 6 + 10, written: 0 };
 
 /**
  * Each run of the page asked for (at most 100), with its workflow, and each passed over to reach a
@@ -1028,6 +1031,45 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/environments/:name/secrets",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "An environment's secrets, names and dates only (secrets:write), as /ci/secrets. 404 when there's no such environment.",
+    rows: { read: 10 + 2 * 100, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
+    path: "/ci/environments/:name/secrets/:secret",
+    accepts: write,
+    subrequests: 1,
+    summary: "One of them, its name and dates (secrets:write): Ci.SecretVal.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "PUT",
+    path: "/ci/environments/:name/secrets/:secret",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Keep a secret of an environment's (secrets:write), sent and answered as PUT /ci/secrets/:name: only a job that names the environment and has met its rules is given it.",
+    rows: { read: 14 + 100, written: 6 },
+  },
+  {
+    aspect: "ci",
+    method: "DELETE",
+    path: "/ci/environments/:name/secrets/:secret",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Delete a secret of an environment's (secrets:write). 204; 404 when there's none.",
+    rows: { read: 12, written: 5 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/variables",
     accepts: write,
     subrequests: 1,
@@ -1224,6 +1266,36 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Approve a run that waits for approval, a fork's whose author can't write here (actions:write, not limited to some paths; never the change's author or their own agents): its approval recorded, whoever was told it waits told it no longer does, and its next attempt dispatched as a re-run. 201 {runId, attempt, dispatchId}; 403 when it has no pending approval or the approver is the author's side.",
     rows: { read: 70, written: 22 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
+    path: "/ci/runs/:id(\\d+)/reviews",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "The environments a run's jobs wait at, each with its rules, what stands there now and whether the caller may approve, and every approval and rejection so far (actions:read): Ci.Reviews.",
+    // Every job of every attempt that named an environment with rules, and who set the run going.
+    rows: {
+      read: 60,
+      written: 0,
+      each: { read: 3, written: 0, most: MAX_REVIEWS },
+    },
+  },
+  {
+    aspect: "ci",
+    method: "POST",
+    path: "/ci/runs/:id(\\d+)/reviews",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Ci.ReviewDecision → Ci.Reviews: approve or reject the run's jobs that wait at these environments, all of them or none. Only a reviewer the environment names, never a workflow, nor an agent for a run on its own line; 403 says which. 422 where nothing waits. An approved job goes at the run's next step; a rejected one fails, with the note.",
+    // A rejected job ends as any does: its check run, its events and its run's state.
+    rows: {
+      read: 200,
+      written: 40,
+      each: { read: 40, written: 20, most: MAX_REVIEWS },
+    },
   },
   {
     aspect: "ci",

@@ -1,0 +1,96 @@
+---
+// Repository settings, environments (githost#579): each place workflow jobs deploy to, with what it asks
+// of a job before it goes there. Each opens its own page (environments/[...path].astro). An
+// administrator's. Calls: the repository (repoPage), then environmentsList's 3, or 2 to make one.
+import Button from "../../../../../components/Button.astro";
+import Flash from "../../../../../components/Flash.astro";
+import Icon from "../../../../../components/Icon.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
+import { HttpError } from "@githost/lib/http-error";
+import { viewerCan } from "../../../../../lib/can";
+import { rulesWords } from "../../../../../lib/environment-words";
+import { environmentSettingsPath, plural, repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { flash, load } from "../../../../../lib/page";
+import { environmentsList, makeEnvironment } from "../../../../../lib/repo/environments";
+import { repoPage } from "../../../../../lib/repo/page";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const repo = found.detail;
+const name = repo.name;
+if (!viewerCan(repo, "members:admin")) return Astro.rewrite("/404");
+const { services } = Astro.locals;
+
+let refused: { readonly name: string; readonly why: string } | undefined;
+if (Astro.request.method === "POST") {
+  const made = String((await Astro.request.formData()).get("name") ?? "").trim();
+  try {
+    if (made === "") throw new HttpError({ status: 422, type: "validation", message: "Give it a name" });
+    await makeEnvironment(services, found.repoId, made);
+    return Astro.redirect(environmentSettingsPath(name, made), 303);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    refused = { name: made, why: `${e.message}.` };
+    Astro.response.status = e.status;
+  }
+}
+const list = await load(Astro, () => environmentsList(services, found));
+if (list instanceof Response) return list;
+const { items, total } = list;
+const note = flash(Astro.url);
+---
+<SettingsLayout title="Environments" repo={{ name, detail: repo, openPulls: found.openPulls }} current="environments">
+  <PageHeader title="Environments" description="The places workflow jobs deploy to, such as production. An environment can ask for someone's approval before a job goes there, make it wait, take only some branches, and keep secrets that only those jobs get." />
+  <div class="stack-lg">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <section class="set-sec" aria-labelledby="env-h">
+      <div class="set-head">
+        <h2 id="env-h">Environments</h2>
+        <p class="set-count">{total === 0 ? "None" : plural(total, "environment")}</p>
+      </div>
+      <div class="set-sheet">
+        {items.length === 0 ? (
+          <p class="set-empty"><Icon name="rocket" /> No environments yet. One is made when a job first names it, with <code>environment:</code>, or here.</p>
+        ) : (
+          <ul class="set-rows" aria-labelledby="env-h">
+            {items.map((e) => (
+              <li class="set-row">
+                <div class="set-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name={e.rules.reviewers.length > 0 ? "shield-lock" : "rocket"} /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a class="env-name" href={environmentSettingsPath(name, e.name)}>{e.name}</a></p>
+                    <p class="set-row-d">{rulesWords({ ...e.rules, reviewers: e.rules.reviewers.map((r) => (r.kind === "account" ? r.user.login : r.name)) })}</p>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {total > items.length && <p class="hint">The first {items.length} by name. The API lists them all.</p>}
+      <form method="post" action={repoSettingsPath(name, "environments")} class="env-add">
+        <div class="field">
+          <label for="env-new">New environment</label>
+          <input id="env-new" name="name" type="text" required maxlength="255" autocomplete="off" spellcheck="false" placeholder="production" value={refused?.name ?? ""} aria-describedby={refused === undefined ? "env-new-hint" : "env-new-why env-new-hint"} {...(refused === undefined ? {} : { "aria-invalid": "true", "data-focus-on-load": "" })} />
+        </div>
+        <Button type="submit">Add environment</Button>
+        {refused !== undefined && <p class="env-why" id="env-new-why">{refused.why}</p>}
+        <span class="hint env-hint" id="env-new-hint">A job deploys to it by naming it: <code>environment: production</code>.</span>
+      </form>
+    </section>
+  </div>
+</SettingsLayout>
+<style>
+  .env-name { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .env-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-parts);
+  }
+  .env-add .field { flex: 1 1 16rem; }
+  .env-hint, .env-why { flex-basis: 100%; }
+  .env-hint { margin-top: calc(-1 * var(--space-inline)); }
+  .env-why { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
+</style>

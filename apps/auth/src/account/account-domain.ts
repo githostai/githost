@@ -675,6 +675,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postAgentSecrets(access, request);
       case "POST /codespaces/org-secrets":
         return await CodespaceDomain.postOrgSecrets(access, request);
+      case "POST /codespaces/save":
+        return await CodespaceDomain.postSave(access, request);
       case "GET /codespaces/held/:id":
         return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":

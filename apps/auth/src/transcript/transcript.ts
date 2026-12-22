@@ -42,8 +42,6 @@ const OPEN_AFTER_END_MS = 24 * 3600_000;
  * afternoon of one checking its work. The page says where one is no longer kept.
  */
 const MAX_PICTURES = 200;
-/** Days a transcript is kept after its session ends, unless it says otherwise. */
-const TRANSCRIPT_DAYS = 90;
 const DAY_MS = 24 * 3600_000;
 /** Transcripts one retention pass lets go of, their days past. */
 const EXPIRE_PER_PASS = 10;
@@ -264,5 +262,4 @@ export {
   OPEN_AFTER_END_MS,
   PAGE_BYTES,
   SMALL,
-  TRANSCRIPT_DAYS,
 };

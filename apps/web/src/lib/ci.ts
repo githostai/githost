@@ -36,9 +36,18 @@ export const siteOf = (url: string | null): string | undefined =>
 
 /** What a queued job waits for, as repo says it (Ci.Wait). */
 export interface Wait {
-  readonly for: "jobs" | "group" | "place" | "start" | "computer";
+  readonly for:
+    | "jobs"
+    | "group"
+    | "place"
+    | "start"
+    | "computer"
+    | "review"
+    | "timer";
   readonly tries: number;
   readonly error: string | null;
+  /** The environment whose rules hold it (`review`, `timer`); null otherwise. */
+  readonly environment: string | null;
 }
 
 /** What a queued job waits for, in a word or two: its card on the run's page. */
@@ -55,6 +64,10 @@ export function waitWord(w: Wait): string {
       return w.error === null ? "starting" : "couldn't start yet";
     case "computer":
       return "waits for a computer";
+    case "review":
+      return "waits for approval";
+    case "timer":
+      return "waits its time";
   }
 }
 
@@ -75,5 +88,9 @@ export function waitWhy(w: Wait): string {
       return w.error === null
         ? "A computer to take it."
         : `A computer: ${w.error}. It starts once one can take it, for up to 24 hours.`;
+    case "review":
+      return `Someone to approve its deployment to ${w.environment ?? "its environment"}, for up to 30 days. The run's page says who can.`;
+    case "timer":
+      return `The time ${w.environment ?? "its environment"} asks every deployment to wait.`;
   }
 }
