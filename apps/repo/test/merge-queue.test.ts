@@ -1563,7 +1563,6 @@ describe("merge queue: what moves under it", () => {
           base: A,
           forced: false,
           pastPaths: false,
-          changedPaths: [],
           keepApprovals: false,
           act: actOf(AGENT, OWNER),
         },
