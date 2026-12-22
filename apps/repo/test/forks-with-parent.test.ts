@@ -74,6 +74,8 @@ const tenantOf = (w: World): Tenant.Port => ({
       ended: false,
       stopped: null,
       teams: [],
+      shutOut: false,
+      org: false,
     }),
   // Everybody asked about reads it.
   roles: (_t, body) =>

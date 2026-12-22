@@ -288,26 +288,23 @@ interface InboundSessionMovedMessage {
   readonly kept: readonly InboundKeptWork[] | null;
   /**
    * Asleep on its owner's Claude limit until then (ms, the limit's reset), with no why: githost holds
-   * its wakes until then, and wakes it then. Absent from a RunnerQueue older than it.
+   * its wakes until then, and wakes it then.
    */
-  readonly until?: number | null | undefined;
+  readonly until: number | null;
   /**
    * The session's Remote Control link (`https://claude.ai/code/…`) as of the move; null without one.
-   * Absent from a RunnerQueue older than it.
    */
-  readonly remoteControlUrl?: string | null | undefined;
+  readonly remoteControlUrl: string | null;
   /**
    * Whether that link is live, since when and why not, as of the move; null until its runner says.
-   * Absent from a RunnerQueue older than it.
    */
-  readonly remoteControlLink?: RemoteControlLink | null | undefined;
-  /** The question Claude Code has open in it as of the move; null for none. Absent from a RunnerQueue older than it. */
-  readonly asking?: SessionAsking | null | undefined;
+  readonly remoteControlLink: RemoteControlLink | null;
+  /** The question Claude Code has open in it as of the move; null for none. */
+  readonly asking: SessionAsking | null;
   /**
-   * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
-   * RunnerQueue older than it.
+   * What its newest answer really ran on, as of the move; null until a turn said.
    */
-  readonly ran?: RanOn | null | undefined;
+  readonly ran: RanOn | null;
   /**
    * The cause this move shares with others, as one key (`runner:<runner>:<report>` for the sessions
    * one runner's report ended, later `deploy:<version>` and `limit:<until>`): their makers
@@ -1331,20 +1328,13 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     isNullableString(v["workdir"]) &&
     (v["kept"] === null ||
       (Array.isArray(v["kept"]) && v["kept"].every(isKeptWork))) &&
-    (v["until"] === undefined ||
-      v["until"] === null ||
+    (v["until"] === null ||
       (typeof v["until"] === "number" && Number.isSafeInteger(v["until"]))) &&
-    (v["remoteControlUrl"] === undefined ||
-      isNullableString(v["remoteControlUrl"])) &&
-    (v["remoteControlLink"] === undefined ||
-      v["remoteControlLink"] === null ||
+    isNullableString(v["remoteControlUrl"]) &&
+    (v["remoteControlLink"] === null ||
       remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
-    (v["asking"] === undefined ||
-      v["asking"] === null ||
-      sessionAskingOf(v["asking"]) !== undefined) &&
-    (v["ran"] === undefined ||
-      v["ran"] === null ||
-      ranOnOf(v["ran"]) !== undefined) &&
+    (v["asking"] === null || sessionAskingOf(v["asking"]) !== undefined) &&
+    (v["ran"] === null || ranOnOf(v["ran"]) !== undefined) &&
     (v["incident"] === undefined ||
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&

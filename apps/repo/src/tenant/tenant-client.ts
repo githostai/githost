@@ -685,11 +685,9 @@ async function tenantAgentKeys(
   ref: Tenant.Ref,
   accountId: number,
 ): Promise<Reach.AgentKeys> {
-  const answer = await (
+  return (
     await callTenant(access, ref, "GET", "/reach/agent-keys/" + seg(accountId))
   ).json<Reach.AgentKeys>();
-  // A home on the version before a deploy says nothing of accounts, and was given no key of one's.
-  return Object.assign({ accountIds: [], below: false }, answer);
 }
 
 /** `POST /reach/agents/:accountId/within` (auth `reach`): whether a token may hold what the agent does, at its home. */

@@ -1371,6 +1371,8 @@ describe("MergePath", () => {
         ended: false,
         stopped: null,
         teams: [],
+        shutOut: false,
+        org: false,
       };
       const { context } = w.access;
       const access: Repo.ContextAccess = {
@@ -1760,6 +1762,76 @@ describe("MergePath", () => {
     expect(out.by).not.toBeNull();
   });
 
+  it("auto-merge goes again after a failure, and a later cause isn't kept from trying (githost#858)", async () => {
+    const out = await withCollab(async (base) => {
+      let down = true;
+      const w = world(base, () => {
+        if (down) throw new Error("the engine isn't answering");
+        return merged();
+      });
+      const n = openPull(w.access);
+      MergeOps.enableAutoMerge(
+        w.access,
+        acting(OWNER, "admin"),
+        n,
+        { method: "merge" },
+        T0,
+      );
+      const { sql } = w.access.context;
+      const receive = async (message: MergeActor.Message) =>
+        await MergeActor.receive({ context: w.access.context }, message);
+      await receive({ type: "merge/compute", number: n });
+      const marked = (): number =>
+        sql.exec("SELECT 1 FROM merge_attempt WHERE number = ?", n).toArray()
+          .length;
+      const before = marked();
+      await receive({ type: "merge/auto", number: n });
+      const after = marked();
+      const waiting = sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'merge/auto' AND scheduled > ?",
+          Date.now(),
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.payload));
+      down = false;
+      await receive({ type: "merge/auto", number: n, tries: 1 });
+      return { before, after, waiting, tip: tipOf(w.access) };
+    });
+    expect([out.before, out.after]).toEqual([1, 0]);
+    expect(out.waiting).toMatchObject([{ number: 1, tries: 1 }]);
+    expect(out.tip).toBe(C);
+  });
+
+  it("clears auto-merge's mark though its reviewers' access can't be read (githost#858)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const n = openPull(w.access);
+      MergeOps.enableAutoMerge(
+        w.access,
+        acting(OWNER, "admin"),
+        n,
+        { method: "merge" },
+        T0,
+      );
+      await MergeActor.receive(
+        { context: w.access.context },
+        { type: "merge/compute", number: n },
+      );
+      const { sql } = w.access.context;
+      // The reviewers are the first thing it asks another object for.
+      const context: Repo.Context = {
+        ...w.access.context,
+        get ports(): never {
+          throw new Error("the Tenant isn't answering");
+        },
+      };
+      await MergeActor.receive({ context }, { type: "merge/auto", number: n });
+      return sql.exec("SELECT 1 FROM merge_attempt").toArray().length;
+    });
+    expect(out).toBe(0);
+  });
+
   it("turns auto-merge off for an enabler whose access went, and waits out a refusal that passes", () => {
     const lost = (init: ConstructorParameters<typeof HttpError>[0]) =>
       MergeActor.enablerLost(new HttpError(init));
@@ -1811,6 +1883,8 @@ describe("MergePath", () => {
                   ended: false,
                   stopped: null,
                   teams: [],
+                  shutOut: false,
+                  org: false,
                 }),
               },
             },
@@ -1898,6 +1972,8 @@ describe("MergePath", () => {
                     ended: false,
                     stopped: null,
                     teams: [],
+                    shutOut: false,
+                    org: false,
                   };
                 },
               },

@@ -20,6 +20,7 @@ import * as WikiTextSql from "../src/tenant/wiki-text/wiki-text-sql.ts";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
 const MONA = 9101;
 const LISA = 9102;
@@ -126,6 +127,7 @@ const repoStream = (id: number): Ingest.StreamRef => ({ kind: "repo", id });
 
 const facts = (repoId: number, hasWiki: boolean): Sent => ({
   type: "repo/facts",
+  ...PLAIN_FACTS,
   repoId,
   description: null,
   defaultBranch: "main",

@@ -87,6 +87,8 @@ function fakes(
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
         },
         reserve: async (_t, r) => {
@@ -1400,12 +1402,24 @@ describe("releases", () => {
     expect(
       (await as(stub, OWNER, "POST", completePath, { parts: [] })).status,
     ).toBe(422);
+    // R2 completed it before, and the answer was lost: it takes a complete once (githost#858).
+    const key = "releases/" + String(repoId) + "/" + String(asset.assetId);
+    const uploadId = await sqlOf(
+      stub,
+      (sql) =>
+        sql
+          .exec<{ id: string }>(
+            "SELECT upload_id AS id FROM release_assets WHERE asset_id = ?",
+            asset.assetId,
+          )
+          .one().id,
+    );
+    await env.packs.resumeMultipartUpload(key, uploadId).complete([p1, p2]);
     const done = await as(stub, OWNER, "POST", completePath, {
       parts: [p1, p2],
     });
     expect(done.status).toBe(200);
     expect(done.body).toMatchObject({ state: "uploaded", bytes: size });
-    const key = "releases/" + String(repoId) + "/" + String(asset.assetId);
     expect((await env.packs.head(key))?.size).toBe(size);
     // Completing again answers it again; a part after the complete is refused.
     expect(

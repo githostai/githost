@@ -36,10 +36,12 @@ async function call(
   bearer: string,
   method: string,
   path: string,
+  sent?: string,
 ): Promise<{ status: number; body: unknown }> {
   const response = await stubOf(at).fetch("https://auth" + path, {
     method,
     headers: { Authorization: "Bearer " + bearer },
+    body: sent ?? null,
   });
   const text = await response.text();
   return {
@@ -58,6 +60,7 @@ const signIn = async () =>
     await serviceSeal("auth", "sign-in", { for: ID }),
     "POST",
     "/sessions/oidc",
+    "{}",
   );
 
 const rows = async (db: D1Database, sql: string): Promise<number> =>
@@ -403,7 +406,9 @@ describe("the rows of a sign-in and of a removal", () => {
     expectWithinRoute("POST /sessions/oidc", at());
     const token = await rawToken("person", "personal", null);
     const person = await countRowsAt("person");
-    expect((await call("person", token, "POST", "/sessions")).status).toBe(201);
+    expect(
+      (await call("person", token, "POST", "/sessions", "{}")).status,
+    ).toBe(201);
     expectWithinRoute("POST /sessions", person());
   });
 });
