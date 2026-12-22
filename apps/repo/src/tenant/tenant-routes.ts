@@ -1510,7 +1510,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 60,
       written: 20,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1524,7 +1524,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1535,7 +1535,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
-    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
+    rows: { read: 60, written: 10, each: { read: 10, written: 7, most: 100 } },
   },
   {
     aspect: "org-codespaces",
