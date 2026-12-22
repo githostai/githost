@@ -64,11 +64,18 @@ beforeEach(async () => {
 
 describe("a way to sign in", () => {
   it("is recorded as its person adds and removes it, with its email beside the entry and never in it", async () => {
-    await SignInOps.link(signin(), ACCOUNTS.person, external("1", null), NOW);
+    await SignInOps.link(
+      signin(),
+      ACCOUNTS.person,
+      external("1", null),
+      null,
+      NOW,
+    );
     await SignInOps.link(
       signin(),
       ACCOUNTS.person,
       external("2", "mona@example.com"),
+      null,
       NOW + 1,
     );
     await SignInOps.unlink(
@@ -76,6 +83,7 @@ describe("a way to sign in", () => {
       ACCOUNTS.person,
       { provider: "github", subject: "2" },
       [{ provider: "github", issuer: GITHUB }],
+      null,
       NOW + 2,
     );
     const rows = await countRowsAt("person");
@@ -102,12 +110,12 @@ describe("a way to sign in", () => {
 
   it("writes nothing when nothing changed, and leaves nobody acting", async () => {
     const same = external("1", null);
-    await SignInOps.link(signin(), ACCOUNTS.person, same, NOW);
-    expect(await SignInOps.link(signin(), ACCOUNTS.person, same, NOW + 1)).toBe(
-      "linked",
-    );
+    await SignInOps.link(signin(), ACCOUNTS.person, same, null, NOW);
     expect(
-      await SignInOps.link(signin(), ACCOUNTS.stranger, same, NOW + 2),
+      await SignInOps.link(signin(), ACCOUNTS.person, same, null, NOW + 1),
+    ).toBe("linked");
+    expect(
+      await SignInOps.link(signin(), ACCOUNTS.stranger, same, null, NOW + 2),
     ).toBe("linked_other");
     expect(await waiting()).toBe(1);
     expect(
@@ -210,6 +218,7 @@ describe("an administrator's sign-in link", () => {
     created_by: ACCOUNTS.admin,
     created_at: now,
     expires_at: now + 3_600_000,
+    made_with: null,
   });
 
   it("is what an identity added through it points back to, and nobody is said to have followed it", async () => {
@@ -239,7 +248,13 @@ describe("an administrator's sign-in link", () => {
   });
 
   it("is recorded when it's replaced and revoked, and not when someone else's identity left it unused", async () => {
-    await SignInOps.link(signin(), ACCOUNTS.stranger, external("7", null), NOW);
+    await SignInOps.link(
+      signin(),
+      ACCOUNTS.stranger,
+      external("7", null),
+      null,
+      NOW,
+    );
     await SignInOps.issueLink(signin(), link("h1", NOW), act(NOW));
     expect(
       await SignInOps.useLink(signin(), "h1", external("7", null), NOW + 1),
@@ -262,7 +277,13 @@ describe("an administrator's sign-in link", () => {
 
 describe("the sweep", () => {
   it("keeps one entry when a delivery is sent twice", async () => {
-    await SignInOps.link(signin(), ACCOUNTS.person, external("1", null), NOW);
+    await SignInOps.link(
+      signin(),
+      ACCOUNTS.person,
+      external("1", null),
+      null,
+      NOW,
+    );
     const [row] = (
       await env.signin.prepare("SELECT * FROM sign_in_changes").all()
     ).results;
@@ -285,8 +306,14 @@ describe("the sweep", () => {
   it("puts off an account that doesn't answer, longer each time, and takes the others", async () => {
     // An account nobody has made: a join that stopped before it.
     const unmade = 987_654;
-    await SignInOps.link(signin(), unmade, external("1", null), NOW);
-    await SignInOps.link(signin(), ACCOUNTS.person, external("2", null), NOW);
+    await SignInOps.link(signin(), unmade, external("1", null), null, NOW);
+    await SignInOps.link(
+      signin(),
+      ACCOUNTS.person,
+      external("2", null),
+      null,
+      NOW,
+    );
     expect(await deliver(NOW)).toEqual({ delivered: 1, failed: 1 });
     expect(await deliver(NOW + 59_999)).toEqual({ delivered: 0, failed: 0 });
     expect(await deliver(NOW + 60_000)).toEqual({ delivered: 0, failed: 1 });
@@ -303,12 +330,24 @@ describe("the sweep", () => {
   });
 
   it("keeps an account's changes in order when an earlier one was put off", async () => {
-    await SignInOps.link(signin(), ACCOUNTS.person, external("1", null), NOW);
+    await SignInOps.link(
+      signin(),
+      ACCOUNTS.person,
+      external("1", null),
+      null,
+      NOW,
+    );
     await env.signin
       .prepare("UPDATE sign_in_changes SET attempts = 1, due_at = ?")
       .bind(NOW + 60_000)
       .run();
-    await SignInOps.link(signin(), ACCOUNTS.person, external("2", null), NOW);
+    await SignInOps.link(
+      signin(),
+      ACCOUNTS.person,
+      external("2", null),
+      null,
+      NOW,
+    );
     expect(await deliver(NOW)).toEqual({ delivered: 0, failed: 0 });
     expect(await deliver(NOW + 60_000)).toEqual({ delivered: 1, failed: 0 });
     expect(await deliver(NOW + 60_000)).toEqual({ delivered: 1, failed: 0 });
@@ -328,6 +367,7 @@ describe("the sweep", () => {
       signin(),
       ACCOUNTS.person,
       external("1", "mona@example.com"),
+      null,
       NOW,
     );
     await env.signin.prepare("DELETE FROM sign_in_changes").run();

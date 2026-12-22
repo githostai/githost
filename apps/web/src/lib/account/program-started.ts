@@ -14,7 +14,7 @@ import type * as Issues from "@githost/repo/issues";
 import { bodies, onRepo } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
-import { understoodAt } from "../start-program";
+import { leadNameWrong, repoNameWrong, understoodAt } from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import { pressStart, readProposal } from "./start-program";
@@ -196,6 +196,25 @@ export async function tellLead(
   await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
     `@${now.lead} ${text}`,
   );
+}
+
+/** `plan` with the name typed where a taken one stopped it; or what's wrong with that name. */
+export function renamed(
+  plan: Proposal.Plan,
+  at: Proposal.StoppedAt | undefined,
+  typed: string,
+): Proposal.Plan | string {
+  // Nothing typed: it stopped on something else, and goes on as it was.
+  if (typed === "") return plan;
+  if (at === "lead") return leadNameWrong(typed) ?? { ...plan, lead: typed };
+  if (at === "name")
+    return (
+      repoNameWrong(typed) ?? {
+        ...plan,
+        repository: { ...plan.repository, name: typed },
+      }
+    );
+  return plan;
 }
 
 /** Goes on with a start that stopped, on the plan it has: null, or why it can't (1 call). */

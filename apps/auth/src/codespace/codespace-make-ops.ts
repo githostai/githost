@@ -15,6 +15,7 @@ import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
@@ -180,6 +181,20 @@ async function make(
     const meanwhile = madeBefore();
     if (meanwhile.length > 0) return meanwhile;
     requireRoom(context, body.count);
+    // Its seal outlasts a token's revoke by up to a minute, and one made then would come after the revoke
+    // it should be found by.
+    const maker = AuditActs.makerOf(AuditActs.actorOf(access));
+    const { madeWithId } = maker;
+    const { accountId } = context.entity;
+    if (
+      madeWithId !== null &&
+      CredentialSql.isEnded(
+        context.sql,
+        { accountId, tokenId: madeWithId },
+        now,
+      )
+    )
+      throw refused(401, "bad_credentials", "Bad credentials");
     return Codespace.displayNames(
       body.displayName,
       body.count,
@@ -211,6 +226,7 @@ async function make(
           retentionMinutes: body.retentionMinutes,
           standingBy: body.standingBy,
           key: body.key,
+          ...maker,
         },
         now,
       );
