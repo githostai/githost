@@ -523,6 +523,11 @@ function setBlock(sql: SqlStorage, first: number, last: number): void {
     .one();
 }
 
+/** The current block gives out no more ids: the next agent takes a new one (setBlock). */
+function spendBlock(sql: SqlStorage): void {
+  sql.exec("UPDATE AgentIds SET next = last + 1 WHERE id = 1 AND next <= last");
+}
+
 type StandingRow = {
   version: number;
   mayStart: number;
@@ -1148,5 +1153,6 @@ export {
   selectSince,
   selectTree,
   setBlock,
+  spendBlock,
   takeId,
 };

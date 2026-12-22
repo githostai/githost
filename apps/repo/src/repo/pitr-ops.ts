@@ -1,7 +1,7 @@
 // What a repository's own point-in-time recovery has to mind (@githost/lib/pitr): its storage goes back
 // alone, while the directory, its owner's Tenant and everyone it told stay as they are.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import * as AuditSql from "@githost/lib/audit-sql";
+import * as CountersSql from "@githost/lib/counters-sql";
 import type { PitrBarrier } from "@githost/lib/pitr";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -10,6 +10,7 @@ import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
+import * as PitrNumbers from "./pitr-numbers.ts";
 import * as RepoOps from "./repo-ops.ts";
 import * as RepoSql from "./repo-sql.ts";
 
@@ -49,6 +50,7 @@ function standing(sql: SqlStorage): Pitr.Was | null {
           visibility: repo.visibility,
           epoch: repo.epoch,
           version: Number(repo.version),
+          counters: CountersSql.select(sql),
         };
   } catch (error) {
     console.error("pitr: can't say what it is now: " + errorText(error));
@@ -96,8 +98,8 @@ type Acting = (now: number, change: () => void) => void;
 /**
  * The repository's storage went back to a moment before, and everyone it told since hasn't. Its streams
  * start over under a higher epoch, so what it says now replaces what they held, and its version passes
- * every one it had, so its wiki and whoever kept an answer follow it. `after`: the epoch left behind;
- * once past it, this changes nothing. At most one call.
+ * every one it had, so its wiki and whoever kept an answer follow it. No number it gave out is given again
+ * (pitr-numbers.ts). `after`: the epoch left behind; once past it, this changes nothing. At most one call.
  */
 async function startOver(
   context: Repo.Context,
@@ -115,8 +117,8 @@ async function startOver(
     const current = RepoSql.select(sql);
     if (current === undefined || current.epoch > after) return;
     const epoch = Math.max(now, after + 1, (ended.was?.epoch ?? 0) + 1);
-    // Before any entry is written: the owner's Tenant holds copies under the numbers it would take next.
-    AuditSql.numberPast(sql, epoch);
+    // Before anything is written: whoever heard of what was here holds the numbers it would take next.
+    PitrNumbers.passAll(sql, ended.was?.counters ?? null, epoch);
     const kept = narrower(current.visibility, visibility);
     keptNarrower = kept !== current.visibility;
     if (keptNarrower) RepoSql.update(sql, current, { visibility: kept }, now);
@@ -185,6 +187,13 @@ async function foundRecovered(
   });
 }
 
+const isCounters = (v: unknown): v is CountersSql.Counters =>
+  typeof v === "object" &&
+  v !== null &&
+  Object.values(v).every(
+    (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0,
+  );
+
 /** The body of `POST /pitr/ended`. 400 for anything else. */
 function parseEnded(body: unknown): Pitr.Ended {
   const field = (v: unknown, name: string): unknown =>
@@ -195,9 +204,12 @@ function parseEnded(body: unknown): Pitr.Ended {
     field(body, n),
   );
   const was = field(body, "was");
-  const [visibility, epoch, version] = ["visibility", "epoch", "version"].map(
-    (n) => field(was, n),
-  );
+  const [visibility, epoch, version, counters] = [
+    "visibility",
+    "epoch",
+    "version",
+    "counters",
+  ].map((n) => field(was, n));
   if (count(at) && at > 0 && count(ownerId) && typeof name === "string") {
     if (was === null) return { at, ownerId, name, was };
     if (
@@ -205,9 +217,15 @@ function parseEnded(body: unknown): Pitr.Ended {
         visibility === "private" ||
         visibility === "internal") &&
       count(epoch) &&
-      count(version)
+      count(version) &&
+      isCounters(counters)
     )
-      return { at, ownerId, name, was: { visibility, epoch, version } };
+      return {
+        at,
+        ownerId,
+        name,
+        was: { visibility, epoch, version, counters },
+      };
   }
   throw new HttpError({
     status: 400,
