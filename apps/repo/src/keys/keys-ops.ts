@@ -481,7 +481,11 @@ async function seal(
 /** GET /keys: every key here, with the first few who may use it. */
 function list(access: Keys.ContextAccess): Keys.Answer {
   const { context } = access;
-  const users = KeysSql.selectFirstUsers(context.sql, Keys.LISTED_USERS);
+  const users = KeysSql.selectFirstUsers(
+    context.sql,
+    Keys.LISTED_USERS,
+    Date.now(),
+  );
   const lastSent = KeysSql.selectLastSent(context.sql);
   const workflows = KeysSql.selectWorkflows(context.sql);
   const mirror = KeysSql.selectMirror(context.sql);
@@ -504,6 +508,7 @@ function list(access: Keys.ContextAccess): Keys.Answer {
         // The list says when the key was last used, not each agent: the key's own page does.
         users: first.map(userView(new Map())),
         userCount: first[0]?.count ?? 0,
+        endedCount: first[0]?.ended ?? 0,
         workflows: workflowsView(workflows.get(key.number), sent?.job),
         mirror: mirrorView(mirror.get(key.number), sent?.mirror),
         repositories: repos

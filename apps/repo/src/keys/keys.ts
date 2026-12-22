@@ -254,9 +254,11 @@ interface KeyRow {
   /** As a key's view has it: a change by name names it. */
   readonly version: number;
   readonly lastUsedAt: number | null;
-  /** The first LISTED_USERS it was given to, and how many there are in all. */
+  /** The first LISTED_USERS it was given to, those that still have it before any whose time ran out. */
   readonly users: readonly UserView[];
+  /** How many it was given to in all, and how many of those ran out of time (`until`). */
   readonly userCount: number;
+  readonly endedCount: number;
   /** As a key's view has them: every one, at most MAX_REPOS. */
   readonly repositories: readonly RepoView[];
   readonly lastUse: LastUse | null;

@@ -139,9 +139,14 @@ async function shown<T extends Shown>(
   const repoIds = [
     ...new Set(keys.flatMap((k) => k.repositories.map((r) => r.repoId))),
   ];
+  const ours = new Set(
+    repoIds.filter(
+      (id) => DirectorySql.selectRepo(context.sql, id) !== undefined,
+    ),
+  );
   const writers = ReachSql.countWritingAgents(
     context.sql,
-    repoIds.slice(0, AccountKeys.MAX_COUNTED),
+    [...ours].slice(0, AccountKeys.MAX_COUNTED),
   );
   return keys.map((key) => ({
     ...key,
@@ -155,7 +160,7 @@ async function shown<T extends Shown>(
     }),
     repositories: key.repositories.map((r) => ({
       ...r,
-      ours: DirectorySql.selectRepo(context.sql, r.repoId) !== undefined,
+      ours: ours.has(r.repoId),
       agents: writers.get(r.repoId) ?? null,
     })),
   }));
@@ -173,7 +178,22 @@ async function one(
 async function list(access: Tenant.ContextAccess): Promise<AccountKeys.Answer> {
   const { keys, home } = await front(access);
   const answer = await KeysClient.list(keys, home);
-  return { ...answer, keys: await shown(access.context, answer.keys) };
+  const rows = await shown(access.context, answer.keys);
+  return {
+    ...answer,
+    keys: rows.map((key) => {
+      // Uncounted (null) reads as somebody's: the key's own page says it isn't known.
+      const open = key.repositories.filter((r) => r.ours && r.agents !== 0);
+      return {
+        ...key,
+        repositories: key.repositories
+          .toSorted((a, b) => (b.agents ?? 0) - (a.agents ?? 0))
+          .slice(0, AccountKeys.LISTED),
+        repositoryCount: key.repositories.length,
+        openCount: open.length,
+      };
+    }),
+  };
 }
 
 async function view(

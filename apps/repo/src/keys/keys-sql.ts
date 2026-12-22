@@ -253,6 +253,8 @@ function selectUsers(sql: SqlStorage, ref: Keys.Ref): readonly Keys.UserVal[] {
  * that lasts longest, whose columns SQLite's one MAX() in a grouped select takes the rest of the row from.
  */
 const LONGEST = "MAX(coalesce(until, 9e15)) AS lasts";
+// Its readers write `+given_at`, which keeps SQLite off keys_users_given: by that index each use would read everybody
+// the key was given to.
 
 /**
  * What one agent may use, however it came by it, and hasn't run out: `limit` keys at most, by number, the longest use
@@ -271,7 +273,7 @@ function selectUsesOf(
         USER_COLUMNS +
         ", " +
         LONGEST +
-        " FROM keys_users WHERE agent_id = ? AND (until IS NULL OR until > ?) AND given_at > ? " +
+        " FROM keys_users WHERE agent_id = ? AND (until IS NULL OR until > ?) AND +given_at > ? " +
         "GROUP BY number ORDER BY number LIMIT ?",
       agentId,
       now,
@@ -296,7 +298,7 @@ function selectStandingUse(
         USER_COLUMNS +
         ", " +
         LONGEST +
-        " FROM keys_users WHERE number = ? AND agent_id = ? AND (until IS NULL OR until > ?) AND given_at > ? " +
+        " FROM keys_users WHERE number = ? AND agent_id = ? AND (until IS NULL OR until > ?) AND +given_at > ? " +
         (passing ? "AND may_pass_on = 1 " : "") +
         "GROUP BY number",
       ref.number,
@@ -322,15 +324,16 @@ function settlePassed(sql: SqlStorage, number: number, agentId: number): void {
     )
     .toArray();
   const lasts = most?.lasts ?? null;
+  // `from_id <> 0` lets SQLite find them by keys_users_passed (migrations/keys 0017).
   const below = (
     lasts === null
       ? sql.exec<{ readonly id: number }>(
-          "DELETE FROM keys_users WHERE number = ? AND from_id = ? RETURNING agent_id AS id",
+          "DELETE FROM keys_users WHERE number = ? AND from_id = ? AND from_id <> 0 RETURNING agent_id AS id",
           number,
           agentId,
         )
       : sql.exec<{ readonly id: number }>(
-          "UPDATE keys_users SET until = ?1 WHERE number = ?2 AND from_id = ?3 AND coalesce(until, 9e15) > ?1 " +
+          "UPDATE keys_users SET until = ?1 WHERE number = ?2 AND from_id = ?3 AND from_id <> 0 AND coalesce(until, 9e15) > ?1 " +
             "RETURNING agent_id AS id",
           lasts,
           number,
@@ -354,7 +357,7 @@ type RepoRow = {
 const REPO_COLUMNS =
   "number, repo_id AS repoId, given_by AS givenBy, given_at AS givenAt, until";
 
-/** Each repository every key (or only `number`) was given to, as they were given. */
+/** Each repository every key (or only `number`) was given to, by its id. */
 function selectRepos(sql: SqlStorage, number?: number): readonly RepoRow[] {
   return sql
     .exec<RepoRow>(
@@ -362,7 +365,8 @@ function selectRepos(sql: SqlStorage, number?: number): readonly RepoRow[] {
         REPO_COLUMNS +
         " FROM keys_repos" +
         (number === undefined ? "" : " WHERE number = ?") +
-        " ORDER BY number, given_at, repo_id",
+        // In the table's own order: sorting by when each was given would read every row again.
+        " ORDER BY number, repo_id",
       ...(number === undefined ? [] : [number]),
     )
     .toArray();
@@ -552,30 +556,49 @@ function selectGivenBy(
 }
 
 /**
- * Each key's first `most` agents, by when they were given it, with how many it has in all: a row a key
- * (its count, kept by triggers) and its first `most` by keys_users_given (migrations/keys 0015).
+ * Each key's first `most` agents, those that still have it first and then by when they were given it, with how many
+ * it has in all and how many of those have `ended`: a row a key (its count, kept by triggers), its first `most` by
+ * keys_users_given (migrations/keys 0015), and the ended by keys_users_until (0017).
  */
 function selectFirstUsers(
   sql: SqlStorage,
   most: number,
-): readonly (Keys.UserVal & { readonly count: number })[] {
+  now: number,
+): readonly (Keys.UserVal & {
+  readonly count: number;
+  readonly ended: number;
+})[] {
   const counts = sql
     .exec<{ readonly number: number; readonly users: number }>(
       "SELECT number, users FROM keys_saved WHERE users > 0 ORDER BY number",
     )
     .toArray();
-  return counts.flatMap(({ number, users }) =>
+  const over = new Map(
     sql
+      .exec<{ readonly number: number; readonly ended: number }>(
+        "SELECT number, COUNT(*) AS ended FROM keys_users WHERE until IS NOT NULL AND until <= ? GROUP BY number",
+        now,
+      )
+      .toArray()
+      .map((r) => [r.number, r.ended]),
+  );
+  return counts.flatMap(({ number, users }) => {
+    const ended = over.get(number) ?? 0;
+    return sql
       .exec<UserRow>(
         "SELECT " +
           USER_COLUMNS +
-          " FROM keys_users WHERE number = ? ORDER BY given_at, agent_id LIMIT ?",
+          " FROM keys_users WHERE number = ? ORDER BY " +
+          // Only a key somebody's time ran out with reads everyone who has it.
+          (ended > 0 ? "until IS NOT NULL AND until <= ?, " : "") +
+          "given_at, agent_id LIMIT ?",
         number,
+        ...(ended > 0 ? [now] : []),
         most,
       )
       .toArray()
-      .map((row) => ({ ...fromUserRow(row), count: users })),
-  );
+      .map((row) => ({ ...fromUserRow(row), count: users, ended }));
+  });
 }
 
 /** One use of a key, by whom it came from. */

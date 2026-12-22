@@ -26,7 +26,11 @@ interface Repository extends Keys.RepoView {
 
 interface Row extends Omit<Keys.Row, "users" | "repositories"> {
   readonly users: readonly User[];
+  /** The first LISTED it was given to, those where the most agents may write first. */
   readonly repositories: readonly Repository[];
+  /** How many it was given to in all, and in how many of those at least one agent may write now. */
+  readonly repositoryCount: number;
+  readonly openCount: number;
 }
 
 interface View extends Omit<Keys.View, "users" | "repositories"> {
@@ -50,6 +54,8 @@ interface NamesAnswer extends NamesAsk {
   readonly keys: readonly OtherKey[];
 }
 
+/** How many of a key's repositories the list names; the key's own page has them all. */
+const LISTED = 3;
 /** Most asked about in one NamesAsk list. */
 const MAX_NAMES = 300;
 /** Most homes one answer asks: an agent of another says nothing of `instead`, and null of `stopped`. */
@@ -67,4 +73,4 @@ export type {
   User,
   View,
 };
-export { MAX_COUNTED, MAX_HOMES, MAX_NAMES };
+export { LISTED, MAX_COUNTED, MAX_HOMES, MAX_NAMES };

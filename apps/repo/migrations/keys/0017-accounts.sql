@@ -34,6 +34,13 @@ CREATE TRIGGER audit_keys_repos_ad AFTER DELETE ON keys_repos BEGIN
     json_object('givenBy', old.given_by, 'givenAt', old.given_at, 'until', old.until), NULL FROM keys_home;
 END;
 
+-- What an agent passed on, so taking its use away finds those alone and not everybody the key was given to.
+CREATE INDEX keys_users_passed ON keys_users (number, from_id) WHERE from_id <> 0;
+
+-- Uses that end by themselves, for the list to count those that have: a key whose agents all ran out of time is one
+-- nobody has.
+CREATE INDEX keys_users_until ON keys_users (until, number) WHERE until IS NOT NULL;
+
 -- Which repository an agent was working in as it used a key, for each hour it did: beside keys_used's rows of the
 -- same key, agent and hour. Written once for each, so a busy key's later requests in the hour write nothing here.
 -- No row: it was working in none. A repository's own keys have none either, since the key says which it is.
