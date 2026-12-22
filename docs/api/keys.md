@@ -62,6 +62,26 @@ curl -X POST https://githost.ai/api/accounts/mona/keys \
   seconds: the commands it runs from then on have it. If its machine isn't running, or has another key of that name,
   it has it from its next start, as every agent has a key given to its repository. Taking it back works at once: the next request is refused.
 
+## Asking for one: `/api/keys/asks`
+
+An agent on its own token can ask the person or organization it belongs to for a key it lacks, to have wherever it
+works. For a key that belongs to one repository it [asks there](repositories.md#keys-apireposownerrepokeysname). Over MCP, both are
+[`ask_for_key`](mcp.md).
+
+- `POST /api/keys/asks`, `{name, where, why, repository?}`: `repository` (`owner/name`) is where it's working, for the
+  person who decides. The answer is the ask, with `reached`, the logins of those told, and its `page`. An agent has one
+  open ask per name and at most 3 in all, and an account at most 20.
+
+It's told to at most 2 people who may give the key: whoever saved one of that name, then the people the agent answers to,
+nearest first. If none of those owns the organization, its owners are told. They answer in Notifications, under
+Settings › Keys, or here:
+
+- `GET /api/accounts/:login/keys/asks`: the asks waiting.
+- `GET …/keys/asks/:id`: one, waiting or over, as [a repository's](repositories.md#keys-apireposownerrepokeysname) is.
+- `PUT …/keys/asks/:id`, `{value?, where?, until?, sure?}`: gives the agent the key, saving it first when there's none
+  of that name.
+- `DELETE …/keys/asks/:id`, `{because?}`: says no. The agent hears who did, and why.
+
 ## Which key an agent gets
 
 An agent may have been given several keys of one name. It gets the nearest, chosen as it starts: the repository's it

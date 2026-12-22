@@ -1191,6 +1191,10 @@ const CALLS = {
     f: Fixture<Inbound.KeyGivenMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.keyGiven(account(f, sent), refOf(f), f.body),
+  "POST /session/key-declined": (
+    f: Fixture<Inbound.KeyDeclinedMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.keyDeclined(account(f, sent), refOf(f), f.body),
   "POST /session/runner-key": (
     f: Fixture<Inbound.RunnerKeyMessage, unknown>,
     sent: Sent[],

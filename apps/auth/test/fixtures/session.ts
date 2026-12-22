@@ -383,6 +383,31 @@ const keyGiven = {
   match: [],
 } satisfies Fixture<Inbound.KeyGivenMessage, null>;
 
+const keyDeclined = {
+  name: "the session-moved consumer tells an agent its ask for a key was answered with a no",
+  method: "POST",
+  route: "/session/key-declined",
+  path: "/session/key-declined",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "key/declined",
+    agentId: ACCOUNTS.agent,
+    ask: "a101.3",
+    name: "SHIP_KEY",
+    by: "mona",
+    because: "Use the staging one",
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.KeyDeclinedMessage, null>;
+
 const runnerKey = {
   name: "the session-moved consumer tells an agent what became of a key given while it worked",
   method: "POST",
@@ -1206,6 +1231,7 @@ const SESSION_FIXTURES = {
   removed,
   back,
   claudeSaved,
+  keyDeclined,
   keyGiven,
   runnerKey,
   repoStands,

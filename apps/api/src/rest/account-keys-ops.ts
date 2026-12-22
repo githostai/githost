@@ -386,9 +386,7 @@ async function askAt(call: RestCall): Promise<Response> {
     throw invalid("repository: owner/name");
   const [owner = "", name = ""] = (repository ?? "").split("/");
   const [repo] =
-    owner === ""
-      ? []
-      : await reposByNames(deps.directory, [{ owner, name }]);
+    owner === "" ? [] : await reposByNames(deps.directory, [{ owner, name }]);
   return json(
     await TenantClient.accountKeys.ask(
       deps.tenant,

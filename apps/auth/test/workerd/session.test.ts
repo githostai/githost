@@ -5786,6 +5786,26 @@ describe("a saved key the agent was given (githost#757)", () => {
     ]);
   });
 
+  it("it won't get: hears who said no, and why when they said, once, and is woken by it", async () => {
+    await world();
+    const declined = (ask: string, because: string | null) =>
+      tell("/session/key-declined", {
+        kind: "key/declined",
+        ask,
+        by: "mona",
+        because,
+      });
+    await declined("a101.3", "Use the staging one");
+    await declined("a101.4", null);
+    expect(await heard()).toEqual([
+      [
+        "delegated",
+        "You won't be given SHIP_KEY, which you asked for: mona said no: “Use the staging one”",
+      ],
+      ["delegated", expect.stringMatching(/: mona said no\. Go on without it/)],
+    ]);
+  });
+
   it("comes with its next start where nothing runs, which an agent that asked is told, and is never set on a computer", async () => {
     await world();
     await given(false);

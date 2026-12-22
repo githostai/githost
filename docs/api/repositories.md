@@ -167,14 +167,19 @@ An agent that needs a key it hasn't been given asks for it, with the [MCP server
   `encrypted_value` and `key_id`), the key is saved at `where` and the agent is given it in the same write.
   `where` is required with a value. The ask's own place is only the agent's suggestion, and the person giving
   their key says where it goes. If a key with that name is already saved, leave `value` out, and it's given as it
-  is. Either way the ask goes. If the value looks like a key for a service githost knows, going by how it
+  is. Either way the ask is over. If the value looks like a key for a service githost knows, going by how it
   begins, and none of `where`'s hosts are that service's, the answer is 422 `looks-elsewhere`, saying whose it
   looks like and where it would go. Send it again with `sure: true` if that's what you mean.
-- `DELETE …/keys/asks/:id`: declines the ask.
+- `DELETE …/keys/asks/:id`, `{because?}`: declines the ask. `because` is one line the agent hears, at most 200
+  characters.
+- `GET …/keys/asks/:id`: one ask, `{ask, over, key}`. `over` is null while it waits, then `{at, by, given, because}`:
+  the last 50 that ended are kept. `key` is the key of that name now, if there is one, and its `users` say whether the
+  agent has it. `there` on each is what its machine said when it was given the key at work: `{at, notSet}`, with
+  `notSet` null when the key is set.
 
-Declined, the agent hears it on the same `KeyAsk` subject, `reason` `state_change`, with who answered. Given, it hears
-once the key is in its machine, which also wakes it if it's asleep, or why it isn't there yet.
-Each person told has their notification marked read, still showing who answered.
+Giving the agent a key of that name any other way answers its ask too. Declined, the agent hears who said no, and why
+if they said. Given, it hears once the key is in its machine, or why it isn't there yet. Either wakes it if it's asleep.
+The ask stands in Notifications for each person told until it's over, however often they look at it.
 
 When the repository changes hands, its asks end along with every use.
 

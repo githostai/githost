@@ -595,12 +595,15 @@ export const answerAsk = (
 ): Promise<Keys.View> =>
   onRepo(s, "repo answer ask", (a) => KeysClient.answer(a, r.repoId, id, body));
 
-/** Decline the ask: the agent hears no (1). A 404 is an ask gone already. */
+/** Decline the ask: the agent hears no, and `because`, when that's said (1). A 404 is an ask gone already. */
 export const declineAsk = (
   s: Services,
   r: FoundRepo,
   id: number,
+  because: string | null = null,
 ): Promise<void> =>
   gone(
-    onRepo(s, "repo decline ask", (a) => KeysClient.decline(a, r.repoId, id)),
+    onRepo(s, "repo decline ask", (a) =>
+      KeysClient.decline(a, r.repoId, id, { because }),
+    ),
   );

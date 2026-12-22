@@ -364,7 +364,7 @@ const COMMENT: Issues.CommentVal = {
 };
 
 /** scout's ask for a key, as the Repo answers it, with who was told. */
-const askedKey = (reached: readonly string[]): Keys.AskAnswer => ({
+const askedKey = (reached: readonly string[]): Keys.AskMade => ({
   id: 4,
   agentId: SCOUT,
   ownerId: 101,
@@ -376,7 +376,9 @@ const askedKey = (reached: readonly string[]): Keys.AskAnswer => ({
   },
   why: "Publishes the kiosk's package",
   askedAt: Date.UTC(2026, 11, 2),
+  workRepoId: null,
   reached,
+  page: "https://githost.ai/mona/kiosk/settings/keys/asks/4",
 });
 
 const HEAD = "a".repeat(40);
@@ -9849,6 +9851,36 @@ describe("ask_for_key", () => {
     expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
       "in words",
     );
+  });
+
+  it("asks whoever it belongs to, for a key to have wherever it works, saying where that is now", async () => {
+    const w = fakeWorld({
+      repo: repoAnswer,
+      tenant: (s) =>
+        s.path === "/account-keys/asks"
+          ? { status: 201, body: askedKey(["mona"]) }
+          : { status: 404, body: {} },
+    });
+    const { repo: _where, ...nowhere } = args;
+    for (const sent of [args, nowhere]) {
+      const r = await callTool(w, w.accounts.agent.token, "ask_for_key", {
+        ...sent,
+        whose: "owner",
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+    }
+    expect(w.sent.filter((s) => s.path === "/keys/asks")).toEqual([]);
+    expect(
+      w.sent
+        .filter((s) => s.to === "tenant")
+        .map((s) => [s.path, at(s.body, "name"), at(s.body, "repoId")]),
+    ).toEqual([
+      ["/account-keys/asks", "NPM_TOKEN", expect.any(Number)],
+      ["/account-keys/asks", "NPM_TOKEN", null],
+    ]);
+    // A repository's still needs one.
+    const r = await callTool(w, w.accounts.agent.token, "ask_for_key", nowhere);
+    expect(at(r.body, "result", "isError")).toBe(true);
   });
 
   it("asks nothing until it says which requests, since any is the widest", async () => {
