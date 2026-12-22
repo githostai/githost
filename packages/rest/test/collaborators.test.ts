@@ -211,6 +211,7 @@ void describe("the collaborators list", () => {
     );
     assert.ok(third.next !== null);
     // A revoked agent keeps its row and can do nothing with it, so its role is none; a stopped one is said to be.
+    // With no triage, the lists of who may be assigned leave the revoked one out too.
     const last = await listCollaborators(deps, "mona", "kiosk", {
       limit: 2,
       cursor: third.next,
@@ -219,9 +220,9 @@ void describe("the collaborators list", () => {
       last.items.map((c) => [
         c.login,
         c.role_name,
-        c.permissions.pull,
+        c.permissions.triage,
         c.sources,
-        c.waits,
+        c.waits?.why,
       ]),
       [
         [

@@ -8,6 +8,7 @@ import { isAgentId, repoByName } from "@githost/directory/read";
 import { invitationShape } from "@githost/github-shapes/invitations";
 import { permissionsOf } from "@githost/github-shapes/permissions";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
+import type { AgentWaits } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import {
   createInvitation,
@@ -194,10 +195,10 @@ export type CollaboratorShape = ReturnType<typeof simpleUser> & {
     readonly role_name: Reach.Role | null;
   } | null;
   /**
-   * An agent's only, while it can't use its role: `stopped`, or `revoked`, whose `role_name` is "none" and
+   * An agent's only, while it can't use its role: why, `stopped` or `revoked`, whose `role_name` is "none" and
    * whose `sources` say what it has again if it's restored.
    */
-  readonly waits?: "stopped" | "revoked";
+  readonly waits?: AgentWaits;
 };
 
 /**
@@ -241,9 +242,8 @@ export async function listCollaborators(
     if (a === undefined) continue;
     // A retired agent's rows go a page at a time, so one may still be here.
     if (retired.has(p.accountId)) continue;
-    const waits = a.waits?.why;
     // A revoked agent keeps its rows, to have them again if it's restored. Every request of its is refused until then.
-    const role = waits === "revoked" ? null : p.role;
+    const role = a.waits?.why === "revoked" ? null : p.role;
     items.push({
       ...simpleUser(deps.origin, a),
       permissions: permissionsOf(role),
@@ -268,7 +268,7 @@ export async function listCollaborators(
                   },
           }
         : {}),
-      ...(waits === "revoked" || waits === "stopped" ? { waits } : {}),
+      ...(a.waits === undefined ? {} : { waits: a.waits }),
     });
   }
   return {
