@@ -135,6 +135,12 @@ export default async function walk(w: Walk): Promise<void> {
       { words, href },
     );
   }
+  const told = await page.locator(".rf-after").innerText();
+  check(
+    "mara, reviewing mara's own pull request, reads that the others are told",
+    told === "Everyone else subscribed to this pull request is notified.",
+    told,
+  );
   await moved.locator("a").click();
   await page.waitForURL(/compare/);
   check(
