@@ -1,7 +1,7 @@
 // A read of a silent object is given up on; a write, a channel and what isn't an object's aren't (githost#787).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answeringWithin } from "../src/answer-within.ts";
+import { answeringAt, answeringWithin } from "../src/answer-within.ts";
 
 /** Objects of which `silent` never answers, and what each was asked. */
 function world() {
@@ -61,5 +61,26 @@ void describe("answeringWithin", () => {
       waits(env.LimitDomain.getByName("silent").fetch("/l"), 60),
     ]);
     assert.deepEqual([write, open, limit], [true, true, true]);
+  });
+
+  void it("gives up on the one path of a service it's told only reads, whatever its method", async () => {
+    const asked: string[] = [];
+    const service = {
+      fetch: (input: string, _init?: object): Promise<string> => {
+        asked.push(input);
+        return new Promise<string>(() => undefined);
+      },
+    };
+    const patient = answeringAt(service, "/git/refs", 20);
+    const post = { method: "POST" };
+    await assert.rejects(
+      patient.fetch("https://repo.local/git/refs", post),
+      /no answer within 20 ms/,
+    );
+    assert.equal(
+      await waits(patient.fetch("https://repo.local/git/receive", post), 60),
+      true,
+    );
+    assert.equal(asked.length, 2);
   });
 });

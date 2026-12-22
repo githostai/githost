@@ -125,6 +125,7 @@ export default async function walk(w: Walk): Promise<void> {
     );
   });
   console.log(`SAID git ls-remote: ${cloned}`);
+  check("git says so", cloned.includes("isn't answering just now"), cloned);
   await page.goto(`${base}/${SILENT}`);
   await shot("page-silent", true);
 

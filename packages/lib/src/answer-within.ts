@@ -70,6 +70,7 @@ function patient(
   ms: number,
   who: string | null,
   gone: Set<string>,
+  reads: (input: string, init: unknown) => boolean = (_, init) => isRead(init),
 ) {
   return new Proxy(stub, {
     get(t, key) {
@@ -78,7 +79,7 @@ function patient(
       return async (input: string, init?: object): Promise<unknown> => {
         const call = () =>
           Reflect.apply(v, t, [input, init]) as Promise<unknown>;
-        if (!isRead(init)) return await call();
+        if (!reads(input, init)) return await call();
         if (who !== null && gone.has(who))
           throw new Error("didn't answer this request before");
         return await within(call(), ms, () => {
@@ -115,4 +116,19 @@ function answeringWithin<E extends object>(
   return out as E;
 }
 
-export { answeringWithin, OBJECT_WITHIN_MS, SERVICE_WITHIN_MS };
+/** `service`, its calls to `path` given `ms`: a read that's sent as a POST, such as git's of the refs. */
+function answeringAt<S extends Stub>(
+  service: S,
+  path: string,
+  ms = SERVICE_WITHIN_MS,
+): S {
+  return patient(
+    service,
+    ms,
+    null,
+    new Set(),
+    (input) => new URL(input).pathname === path,
+  ) as S;
+}
+
+export { answeringAt, answeringWithin, OBJECT_WITHIN_MS, SERVICE_WITHIN_MS };
