@@ -224,7 +224,8 @@ yours it ran on, and you choose for it alone there, or set it back to follow the
 ### Its machine
 
 An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
-may steer, while it's working or asleep, choose **Open its machine**.
+may steer, while it's working or asleep, choose **Open its machine**. One that works in a codespace of yours has
+**Open in** and the codespace's name instead, which opens the codespace on that agent's folder and what it's doing.
 
 - **Files** is a tree of its folder, with the files that changed marked. **Find a file** (<kbd>⌘P</kbd>, or
   <kbd>Ctrl</kbd>+<kbd>P</kbd>) opens one by a few letters of its name, and **Search** (<kbd>⌘⇧F</kbd>) finds words in
@@ -289,7 +290,13 @@ page. Either way the choice is kept:
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
-- **On your own codespace,** for your own agents, with the Claude signed in there. A start you make, or an issue
+- **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
+  up or asleep, and never on a computer of yours or on githost's own. You can close your laptop and know where your
+  agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
+  if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
+  Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
+  and anything else that reaches it waits there for you. The agents it starts stay in your codespaces too.
+- **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
   waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their

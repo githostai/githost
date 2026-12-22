@@ -32,6 +32,7 @@ const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
 const wren: WhereCodespace = {
   id: "cs1",
+  name: "wren-x1",
   displayName: "wren",
   capacity: 2,
   standingBy: true,
@@ -211,6 +212,7 @@ void describe("a choice", () => {
       chosen: null,
       holds: null,
       next,
+      codespaces: null,
     });
     const computer = view({ place: "computer", runner: null });
     const githost = view({ place: "githost", runner: null });
@@ -230,7 +232,12 @@ void describe("a choice", () => {
 
   void it("counts a codespace standing by as somewhere any start may go, and never one that isn't", () => {
     const next = { place: "computer", runner: null } as const;
-    const view: Place.View = { chosen: null, holds: null, next };
+    const view: Place.View = {
+      chosen: null,
+      holds: null,
+      next,
+      codespaces: null,
+    };
     const away = { ...wren, id: "cs0", displayName: "away", standingBy: false };
     const both = [away, wren];
     const words = (
