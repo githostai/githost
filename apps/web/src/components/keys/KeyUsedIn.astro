@@ -1,0 +1,9 @@
+---
+/** Where a key was used, after a time: " in ada/atlas", " outside any repository", or that it's one the reader can't open. */
+import { repoPath } from "../../lib/format";
+import type { UsedIn } from "../../lib/keys-held";
+
+interface Props { at: UsedIn; link?: boolean }
+const { at, link = true } = Astro.props;
+---
+{at.kind === "repository" ? <Fragment> in {link ? <a href={repoPath(at.name)}>{at.name}</a> : at.name}</Fragment> : at.kind === "none" ? " outside any repository" : " in a repository you can't open"}

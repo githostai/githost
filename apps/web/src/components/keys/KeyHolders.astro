@@ -13,6 +13,7 @@ import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
+import KeyUsedIn from "./KeyUsedIn.astro";
 
 interface Props {
   here: string;
@@ -50,7 +51,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                     <p class="set-row-h">{h.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(h.login, "Bot")}>{h.login}</a>}{h.passedTo.length > 0 && `, and ${h.passedTo.length === 1 ? "1 agent" : `${String(h.passedTo.length)} agents`} it started`}</p>
                     {h.stopped ? <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>
                       : outOfReach(h.runsOn) !== undefined && <p class="set-row-d key-fact"><b>Can't use it now.</b> {outOfReach(h.runsOn)}.</p>}
-                    <p class="set-row-d key-fact">{h.used[0] === undefined ? "Hasn't used it." : <>Used it {h.used.slice(0, FEW).map((u, i) => <>{i > 0 && (i === Math.min(h.used.length, FEW) - 1 ? " and " : ", ")}<Time at={u.at} />{u.repository !== null && <> in <a href={repoPath(u.repository)}>{u.repository}</a></>}</>)}.</>}</p>
+                    <p class="set-row-d key-fact">{h.used[0] === undefined ? "Hasn't used it." : <>Used it {h.used.slice(0, FEW).map((u, i) => <>{i > 0 && (i === Math.min(h.used.length, FEW) - 1 ? " and " : ", ")}<Time at={u.at} /><KeyUsedIn at={u.in} /></>)}.</>}</p>
                     {h.instead.map((k) => <p class="set-row-d key-fact">{k.level === "repository" ? <>In {k.of} it uses <a href={k.href}>that repository's {held.name}</a>, not this one.</> : <>It uses <a href={k.href}>{k.of}'s {held.name}</a>, not this one.</>}</p>)}
                     <p class="set-row-d">{from(h)}{h.until !== null && <> · Until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></>}</p>
                   </div>
@@ -111,7 +112,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
               <IdentityMark name={h.login ?? "?"} kind={h.login === undefined ? "unknown" : "Bot"} size={32} />
               <div class="set-row-main">
                 <p class="set-row-h">{h.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(h.login, "Bot")}>{h.login}</a>}</p>
-                <p class="set-row-d key-fact">Ended <time datetime={dateValue(h.until ?? now)}>{longDate(h.until ?? now)}</time>{h.used[0] !== undefined && <> · Used it <Time at={h.used[0].at} />{h.used[0].repository !== null && <> in <a href={repoPath(h.used[0].repository)}>{h.used[0].repository}</a></>}</>}</p>
+                <p class="set-row-d key-fact">Ended <time datetime={dateValue(h.until ?? now)}>{longDate(h.until ?? now)}</time>{h.used[0] !== undefined && <> · Used it <Time at={h.used[0].at} /><KeyUsedIn at={h.used[0].in} /></>}</p>
               </div>
             </div>
             {h.login !== undefined && <div class="set-row-side"><Button size="sm" href={`${here}?${new URLSearchParams({ give: "1", to: h.login }).toString()}#give`} aria-label={`Give it to ${h.login} again`}>Give it again</Button></div>}

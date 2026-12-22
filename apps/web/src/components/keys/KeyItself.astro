@@ -3,7 +3,7 @@
  * The key itself, on its own page: who saved it and when (nobody can read it back), replacing it (`open`) and
  * removing it (`removing`). The default slot says in the question who loses it, before what's always true.
  *
- * @example <KeyItself here={here} held={key} open={false} removing problems={problems}>Nobody has it.</KeyItself>
+ * @example <KeyItself here={here} held={key} open={false} removing inUse={false} problems={problems}>Nobody has it.</KeyItself>
  */
 import type { KeyAct } from "../../lib/keys-held";
 import type { KeyPage } from "../../lib/repo/keys";
@@ -20,9 +20,11 @@ interface Props {
   held: Pick<KeyPage, "name" | "version" | "where" | "saved" | "changed" | "restored">;
   open: boolean;
   removing: boolean;
+  /** Whether anything has it to use: with nobody to use it, there's no next use to speak of. */
+  inUse: boolean;
   problems: KeyProblems;
 }
-const { here, held: key, open, removing, problems } = Astro.props;
+const { here, held: key, open, removing, inUse, problems } = Astro.props;
 const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who's gone"));
 const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.where.hosts);
 ---
@@ -43,7 +45,7 @@ const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.wher
         <p class="key-plain">{who(key.saved)} saved it on <Time at={key.saved.at} format="long" />. Nobody can read it back here, you included.{key.changed.at > key.saved.at && <> {who(key.changed)} last changed where it may go on <Time at={key.changed.at} format="long" />.</>}</p>
         {key.restored && <p class="key-plain">It came back with this repository from a backup, still sealed. It works only on the githost it was saved on: if its uses are refused here, replace it with the key itself.</p>}
         {!removing && <div class="key-acts"><Button href={`${here}?edit=key#key`}>Replace it</Button><Button href={`${here}?confirm=remove#remove`}>Remove it…</Button></div>}
-        {!removing && <p class="key-meta">Remove it, and the next use fails.</p>}
+        {!removing && inUse && <p class="key-meta">Remove it, and the next use of this key fails.</p>}
       </div>
       {removing && (
         <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm={`Remove ${key.name}`} cancel={`${here}#key`}>

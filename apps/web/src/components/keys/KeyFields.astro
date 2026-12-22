@@ -80,6 +80,13 @@ const sentAs =
     const host = box.form?.querySelector<HTMLInputElement>("input[name=hosts]");
     const said = box.form?.querySelector<HTMLElement>("[data-known-said]");
     const known: Record<string, [service: string, allows: string, lines: string, how: string, sentAs: string]> = JSON.parse(box.dataset["known"] ?? "{}");
+    // Said here, before it's sent: a form that comes back has lost the key.
+    const ask = () => {
+      const named = box.form?.querySelector<HTMLInputElement>("input[name=use][value=named]")?.checked === true;
+      box.setCustomValidity(named && box.value.trim() === "" ? "Say at least one request, such as GET /v1/deliveries/**, or choose Any request." : "");
+    };
+    ask();
+    box.form?.addEventListener("input", ask);
     let filled = box.value === "" ? "" : undefined;
     host?.addEventListener("change", () => {
       if (box.value !== filled || said === null || said === undefined) return;
@@ -89,6 +96,7 @@ const sentAs =
       if (found === undefined && filled === "") return;
       filled = found?.[2] ?? "";
       box.value = filled;
+      ask();
       const how = box.form?.querySelector<HTMLInputElement>(`input[name=how][value=${found?.[3] ?? "bearer"}]`);
       if (how !== null && how !== undefined) how.checked = true;
       // The one that isn't a bearer token or a Basic sign-in goes bare in Authorization (crates.io).

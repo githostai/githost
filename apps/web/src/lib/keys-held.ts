@@ -34,6 +34,12 @@ export interface OtherKey {
   readonly href: string;
 }
 
+/** Where an agent was working as it used a key: in a repository, in none, or in one the reader can't open. */
+export type UsedIn =
+  | { readonly kind: "repository"; readonly name: string }
+  | { readonly kind: "none" }
+  | { readonly kind: "hidden" };
+
 /** Where an agent runs, as its last start had it. It can use keys on githost only. */
 export type RunsOn = "githost" | "codespace" | "computer";
 
@@ -51,11 +57,8 @@ export interface KeyHolder {
   readonly stopped: boolean;
   /** Undefined for one that has never started, or where that isn't known. */
   readonly runsOn: RunsOn | undefined;
-  /** When it last sent a request with it in each repository it was working in (null: in none), latest first. */
-  readonly used: readonly {
-    readonly at: number;
-    readonly repository: string | null;
-  }[];
+  /** When it last sent a request with it in each place it was working, latest first. */
+  readonly used: readonly { readonly at: number; readonly in: UsedIn }[];
   /** The agents below it that it passed the key on to: they have it for as long as it does. */
   readonly passedTo: readonly {
     readonly agentId: number;
@@ -80,7 +83,7 @@ export interface KeyLastUse {
   readonly at: number;
   /** The agent; undefined when the directory has it no more. */
   readonly by: string | undefined;
-  readonly repository: string | null;
+  readonly in: UsedIn;
 }
 
 /** Everyone a key was given to. */
