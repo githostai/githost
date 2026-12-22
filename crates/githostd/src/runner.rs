@@ -803,6 +803,17 @@ fn program_version(exe: &Path) -> Option<String> {
         .flatten()
 }
 
+/// Why some of a transcript wasn't sent (`Runner::stopped_short`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Stopped {
+    /// Claude Code's file of the conversation isn't where it's looked for.
+    NoFile,
+    /// What githost has ends where nothing here does.
+    NoPlace,
+    /// githost refused it, or wasn't reached.
+    NotTaken,
+}
+
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
@@ -910,6 +921,8 @@ pub struct Runner {
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
     /// runner never sends, or its part guard); not sent again.
     transcript_refused: Mutex<std::collections::HashSet<String>>,
+    /// The sessions whose transcript stopped short, each with why, as recorded (`stopped_short`).
+    transcript_stopped: Mutex<std::collections::HashSet<(String, Stopped)>>,
     /// By session, where in its conversation what's next waits for Claude Code to say whether a data rule
     /// covers it (`Said::waits`), and since when.
     rules_waits: Mutex<HashMap<String, (usize, Instant)>>,
@@ -2091,6 +2104,7 @@ impl Runner {
             page: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
+            transcript_stopped: Mutex::default(),
             rules_waits: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
@@ -7646,6 +7660,10 @@ impl Runner {
             .or_insert((0, u64::MAX))
             .0 = now();
         let Some(path) = self.transcript_path(s) else {
+            let at = claude_dir().join("projects");
+            self.stopped_short(s, Stopped::NoFile, || {
+                format!("its conversation isn't under {}", at.display())
+            });
             if last {
                 let _ = self
                     .api
@@ -7654,6 +7672,21 @@ impl Runner {
             return;
         };
         self.send_conversation(s, &path, last);
+    }
+
+    /// Some of the transcript didn't go, and why, recorded once for each cause: the next upload tries again.
+    fn stopped_short(&self, s: &Session, why: Stopped, said: impl FnOnce() -> String) {
+        let first = self
+            .transcript_stopped
+            .lock()
+            .unwrap()
+            .insert((s.session.clone(), why));
+        if first {
+            record(
+                &self.home,
+                json!({ "session": s.session, "warning": format!("some of the transcript wasn't sent: {}", said()) }),
+            );
+        }
     }
 
     /// What this session's plugin says of its data rules, for the conversation in `file`. None where they aren't
@@ -7828,6 +7861,9 @@ impl Runner {
                         went_back = Some(have);
                         break;
                     } else {
+                        self.stopped_short(s, Stopped::NoPlace, || {
+                            format!("githost has {have} bytes, and no line here ends there (sent, as recorded: {had})")
+                        });
                         break;
                     }
                 }
@@ -7855,7 +7891,16 @@ impl Runner {
                     );
                     break;
                 }
-                Err(_) => break,
+                Err(Ok(have)) => {
+                    self.stopped_short(s, Stopped::NoPlace, || {
+                        format!("githost has {have} bytes, and {had} were sent, as recorded")
+                    });
+                    break;
+                }
+                Err(Err(m)) => {
+                    self.stopped_short(s, Stopped::NotTaken, || m);
+                    break;
+                }
             }
         }
         {
@@ -11199,6 +11244,34 @@ mod tests {
             assert_eq!(got, format!("{before}{two}{three}"), "{name}");
             server.unblock();
         }
+    }
+
+    #[test]
+    fn a_transcript_that_stops_short_says_why_once() {
+        let (one, two) = (said_line("one"), said_line("two"));
+        let warned = |h: &Holding| {
+            std::fs::read_to_string(h.r.home.join("records.jsonl"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.contains("some of the transcript wasn't sent"))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        // githost has something no line here ends at.
+        let (host, _, server) = takes_transcripts("{}\n", 0);
+        let h = holding("stops-short", &host, json!({}), &one);
+        h.send(false);
+        h.write(&two);
+        h.send(false);
+        let said = warned(&h);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("githost has 3 bytes"), "{said:?}");
+        server.unblock();
+        // Nobody answers.
+        let h = holding("stops-short-alone", "http://127.0.0.1:9", json!({}), &one);
+        h.send(false);
+        h.send(false);
+        assert_eq!(warned(&h).len(), 1);
     }
 
     #[test]
