@@ -81,7 +81,8 @@ export default async function walk(w: Walk): Promise<void> {
   await send("POST", "/api/v3/user/repos", noor.token, { name: "tides" });
   await send("POST", "/api/v3/user/agents", noor.token, {
     name: "lookout",
-    grant: { permissions: { issues: "write" }, repositories: ["noor/tides"] },
+    repositories: ["noor/tides"],
+    role: "write",
   });
 
   // 3. mara gives ines a role on it, and revokes the agent from its page.
