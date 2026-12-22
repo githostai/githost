@@ -1101,18 +1101,25 @@ describe("a repository deleted", () => {
     const { stub, calls } = await repository();
     await hookId(stub, { url: HOOK_URL, events: ["repository"] });
     calls.sent.length = 0;
-    await recordAndDrain(stub, {
-      type: "repo.restored",
-      actor: { accountId: ADMIN, ownerId: null },
-      subject: { kind: "repo", id: "1" },
-      payload: { name: "site" },
-    });
+    // By someone, then by nobody, as a fork comes back with its parent.
+    for (const actor of [{ accountId: ADMIN, ownerId: null }, null])
+      await recordAndDrain(stub, {
+        type: "repo.restored",
+        actor,
+        subject: { kind: "repo", id: "1" },
+        payload: { name: "site" },
+      });
     const { ports, sends } = deliveryPorts(ok);
     await processBatch(env, batchOf(calls.sent).batch, ports);
     const bodies = sends.requests.map((r): unknown =>
       JSON.parse(str(r.init.body)),
     );
-    expect(bodies.map((b) => field(b, "action"))).toEqual(["restored"]);
+    expect(bodies.map((b) => field(b, "action"))).toEqual([
+      "restored",
+      "restored",
+    ]);
+    expect(bodies[0]).toHaveProperty("sender");
+    expect(bodies[1]).not.toHaveProperty("sender");
     expect(bodies[0]).toHaveProperty("repository.full_name");
   });
 });
