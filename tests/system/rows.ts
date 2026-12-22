@@ -552,6 +552,21 @@ export function wokeIn(uses: readonly Use[]): string[] {
   ].sort();
 }
 
+/**
+ * Of an action's `runs`, those that woke the fewest objects (`woke`, run by run): the ones that say what the action
+ * costs. An object that slept between two runs reads itself in again, and that's the machine's slowness, not the
+ * action's: a push held to 660 rows read 833 once its repository and two Tenants had slept (2026-12-22). One it wakes
+ * every time is its own cost, and stays.
+ */
+export function leastWoken<T>(
+  runs: readonly T[],
+  woke: readonly (readonly string[])[],
+): T[] {
+  const count = (i: number): number => woke[i]?.length ?? 0;
+  const fewest = Math.min(...runs.map((_run, i) => count(i)));
+  return runs.filter((_run, i) => count(i) === fewest);
+}
+
 /** Said of an action over its rows, so whoever reads the failure needn't look for this first. */
 function formatWoke(runs: readonly (readonly string[])[] = []): string {
   const each = runs.flatMap((woke, i) =>
