@@ -88,28 +88,38 @@ void test("an agent or a team nothing has a name for any more is still a sentenc
   );
 });
 
-void test("an account that was deleted is said to be, by its id, since its name went with it (githost#435)", () => {
-  const gone = { names: [{ id: 101, name: "mona" }], deleted: [55, AGENT] };
+void test("an account deleted since is said to be, by its id, as its name went with it (githost#435)", () => {
+  const gone = {
+    names: [{ id: 101, name: "mona" }],
+    deleted: [55],
+    repository: "orbit",
+  };
   const said = (entry: Partial<Audit.Entry>) =>
     rowOf("geo", listed(entry, gone)).sentence;
+  const member = (id: number) =>
+    said({ what: "member", who: { kind: "account", id }, after: read });
   strictEqual(
-    said({ what: "member", who: { kind: "account", id: 55 }, after: read }),
-    "mona added deleted account 55 to geo as read",
+    member(55),
+    "mona added account 55 (since deleted) to geo as read",
+  );
+  strictEqual(member(56), "mona added account 56 to geo as read");
+  strictEqual(
+    said({ ...ORBIT, who: { kind: "account", id: 55 }, before: read }),
+    "mona took account 55's (since deleted) Read on geo/orbit away",
   );
   strictEqual(
-    said({ what: "member", who: { kind: "account", id: 56 }, after: read }),
-    "mona added account 56 to geo as read",
+    said({
+      by: { kind: "user", id: 55, owner: null, chain: [] },
+      ...ORBIT,
+      who: { kind: "account", id: 101 },
+      after: read,
+    }),
+    "Account 55 (since deleted) gave mona Read on geo/orbit",
   );
+  // The entry of the deletion itself says it once.
   strictEqual(
-    said({ ...ORBIT, who: { kind: "account", id: AGENT }, before: read }),
-    `mona took deleted agent ${String(AGENT)}'s Read on repository 7 away`,
-  );
-  ok(
-    !said({
-      what: "account",
-      on: { kind: "account", id: 55 },
-      before: {},
-    }).includes("55's account"),
+    said({ what: "account", on: { kind: "account", id: 55 }, before: {} }),
+    "Account 55 was removed",
   );
 });
 
