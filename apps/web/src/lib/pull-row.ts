@@ -56,7 +56,7 @@ const safe = (url: string | null | undefined): string | null =>
     : null;
 
 /**
- * A draft's row: its author is still working on it, or, to its author, theirs to mark ready.
+ * A draft's row: whose it is to finish, or, to its author, theirs to mark ready.
  * `author` is the full login, compared with `me`; `shown` is how the sentence names them.
  */
 export function draftWait(

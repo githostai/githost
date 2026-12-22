@@ -5180,7 +5180,7 @@ void describe("server rendering", () => {
         ?.slice(0, 300) ?? "";
     assert.match(
       row(open, "Stream large files"),
-      /builder-1 is still working on it/,
+      /This draft is builder-1(?:'|&#39;)s to finish/,
     );
     assert.match(row(open, "Trim trailing commas"), /Ready for review/);
     // The agent itself, signed in: its draft is its own, and it isn't asked to review its own pull.
