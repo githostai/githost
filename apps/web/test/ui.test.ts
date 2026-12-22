@@ -2337,6 +2337,34 @@ void describe("server rendering", () => {
     assert.match(cookie, /HttpOnly/i);
   });
 
+  void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
+    const text = (value: string): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(value);
+    // Bytes carry no type of their own, so the first is sent with none.
+    for (const [type, body] of [
+      [undefined, text("name=ada&token=x")],
+      ["application/json", text("{}")],
+      ["multipart/form-data", text("--x--")],
+      [
+        "multipart/form-data; boundary=x",
+        text('--x\r\ncontent-disposition: form-data; name="name"\r\n\r\nad'),
+      ],
+    ] as const) {
+      const res = await fetch(`${base}/signin`, {
+        method: "POST",
+        body,
+        headers: {
+          origin: base,
+          ...(type === undefined ? {} : { "content-type": type }),
+        },
+        redirect: "manual",
+      });
+      const said = await res.text();
+      assert.equal(res.status, 400, `${type}: ${said.slice(0, 300)}`);
+      assert.match(said, /takes a form/);
+    }
+  });
+
   void test("connecting an app: its name is text, the answer goes back to it, an expired request starts again", async () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await fetch(`${base}/connect?req=r1`, { headers: { cookie } });
