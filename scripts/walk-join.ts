@@ -193,7 +193,32 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/settings/runners");
   await says("so does the list", /No Claude sign-in found/i);
   await four("runners-signed-out");
+  // What stops every agent there, which githost-runner is certain of: said with where new ones go meanwhile.
+  const stopped = await fetch(new URL("/api/runner/report", base), {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${String(got["token"])}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      sessions: [],
+      folders: [],
+      disk_free: 120e9,
+      budgets: true,
+      cannot_start: "not-trusted",
+      conditions: [
+        "Claude Code doesn't trust the agents' folder, so no agent can start: run `githost-runner trust`",
+      ],
+    }),
+  });
+  check("the second report is taken", stopped.ok, stopped.status);
   await page.goto(its);
+  await says("its badge says what stops them", /Status Folder not trusted/i);
+  await says(
+    "it says where new ones go",
+    /starts on githost, on your Claude credential there/,
+  );
+  await four("runner-stopped");
   await page.getByRole("link", { name: /^Remove computer/ }).click();
   await page.waitForLoadState("load");
   await four("runner-remove");
