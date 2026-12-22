@@ -607,7 +607,7 @@ try {
           container,
           "sh",
           "-c",
-          "cat /etc/claude-code/managed-settings.json; echo; tail -c 4000 ~/.githost-runner/records.jsonl; ls ~/.githost-runner/agents/*/ 2>&1 | head; find ~/.claude/projects -name '*.jsonl' -exec tail -c 2500 {} \\; 2>/dev/null | tail -c 5000",
+          "for f in $(find ~/.claude/projects -name '*.jsonl'); do echo \"$f $(stat -c 'made %w written %y size %s' $f)\"; grep -n 'githost delivery' $f | cut -c1-420; done; cat /etc/claude-code/managed-settings.json; echo; tail -c 4000 ~/.githost-runner/records.jsonl; ls ~/.githost-runner/agents/*/ 2>&1 | head; find ~/.claude/projects -name '*.jsonl' -exec tail -c 2500 {} \\; 2>/dev/null | tail -c 5000",
         ),
       );
     } catch (e) {
