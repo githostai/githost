@@ -404,7 +404,7 @@ try {
       named(
         JSON.stringify(
           standIn.answers.map((a) =>
-            "text" in a ? a.text.slice(0, 500) : a.command,
+            "text" in a ? a.text.slice(0, 500) : "command" in a ? a.command : a,
           ),
         ),
       ),
