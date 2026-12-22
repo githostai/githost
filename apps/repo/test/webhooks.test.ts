@@ -27,6 +27,7 @@ import type { Principal, Sub } from "@githost/lib/claims";
 import * as RecordEvent from "../src/events/record.ts";
 import { RepoDomain } from "../src/repo/repo-domain.ts";
 import { REPO_ROUTES } from "../src/repo/repo-routes.ts";
+import * as RepoOps from "../src/repo/repo-ops.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as AuditActs from "../src/audit/audit-acts.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -995,8 +996,12 @@ describe("delivery", () => {
 });
 
 describe("a repository deleted", () => {
-  /** A repository with a hook, then a push, then its deletion: what's waiting to go out. */
-  async function gone() {
+  /** A repository with a hook, then a push, then `end`, its deletion: what's waiting to go out. */
+  async function gone(
+    end = async (stub: Stub): Promise<void> => {
+      expect((await as(stub, OWNER, "DELETE", "/")).status).toBe(204);
+    },
+  ) {
     const { stub, calls } = await repository();
     const id = await hookId(stub, {
       url: HOOK_URL,
@@ -1005,7 +1010,7 @@ describe("a repository deleted", () => {
     });
     calls.sent.length = 0;
     await recordAndDrain(stub, PUSH);
-    expect((await as(stub, OWNER, "DELETE", "/")).status).toBe(204);
+    await end(stub);
     await inObject(stub, async (instance: RepoDomain) => {
       for (let i = 0; i < 10; i++) await instance.alarm();
     });
@@ -1070,6 +1075,45 @@ describe("a repository deleted", () => {
     await processBatch(env, again.batch, ports);
     expect(again.outcome).toEqual(["ack"]);
     expect(sends.requests).toEqual([]);
+  });
+
+  it("names nobody when it went with the repository it was forked from", async () => {
+    const { sent } = await gone((stub) =>
+      inObject(stub, (instance: RepoDomain) => {
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no repository");
+        const now = Date.now();
+        AuditActs.byNobody(context, { now }, () => {
+          RepoOps.goWithParent(context, now + 90 * 86_400_000, now);
+        });
+      }),
+    );
+    const { ports, sends } = deliveryPorts(ok);
+    await processBatch(env, batchOf(sent).batch, ports);
+    const bodies = sends.requests.map((r): unknown =>
+      JSON.parse(str(r.init.body)),
+    );
+    expect(bodies.map((b) => field(b, "action"))).toEqual(["deleted"]);
+    expect(bodies[0]).not.toHaveProperty("sender");
+  });
+
+  it("says when it's back", async () => {
+    const { stub, calls } = await repository();
+    await hookId(stub, { url: HOOK_URL, events: ["repository"] });
+    calls.sent.length = 0;
+    await recordAndDrain(stub, {
+      type: "repo.restored",
+      actor: { accountId: ADMIN, ownerId: null },
+      subject: { kind: "repo", id: "1" },
+      payload: { name: "site" },
+    });
+    const { ports, sends } = deliveryPorts(ok);
+    await processBatch(env, batchOf(calls.sent).batch, ports);
+    const bodies = sends.requests.map((r): unknown =>
+      JSON.parse(str(r.init.body)),
+    );
+    expect(bodies.map((b) => field(b, "action"))).toEqual(["restored"]);
+    expect(bodies[0]).toHaveProperty("repository.full_name");
   });
 });
 

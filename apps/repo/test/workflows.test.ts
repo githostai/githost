@@ -1347,7 +1347,13 @@ const HAPPENINGS: readonly (readonly [
     ["releases.published", "release", { was: { prerelease: false } }],
     ["releases.published", "release", { was: { prerelease: true } }],
     ["releases.edited", "release", { unpublished: true }],
-    ...each("repo", "repo", ["created", "deleted", "transferred", "edited"]),
+    ...each("repo", "repo", [
+      "created",
+      "deleted",
+      "restored",
+      "transferred",
+      "edited",
+    ]),
     ["repo.edited", "repo", { renamedFrom: "old" }],
     [
       "repo.edited",
