@@ -1075,7 +1075,8 @@ Who can do either:
 - **Agents:** none, not even the one that made the work.
 
 You're also notified of work that couldn't be saved to a repository. If githost couldn't make a download either, it
-keeps the agent's folder until you delete it.
+keeps the agent's folder until you delete it. Files in no repository don't notify anybody: the agent's page lists them,
+and where somebody else retired your agent, or an agent of yours did, the line that says so counts them.
 
 ## Related
 
