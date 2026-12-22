@@ -32,6 +32,11 @@ interface CauseRow {
    * is kept for its next start. Without this, the same words would start it again and again.
    */
   readonly needsNews?: true;
+  /**
+   * It lacks what it calls its provider with. Asleep, it goes on by itself once it has one that works
+   * (githost#744); ended, someone starts it again.
+   */
+  readonly onceGiven?: true;
 }
 
 const asked: CauseRow = {
@@ -102,12 +107,12 @@ const CAUSE_TABLE = {
   /** No machine ever took its start. */
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
-  credential: failed,
+  credential: { ...failed, onceGiven: true },
   /**
    * Its provider refused the key it was given, as it started or in the middle of its work: a new one is saved
    * first, or it fails the same way again. Asleep, it goes on once there is one.
    */
-  "key-refused": failed,
+  "key-refused": { ...failed, onceGiven: true },
   /** Its machine's disk is full. */
   "disk-full": failed,
   /** The secrets chosen for it couldn't be read as its machine started, so it didn't start without them. */
@@ -122,8 +127,8 @@ const CAUSE_TABLE = {
   "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
-  /** There's no Claude secret it can use, removed or not chosen for it: a message or a start wakes it once there is. */
-  "no-key": waits,
+  /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
+  "no-key": { ...waits, onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
@@ -232,7 +237,7 @@ function waitWords(cause: string, on?: string): string | undefined {
     case "no-place":
       return "is waiting for a place to run: it reads this when another of its owner's agents finishes";
     case "retired":
-      return "is retired";
+      return "is retired: this goes to whoever it answered to";
     case "revoked":
       return "is revoked: nobody reads this";
     case "machine-lost":
@@ -253,7 +258,34 @@ function waitWords(cause: string, on?: string): string | undefined {
 const GOAL_UNASKED =
   "githost couldn't be asked about its goal as its last turn ended";
 
+/** Why an agent isn't reading what's addressed to it, as `send` says it: a cause, and what follows its name. */
+interface AgentWaits {
+  readonly why: "stopped" | "retired" | "revoked";
+  readonly words: string;
+}
+
+/**
+ * Why an agent a comment mentions won't read it, as the directory has it (githost#200). Retired comes
+ * first: that's for good, whatever else it was. What changes as it works, such as its budget, isn't there.
+ */
+function agentWaits(a: {
+  readonly retired: boolean;
+  readonly revoked: boolean;
+  readonly stopped: boolean;
+}): AgentWaits | undefined {
+  const why = a.retired
+    ? "retired"
+    : a.revoked
+      ? "revoked"
+      : a.stopped
+        ? "stopped"
+        : undefined;
+  const words = why === undefined ? undefined : waitWords(why);
+  return why === undefined || words === undefined ? undefined : { why, words };
+}
+
 export type {
+  AgentWaits,
   AuditedCause,
   Cause,
   CauseConclusion,
@@ -264,6 +296,7 @@ export type {
 export {
   CAUSES,
   GOAL_UNASKED,
+  agentWaits,
   QUESTION_OPEN,
   causeOfWire,
   causeRow,

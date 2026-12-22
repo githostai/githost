@@ -61,7 +61,7 @@ describe("REST v3 issues", () => {
           ["/issues/1/comments", { body: "Seen it." }],
           ["/issues/1/reactions", { content: "rocket" }],
           ["/issues/comments/1/reactions", { content: "heart" }],
-          ["/labels", { name: "bug" }],
+          ["/labels", { name: "ui" }],
           ["/milestones", { title: "v1" }],
         ] as const
       ).map(async ([path, body]) => {
@@ -81,7 +81,7 @@ describe("REST v3 issues", () => {
       "POST /issues/1/reactions",
       "POST /issues/comments/1/reactions",
       "POST /milestones",
-      "PUT /labels/bug",
+      "PUT /labels/ui",
     ]);
   });
 
@@ -547,13 +547,26 @@ describe("REST v3 issues: the rest of GitHub's surface", () => {
     const rename = w.sent.find(
       (s) => s.to === "repo" && s.method === "PUT" && s.path === "/labels/bug",
     );
-    expect(rename?.body).toEqual({ newName: "defect", color: "ff0000" });
+    expect(rename?.body).toEqual({
+      only: "existing",
+      newName: "defect",
+      color: "ff0000",
+    });
     const before = repoCalls(w).length;
     const ghost = await call(w, "PATCH", PIN + "/labels/ghost", {
       auth,
       body: { color: "000000" },
     });
     expect(ghost.status).toBe(404);
-    expect(repoCalls(w).slice(before)).toEqual(["GET /labels/ghost"]);
+    expect(repoCalls(w).slice(before)).toEqual(["PUT /labels/ghost"]);
+    // Nor does making one that's there change it.
+    const again = await call(w, "POST", PIN + "/labels", {
+      auth,
+      body: { name: "bug", color: "000000" },
+    });
+    expect(again.status).toBe(422);
+    expect(again.body).toMatchObject({
+      errors: [{ resource: "Label", field: "name", code: "already_exists" }],
+    });
   });
 });

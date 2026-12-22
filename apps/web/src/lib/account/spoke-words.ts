@@ -282,6 +282,8 @@ export type Trouble =
       readonly since: number | null;
       /** When githost starts it again by itself; null when it won't. */
       readonly until: number | null;
+      /** Its session is kept, so what it lacked brings it back; ended, someone starts it again. */
+      readonly asleep: boolean;
     }
   | {
       readonly kind: "chosen";

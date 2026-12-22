@@ -1,12 +1,13 @@
-// Stripe's tools for billing's tests and the owner's check, fetched from GitHub's release
-// downloads once, verified against the SHA-256 pinned here, kept in a cache outside the checkout.
+// Others' programs that the tests and the owner's check run, fetched from GitHub's release downloads
+// once, verified against the SHA-256 pinned here, kept in a cache outside the checkout.
 //
-//   node tests/billing/fetch-pinned.ts stripe-mock|stripe    # prints the verified binary's path
+//   node tests/fetch-pinned.ts stripe-mock|stripe|github-mcp-server    # prints the verified binary's path
 //
 // - stripe-mock (github.com/stripe/stripe-mock): Stripe's official API mock, for tests/billing.
 // - stripe (github.com/stripe/stripe-cli): the Stripe CLI, whose `listen` forwards a real
 //   test-mode account's webhooks to a local host (scripts/stripe-check.ts).
-// Cache: $GITHOST_STRIPE_CACHE, else $XDG_CACHE_HOME/githost-stripe, else ~/.cache/githost-stripe.
+// - github-mcp-server (github.com/github/github-mcp-server): GitHub's own MCP server, for tests/gh.
+// Cache: $GITHOST_PINNED_CACHE, else $XDG_CACHE_HOME/githost-pinned, else ~/.cache/githost-pinned.
 // To move a pin: its version and the four SHA-256s from the release's checksums file(s).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -30,6 +31,23 @@ interface Pinned {
 }
 
 export const TOOLS: Record<string, Pinned> = {
+  "github-mcp-server": {
+    version: "2.4.1",
+    repo: "github/github-mcp-server",
+    // github-mcp-server_<version>_checksums.txt
+    sha256: {
+      darwin_arm64:
+        "1828c3ceeca346ef8c27646b05266bb1a66748660b0c145203d38a7599812f70",
+      darwin_x64:
+        "228ddc256e4f5b7093e194a2926f1980801bc1dc1e87c2f6118b8eaed55335f8",
+      linux_arm64:
+        "dda9898e823dacf2da849406ca33387cf60636a2d93cff1dd85514620daa88dd",
+      linux_x64:
+        "0cfa5ad51b4351c33d4f8ffd81a7216a08dc30833af578d25d5df1bb8c662c17",
+    },
+    asset: (_v, os, arch) =>
+      `github-mcp-server_${os === "darwin" ? "Darwin" : "Linux"}_${arch === "x64" ? "x86_64" : "arm64"}.tar.gz`,
+  },
   "stripe-mock": {
     version: "0.207.0",
     repo: "stripe/stripe-mock",
@@ -70,10 +88,10 @@ const sha256 = (file: string): string =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
 
 export function cacheDir(): string {
-  const given = process.env.GITHOST_STRIPE_CACHE ?? "";
+  const given = process.env.GITHOST_PINNED_CACHE ?? "";
   if (given !== "") return given;
   const xdg = process.env.XDG_CACHE_HOME ?? "";
-  return join(xdg !== "" ? xdg : join(homedir(), ".cache"), "githost-stripe");
+  return join(xdg !== "" ? xdg : join(homedir(), ".cache"), "githost-pinned");
 }
 
 /** The path of the verified pinned tool, downloading it first if the cache lacks it. */

@@ -12,6 +12,7 @@ import migration0003 from "../../../migrations/listing/0003-no-path.sql";
 import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
 import migration0005 from "../../../migrations/listing/0005-stopped-top.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
+import listingIncident0002 from "../../../migrations/listing-incident/0002-asleep.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
@@ -44,6 +45,12 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "tables",
     sql: listingIncident0001,
+  },
+  {
+    aspect: "listing-incident",
+    version: 2,
+    name: "asleep",
+    sql: listingIncident0002,
   },
   {
     aspect: "listing-spend",
@@ -623,7 +630,7 @@ function remove(sql: SqlStorage, accountId: number): void {
     .toArray()[0];
   if (gone === undefined) return;
   moveCounted(sql, countedOf(gone), NOT_COUNTED);
-  IncidentSql.move(sql, IncidentSql.countedOf(gone), null);
+  IncidentSql.move(sql, IncidentSql.standingOf(gone), null);
   SpendSql.moveMoney(sql, SpendSql.moneyOf(gone), SpendSql.NO_MONEY);
   if (gone.creatorId !== null && gone.revokedAt === null)
     bumpCreated(sql, gone.creatorId, -1);
@@ -682,8 +689,8 @@ function patch(
   moveCounted(sql, countedOf(held), countedOf(after));
   IncidentSql.move(
     sql,
-    IncidentSql.countedOf(held),
-    IncidentSql.countedOf(after),
+    IncidentSql.standingOf(held),
+    IncidentSql.standingOf(after),
   );
   SpendSql.moveMoney(sql, SpendSql.moneyOf(held), SpendSql.moneyOf(after));
   if (after.creatorId === null) return;

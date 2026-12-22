@@ -670,6 +670,8 @@ async function startedOut(
       pending: s.pending,
       // Its computer is "offline" or "full": it starts there when it isn't.
       waits: s.waits ?? null,
+      // It left a codespace its person stopped, and what it hadn't pushed is still there.
+      files_in: s.filesIn ?? null,
     },
     s.again ? 200 : 202,
   );

@@ -17,6 +17,8 @@ type Query {
   repository(owner: String!, name: String!, followRenames: Boolean = true): Repository
   viewer: User!
   node(id: ID!): Node
+  "Each id's object, in order: null, with a NOT_FOUND error, for one that names nothing the caller can read. Issues and pull requests asked for nothing but id and issueFieldValues are answered from the ids alone, unread."
+  nodes(ids: [ID!]!): [Node]!
   "An account by login: null, with a NOT_FOUND error, for none (gh asks user and organization at once)."
   user(login: String!): User
   organization(login: String!): Organization
@@ -70,6 +72,9 @@ type Mutation {
   deleteIssueComment(input: DeleteIssueCommentInput!): DeleteIssueCommentPayload
   deleteIssue(input: DeleteIssueInput!): DeleteIssuePayload
   addLabelsToLabelable(input: AddLabelsToLabelableInput!): AddLabelsToLabelablePayload
+  createLabel(input: CreateLabelInput!): CreateLabelPayload
+  updateLabel(input: UpdateLabelInput!): UpdateLabelPayload
+  deleteLabel(input: DeleteLabelInput!): DeleteLabelPayload
   lockLockable(input: LockLockableInput!): LockLockablePayload
   unlockLockable(input: UnlockLockableInput!): UnlockLockablePayload
   removeLabelsFromLabelable(input: RemoveLabelsFromLabelableInput!): RemoveLabelsFromLabelablePayload
@@ -378,6 +383,9 @@ type Repository implements Node {
   issues(first: Int, after: String, last: Int, before: String, orderBy: IssueOrder, states: [IssueState!], labels: [String!], filterBy: IssueFilters): IssueConnection!
   pullRequests(first: Int, after: String, last: Int, before: String, orderBy: IssueOrder, states: [PullRequestState!], labels: [String!], headRefName: String, baseRefName: String): PullRequestConnection!
   labels(first: Int, after: String, last: Int, before: String, orderBy: LabelOrder, query: String): LabelConnection
+  label(name: String!): Label
+  "Always empty: githost has no issue fields. A Project's fields hold values for its items."
+  issueFields(first: Int, after: String, last: Int, before: String): IssueFieldsConnection
   "Its branches (refPrefix refs/heads/) or tags (refs/tags/) by name, those whose name holds query, ignoring case."
   refs(refPrefix: String!, query: String, first: Int, after: String, last: Int, before: String, orderBy: RefOrder, direction: OrderDirection): RefConnection
   "Who may be assigned: its people with triage or more, by login (gh on an Enterprise host asks it)."
@@ -454,7 +462,27 @@ input IssueFilters {
   states: [IssueState!]
   since: DateTime
   viewerSubscribed: Boolean
+  "githost has no issue fields, so only an empty list."
+  issueFieldValues: [IssueFieldValueFilter!]
 }
+input IssueFieldValueFilter { fieldName: String!, textValue: String, dateValue: String, numberValue: Float, singleSelectOptionValue: String }
+
+# githost has no issue fields: these are GitHub's shapes, so a client that asks for them is answered with none.
+enum IssueFieldDataType { DATE MULTI_SELECT NUMBER SINGLE_SELECT TEXT }
+enum IssueFieldVisibility { ALL ORG_ONLY }
+type IssueFieldText implements Node { id: ID!, fullDatabaseId: String, name: String!, description: String, dataType: IssueFieldDataType!, visibility: IssueFieldVisibility! }
+type IssueFieldNumber implements Node { id: ID!, fullDatabaseId: String, name: String!, description: String, dataType: IssueFieldDataType!, visibility: IssueFieldVisibility! }
+type IssueFieldDate implements Node { id: ID!, fullDatabaseId: String, name: String!, description: String, dataType: IssueFieldDataType!, visibility: IssueFieldVisibility! }
+type IssueFieldSingleSelectOption { id: ID!, fullDatabaseId: String, name: String!, description: String, color: String!, priority: Int }
+type IssueFieldSingleSelect implements Node { id: ID!, fullDatabaseId: String, name: String!, description: String, dataType: IssueFieldDataType!, visibility: IssueFieldVisibility!, options: [IssueFieldSingleSelectOption!]! }
+union IssueFields = IssueFieldDate | IssueFieldNumber | IssueFieldSingleSelect | IssueFieldText
+type IssueFieldsConnection { nodes: [IssueFields], totalCount: Int!, pageInfo: PageInfo! }
+type IssueFieldTextValue { id: ID!, field: IssueFields, value: String! }
+type IssueFieldNumberValue { id: ID!, field: IssueFields, value: Float! }
+type IssueFieldDateValue { id: ID!, field: IssueFields, value: String! }
+type IssueFieldSingleSelectValue { id: ID!, field: IssueFields, value: String!, optionId: String, name: String!, color: String! }
+union IssueFieldValue = IssueFieldDateValue | IssueFieldNumberValue | IssueFieldSingleSelectValue | IssueFieldTextValue
+type IssueFieldValueConnection { nodes: [IssueFieldValue], totalCount: Int!, pageInfo: PageInfo! }
 
 enum CommentAuthorAssociation { MEMBER OWNER MANNEQUIN COLLABORATOR CONTRIBUTOR FIRST_TIME_CONTRIBUTOR FIRST_TIMER NONE }
 enum ReactionContent { THUMBS_UP THUMBS_DOWN LAUGH HOORAY CONFUSED HEART ROCKET EYES }
@@ -478,7 +506,12 @@ type Label implements Node {
   color: String!
 }
 type LabelConnection { nodes: [Label], totalCount: Int!, pageInfo: PageInfo! }
-enum LabelOrderField { NAME CREATED_AT }
+enum LabelOrderField {
+  NAME
+  CREATED_AT
+  "githost keeps no count of a label's issues, so this lists them by name."
+  ISSUE_COUNT
+}
 input LabelOrder { field: LabelOrderField!, direction: OrderDirection! }
 
 type Milestone implements Node {
@@ -822,11 +855,13 @@ type Issue implements Node & UniformResourceLocatable & Lockable {
   comments(first: Int, after: String, last: Int, before: String): IssueCommentConnection!
   reactionGroups: [ReactionGroup!]
   issueType: IssueType
+  "Always empty: githost has no issue fields."
+  issueFieldValues(first: Int, after: String, last: Int, before: String): IssueFieldValueConnection
   parent: Issue
   subIssues(first: Int, after: String, last: Int, before: String): IssueConnection!
   subIssuesSummary: SubIssuesSummary!
-  "The pull requests here whose description closes it when merged into the default branch (Fixes #n): those closed unmerged only with includeClosedPrs."
-  closedByPullRequestsReferences(first: Int, after: String, last: Int, before: String, includeClosedPrs: Boolean = false): PullRequestConnection
+  "The pull requests here whose description closes it when merged into the default branch (Fixes #n): those closed unmerged only with includeClosedPrs. The latest to name it first; with orderByState, the open ones before the rest."
+  closedByPullRequestsReferences(first: Int, after: String, last: Int, before: String, includeClosedPrs: Boolean = false, orderByState: Boolean = false): PullRequestConnection
   blockedBy(first: Int, after: String, last: Int, before: String, orderBy: IssueDependencyOrder = {field: DEPENDENCY_ADDED_AT, direction: DESC}): IssueConnection!
   blocking(first: Int, after: String, last: Int, before: String, orderBy: IssueDependencyOrder = {field: DEPENDENCY_ADDED_AT, direction: DESC}): IssueConnection!
   issueDependenciesSummary: IssueDependenciesSummary!
@@ -1140,6 +1175,8 @@ input CreateIssueInput {
   labelIds: [ID!]
   projectIds: [ID!]
   issueTypeId: ID
+  "The issue to make it a sub-issue of, in this repository or another of its owner's."
+  parentIssueId: ID
   issueTemplate: String
   clientMutationId: String
 }
@@ -1189,6 +1226,12 @@ input LockLockableInput { lockableId: ID!, lockReason: LockReason, clientMutatio
 type LockLockablePayload { clientMutationId: String, lockedRecord: Lockable }
 input UnlockLockableInput { lockableId: ID!, clientMutationId: String }
 type UnlockLockablePayload { clientMutationId: String, unlockedRecord: Lockable }
+input CreateLabelInput { repositoryId: ID!, name: String!, color: String!, description: String, clientMutationId: String }
+type CreateLabelPayload { clientMutationId: String, label: Label }
+input UpdateLabelInput { id: ID!, name: String, color: String, description: String, clientMutationId: String }
+type UpdateLabelPayload { clientMutationId: String, label: Label }
+input DeleteLabelInput { id: ID!, clientMutationId: String }
+type DeleteLabelPayload { clientMutationId: String }
 union Labelable = Issue | PullRequest
 union Assignable = Issue | PullRequest
 input AddLabelsToLabelableInput { labelableId: ID!, labelIds: [ID!]!, clientMutationId: String }

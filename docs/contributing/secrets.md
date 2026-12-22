@@ -49,7 +49,7 @@ Each rule in `apps/engine/src/door.ts` answers a way that a key gets out, and it
 
 ### What the machine has to trust
 
-The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did.
+The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did. A codespace always has it, because an agent with a held-back secret can come after its start, and Cloudflare makes the certificate only for a machine that starts with a host to answer for.
 
 It's been run with 18 command-line programs, npm, pip, gh, curl and wrangler among them. A program that pins a certificate refuses the engine's.
 
