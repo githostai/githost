@@ -13,7 +13,7 @@
 // client gone, the connection broken) has its output reckoned from the text it streamed, at a token
 // for every three characters, which errs high: Anthropic bills what it wrote either way.
 
-/** Token counts in githost's terms (auth's Session.ModelTokens), for one call. */
+/** What one call used, in githost's terms (auth's Session.CallTokens): its tokens, and what else sets their price. */
 interface ClaudeUsed {
   readonly model: string;
   readonly input: number;
@@ -22,7 +22,16 @@ interface ClaudeUsed {
   readonly cacheRead: number;
   /** The part of cacheCreation written to the one-hour cache. */
   readonly cacheCreation1h: number;
+  /** Claude answered in fast mode (`usage.speed`), or was asked to and didn't say. */
+  readonly fast: boolean;
+  /** It ran in the US alone (`usage.inference_geo`), or was asked to and didn't say. */
+  readonly us: boolean;
+  /** Web searches Claude made for it, each paid for by itself. One that failed isn't counted. */
+  readonly searches: number;
 }
+
+/** What a call asks for that sets its price. */
+type Asked = Pick<ClaudeUsed, "fast" | "us">;
 
 /** A whole answer bigger than this isn't kept to be read: no answer of Claude's comes near it. */
 const MAX_WHOLE = 8 * 1024 * 1024;
@@ -43,6 +52,8 @@ type Seen = { -readonly [K in keyof ClaudeUsed]?: ClaudeUsed[K] | undefined };
 /** What usage `seen` holds now that `usage` (a Messages API usage object) has come. */
 function merge(seen: Seen, usage: unknown): Seen {
   const cache = field(usage, "cache_creation");
+  const speed = field(usage, "speed");
+  const geo = field(usage, "inference_geo");
   const pick = (name: string, was: number | undefined): number | undefined =>
     count(field(usage, name)) ?? was;
   return {
@@ -53,6 +64,11 @@ function merge(seen: Seen, usage: unknown): Seen {
     cacheRead: pick("cache_read_input_tokens", seen.cacheRead),
     cacheCreation1h:
       count(field(cache, "ephemeral_1h_input_tokens")) ?? seen.cacheCreation1h,
+    fast: typeof speed === "string" ? speed === "fast" : seen.fast,
+    us: typeof geo === "string" ? geo === "us" : seen.us,
+    searches:
+      count(field(field(usage, "server_tool_use"), "web_search_requests")) ??
+      seen.searches,
   };
 }
 
@@ -116,9 +132,14 @@ function isStop(data: string): boolean {
 
 /**
  * The counts, once there's a model to price them by; undefined when the answer said nothing. Output is
- * at least what `written` characters of streamed text come to (0 for an answer that ended).
+ * at least what `written` characters of streamed text come to (0 for an answer that ended). How it ran is as
+ * it says, or as it was asked to where it doesn't: Claude's docs don't show a stream saying it.
  */
-function done(seen: Seen, written: number): ClaudeUsed | undefined {
+function done(
+  seen: Seen,
+  written: number,
+  asked: Asked,
+): ClaudeUsed | undefined {
   if (seen.model === undefined) return undefined;
   return {
     model: seen.model,
@@ -130,6 +151,9 @@ function done(seen: Seen, written: number): ClaudeUsed | undefined {
       seen.cacheCreation1h ?? 0,
       seen.cacheCreation ?? 0,
     ),
+    fast: seen.fast ?? asked.fast,
+    us: seen.us ?? asked.us,
+    searches: seen.searches ?? 0,
   };
 }
 
@@ -137,11 +161,13 @@ function done(seen: Seen, written: number): ClaudeUsed | undefined {
  * `body` passed on as it comes, and what it says the call used: settled once it ends, or is cut off
  * (what was used up to then is still owed, its output reckoned from what it streamed), with undefined
  * when it said nothing. `ended` settles with it: whether the answer was read to its end (a stream's
- * message_stop, a whole message parsed), so its counts are Claude's own and not a reckoning.
+ * message_stop, a whole message parsed), so its counts are Claude's own and not a reckoning. `asked`: how
+ * the call asked to run.
  */
 function reading(
   body: ReadableStream<Uint8Array>,
   type: string,
+  asked: Asked = { fast: false, us: false },
 ): {
   readonly body: ReadableStream<Uint8Array>;
   readonly used: Promise<ClaudeUsed | undefined>;
@@ -189,7 +215,7 @@ function reading(
       } catch {
         // Not a message: nothing to count.
       }
-    settle(done(seen, stopped ? 0 : written));
+    settle(done(seen, stopped ? 0 : written, asked));
     settleEnded(stopped);
   };
   const through = new TransformStream<Uint8Array, Uint8Array>({

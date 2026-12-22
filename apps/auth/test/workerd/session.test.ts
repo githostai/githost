@@ -42,6 +42,7 @@ import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import * as Money from "./money.ts";
+import { makePast } from "./past-sessions.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import * as CredentialOps from "../../src/credential/credential-ops.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -56,6 +57,7 @@ import * as SessionClient from "../../src/session/session-client.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
+import * as LeftSql from "../../src/left/left-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -2774,6 +2776,59 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await stands(token)).toBe(false);
     expect(await runnersToken(id)).toEqual({ refused: "ended" });
     expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  describe("on githost's machine, retired with a newest session that never began, and an answer that names nothing", () => {
+    /** What became of its folder: what's noted of it, and whether it's to be deleted. */
+    const after = async (
+      before: "none" | "kept" | "past",
+    ): Promise<{ noted: readonly string[]; forgets: number }> => {
+      const { id } = await running();
+      await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+      await inAccount(AGENT, (c) => {
+        if (before === "none") c.sql.exec("UPDATE Session SET nativeId = NULL");
+        if (before === "past") makePast(c.sql, AGENT);
+      });
+      const last = await started();
+      await move(
+        moveOf(last, 1, "ended", { why: "failed: no", nativeId: null }),
+      );
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET place = 'githost'");
+        expect(
+          SessionSql.select(c.sql, { accountId: AGENT, id: last })?.nativeId,
+        ).toBe(null);
+        expect(
+          c.sql.exec("SELECT 1 FROM Session WHERE id = ?", id).toArray(),
+        ).toHaveLength(before === "past" ? 0 : 1);
+      });
+      await call(AGENT, await seal("person"), "POST", "/retire", {});
+      await moveOnly(
+        moveOf(last, 2, "ended", {
+          why: "retired; its folder was kept: it was cut off",
+          nativeId: null,
+          cause: "retired",
+          work: "later",
+        }),
+      );
+      return await inAccount(AGENT, (c) => ({
+        noted: LeftSql.selectAll(c.sql).map((l) => l.folder),
+        forgets: c.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'left/forget'")
+          .toArray().length,
+      }));
+    };
+
+    it.each(["kept", "past"] as const)(
+      "keeps its folder where an earlier one began: %s",
+      async (before) => {
+        expect(await after(before)).toEqual({ noted: ["."], forgets: 0 });
+      },
+    );
+
+    it("deletes its folder where none ever began", async () => {
+      expect(await after("none")).toEqual({ noted: [], forgets: 1 });
+    });
   });
 
   it("stopped asleep on githost's machine and then retired, ends when nothing has answered in an hour", async () => {
