@@ -1750,7 +1750,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "204 (owners; a member for themselves or for an agent of theirs; their team memberships and every role they were given go too): org-v3 deleteMember (≤2: one directory batch, the Tenant's DELETE /reach/members/:id; 409 for the last owner).",
+      "204 (owners; a member for themselves or for an agent of theirs; their team memberships and every role they were given go too, and somebody only invited so far has their invitation canceled): org-v3 deleteMember (≤2: one directory batch, the Tenant's DELETE /reach/members/:id; 409 for the last owner).",
   },
   {
     aspect: "rest",
