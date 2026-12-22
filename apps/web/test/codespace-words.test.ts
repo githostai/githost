@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BY_KIND } from "../src/components/states.ts";
 import {
+  changesItself,
   codespaceStanding,
   whyAsSentence,
 } from "../src/lib/codespace-words.ts";
@@ -139,4 +140,18 @@ void test("one up with agents there says whether any is awake, once its runner h
   assert.equal(codespaceStanding({ ...up, working: 0 }), "standing_by");
   assert.equal(codespaceStanding({ ...up, working: null }), "awake");
   assert.equal(BY_KIND.codespace["working"]?.word, "Agents awake");
+});
+
+void test("the list follows one that's up, and one asleep whose agents a message could wake", () => {
+  const asleep = {
+    state: "Shutdown",
+    agents: 0,
+    accessEnded: null,
+    locked: null,
+  } as const;
+  assert.equal(changesItself({ ...asleep, state: "Available" }), true);
+  assert.equal(changesItself({ ...asleep, agents: 1 }), true);
+  assert.equal(changesItself(asleep), false);
+  assert.equal(changesItself({ ...asleep, agents: 1, locked: {} }), false);
+  assert.equal(changesItself({ ...asleep, agents: 1, accessEnded: 5 }), false);
 });

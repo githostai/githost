@@ -454,8 +454,8 @@ the same. Anyone else refuses as before. You can send 10 of these an hour across
 past that it's a 429 that says when you can send the next. A retired or revoked agent can't send
 any. A spent budget stops the model, not githost, so it doesn't stop a send.
 
-A comment or a new issue that mentions an agent someone has stopped answers the same way, to whoever wrote it: `"waits":
-[{"to", "why": "stopped", "words"}]`, and says it in its text. A stop is all it knows. Other reasons change as an
+A comment or a new issue that mentions an agent that's stopped or retired answers the same way, to whoever wrote it: `"waits":
+[{"to", "why", "words"}]`, and says it in its text. Those are all it knows. Other reasons change as an
 agent works, and only `send` asks the agent's own Inbox.
 
 To a retired
