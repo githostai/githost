@@ -59,12 +59,14 @@ const title = `Keep transcripts from ${m.name} on githost?`;
         <dt>What's sent</dt>
         <dd>
           <p>What a session's page shows: what the agent was told, what it said and thought, and what its tools read and printed, including the contents of files.</p>
-          {lacks === "pictures" || lacks === "both"
-            ? <p>The pictures it looks at, such as screenshots, charts and photos, go once you choose <strong>{add}</strong>, below.</p>
-            : <p>From your yes on, the pictures it looks at too: screenshots, charts and photos.</p>}
-          {lacks === "subagents" || lacks === "both"
-            ? <p>What its subagents do goes once you choose <strong>{add}</strong>, below.</p>
-            : <p>From your yes on, what its subagents do too, in words. Subagents are helpers Claude starts for part of a job.</p>}
+          {lacks === "both" ? <p>The pictures it looks at, such as screenshots, charts and photos, and what its subagents do, go once you choose <strong>{add}</strong>, below.</p> : <>
+            {lacks === "pictures"
+              ? <p>The pictures it looks at, such as screenshots, charts and photos, go once you choose <strong>{add}</strong>, below.</p>
+              : <p>From your yes on, the pictures it looks at too: screenshots, charts and photos.</p>}
+            {lacks === "subagents"
+              ? <p>What its subagents do goes once you choose <strong>{add}</strong>, below.</p>
+              : <p>From your yes on, what its subagents do too, in words. Subagents are helpers Claude starts for part of a job.</p>}
+          </>}
           <p>If you type a command yourself with <code>!</code>, what it prints isn't sent. Claude reads it, though, and Claude's answers are sent, so they can repeat it.</p>
         </dd>
       </div>
