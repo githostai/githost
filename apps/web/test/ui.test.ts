@@ -8871,8 +8871,31 @@ void describe("server rendering", () => {
       list,
       /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
     );
-    // Those two are the only forms that carry it: Select's Start, for several, names nobody.
-    assert.equal([...list.matchAll(/name="letGo"/g)].length, 2);
+    // Opened again, it's up, and only scout waits: the press names scout, and answers for scout.
+    assert.match(
+      list,
+      /name="up" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Let scout go on\s*</,
+    );
+    const press = await fetch(`${base}/codespaces`, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "start"],
+        ["name", "harbor-2222222222222222"],
+        ["said", "harbor"],
+        ["letGo", "1"],
+        ["up", "1"],
+      ]),
+      headers: { cookie: `githost_session=${SESSION}`, origin: base },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(
+        (press.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=Agents you stopped in harbor go on now\./,
+    );
+    // Those three are the only forms that carry it: Select's Start, for several, names nobody.
+    assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
     assert.doesNotMatch(
       await ask("select=1"),
       /name="letGo"[^>]*form="cs-many"/,
@@ -8886,7 +8909,7 @@ void describe("server rendering", () => {
     });
     const page = (await opened.text()).replaceAll("&#39;", "'");
     const row = (name: string): string => {
-      const from = page.indexOf(`id="${name}-`);
+      const from = page.search(new RegExp(`id="${name}-\\d{16}"`));
       assert.ok(from !== -1, name);
       return page.slice(from, page.indexOf("</li>", from));
     };

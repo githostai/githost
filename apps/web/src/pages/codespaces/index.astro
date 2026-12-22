@@ -25,7 +25,7 @@ import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
-import { letAgentsWords, startWords } from "../../lib/held-agents";
+import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { keyAt, keyLinks } from "../../lib/paging";
 
@@ -54,6 +54,7 @@ if (Astro.request.method === "POST") {
     const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
+    if (act === "start" && form.get("up") === "1") return back({ done: `Agents you stopped in ${what} go on now.` });
     return back({ done: SAID[act](what, done) });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -85,10 +86,12 @@ const theirs = ((): string => {
   return busy === 1 ? `${stops} It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.` : `${stops} Each goes on from where it was when you let it, or ask it for something. Until then they wait, even if you open their ${of.length === 1 ? "codespace" : "codespaces"}.`;
 })();
 /**
- * Stopped with agents cut off there, who may work there still: Start lets them go on, so it's on the row and says so.
- * Where agents are stopped too, "Let agents work here" says it, and a plain Start leaves them waiting.
+ * Stopped with agents cut off there, who may work there still: the press that lets them go on is on the row and names
+ * them, whether it starts the codespace or that's up already. Where agents are stopped too, "Let agents work here"
+ * says it, and a plain Start leaves them waiting.
  */
-const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && c.state === "Shutdown" && c.standingBy && c.held.count > 0;
+const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && (c.state === "Shutdown" || c.state === "Available") && c.standingBy && c.held.count > 0;
+const goesWords = (c: OwnCodespace): string => (c.state === "Available" ? letGoWords(c.held) : startWords(c.held));
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
@@ -164,7 +167,8 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <input type="hidden" name="letGo" value="1" />
-                          <Button type="submit" size="sm" name="action" value="start" aria-label={`${startWords(c.held)}: ${c.displayName}`}>{startWords(c.held)}</Button>
+                          {c.state === "Available" && <input type="hidden" name="up" value="1" />}
+                          <Button type="submit" size="sm" name="action" value="start" aria-label={`${goesWords(c)}: ${c.displayName}`}>{goesWords(c)}</Button>
                         </form>
                       )}
                       {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && (
