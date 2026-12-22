@@ -941,6 +941,9 @@ describe("locked, once its person signs out everywhere", () => {
         })
       ).body,
     ).toEqual(names.map((name) => ({ name, done: true })));
+    // At once, before its queue has heard: nothing there says its person stopped the agents.
+    expect((await read(stood.id))?.standingBy).toBe(true);
+    expect((await read(not.id))?.standingBy).toBe(false);
     await settle();
     expect(await lastPut(stood.id)).toMatchObject({
       start: true,
