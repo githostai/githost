@@ -2392,6 +2392,24 @@ function readSubjects(
 }
 
 /**
+ * A thread its reader keeps for later is unread again (githost#793). The words last read there, and a mention
+ * in them, are unread with it, so what it asked is ready again. Nothing rings: they know of it.
+ */
+function unread(context: Ctx.Context, key: string, t: number): void {
+  const { sql } = context;
+  ThreadsSql.unreadKey(sql, key);
+  const row = SlotsSql.select(sql, key);
+  if (row === undefined || row.due !== null) return;
+  const now = SlotsSql.heldOf(row.now);
+  const seen = Object.fromEntries(
+    Object.entries(SlotsSql.heldOf(row.seen)).filter(
+      ([k]) => k !== "mention" && !k.startsWith("wrote:"),
+    ),
+  );
+  SlotsSql.look(sql, key, seen, now, t, true, rowAsk(row, seen, now));
+}
+
+/**
  * What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), where that differs
  * from what it holds; undefined when it doesn't, so the write leaves the ask's index alone.
  */
@@ -2485,6 +2503,7 @@ export {
   pending,
   readSubjects,
   setAside,
+  unread,
   rewriteSlot as rewrite,
   settle,
   settlePolicy,

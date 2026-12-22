@@ -1063,7 +1063,7 @@ class InboxDomain extends DurableObject<Env> {
       case "mutes":
         return this.mutes(context, key, url, params, request, scope);
       case "push":
-        return this.push(context, key, params, request, scope);
+        return this.push(context, key, params, request);
       default:
         return notFound();
     }
@@ -1310,6 +1310,18 @@ class InboxDomain extends DurableObject<Env> {
           const read = ThreadsSql.read(sql, threadId, now) ?? notFound();
           SlotsOps.readSubjects(context, [read], now);
         });
+        return noContent();
+      }
+      case "POST /threads/:threadId/unread": {
+        const thread =
+          ThreadsSql.get(sql, numParam(params, "threadId"), access.scope) ??
+          notFound();
+        const { key } =
+          ThreadsSql.selectById(sql, thread.threadId) ?? notFound();
+        if (!thread.unread)
+          context.storage.transactionSync(() =>
+            SlotsOps.unread(context, key, now),
+          );
         return noContent();
       }
       case "POST /threads/:threadId/done": {
@@ -1644,7 +1656,6 @@ class InboxDomain extends DurableObject<Env> {
     key: string,
     params: Readonly<Record<string, string>>,
     request: Request,
-    scope: Inbox.Scope | null,
   ): Promise<Response> {
     const now = context.ports.now();
     switch (key) {

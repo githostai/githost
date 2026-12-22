@@ -1,8 +1,8 @@
-// The push aspect's tables (devices, push_queue, viewing, stats, push_state). Only this module
+// The push aspect's tables (devices, push_queue, looking, stats, push_state). Only this module
 // writes them; slots' settle calls `queue` and `count`, mutes calls `dropKey` and `dropRepo`.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0002 from "../../../migrations/push/0002-tables.sql";
-import migration0003 from "../../../migrations/push/0003-viewing-by-subject.sql";
+import migration0003 from "../../../migrations/push/0003-looking.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { Push, PushAddress } from "../inbox-context.ts";
 import type { MarkSpec } from "../inbox-marks.ts";
@@ -13,7 +13,7 @@ const pushMigrations: readonly Migration[] = [
   {
     aspect: "push",
     version: 3,
-    name: "viewing by subject",
+    name: "looking",
     sql: migration0003,
   },
 ];
@@ -278,7 +278,7 @@ function dropStale(sql: SqlStorage, now: number): void {
 function holdViewed(sql: SqlStorage, now: number): void {
   sql
     .exec(
-      "UPDATE push_queue SET due = v.until FROM viewing v WHERE v.key = push_queue.key AND v.until > ? AND push_queue.due <= ? RETURNING push_queue.key",
+      "UPDATE push_queue SET due = v.until FROM looking v WHERE v.key = push_queue.key AND v.until > ? AND push_queue.due <= ? RETURNING push_queue.key",
       now,
       now,
     )
@@ -422,14 +422,27 @@ function markViewing(
   until: number,
   now: number,
 ): void {
-  sql.exec("DELETE FROM viewing WHERE until <= ? RETURNING key", now).toArray();
+  sql.exec("DELETE FROM looking WHERE until <= ? RETURNING key", now).toArray();
   sql
     .exec(
-      "INSERT INTO viewing (key, until) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET until = excluded.until RETURNING key",
+      "INSERT INTO looking (key, until) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET until = excluded.until RETURNING key",
       key,
       until,
     )
     .toArray();
+}
+
+/** They've looked away: the pushes that waited for it are due at once. How many. */
+function lookAway(sql: SqlStorage, key: string, now: number): number {
+  sql.exec("DELETE FROM looking WHERE key = ? RETURNING key", key).toArray();
+  return sql
+    .exec(
+      "UPDATE push_queue SET due = ? WHERE device_id IN (SELECT device_id FROM devices) AND key = ? AND due > ? RETURNING key",
+      now,
+      key,
+      now,
+    )
+    .toArray().length;
 }
 
 // ---- stats ----
@@ -531,6 +544,7 @@ export {
   dropRepo,
   dropStale,
   holdViewed,
+  lookAway,
   duePushes,
   holdDevice,
   listDevices,

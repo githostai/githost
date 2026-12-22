@@ -5064,6 +5064,69 @@ describe("push: devices, the allowlist, quiet hours", () => {
     ]);
   });
 
+  it("sends a push that waited as soon as they've looked away (githost#793)", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const drawn = now();
+    const look = (viewingUntil: number) =>
+      ok(name, "POST", "/subjects/read", as("stranger"), {
+        subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: 1 }],
+        asOf: drawn,
+        viewingUntil,
+      });
+    await look(drawn + 15 * 60_000);
+    await deliver(name, delivery(1, { event: "w1", at: drawn + 1_000 }));
+    await settle(name);
+    expect(fake.pushes).toEqual([]);
+    await look(now());
+    await settle(name, 1_000);
+    expect(fake.pushes).toHaveLength(1);
+  });
+
+  it("keeps a thread for later: unread again, its mention ready again, with no push for it (githost#793)", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const words = JSON.stringify({
+      by: A.person,
+      at: 1_000,
+      words: "@stranger, look",
+      more: false,
+      passages: ["@stranger, look"],
+    });
+    await deliver(
+      name,
+      delivery(4, {
+        event: "k1",
+        reason: "mention",
+        state: {
+          v: 1,
+          now: { mention: "1", "wrote:1": words },
+          was: { mention: "0", "wrote:1": "" },
+        },
+      }),
+    );
+    await settle(name);
+    const ready = async () =>
+      ((await ok(name, "GET", "/ready", as("stranger"))) as Inbox.ReadyAnswer)
+        .groups;
+    const first = await ready();
+    expect(first).toHaveLength(1);
+    const [t] = (await threadsOf(name, "stranger")).threads;
+    const at = "/threads/" + String(t?.threadId);
+    await ok(name, "POST", at + "/read", as("stranger"));
+    expect(await unread(name, "stranger")).toBe(0);
+    expect(await ready()).toEqual([]);
+    const pushes = fake.pushes.length;
+    await ok(name, "POST", at + "/unread", as("stranger"));
+    expect(await unread(name, "stranger")).toBe(1);
+    expect(await ready()).toEqual(first);
+    expect((await threadsOf(name, "stranger")).threads).toMatchObject([
+      { threadId: t?.threadId, unread: true, change: t?.change },
+    ]);
+    await settle(name);
+    expect(fake.pushes).toHaveLength(pushes);
+  });
+
   it("reads a push's own thread before it goes, and none of the others the Inbox keeps", async () => {
     const costOf = async (threads: number): Promise<number> => {
       const name = await fresh("stranger");
@@ -9998,6 +10061,13 @@ describe("what each of the Inbox's uses costs", () => {
       key: "POST /threads/:threadId/read",
       run: (n, id) =>
         ok(n, "POST", "/threads/" + String(id) + "/read", as("stranger")),
+    },
+    {
+      key: "POST /threads/:threadId/unread",
+      before: (n, id) =>
+        ok(n, "POST", "/threads/" + String(id) + "/read", as("stranger")),
+      run: (n, id) =>
+        ok(n, "POST", "/threads/" + String(id) + "/unread", as("stranger")),
     },
     {
       key: "POST /threads/:threadId/done",

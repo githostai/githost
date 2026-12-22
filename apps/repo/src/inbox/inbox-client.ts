@@ -158,6 +158,15 @@ async function markInboxThreadRead(
   await callInbox(access, ref, "POST", "/threads/" + seg(threadId) + "/read");
 }
 
+/** `POST /threads/:threadId/unread` (the owner): kept for later. */
+async function markInboxThreadUnread(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  threadId: number,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/threads/" + seg(threadId) + "/unread");
+}
+
 /** `POST /threads/:threadId/done` (the owner). */
 async function markInboxThreadDone(
   access: Inbox.DomainAccess,
@@ -811,6 +820,7 @@ export {
   markInboxSubjectsRead as markSubjectsRead,
   markInboxThreadDone as markThreadDone,
   markInboxThreadRead as markThreadRead,
+  markInboxThreadUnread as markThreadUnread,
   patchInboxDevice as patchDevice,
   putInboxDevice as putDevice,
   putInboxMute as putMute,

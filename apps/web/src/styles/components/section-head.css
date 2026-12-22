@@ -63,11 +63,82 @@
    one Pagination wraps with its pager (`.paged`). An
    empty state in the sheet's place counts as the sheet, so a head doesn't move when its section empties, and
    so does a read that failed (CouldntRead), whose line is inset with it, so neither moves when a read fails. */
-:where(.sec-head, .section-head, .set-head, .sec-sub, .set-sub, .lede, .ct-h, .pf-head, .rp-recent-head, .set-sec > h2, .set-sec > h3, section > h2, section > h3):has(
-    ~ :is(.box, .panel, .sheet, .set-sheet, .ct-list, .ag-sheet, .ct, .stages, .stage-jobs, .job-log, .sheet-stack, .feed, .diff-tree, .confirm, .pf-creds, .blankslate, .empty, .couldnt-read),
-    ~ astro-island > :is(.box, .panel, .sheet, .set-sheet, .ct-list, .ag-sheet, .ct, .stages, .stage-jobs, .job-log, .sheet-stack, .feed, .diff-tree, .confirm, .pf-creds, .blankslate, .empty),
-    ~ .paged > :is(.box, .panel, .sheet, .set-sheet, .ct-list, .ag-sheet, .ct, .stages, .stage-jobs, .job-log, .sheet-stack, .feed, .diff-tree, .confirm, .pf-creds, .blankslate, .empty)
-  ) {
+:where(
+  .sec-head,
+  .section-head,
+  .set-head,
+  .sec-sub,
+  .set-sub,
+  .lede,
+  .ct-h,
+  .pf-head,
+  .rp-recent-head,
+  .set-sec > h2,
+  .set-sec > h3,
+  section > h2,
+  section > h3
+):has(
+  ~ :is(
+    .box,
+    .panel,
+    .sheet,
+    .set-sheet,
+    .ct-list,
+    .ag-sheet,
+    .ct,
+    .stages,
+    .stage-jobs,
+    .job-log,
+    .sheet-stack,
+    .feed,
+    .diff-tree,
+    .confirm,
+    .pf-creds,
+    .blankslate,
+    .empty,
+    .couldnt-read
+  ),
+  ~ astro-island
+    > :is(
+      .box,
+      .panel,
+      .sheet,
+      .set-sheet,
+      .ct-list,
+      .ag-sheet,
+      .ct,
+      .stages,
+      .stage-jobs,
+      .job-log,
+      .sheet-stack,
+      .feed,
+      .diff-tree,
+      .confirm,
+      .pf-creds,
+      .blankslate,
+      .empty
+    ),
+  ~ .paged
+    > :is(
+      .box,
+      .panel,
+      .sheet,
+      .set-sheet,
+      .ct-list,
+      .ag-sheet,
+      .ct,
+      .stages,
+      .stage-jobs,
+      .job-log,
+      .sheet-stack,
+      .feed,
+      .diff-tree,
+      .confirm,
+      .pf-creds,
+      .blankslate,
+      .empty
+    )
+) {
   padding-inline: var(--head-inset);
 }
 :where(.sec-head, .section-head, section > h2) ~ .couldnt-read {

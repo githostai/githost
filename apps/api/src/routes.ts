@@ -2187,7 +2187,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "Mark a thread read: rest markThreadRead (Inbox: 1). 205; 404 for one they haven't.",
+      "Mark a thread read, or unread again with {unread: true}: rest markThreadRead or markThreadUnread (Inbox: 1). 205; 404 for one they haven't.",
   },
   {
     aspect: "rest",

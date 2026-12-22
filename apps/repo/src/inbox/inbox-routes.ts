@@ -219,6 +219,16 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "threads",
     method: "POST",
+    path: "/threads/:threadId/unread",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 1,
+    summary: "Mark one thread unread again: kept for later.",
+    // The thread and its slot.
+    rows: { read: 14, written: 4 },
+  },
+  {
+    aspect: "threads",
+    method: "POST",
     path: "/threads/:threadId/done",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,

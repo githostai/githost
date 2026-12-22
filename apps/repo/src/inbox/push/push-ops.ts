@@ -415,13 +415,29 @@ async function testDevice(
 
 // ---- presence ----
 
-/** The account looks at these subjects until `until`, at most VIEWING_MAX_MS on. In a transaction. */
+/**
+ * The account looks at these subjects until `until`, at most VIEWING_MAX_MS on; not later than now, they've
+ * looked away, and what waited goes (quiet hours are the drain's to keep). In a transaction.
+ */
 function viewing(
   context: Ctx.Context,
   keys: readonly string[],
   until: number,
   now: number,
 ): void {
+  if (until <= now) {
+    let waited = 0;
+    for (const key of keys) waited += PushSql.lookAway(context.sql, key, now);
+    if (waited > 0)
+      armMark(
+        context.sql,
+        PushSql.DRAIN_MARK,
+        now,
+        SETTLED_BIT,
+        drainMessage(SETTLED_BIT),
+      );
+    return;
+  }
   for (const key of keys)
     PushSql.markViewing(
       context.sql,
