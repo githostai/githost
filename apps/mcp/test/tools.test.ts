@@ -193,6 +193,13 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       content_base64: "iVBORw0KGgo=",
       yes: "ab12",
     },
+    append_subagent: {
+      session: "0123456789abcdef0123",
+      call: "toolu_01",
+      state: "finished",
+      text: "{}\n",
+      yes: "ab12",
+    },
     status_since: {},
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
@@ -7146,7 +7153,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               },
             }
           : s.method === "PUT"
-            ? s.path.includes("/pictures/")
+            ? /\/(?:pictures|subagents)\//.test(s.path)
               ? { status: 200, body: { kept: true } }
               : {
                   status: 200,
@@ -7154,6 +7161,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
                     ok: true,
                     earlier: false,
                     pictures: true,
+                    subagents: true,
                     yes: "ab12",
                   },
                 }
@@ -7197,6 +7205,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       final: false,
       earlier: false,
       pictures: true,
+      subagents: true,
       yes: "ab12",
     });
     const picture = "ab".repeat(32);
@@ -7209,6 +7218,27 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     expect(at(kept.body, "result", "structuredContent")).toEqual({
       kept: true,
     });
+    const helped = {
+      session: "0123456789abcdef0123",
+      call: "toolu_01",
+      state: "cut-off",
+      text: '{"c":3}\n',
+      yes: "ab12",
+    };
+    const did = await callTool(w, token, "append_subagent", helped);
+    expect(at(did.body, "result", "structuredContent")).toEqual({
+      kept: true,
+    });
+    // Nothing goes of a call that's no id, or of one over its size.
+    for (const no of [{ call: "../x" }, { text: "x".repeat(1_900_001) }])
+      expect(
+        at(
+          (await callTool(w, token, "append_subagent", { ...helped, ...no }))
+            .body,
+          "result",
+          "isError",
+        ),
+      ).toBe(true);
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
       how: "ended",
@@ -7222,6 +7252,11 @@ describe("a session on a person's own machine (begin_session, append_transcript,
         "account",
         "PUT",
         "/transcripts/0123456789abcdef0123/pictures/" + picture + "?yes=ab12",
+      ],
+      [
+        "account",
+        "PUT",
+        "/transcripts/0123456789abcdef0123/subagents/toolu_01?state=cut-off&yes=ab12",
       ],
       ["account", "POST", "/session/machine/end"],
     ]);

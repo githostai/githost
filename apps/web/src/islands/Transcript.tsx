@@ -70,6 +70,8 @@ interface Props {
   pictures: string;
   /** Where what its subagents did is, each at this and its call: `/-/read/subagent?agent=…&session=…&call=`. */
   subagents: string;
+  /** On a person's own computer: its page, where they choose what's sent; null elsewhere. */
+  computer: string | null;
   /** When the session started and ended. */
   start: number;
   end: number | null;
@@ -625,6 +627,8 @@ function PictureView({
 
 /** Where what its subagents did is read (Props `subagents`). */
 const SubagentsAt = createContext("");
+/** The computer's page (Props `computer`). */
+const ComputerAt = createContext<string | null>(null);
 /** Within what a subagent did: its lines are another file's, so none is an address on the page. */
 const Within = createContext(false);
 
@@ -665,6 +669,16 @@ function useSubagent(
 
 /** Under the call that started it, what a subagent did: what it was asked, its words, and its steps between. */
 function SubagentView({ said }: { said: ReturnType<typeof useSubagent> }) {
+  const computer = useContext(ComputerAt);
+  if (typeof said === "object" && "none" in said && said.none === "yours")
+    return (
+      <p className="tx-sub-end" role="status">
+        What it did stayed on the computer.{" "}
+        {computer !== null && (
+          <a href={computer}>Choose whether subagents' work comes to githost</a>
+        )}
+      </p>
+    );
   const line =
     said === "reading"
       ? "Reading what it did."
@@ -672,8 +686,12 @@ function SubagentView({ said }: { said: ReturnType<typeof useSubagent> }) {
         ? "What it did couldn't be loaded. Close this and open it again."
         : "none" in said
           ? said.none === "not-yet"
-            ? "It's still working. What it did shows here once it has finished."
-            : "What it did isn't kept."
+            ? computer === null
+              ? "It's still working. What it did shows here once it has finished."
+              : "What it did shows here once it has finished. If it began before its person said yes to that, it stays on their computer."
+            : said.none === "not-chosen"
+              ? "What it did stayed on the computer it ran on."
+              : "What it did isn't kept."
           : null;
   if (typeof said === "string" || "none" in said)
     return (
@@ -1399,95 +1417,102 @@ export default function Transcript(p: Props) {
   return (
     <PicturesAt.Provider value={p.pictures}>
       <SubagentsAt.Provider value={p.subagents}>
-        <Naming.Provider value={p.naming}>
-          <div className="tx" ref={root}>
-            {p.part && (
-              <p className="tx-more-page">
-                {firstAt !== null && lastAt !== null && (
-                  <>{between(firstAt, lastAt)} · </>
-                )}
-                {p.first.before !== null && (
-                  <>
-                    <a href={`${p.page}?before=${p.first.before}#${END}`}>
-                      What came before this
-                    </a>{" "}
-                    ·{" "}
-                  </>
-                )}
-                <a href={p.page}>From the start of the conversation</a>
-              </p>
-            )}
-            {/* Waiting for a place, the page above says so: no box saying it again. */}
-            {rows.length === 0 && state === "queued" ? null : rows.length ===
-              0 ? (
-              <p className="empty">
-                {startingEmpty
-                  ? STATE_WORDS.starting
-                  : until !== null && stoppedAt !== null
-                    ? "Nothing to show in this part."
-                    : p.part
-                      ? next.current !== null
-                        ? "Still reading."
-                        : live
-                          ? "Nothing after this yet."
-                          : "That's the end of the conversation."
-                      : p.reported
-                        ? "It worked, and no transcript was received."
-                        : live
-                          ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                          : "This session left no transcript."}
-              </p>
-            ) : (
-              <ol className="tx-list" aria-label="Conversation">
-                {heardRuns(out).map((e) =>
-                  "node" in e ? (
-                    e.node
-                  ) : (
-                    <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
-                  ),
-                )}
-              </ol>
-            )}
-            {next.current !== null && !hydrated && stoppedAt === null && (
-              <p className="tx-more-page">
-                <a href={after(next.current)}>More of the conversation</a> ·{" "}
-                <a href={`${p.page}?latest=1`}>Its latest words</a>
-              </p>
-            )}
-            {stoppedAt !== null && (
-              <p className="tx-more-page tx-end" id={END} ref={foot}>
-                {until === null && (
-                  <>
-                    This page holds {HOLD_BYTES >> 20} MB of the
-                    conversation.{" "}
-                  </>
-                )}
-                <a href={after(stoppedAt)}>What comes next</a> ·{" "}
-                <a href={`${p.page}?latest=1`}>Its latest words</a>
-              </p>
-            )}
-            <p
-              className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}
-            >
-              {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
-              {status !== "" && paused === null && notLiveUntil === null && (
-                <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
-                  <Svg name={look.icon} size={12} />
-                </span>
+        <ComputerAt.Provider value={p.computer}>
+          <Naming.Provider value={p.naming}>
+            <div className="tx" ref={root}>
+              {p.part && (
+                <p className="tx-more-page">
+                  {firstAt !== null && lastAt !== null && (
+                    <>{between(firstAt, lastAt)} · </>
+                  )}
+                  {p.first.before !== null && (
+                    <>
+                      <a href={`${p.page}?before=${p.first.before}#${END}`}>
+                        What came before this
+                      </a>{" "}
+                      ·{" "}
+                    </>
+                  )}
+                  <a href={p.page}>From the start of the conversation</a>
+                </p>
               )}
-              <span role="status" aria-live="polite">
-                {status}
-              </span>
-            </p>
-            {hydrated && away && rows.length > 0 && (
-              <div className="jump-latest">
-                <button type="button" className="btn btn-sm" onClick={jump}>
-                  {live ? "Jump to latest" : "Jump to the end"}
-                </button>
-              </div>
-            )}
-          </div>
-        </Naming.Provider>
+              {/* Waiting for a place, the page above says so: no box saying it again. */}
+              {rows.length === 0 && state === "queued" ? null : rows.length ===
+                0 ? (
+                <p className="empty">
+                  {startingEmpty
+                    ? STATE_WORDS.starting
+                    : until !== null && stoppedAt !== null
+                      ? "Nothing to show in this part."
+                      : p.part
+                        ? next.current !== null
+                          ? "Still reading."
+                          : live
+                            ? "Nothing after this yet."
+                            : "That's the end of the conversation."
+                        : p.reported
+                          ? "It worked, and no transcript was received."
+                          : live
+                            ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                            : "This session left no transcript."}
+                </p>
+              ) : (
+                <ol className="tx-list" aria-label="Conversation">
+                  {heardRuns(out).map((e) =>
+                    "node" in e ? (
+                      e.node
+                    ) : (
+                      <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
+                    ),
+                  )}
+                </ol>
+              )}
+              {next.current !== null && !hydrated && stoppedAt === null && (
+                <p className="tx-more-page">
+                  <a href={after(next.current)}>More of the conversation</a> ·{" "}
+                  <a href={`${p.page}?latest=1`}>Its latest words</a>
+                </p>
+              )}
+              {stoppedAt !== null && (
+                <p className="tx-more-page tx-end" id={END} ref={foot}>
+                  {until === null && (
+                    <>
+                      This page holds {HOLD_BYTES >> 20} MB of the
+                      conversation.{" "}
+                    </>
+                  )}
+                  <a href={after(stoppedAt)}>What comes next</a> ·{" "}
+                  <a href={`${p.page}?latest=1`}>Its latest words</a>
+                </p>
+              )}
+              <p
+                className={
+                  status === "" || startingEmpty ? "sr-only" : "tx-bar"
+                }
+              >
+                {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
+                {status !== "" && paused === null && notLiveUntil === null && (
+                  <span
+                    className={`tx-dot tx-dot-${look.v}`}
+                    aria-hidden="true"
+                  >
+                    <Svg name={look.icon} size={12} />
+                  </span>
+                )}
+                <span role="status" aria-live="polite">
+                  {status}
+                </span>
+              </p>
+              {hydrated && away && rows.length > 0 && (
+                <div className="jump-latest">
+                  <button type="button" className="btn btn-sm" onClick={jump}>
+                    {live ? "Jump to latest" : "Jump to the end"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </Naming.Provider>
+        </ComputerAt.Provider>
       </SubagentsAt.Provider>
     </PicturesAt.Provider>
   );
