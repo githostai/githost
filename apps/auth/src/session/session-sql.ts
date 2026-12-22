@@ -350,6 +350,24 @@ function selectNewestOnRunner(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/** The agent's newest session on `runner` that ran, whose work its folder there has. */
+function selectLastRanOn(
+  sql: SqlStorage,
+  accountId: number,
+  runner: string,
+): Session.Val | undefined {
+  const row = sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? AND s.runner = ? AND s.nativeId IS NOT NULL " +
+        "ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
+      accountId,
+      runner,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : Session.fromRow(row);
+}
+
 /** The sessions its agent left on githost's own machine and in codespaces (markLeft): one at most for each. */
 function selectLeft(
   sql: SqlStorage,
@@ -2398,6 +2416,7 @@ export {
   selectStoppedAt,
   selectNewestOnRunner,
   selectLeft,
+  selectLastRanOn,
   isSaving,
   markLeft,
   clearLeft,
