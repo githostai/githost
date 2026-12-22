@@ -11,6 +11,7 @@ import * as ForksSql from "../src/forks/forks-sql.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
+import * as PullsApplied from "../src/pulls/pulls-applied.ts";
 import * as PullsSuggest from "../src/pulls/pulls-suggest.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
@@ -247,6 +248,8 @@ describe("pulls: applying suggestions", () => {
       return {
         answer,
         commentId,
+        repoId: access.context.entity.repoId,
+        number: n,
         head: PullsSql.selectRow(access.context.sql, n)?.headOid,
       };
     });
@@ -258,6 +261,12 @@ describe("pulls: applying suggestions", () => {
           expect: B,
           message: "Apply suggestion from code review",
           edits: [{ path: "a.ts", content: "one\nTWO\n" }],
+          // The fork says so when it tells the base of its push, which then marks the comment.
+          applies: {
+            repoId: out.repoId,
+            number: out.number,
+            comments: [out.commentId],
+          },
         },
       },
       applied: [out.commentId],
@@ -305,13 +314,13 @@ describe("pulls: applying suggestions", () => {
       ]),
     ).toThrow(/no longer has/);
     expect(
-      PullsSuggest.suggestionOf("Try:\n```suggestion\nconst a = 1;\n```\n"),
+      PullsApplied.suggestionOf("Try:\n```suggestion\nconst a = 1;\n```\n"),
     ).toEqual(["const a = 1;"]);
-    expect(PullsSuggest.suggestionOf("Drop:\n```suggestion\n```")).toEqual([]);
-    expect(PullsSuggest.suggestionOf("Blank:\n```suggestion\n\n```")).toEqual([
+    expect(PullsApplied.suggestionOf("Drop:\n```suggestion\n```")).toEqual([]);
+    expect(PullsApplied.suggestionOf("Blank:\n```suggestion\n\n```")).toEqual([
       "",
     ]);
-    expect(PullsSuggest.suggestionOf("No block here.")).toBeNull();
+    expect(PullsApplied.suggestionOf("No block here.")).toBeNull();
   });
 
   it("commits the suggestions on the head branch, which the pull follows, and refuses what it can't apply", async () => {
@@ -452,8 +461,13 @@ describe("pulls: applying suggestions", () => {
         calls: [...fake.calls],
         head: RefsSql.select(sql, "refs/heads/wrap")?.oid,
         pullHead: PullsSql.selectRow(sql, n)?.headOid,
+        marked: [good, plainNote].map(
+          (id) => PullsSql.selectReviewComment(sql, 1, id)?.applied,
+        ),
       };
     });
+    // The comment says which commit it went in as, and no other does.
+    expect(out.marked).toEqual([out.applied.sha, undefined]);
     expect(out.none).toBe(422);
     expect(out.missing).toBe(404);
     expect(out.leftStart).toBe(422);
@@ -575,6 +589,7 @@ describe("pulls: applying suggestions", () => {
         await PullsSuggest.applySuggestions(access, who, n, { ids: [id] });
         const now = PullsSql.selectRow(sql, n)?.headOid ?? "";
         expect(now).not.toBe(base);
+        expect(PullsSql.selectReviewComment(sql, 1, id)?.applied).toBe(now);
         const by = PullsSql.selectHeadAct(sql, n, now);
         return [by?.accountId, by?.credential.paths.map((p) => p.paths)];
       };

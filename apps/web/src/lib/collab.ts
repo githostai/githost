@@ -585,6 +585,8 @@ export interface ReviewComment {
   subject_type: "line" | "file";
   /** A later push changed its line, or took its file out of the pull request (repo says which). */
   outdated: boolean;
+  /** Ours: the commit its suggestion went in as; absent where it hasn't. */
+  applied_as?: string | undefined;
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;

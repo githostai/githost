@@ -3389,6 +3389,10 @@ export class RepoDomain {
         version: "1",
         createdAt: now - H,
         updatedAt: null,
+        // ada's own from a fork: its suggestion went in, so its line has changed.
+        ...(p.number === 77
+          ? { line: null, outdated: true, applied: oid(0x6b) }
+          : {}),
       };
       const commented = {
         repoId: 7,

@@ -19,6 +19,7 @@ import migration0019 from "../../migrations/pulls/0019-commits.sql";
 import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
 import migration0021 from "../../migrations/pulls/0021-comment-acts.sql";
 import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql";
+import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
@@ -44,6 +45,7 @@ const pullsMigrations: readonly Migration[] = [
     name: "maintainer-can-modify",
     sql: migration0022,
   },
+  { aspect: "pulls", version: 23, name: "applied-as", sql: migration0023 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -173,6 +175,7 @@ type ReviewCommentRow = {
   readonly version: number;
   readonly reach: string | null;
   readonly threadResolved: number | null;
+  readonly appliedOid: string | null;
 };
 
 const COMMENT_COLUMNS =
@@ -181,7 +184,7 @@ const COMMENT_COLUMNS =
   "start_line AS startLine, start_side AS startSide, commit_oid AS commitOid, " +
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
-  "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, " +
+  "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, applied_oid AS appliedOid, " +
   "(SELECT t.resolved_at IS NOT NULL FROM review_threads t " +
   "WHERE t.root_id = COALESCE(review_comments.root_id, review_comments.comment_id)) AS threadResolved";
 
@@ -378,6 +381,7 @@ function fromCommentRow(
     diffHunk: row.diffHunk,
     inReplyTo: row.inReplyTo,
     threadResolved: row.threadResolved === 1,
+    ...(row.appliedOid === null ? {} : { applied: row.appliedOid }),
     reactions: IssuesSql.selectReactionCounts(
       sql,
       "review-comment",
@@ -2308,6 +2312,40 @@ function outdateFileComments(
     .toArray();
 }
 
+/** The text of pull `number`'s comments among `ids`, those not deleted. */
+function selectCommentBodies(
+  sql: SqlStorage,
+  number: number,
+  ids: readonly number[],
+): readonly { readonly commentId: number; readonly body: string }[] {
+  return sql
+    .exec<{ commentId: number; body: string }>(
+      "SELECT comment_id AS commentId, body FROM review_comments " +
+        "WHERE comment_id IN (SELECT value FROM json_each(?)) AND number = ? AND deleted_at IS NULL",
+      JSON.stringify(ids),
+      number,
+    )
+    .toArray();
+}
+
+/** Comments `ids`' suggestions went in as `commit`; one that says so already isn't written. */
+function setApplied(
+  sql: SqlStorage,
+  ids: readonly number[],
+  commit: Repo.Oid,
+): void {
+  if (ids.length === 0) return;
+  sql
+    .exec(
+      "UPDATE review_comments SET applied_oid = ? WHERE comment_id IN (SELECT value FROM json_each(?)) " +
+        "AND applied_oid IS NOT ? RETURNING comment_id",
+      commit,
+      JSON.stringify(ids),
+      commit,
+    )
+    .toArray();
+}
+
 /** The root of the thread `commentId` is in: one key read. */
 function selectThreadRoot(
   sql: SqlStorage,
@@ -3215,6 +3253,8 @@ export {
   hasFileComments,
   outdateFileComments,
   selectThreadRoot,
+  selectCommentBodies,
+  setApplied,
   selectThreadRow,
   updateThread,
   selectThreads,
