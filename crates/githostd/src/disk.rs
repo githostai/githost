@@ -90,6 +90,8 @@ pub fn size(path: &Path) -> u64 {
 /// Whether anything in `folder` was made, changed, moved or taken out since `at` (milliseconds): by when each was
 /// last touched in any way, since a copy can keep its file's old date. What can't be read says nothing.
 pub fn changed_since(folder: &Path, at: i64) -> bool {
+    // Linux dates a file by its last timer tick, up to 10 ms before the time a program reads.
+    let at = at - 10;
     let mut stack = vec![folder.to_path_buf()];
     while let Some(p) = stack.pop() {
         let Ok(md) = std::fs::symlink_metadata(&p) else {
