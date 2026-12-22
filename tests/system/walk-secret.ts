@@ -347,9 +347,14 @@ async function takeAway(
 }
 
 let token = "";
+let cookie = "";
 try {
   if (!ready) throw new Error("serve exited before ready");
-  ({ token } = await claimFirstAdminSession(BASE, code, PERSON));
+  ({ token, session: cookie } = await claimFirstAdminSession(
+    BASE,
+    code,
+    PERSON,
+  ));
   const repo = await rest("POST", "/user/repos", {
     name: "shop",
     auto_init: true,
@@ -641,6 +646,29 @@ try {
     );
     await stop(chosen.login);
 
+    /** What `login`'s page says, as its person reads it: whether `words` are there, and the text around them. */
+    const pageSays = async (
+      what: string,
+      login: string,
+      words: RegExp,
+    ): Promise<void> => {
+      const res = await fetch(`${BASE}/agents/${login}`, {
+        headers: { cookie: `githost_session=${cookie}` },
+      });
+      const text = (await res.text())
+        .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, " ");
+      const at = text.search(words);
+      check(`${what}: its page says so`, res.ok && at >= 0);
+      step(
+        `${what}: its page`,
+        at >= 0
+          ? text.slice(Math.max(0, at - 200), at + 300)
+          : text.slice(0, 2000),
+      );
+    };
     // ---- a key that Claude comes to refuse while its agent is up ----
     const onRevoked = (): number =>
       model.filter(
@@ -684,6 +712,11 @@ try {
       "the refused agent's container ends",
       120,
       () => container() === "",
+    );
+    await pageSays(
+      "a key refused while it's up",
+      unlucky.login,
+      /Claude refused its key or sign-in.{0,40}and it goes on by itself/,
     );
     await goesOn("the refused key replaced", unlucky.login, () =>
       set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", {
@@ -737,6 +770,7 @@ try {
       "out of usage: asleep until the limit resets",
       field(held, "state") === "asleep",
     );
+    await pageSays("out of usage", limited.login, /usage limit/i);
     check(
       "out of usage: that was before the limit reset",
       Date.now() < limitedUntil * 1000,
@@ -779,6 +813,11 @@ try {
     step(
       "that agent's page, a minute later",
       await tool("agent", { agent: unchosen.login }),
+    );
+    await pageSays(
+      "a start on a refused key",
+      unchosen.login,
+      /Claude refused its key/,
     );
     step(
       "the person's Inbox then",
