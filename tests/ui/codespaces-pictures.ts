@@ -104,7 +104,6 @@ try {
       const ctx = await b.newContext({
         viewport: { width, height: 900 },
         colorScheme,
-        bypassCSP: true,
         isMobile: width < 500,
       });
       await ctx.addCookies([
@@ -112,6 +111,11 @@ try {
       ]);
       const page = await ctx.newPage();
       page.on("pageerror", (e) => console.log("pageerror", e.message));
+      // With the page's own policy on, as every reader has it, what it refuses is said.
+      page.on("console", (m) => {
+        if (m.text().includes("Content Security Policy"))
+          console.log("refused", m.text());
+      });
       for (const p of pages) {
         const r = await page.goto(base + p.path, { waitUntil: "load" });
         if (p.count !== undefined) await page.fill("[name=count]", p.count);

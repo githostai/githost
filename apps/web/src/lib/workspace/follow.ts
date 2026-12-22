@@ -4,7 +4,7 @@
 // A file that changes while an agent runs something wasn't always changed by it: its person may have saved it, or
 // another agent there. So every changed file is marked, and the agent's face goes only to one the machine says is
 // its own (`by`).
-import { wordsTold } from "../transcript.ts";
+import { type Picture, picturesOf, wordsTold } from "../transcript.ts";
 import type { Sight } from "./pace.ts";
 
 /** What the agent, or somebody writing to it, said. */
@@ -13,6 +13,11 @@ export interface Said {
   readonly by: "agent" | "other";
   readonly text: string;
   readonly at: number;
+  /** What it looked at just before it said this, and the session githost keeps them by. */
+  readonly pictures: readonly Picture[];
+  readonly session: string | undefined;
+  /** It read a picture's file before saying this, and its machine doesn't say which picture (one not updated). */
+  readonly untold: boolean;
 }
 
 /** Something it's running, or ran. */
@@ -83,9 +88,14 @@ const number = (o: unknown, name: string): number | undefined => {
 /** How many of its latest commands are remembered as gone to. */
 const KEPT = 50;
 
+/** The files Claude Code shows its model as pictures. */
+const PICTURE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+
 export class Follower {
   /** Commands already gone to see. */
   readonly #seen = new Set<string>();
+  /** It has read a picture's file since anybody last said something. */
+  #pictured = false;
 
   hear(message: unknown): Heard {
     const away = text(message, "away");
@@ -162,9 +172,30 @@ export class Follower {
       const words = kind === "said" ? its.trim() : wordsTold(its);
       if (words === null || words === "") return NOTHING;
       const by = kind === "said" ? "agent" : "other";
-      return { ...NOTHING, said: { id, by, text: words, at } };
+      const pictures = picturesOf(field(message, "pictures"));
+      const untold = this.#pictured && by === "agent" && pictures.length === 0;
+      this.#pictured = false;
+      return {
+        ...NOTHING,
+        said: {
+          id,
+          by,
+          text: words,
+          at,
+          pictures,
+          session: text(message, "session"),
+          untold,
+        },
+      };
     }
     const path = text(message, "path");
+    if (
+      kind === "read" &&
+      whole &&
+      field(message, "failed") !== true &&
+      PICTURE_FILE.test(path ?? "")
+    )
+      this.#pictured = true;
     const typed = text(message, "command");
     const sights: Sight[] = [];
     if (typed === undefined) {

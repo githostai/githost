@@ -1418,6 +1418,25 @@ tr.ch-del {
   font-size: var(--text-xs);
   color: var(--fg-muted);
 }
+/* What it looked at, whole where it fits, and from its top where it's long. Pressed, it opens by itself. */
+.fw-pic {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: var(--space-pair) var(--space-inline);
+  overflow: hidden;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-control);
+}
+.fw-pic img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 25rem;
+  object-fit: cover;
+  object-position: top;
+}
 .fw-t {
   font-size: var(--text-sm);
   white-space: pre-wrap;

@@ -205,10 +205,9 @@ export function wikiQueries(
   return [
     { sql: "SELECT docs, tokens FROM wiki_facts_stats", params: [] },
     {
-      sql: q.terms
-        .map(() => "SELECT term, doc FROM wiki_facts_fts_v WHERE term = ?")
-        .join(" UNION ALL "),
-      params: q.terms,
+      // One lookup a term. Not a UNION ALL of them: D1 takes five at most.
+      sql: "SELECT v.term, v.doc FROM json_each(?) t CROSS JOIN wiki_facts_fts_v v ON v.term = t.value",
+      params: [JSON.stringify(q.terms)],
     },
     {
       // FTS5 orders by rank itself, so a page is marked only when it's answered, and the rows joined
