@@ -571,7 +571,7 @@ async function main(): Promise<void> {
       );
       must(
         reports.length === 0 && written(others) === 0,
-        `${reports.length} report(s), ${written(others)} rows written besides the take's: ${[...new Set(others.map(useKey))].join("; ")}`,
+        `${reports.length} report(s), ${written(others)} rows written besides the take's: ${others.map((u) => `${useKey(u)} of ${u.object} (${Object.keys(u.parts).join(", ")}): ${u.top.map((t) => JSON.stringify(t)).join(" ")}`).join("; ")}`,
       );
     },
   );
