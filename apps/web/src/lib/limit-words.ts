@@ -83,6 +83,30 @@ export function limitWords(l: LimitSeen, on: Limited): LimitWords {
   };
 }
 
+/**
+ * The same on a page of one's own codespace that was open as the cost limit was reached, at `at`: it hears when, and
+ * not who set it, so its link is to where that's said and changed.
+ */
+export const reachedWhileOpen = (at: number, on: Limited): LimitWords => {
+  const month = new Date(at);
+  return {
+    ...limitWords(
+      {
+        kind: "cost",
+        account: "",
+        mine: true,
+        setBy: "account",
+        until: Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1),
+        mayRaise: false,
+        page: null,
+      },
+      on,
+    ),
+    link: { text: "See the limit", href: "/settings/billing" },
+    who: null,
+  };
+};
+
 function lineOf(
   l: LimitSeen,
   on: Limited,
