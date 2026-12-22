@@ -782,6 +782,42 @@ describe("retention", () => {
     ).toBeUndefined();
   });
 
+  it("lets go of a deleted transcript's bytes though the pass that began to was cut off (githost#858)", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1);
+    const deleted = await call(
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/transcripts/s1",
+      null,
+    );
+    expect(deleted.status).toBeLessThan(300);
+    await inAgent(async (c) => {
+      const generation = (): number => {
+        const mark = TranscriptSql.selectRetention(c.sql, AGENT);
+        if (mark === undefined) throw new Error("no pass is due");
+        return mark.generation;
+      };
+      await TranscriptOps.retain(c, generation(), Date.now());
+      const due = generation();
+      const later = Date.now() + Transcript.GONE_GRACE_MS;
+      // As when its object stops while R2 is asked: it never comes back from there.
+      const transcripts = new Proxy(c.env.transcripts, {
+        get: (): unknown => async () =>
+          await new Promise<void>(() => undefined),
+      });
+      void TranscriptOps.retain(
+        { ...c, env: { ...c.env, transcripts } },
+        due,
+        later,
+      );
+      // The queue sends the same message again.
+      await TranscriptOps.retain(c, due, later);
+    });
+    expect(await objects()).toEqual([]);
+  });
+
   it("keeps an ended session's transcript the days its program set, then lets it go; a stale pass does nothing", async () => {
     await world();
     await emptyBucket();
@@ -1834,6 +1870,21 @@ describe("the whole transcript (program#390)", () => {
     expect(new TextDecoder().decode(got.bytes)).toBe(text);
     expect(got.headers.get("x-githost-transcript-from")).toBe("0");
     expect(got.headers.get("x-githost-transcript-complete")).toBe("true");
+  });
+
+  it("is set going again by whoever asks, when its message was dropped (githost#858)", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1, true);
+    expect((await whole()).status).toBe(202);
+    // As the queue leaves it after its last try: the mark cleared, the message gone.
+    await inAgent((c) => {
+      c.sql.exec("DELETE FROM TranscriptWholeMark");
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'transcript/whole'");
+    });
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect((await whole()).status).toBe(200);
   });
 
   it("past one window is an R2 multipart upload, a uniform part a step, each step within WHOLE_COST", async () => {

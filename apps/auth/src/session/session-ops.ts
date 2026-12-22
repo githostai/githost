@@ -1689,6 +1689,8 @@ async function enqueueWake(
 /**
  * An asleep session gets a wake (its goal or role set anew); a refusal leaves the change standing.
  * One with nothing left of its budget isn't woken: funding it wakes it, and it hears the change then.
+ * Never throws: the change is saved, and its line is on its way to the agent's Inbox (session/line), which wakes it
+ * too. So a failed wake only makes it hear later, and isn't the caller's failure (githost#858).
  */
 async function wakeIfAsleep(
   access: RunnerAccess,
@@ -1696,14 +1698,17 @@ async function wakeIfAsleep(
   by: Pick<Principal, "id" | "login">,
 ): Promise<void> {
   if (session.state !== "asleep") return;
-  const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
-  if (spentAt !== null) return;
   try {
+    const { spentAt } = await BudgetSpendOps.standing(
+      access.context,
+      access.rid,
+    );
+    if (spentAt !== null) return;
     await enqueueWake(access, session, by, {
       asked: by.id !== access.context.entity.accountId,
     });
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    console.error("session: waking it to hear a change", session.id, error);
   }
 }
 
@@ -4546,7 +4551,7 @@ async function stopAgent(
   const delivered = changed
     ? await StreamOps.deliverNow(context, access.rid)
     : "done";
-  if (open !== undefined && !overdue) await queueStop(access, open, by.login);
+  if (open !== undefined && !overdue) await tellStopNow(access, open, by.login);
   if (delivered === "failed") throw undelivered("The agent is stopped");
   // Whose stop stands: this one, or one above it made before.
   const stopped = StopOps.homeFactOf(context) ?? {
@@ -4702,7 +4707,7 @@ async function endSession(
   });
   // Its owner's list hears the session's state (1); a failure stays queued, and the end stands.
   if (changed) await StreamOps.deliverNow(context, access.rid);
-  if (!overdue) await queueStop(access, open, by.login);
+  if (!overdue) await tellStopNow(access, open, by.login);
 }
 
 /** PUT /stop's body: none, or `{why}` (a string of at most Stop.MAX_WHY characters, or null). */
@@ -4876,6 +4881,23 @@ function stopEnded(
   else askToStop(context, open, by, now, now);
   recompact(context);
   return true;
+}
+
+/**
+ * Tell its runner of a stop that's saved, on the request's own call (1). Never throws: the agent's queue tells the
+ * runner again until the session has ended (askToStop), so the stop stands, and the answer says it's stopping
+ * (githost#858).
+ */
+async function tellStopNow(
+  access: RunnerAccess,
+  open: Session.Val,
+  by: string | undefined,
+): Promise<void> {
+  try {
+    await queueStop(access, open, by);
+  } catch (error) {
+    console.error("session: telling its runner to stop", open.id, error);
+  }
 }
 
 /** How long after a stop its runner is told again from the agent's queue, in case the stop's own call never got there. */

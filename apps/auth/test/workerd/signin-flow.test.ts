@@ -643,6 +643,26 @@ describe("a join that stopped after claiming its login", () => {
     expect(left?.n).toBe(0);
   });
 
+  it("is finished by signing in, once the identity is linked and there's no account yet (githost#858)", async () => {
+    const someone = newcomer();
+    const { id } = await createAccount(directoryWriter(), {
+      login: someone.login,
+      type: "User",
+    });
+    await seed(
+      "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+        "VALUES ('github', 'https://github.com', ?, ?, ?, 0)",
+      String(someone.id),
+      id,
+      someone.email,
+    );
+    const jar = new Jar();
+    expect(
+      await signIn(jar, fixtureCode(someone.id, someone.login, someone.email)),
+    ).toEqual({ status: 303, location: "/dashboard" });
+    expect(await sessionWorks(jar)).toBe(true);
+  });
+
   it("is freed by the sweep a day on, while a recent one is kept", async () => {
     const now = Date.now();
     const gone = newcomer();

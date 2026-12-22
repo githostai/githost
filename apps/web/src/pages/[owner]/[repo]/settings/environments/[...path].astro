@@ -292,7 +292,7 @@ const teams = view?.teams ?? [];
         <div class="set-sheet">
           {confirming ? (
             <Confirm id="delete" title={`Delete ${view.name}?`} action={here} name="action" value="delete" confirm={`Delete ${view.name}`} cancel={here}>
-              Its rules and secrets go, and jobs waiting to deploy there fail. Its past deployments stay. A job that names {view.name} later makes it again, asking for nothing.
+              Its rules and secrets go, and jobs waiting to deploy there fail. Its past deployments stay. A job that names {view.name} later makes it again, with no rules or secrets.
             </Confirm>
           ) : (
             <div class="set-row env-row">

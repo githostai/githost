@@ -102,6 +102,8 @@ type AuditWhy =
   | "team-deleted"
   /** An agent its person brought, gone after the organization said no to them from the queue; `act` is the no's. */
   | "writers-said-no"
+  /** An invitation of an account a site administrator removed, which nobody had ever used (githost#320). */
+  | "account-removed"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */

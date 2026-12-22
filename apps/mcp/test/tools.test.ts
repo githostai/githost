@@ -961,6 +961,7 @@ function accountAnswer(s: Sent): Answer {
           exhaustedAt: 5,
         },
         lowered: { by: 101, at: Date.UTC(2026, 11, 3) },
+        ended: true,
       } satisfies Session.UsageRecorded,
     };
   return { status: 404, body: { type: "not-found", message: "Not Found" } };
@@ -6657,6 +6658,22 @@ describe("the supervisor tools", () => {
     });
     expect(at(no.body, "result", "isError")).toBe(true);
     expect(JSON.stringify(no.body)).toContain("$1.50");
+    // It left and hasn't arrived: said as done, so nobody sends it twice (githost#858).
+    const going = allot({ allotted: true, state: FIVE_DOLLARS, child: null });
+    for (const [tool, amount] of [
+      ["fund", { amount_usd: 2 }],
+      ["set_budget", { budget_usd: 5, was_usd: 3 }],
+    ] as const) {
+      const sent = await callTool(going, going.accounts.agent.token, tool, {
+        agent: "mona/scout",
+        ...amount,
+      });
+      expect(at(sent.body, "result", "isError")).not.toBe(true);
+      expect(at(sent.body, "result", "structuredContent")).toMatchObject({
+        agent: "mona/scout",
+        on_its_way_usd: 2,
+      });
+    }
   });
 
   it("retire_agent retires the report at its own Account, and names nobody it can't find", async () => {
@@ -8205,6 +8222,7 @@ describe("report_usage", () => {
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       exhausted: true,
       budget: { headroom_usd: 0, lowered_by: "mona" },
+      ended: true,
     });
     const bad = await callTool(w, w.accounts.agent.token, "report_usage", {
       session: "0123456789abcdef0123",
