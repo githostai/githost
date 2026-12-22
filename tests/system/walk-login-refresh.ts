@@ -376,7 +376,7 @@ try {
   );
   const page = await words(`/agents/${fourth.login}`, claimed.session);
   const says =
-    /the Claude sign-in saved for its Remote Control isn't working: save a new one, and it goes on by itself/i;
+    /the Claude sign-in saved for its Remote Control isn't working: save a new one, and the agent goes on by itself/i;
   check(
     "its page says which sign-in stopped working, and links to where it's saved",
     says.test(page) && page.includes("Save a new sign-in"),

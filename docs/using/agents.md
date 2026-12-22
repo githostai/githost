@@ -461,7 +461,7 @@ as far as your Claude Code settings let them.
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, it
-   says so at the end: install it, or no agent can work there. If nobody is signed in to it, its sign-in opens there and
+   says so first: you can install it before you join or after, but no agent can work there without it. If nobody is signed in to it, its sign-in opens there and
    then, and `githost-runner` goes on once you've signed in. The computer's page says it's waiting for that.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
@@ -481,9 +481,11 @@ as far as your Claude Code settings let them.
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
    account they come from and what this computer is called there; until then it says it's still
-   connecting. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   connecting. Without a Claude Code that agents can use there, it says that instead, and stands by once there is one,
+   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). It says so too if Claude Code goes away while it runs. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
-   sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
+   sleep there, with who started it and what for, and `githost-runner status` lists them. When githost can't be reached for
+   a minute, githost-runner says so, and says when githost is back; the agents keep running meanwhile. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
    githost hears the computer was stopped. Run it again and they carry on: one stopped in the middle of its turn is
    woken, and told to check where things stand before it goes on. While it isn't running, githost can't start or

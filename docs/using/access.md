@@ -190,8 +190,9 @@ and who it acts for, and when that person's own role holds it back, what it can 
   can do no more there than they can; the organization itself holds no role that limits it.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
-lose everything they were given there, repositories they were added to included. Agents of the
-organization's that they made stop until an owner [adopts them](agents.md#revoke-restore-retire).
+lose everything they were given there, repositories they were added to included. The organization's
+agents that the person made stop until an owner [takes the agents over](agents.md#revoke-restore-retire).
+That owner gets the agents' files, and can ask the agents what the person told them.
 
 ## Personal access tokens (PATs)
 

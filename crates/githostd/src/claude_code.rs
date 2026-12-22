@@ -1,6 +1,7 @@
 //! What githost-runner asks of the Claude Code on a person's computer: that it's there, new enough
 //! and signed in, and the names it gives its own folders and rules.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// This program, by a path that goes on leading to it when it's upgraded (`util::run_as`).
@@ -12,6 +13,29 @@ pub fn this_program() -> PathBuf {
         &std::env::current_dir().unwrap_or_default(),
         &std::env::var_os("PATH").unwrap_or_default(),
     )
+}
+
+/// Have this program, and all it starts, look for `claude` where Claude Code's own installer puts it too, after the
+/// person's PATH. The installer leaves adding that folder to them, and a shell opened before they did doesn't have
+/// it: Claude Code would be missing here just after they installed it (githost#639). Before any thread.
+pub fn look_where_its_installed() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(longer) = with_folder(&path, &crate::util::person_home().join(".local/bin")) {
+        // SAFETY: main calls this before it starts a thread, so nothing reads the environment meanwhile.
+        unsafe { std::env::set_var("PATH", longer) };
+    }
+}
+
+/// `path` with `folder` at its end. None where it has it already, or can't hold it.
+fn with_folder(path: &OsStr, folder: &Path) -> Option<OsString> {
+    let mut folders: Vec<_> = std::env::split_paths(path).collect();
+    // No PATH at all reads as one folder with no name, which would be wherever this was run.
+    folders.retain(|_| !path.is_empty());
+    if folder.is_relative() || folders.iter().any(|f| f == folder) {
+        return None;
+    }
+    folders.push(folder.to_path_buf());
+    std::env::join_paths(folders).ok()
 }
 
 /// The oldest Claude Code githost-runner was tried with (tests/walk.rs): one that doesn't know a
@@ -159,6 +183,23 @@ pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn the_installers_folder_is_looked_in_last_and_once() {
+        let with = |path: &str, folder: &str| {
+            super::with_folder(path.as_ref(), folder.as_ref()).map(|p| p.into_string().unwrap())
+        };
+        let theirs = "/ada/.local/bin";
+        assert_eq!(
+            with("/usr/bin:/bin", theirs).as_deref(),
+            Some("/usr/bin:/bin:/ada/.local/bin")
+        );
+        assert_eq!(with("/ada/.local/bin:/bin", theirs), None);
+        assert_eq!(with("", theirs).as_deref(), Some(theirs));
+        // No home folder to look in.
+        assert_eq!(with("/bin", ".local/bin"), None);
+    }
+
     #[test]
     fn the_oldest_claude_code_is_the_one_githost_tells_people_of() {
         // githost's page says a Claude Code older than this is too old (packages/lib runner-versions.ts).

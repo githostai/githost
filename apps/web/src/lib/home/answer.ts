@@ -149,10 +149,10 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         title: `${who} can't use the Claude sign-in saved for Remote Control`,
         detail:
           i.asleep === true
-            ? `Save a new one, and ${it} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
+            ? `Save a new one, and ${n === 1 ? "the agent" : "the agents"} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
             : i.asleep === false
-              ? `Save a new one, then start ${n === 1 ? "it" : "them"} again.`
-              : `Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.`,
+              ? `Save a new one, then start ${n === 1 ? "the agent" : "the agents"} again.`
+              : `Save a new one. Agents that were working go on by themselves; agents that couldn't start need starting again.`,
         // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };

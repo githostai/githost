@@ -653,6 +653,26 @@ fn files_in_no_repository_are_counted_and_the_newest_named() {
     std::fs::write(wd.join(ended::KEPT_DIR).join("1-work.bundle"), "x").unwrap();
     let none = ended::loose(&wd, until);
     assert!(none.none(), "{none:?}");
+    let empty = tmp("no-repository");
+    std::fs::create_dir_all(empty.join(".xdg/state")).unwrap();
+    assert_eq!(ended::not_taken(&empty, false), None);
+    // One that can't be opened may hold work.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shut = empty.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        let may = |mode| std::fs::set_permissions(&shut, PermissionsExt::from_mode(mode)).unwrap();
+        may(0o000);
+        // Root opens it all the same.
+        if std::fs::read_dir(&shut).is_err() {
+            assert!(ended::not_taken(&empty, false).is_some());
+        }
+        may(0o755);
+    }
+    git(&empty, &["init", "-q", "work"]);
+    assert!(ended::not_taken(&empty, false).is_some());
+    let _ = std::fs::remove_dir_all(&empty);
     for kept in [true, false] {
         let said = ended::not_taken(&wd, kept).unwrap();
         assert!(said.contains(".githost-kept/1-work.bundle (1 B)"), "{said}");
