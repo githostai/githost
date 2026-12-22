@@ -652,7 +652,8 @@ hooks, the same limits, recorded the same way.
 The one exception is work githost saves under `ended/`, such as what an agent hadn't pushed when it
 stopped. In a private or internal repository it's kept whatever the hooks say, so nobody loses work to a
 rule about what a branch may hold. A branch or a merge made from it is judged in full. In a public repository
-the hooks judge it like any branch, because anyone can read it. A githost token in it is refused in both.
+the hooks judge it like any branch, because anyone can read it. Everywhere, a githost token in it is
+refused as in any push, unless push protection is off.
 
 | How the branch moves                                                                                                                        | How a refusal reaches you                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
