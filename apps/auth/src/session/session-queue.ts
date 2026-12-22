@@ -74,10 +74,15 @@ async function wakeOne(
     AccountDomain: env.AccountDomain,
     token: await sealFor(env, "inbox/wake", "auth", message.agentId),
   };
-  if (message.kind === "took" || message.kind === "gone") {
+  if (
+    message.kind === "took" ||
+    message.kind === "gone" ||
+    message.kind === "gave-up"
+  ) {
     await SessionClient.sessionHeard(access, ref, {
       at: message.at,
       ...(message.kind === "gone" ? { gone: true } : {}),
+      ...(message.kind === "gave-up" ? { gaveUp: true } : {}),
     });
     return { heard: true };
   }

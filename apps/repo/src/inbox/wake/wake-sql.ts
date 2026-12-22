@@ -164,6 +164,16 @@ function sayWake(
     .toArray();
 }
 
+/** What the last wake said, with a mark beside it (wake-ops.ts GAVE_UP): its time and tries stay (1 W). */
+function setSaid(sql: SqlStorage, said: readonly string[]): void {
+  sql
+    .exec(
+      "UPDATE wake SET said = ? WHERE id = 1 RETURNING id",
+      JSON.stringify(said),
+    )
+    .toArray();
+}
+
 /**
  * githost-dead said a wake was lost (githost#668): kept, while one has been said since the agent
  * last listened. Whether it was.
@@ -540,6 +550,7 @@ export {
   selectPutBack,
   takeAcks,
   sayWake,
+  setSaid,
   selectLiveWindow,
   selectWake as select,
   setLiveWindow,

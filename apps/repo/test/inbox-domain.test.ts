@@ -5730,6 +5730,18 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
+    const gaveUp = (): readonly number[] =>
+      fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
+    expect(gaveUp()).toHaveLength(1);
+    expect((gaveUp()[0] ?? 0) - (at.at(-1) ?? 0)).toBeGreaterThanOrEqual(
+      5 * 60_000,
+    );
+    // Something new wakes it again, and that too is given up on, once.
+    await deliver(name, delivery(1, { event: "u2", at: 1_700_000_100_000 }));
+    await sleeps(30, 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(7);
+    expect(gaveUp()).toHaveLength(2);
   });
 
   it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {

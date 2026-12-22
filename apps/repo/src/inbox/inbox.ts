@@ -740,8 +740,11 @@ type WakeMessage =
       readonly at: number;
     }
   | {
-      /** It listens again after a wake or a gone; or nothing has listened for a while. */
-      readonly kind: "took" | "gone";
+      /**
+       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
+       * often as it's tried, and nothing has listened since.
+       */
+      readonly kind: "took" | "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
     }

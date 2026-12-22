@@ -2179,9 +2179,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/heard",
     accepts: [service(["auth"], "inbox/wake")],
-    subrequests: 0,
+    subrequests: 1,
     summary:
-      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it.",
+      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it. Or its Inbox gave up waking it for what waits (a gave-up one): it's said to have never answered, and whoever made it hears (1).",
     rows: { read: 60, written: 19 },
   },
   {
