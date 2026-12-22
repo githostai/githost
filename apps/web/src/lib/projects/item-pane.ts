@@ -483,12 +483,10 @@ export async function paneWrite(
       const { posted, was: shown } = postedOf(form);
       const done = await saveItemFields(s, ownOf(got), posted, shown);
       if ("bad" in done)
-        return refused(
-          done.now === undefined ? 422 : 409,
-          `Nothing was saved: ${done.bad}`,
-          false,
-          { posted, was: shown },
-        );
+        return refused(done.now === undefined ? 422 : 409, done.bad, false, {
+          posted,
+          was: shown,
+        });
       return {
         to: said(
           back,
