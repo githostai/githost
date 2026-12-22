@@ -23,6 +23,7 @@ import type * as Issues from "@githost/repo/issues";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import Oid from "../Oid.astro";
+import SendId from "../SendId.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
@@ -435,6 +436,7 @@ const landed = note?.kind === "ok" && note.text.startsWith("Merged into ");
       ) : (
         <form method="post" class="mb-form" data-live-key="ask-rebase">
           <input type="hidden" name="action" value="comment" />
+          <SendId />
           <input type="hidden" name="at" value="merge" />
           <input type="hidden" name="body" value={askNote} />
           <button type="submit" class="btn" title={askNote}>Ask {sentenceName(pull.user, naming)} to rebase</button>

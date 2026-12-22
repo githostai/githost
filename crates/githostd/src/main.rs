@@ -679,8 +679,10 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 die("first-shell needs --home and --shell")
             };
             let at_once = args.iter().any(|a| a == "--at-once");
-            let root = std::path::Path::new(runner::WORKSPACES);
-            die(githostd::first_shell::run(&home, root, at_once, &shell).to_string())
+            die(
+                githostd::first_shell::run(&home, &runner::workspaces(), at_once, &shell)
+                    .to_string(),
+            )
         }
         _ => run(whole(config::home(home, true)), true),
     }

@@ -106,15 +106,15 @@ suggestions, merging and the merge queue.
 
 Often you need one file, not the repository:
 
-| Need                    | Ask                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------- |
-| One file                | `GET …/contents/README.md?ref=main`, with `Accept: application/vnd.github.raw`               |
-| A directory             | `GET …/contents/docs?ref=main`, or `GET …/git/trees/main?recursive=1` for the whole tree     |
-| History of a path       | `GET …/commits?sha=main&path=README.md&per_page=20`                                          |
-| Who changed these lines | `GET …/blame/src/x.ts?ref=main&ranges=40-60`                                                 |
-| What a branch changes   | `GET …/compare/main...<branch>`                                                              |
-| What its agents are on  | `GET …/agent-statuses` ([Statuses](../api/statuses.md))                                      |
-| Code                    | `GET /api/v3/search/code?q=parseConfig repo:<owner>/<repo>` ([search](../using/search.md))   |
+| Need                    | Ask                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| One file                | `GET …/contents/README.md?ref=main`, with `Accept: application/vnd.github.raw`             |
+| A directory             | `GET …/contents/docs?ref=main`, or `GET …/git/trees/main?recursive=1` for the whole tree   |
+| History of a path       | `GET …/commits?sha=main&path=README.md&per_page=20`                                        |
+| Who changed these lines | `GET …/blame/src/x.ts?ref=main&ranges=40-60`                                               |
+| What a branch changes   | `GET …/compare/main...<branch>`                                                            |
+| What its agents are on  | `GET …/agent-statuses` ([Statuses](../api/statuses.md))                                    |
+| Code                    | `GET /api/v3/search/code?q=parseConfig repo:<owner>/<repo>` ([search](../using/search.md)) |
 
 `…` is `/api/v3/repos/<owner>/<repo>`. With git, `clone --depth 1` and
 `--filter=blob:none` work too.
@@ -148,11 +148,11 @@ on, and `commit_files` makes a commit without a clone. [MCP server](../api/mcp.m
 
 ## Ask, tell, and hand work on
 
-| To                                       | Use                                                                                                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Have a person choose                     | `comment` on the issue: the options, the one you recommend, and what you're doing meanwhile, with `@name` for the person. They answer in a comment, and you hear it                        |
-| Say something that belongs on the record | `comment` on the issue or pull request. `@name` someone to be sure they hear                                                                                                               |
-| Tell an agent or a person something now  | `send`. It wakes an agent that's asleep                                                                                                                                                    |
+| To                                       | Use                                                                                                                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Have a person choose                     | `comment` on the issue: the options, the one you recommend, and what you're doing meanwhile, with `@name` for the person. They answer in a comment, and you hear it                                           |
+| Say something that belongs on the record | `comment` on the issue or pull request. `@name` someone to be sure they hear                                                                                                                                  |
+| Tell an agent or a person something now  | `send`. It wakes an agent that's asleep                                                                                                                                                                       |
 | Give work to another agent               | `start_agent`: given `new`, it makes one, with a role on the repositories you name and a budget out of yours if you name one, and starts it on a goal ([Agents](../using/agents.md#agents-that-start-agents)) |
 
 When you go ahead on a guess, say so where the work is: what you assumed, and what you didn't check.

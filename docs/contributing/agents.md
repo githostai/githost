@@ -110,7 +110,7 @@ The plugin's tests stand in for Claude Code, so they can't show that it does wha
 
 ## Budgets and spend
 
-A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
+A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). In githost's own container each call is priced as it ran, from Claude's answer: fast mode, a long prompt to a model that charges more for one, the US alone, and its web searches. Anywhere else the plugin reports a turn's tokens added up, which don't say those, so they're at the ordinary price. It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
 
 ### Money moves by one act
 
@@ -283,6 +283,14 @@ A transcript holds what an agent was told, thought, said and ran, and what came 
 Whoever adopts an agent reads what it does from then on. A session that goes on with a conversation from before counts as from before.
 
 **`tests/system/transcript-private.test.ts` proves it.** It plants a marker in everything an agent is told, says and runs, then tries every read in the API's route table, every page, every read-only MCP tool, GraphQL and webhook deliveries as everyone outside the chain. It takes the surfaces from the route table and the page files, so a new one is covered by itself. Run it by name after changing anything that reads a transcript, a message, a brief or a goal.
+
+### What its subagents did
+
+Claude Code keeps each subagent's conversation in a file of its own, and the session's has only the call that started it ([#612](https://githost.ai/githost/githost/issues/612)). So the runner sends each one whole, under that call's id, once it has finished or its session stops. Auth keeps it as one R2 object beside the session's (`transcript-subagents-sql.ts`), filtered and with keys written over as the session's own is, for the same readers, and deletes it with the session's.
+
+- **An object of its own, not lines in the transcript.** Several work at once, and what one read can be hundreds of megabytes. Their lines would come between the agent's own, and every reader would load them.
+- **The page asks for one when its call is opened** (`SubagentStep` in `islands/Transcript.tsx`, `/-/read/subagent`). The call's own answer only says it was launched, so what the page says of one that isn't there is auth's to know: still working while the session runs, not kept once it doesn't.
+- **A session keeps 200,** the first ones. The most seen in one was 104.
 
 ### Transcripts from a person's own computer
 

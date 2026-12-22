@@ -64,6 +64,8 @@ interface Run {
 
 const FILE_FACE = ".ws-face";
 const RUN_FACE = ".fr-face";
+/** Its machine has no session of it any more, which it may know some seconds before githost has it as ended. */
+export const ENDING = "session ending";
 /** Its words kept on the page, newest last. */
 const WORDS = 40;
 /** A page nobody is looking at lets go of the machine after this long, and joins as it is when seen again. */
@@ -497,7 +499,10 @@ export function useFollowing({
 }
 
 /** The machine's reason as a state beside its name: "the agent is asleep" is "asleep" there. */
-const stateOf = (why: string): string => why.replace(/^the agent is /, "");
+const stateOf = (why: string): string =>
+  why === "no agent has a session here"
+    ? ENDING
+    : why.replace(/^the agent is /, "");
 
 /** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
