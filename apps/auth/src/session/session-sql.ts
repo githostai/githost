@@ -21,6 +21,7 @@ import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql
 import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-start.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
+import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -144,6 +145,13 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
   // What Session.place says (githost/program#494): rows of Session, after everything that made its columns.
   { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
+  // What a retired agent left to save in a codespace (githost/program#474): a column of Session, after session-place.
+  {
+    aspect: "session-retired-work",
+    version: 1,
+    name: "retired-work",
+    sql: retiredWork0001,
+  },
   // Sessions past those kept as rows of Session (githost#765): an aspect of its own,
   // after everything that makes Session's columns.
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },
@@ -183,7 +191,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, retiredWork";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -639,7 +647,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1082,6 +1090,51 @@ function advanceMoveSeq(
         seq,
       )
       .toArray().length > 0
+  );
+}
+
+/**
+ * The agent's newest session's goal is `by` versions on: the next one set isn't under a version its
+ * transcript already holds.
+ */
+function goalPast(sql: SqlStorage, accountId: number, by: number): void {
+  const newest = selectNewest(sql, accountId);
+  if (newest !== undefined)
+    sql.exec(
+      "UPDATE Session SET goalVersion = goalVersion + ? WHERE accountId = ? AND id = ?",
+      by,
+      accountId,
+      newest.id,
+    );
+}
+
+/** What became of what a retired agent's ended session hadn't pushed, and `why` as its page says it. */
+function setRetiredWork(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  work: Inbound.RetiredWork,
+  why: string,
+): void {
+  sql.exec(
+    "UPDATE Session SET retiredWork = ?, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    work,
+    why,
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** What became of its work, as its runner said it after it had ended. */
+function setKept(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  kept: readonly Inbound.KeptWork[],
+): void {
+  sql.exec(
+    "UPDATE Session SET kept = ? WHERE accountId = ? AND id = ?",
+    JSON.stringify(kept),
+    ref.accountId,
+    ref.id,
   );
 }
 
@@ -1997,6 +2050,16 @@ function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
+/** The next change the owner hears is under a generation above `past`. */
+function listPast(sql: SqlStorage, accountId: number, past: number): void {
+  ensureState(sql, accountId);
+  sql.exec(
+    "UPDATE SessionState SET listedGeneration = max(listedGeneration, ?) WHERE accountId = ?",
+    past,
+    accountId,
+  );
+}
+
 /**
  * A change the owner should hear: the generation goes up, and the mark is set. True when the mark
  * was unset, so the caller enqueues the one session/listed message.
@@ -2209,9 +2272,13 @@ export {
   selectFrom,
   selectNativeFrom,
   selectNewestEndedAs,
+  goalPast,
+  listPast,
   reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,
+  setKept,
+  setRetiredWork,
   clearGuide,
   clearListed,
   clearWoken,

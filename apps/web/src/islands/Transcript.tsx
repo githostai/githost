@@ -1177,7 +1177,7 @@ export default function Transcript(p: Props) {
       : paused === "signed-out"
         ? "Paused: you're signed out. Sign in again to follow it."
         : paused === "gone"
-          ? "Paused: this session can't be read any more."
+          ? "Paused: this session can't be read anymore."
           : paused === "failing"
             ? "Paused: the conversation couldn't be reached. Reload to follow it again."
             : notLiveUntil !== null

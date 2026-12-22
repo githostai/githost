@@ -1,8 +1,8 @@
 ---
 title: "A template labels and assigns every issue"
 date: "2026-12-22"
-order: 5
-added: "2026-12-22T07:31:35Z"
+order: 8
+added: "2026-12-22T08:14:32Z"
 docs:
   label: "Issue templates"
   href: "/docs/using/issues#issue-templates"

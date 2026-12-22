@@ -22,6 +22,7 @@ import {
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
 import type { OrgCodespaces } from "@githost/repo/tenant";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import type * as Runner from "../runner/runner.ts";
 
@@ -314,6 +315,8 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** The folders agents have there, those that ended included, as last reported. Its person's alone, and absent where nobody has. */
+  readonly folders?: AgentFolders | undefined;
   /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
   readonly held: Inbound.CodespaceHeldBy | null;
   /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
@@ -404,6 +407,13 @@ function shutBy(
 ): "access-ended" | "locked" | undefined {
   if (c.accessEndedAt !== null) return "access-ended";
   return c.locked === null ? undefined : "locked";
+}
+
+/** POST /codespaces/save: what saves a retired agent's work, the one ref it creates, and when it ends. */
+interface CodespaceSaveCredential {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly ref: string;
 }
 
 /** What an organization's owner is told of one they stopped. */
@@ -760,6 +770,7 @@ export type {
   CodespaceOn as On,
   CodespaceOpened as Opened,
   CodespaceKeepAnswer as KeepAnswer,
+  CodespaceSaveCredential as SaveCredential,
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
   CodespaceSave as Save,

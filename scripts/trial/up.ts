@@ -19,9 +19,6 @@
 //
 // --directory-in is where a new trial's directory has its primary (wnam, enam, weur, eeur, apac or oc), for
 // reading it from far away, as people on other continents do: its nearest read replica answers.
-//
-// --namespace is the first of eight rate limiters' ids, which are the account's: take ones no other
-// instance has (githost's default is 3001 on).
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import {

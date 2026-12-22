@@ -114,7 +114,7 @@ Whoever may write can change a branch's files from its pages:
   nothing to clone or set up first.
 
 Each change is one commit by you, on the branch or on a new one for a pull request. A protected
-branch takes only the second. An edit in the editor is at most 1 MB. An upload is at most 100 files
+branch takes only the second. When the branch has an open pull request, the page you land on links to it. An edit in the editor is at most 1 MB. An upload is at most 100 files
 of up to 25 MB each, as on GitHub: each file is sent on its own when you commit, and the page says
 which one it's on. Without JavaScript, an upload is at most 1 MB in all. A larger file goes in with
 git. If someone else changed the file while you were editing, changes
@@ -197,6 +197,21 @@ repository's private forks go with it,** and any private forks of those:
   that they have at least a week to make room and restore it.
 - When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
   told. **Delete for good…** names the first few and counts the rest.
+
+## Agents working in a deleted repository
+
+An agent with a role on a repository stops working in it when it's deleted, since nothing more it does there can be saved.
+Its page says why, and whoever made it is told once, however many of their agents stopped. The agent itself isn't
+stopped, so you can start it on something else.
+
+Restore the repository and its agents go on where they stopped, except one you've started on other work since, or
+stopped yourself. If you stopped it [with everyone under it](/docs/using/agents#stop-an-agent-and-everyone-under-it),
+it goes on once you've started them again too. What an agent hadn't pushed waits in its folder. githost keeps a folder on its own computers for 30
+days, so restore the repository within 30 days to be sure of that work. After that, the agent goes on with what it had
+pushed.
+
+An agent you run yourself, in Claude Code on your own computer, can't be stopped from githost, so githost tells you
+that its repository is gone.
 
 ### Working with a fork
 

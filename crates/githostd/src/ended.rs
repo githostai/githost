@@ -109,13 +109,29 @@ pub struct Kept {
     pub bundle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle_bytes: Option<u64>,
-    /// For a codespace's keep: githost won't take this clone (it refused the keep's token at its refs),
-    /// or its remote isn't on githost, so its work can't be kept anywhere and holds nothing.
+    /// githost can't take this clone's work: its remote isn't on githost, or, for a keep in a codespace, githost
+    /// refused the keep's token at its refs. Asked again, it would say the same.
     #[serde(skip)]
     pub elsewhere: bool,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+}
+
+/// What became of a retired agent's work, as githost hears it (inbound.ts RetiredWork): `saved`, `left` where all that
+/// wasn't is what githost can't take, or `later`, to try again. `all`: everything was looked at, and kept.
+pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
+    if all {
+        "saved"
+    } else if !kept.is_empty()
+        && kept
+            .iter()
+            .all(|k| k.elsewhere || matches!(k.result, "kept" | "nothing"))
+    {
+        "left"
+    } else {
+        "later"
+    }
 }
 
 /// Why a folder counts as not kept when a search of it stopped short ([`Found::whole`]).
@@ -679,6 +695,7 @@ fn keep_inner(
     let keeping = !ctx.bundle;
     let found = githost_url(&repo, ctx.host);
     let Some(url) = found.clone().or_else(|| keeping.then(String::new)) else {
+        k.elsewhere = true;
         return Err(format!("no remote on {}; left on disk", ctx.host));
     };
     k.url = found.clone();
@@ -1598,4 +1615,30 @@ fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
         id,
     });
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_waits_only_for_what_githost_could_still_take() {
+        let one = |result: &'static str, elsewhere: bool| Kept {
+            result,
+            elsewhere,
+            ..Kept::folder_failed(String::new())
+        };
+        let (kept, nothing) = (one("kept", false), one("nothing", false));
+        assert_eq!(work_of(&[], true), "saved");
+        assert_eq!(work_of(&[kept.clone(), nothing], true), "saved");
+        assert_eq!(work_of(&[kept.clone(), one("failed", true)], false), "left");
+        // Refused, or not back from the saved folder; and a clone that can't be read.
+        for left in [one("failed", false), one("skipped", false)] {
+            assert_eq!(
+                work_of(&[kept.clone(), one("failed", true), left], false),
+                "later"
+            );
+        }
+        assert_eq!(work_of(&[], false), "later");
+    }
 }

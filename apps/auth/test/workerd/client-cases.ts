@@ -378,6 +378,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  authAsksWhetherASignInLinkStands: {
+    f: CredentialF.authAsksWhetherASignInLinkStands,
+    call: (sent) =>
+      CALLS["POST /tokens/link-stands"](
+        CredentialF.authAsksWhetherASignInLinkStands,
+        sent,
+      ),
+  },
   authRecordsAnAgentUnderAToken: {
     f: CredentialF.authRecordsAnAgentUnderAToken,
     call: (sent) =>
@@ -936,6 +944,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.claudeSaved,
     call: (sent) =>
       CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
+  },
+  repoStands: {
+    f: SessionF.repoStands,
+    call: (sent) =>
+      CALLS["POST /session/repo-stands"](SessionF.repoStands, sent),
   },
   removeStranger: {
     f: SessionF.removeStranger,

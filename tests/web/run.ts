@@ -11259,6 +11259,76 @@ jobs:
   );
 
   await check(
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "kit", private: true, auto_init: true },
+      });
+      await api("PATCH", "/api/v3/repos/ada/kit", {
+        auth,
+        body: { is_template: true },
+      });
+      const chosen = "/new?template_owner=ada&template_name=kit";
+      const form = await b.get(chosen);
+      expect(
+        form.status === 200 &&
+          form.html.includes('name="template" value="ada/kit"'),
+        `${chosen}: ${form.status}`,
+      );
+      const v = await audit(chosen, form.html);
+      expect(v.length === 0, `${chosen}: ${v.join("\n    ")}`);
+      // A name nobody has: the form says so, and offers the viewer's own templates.
+      const none = await b.get("/new?template_owner=ada&template_name=no-kit");
+      expect(
+        none.html.includes("no template ada/no-kit") &&
+          none.html.includes('<option value="ada/kit"'),
+        "an unknown template isn't said, or ada/kit isn't offered",
+      );
+      const typed = { owner: "ada", name: "from-kit", template: "ada/kit" };
+      // A private template's files in a public repository: asked about before it's made.
+      const paused = await b.post("/new", { ...typed, visibility: "public" });
+      expect(
+        paused.status === 200 && paused.html.includes("Not created yet."),
+        `a public copy of a private template: ${paused.status}`,
+      );
+      const made = await b.post("/new", { ...typed, visibility: "private" });
+      expect(
+        made.status === 303 && made.location === "/ada/from-kit",
+        `from a template: ${made.status} ${made.location ?? ""}`,
+      );
+      const asks = "/-/read/starting?repo=ada%2Ffrom-kit";
+      let state: unknown = "copying";
+      for (let i = 0; i < 60 && state === "copying"; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 500));
+        const r = await b.get(asks);
+        expect(r.status === 200, `${asks}: ${r.status}`);
+        state = (JSON.parse(r.html) as { state: unknown }).state;
+      }
+      expect(state === null, `the template's files: ${JSON.stringify(state)}`);
+      expect(
+        (await b.get("/ada/from-kit")).html.includes("README.md"),
+        "the template's README isn't there",
+      );
+      // Once they've arrived, there's nothing to try again or give up on: either press leads back.
+      for (const what of ["again", "empty"]) {
+        const r = await b.post("/ada/from-kit/starting", { do: what });
+        expect(
+          r.status === 303 &&
+            (r.location ?? "").startsWith("/ada/from-kit") &&
+            !(r.location ?? "").startsWith("/ada/from-kit/starting"),
+          `starting, ${what}: ${r.status} ${r.location ?? ""}`,
+        );
+      }
+      expect(
+        (await b.get("/ada/from-kit")).html.includes("README.md"),
+        "starting empty took files that had arrived",
+      );
+    },
+  );
+
+  await check(
     "repository General: change visibility through the Danger zone's Confirm; acceptance's can't; axe-clean",
     async () => {
       await e2eNew();
@@ -11906,7 +11976,7 @@ jobs:
       );
       const told = await get(answered.location ?? page);
       expect(
-        text(told.html).includes("That ask isn't waiting any more."),
+        text(told.html).includes("That ask isn't waiting anymore."),
         "an answered ask: the keys page doesn't say why it's there",
       );
       await audited(page, one.html);
@@ -17476,6 +17546,77 @@ jobs:
   );
 
   await check(
+    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const R = "/api/v3/repos/ada/after-merge";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "after-merge", private: false, auto_init: true },
+      });
+      const main = await api<{ object: { sha: string } }>(
+        "GET",
+        `${R}/git/ref/heads/main`,
+        { auth },
+      );
+      await api("POST", `${R}/git/refs`, {
+        auth,
+        body: { ref: "refs/heads/notes", sha: main.object.sha },
+      });
+      await api("PUT", `${R}/contents/notes.md`, {
+        auth,
+        body: {
+          message: "Add notes",
+          content: Buffer.from("Notes\n").toString("base64"),
+          branch: "notes",
+        },
+      });
+      const pull = await api<{ number: number }>("POST", `${R}/pulls`, {
+        auth,
+        body: { title: "Add notes", head: "notes", base: "main" },
+      });
+      const n = String(pull.number);
+      const at = `/ada/after-merge/pull/${n}`;
+      const file = await b.get(
+        `/ada/after-merge/blob/notes/notes.md?to_pull=${n}`,
+      );
+      expect(
+        file.status === 200 && file.html.includes(`href="${at}"`),
+        `the file's page doesn't lead to its pull request: ${file.status}`,
+      );
+      expect(
+        !(await b.get(at)).html.includes('value="delete-branch"'),
+        "an open pull request offers to delete its branch",
+      );
+      await api("PUT", `${R}/pulls/${n}/merge`, { auth, body: {} });
+      const merged = await b.get(at);
+      expect(
+        merged.html.includes('value="delete-branch"'),
+        "a merged pull request doesn't offer to delete its branch",
+      );
+      const v = await audit(at, merged.html);
+      expect(v.length === 0, v.join("\n    "));
+      const gone = await b.post(at, { action: "delete-branch" });
+      expect(said(gone, "done") !== "", `delete-branch: ${gone.location}`);
+      expect(
+        (await b.get(gone.location!)).html.includes("Deleted notes. "),
+        "the page doesn't say the branch is deleted",
+      );
+      const branches = await api<{ name: string }[]>("GET", `${R}/branches`, {
+        auth,
+      });
+      expect(
+        branches.every((x) => x.name !== "notes"),
+        "the branch is still there",
+      );
+      expect(
+        !(await b.get(at)).html.includes('value="delete-branch"'),
+        "a deleted branch is offered again",
+      );
+    },
+  );
+
+  await check(
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     async () => {
       // The worst case: more repositories than a page lists, many issues, a long pull request
@@ -17751,6 +17892,10 @@ jobs:
         [adaRuns],
       );
       await asked(`/-/read/transcript?${sid}&from=0`, 404, [adaRuns]);
+      // A picture one looked at: the agent, then its Account, which has no such session.
+      await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
+        adaRuns,
+      ]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.

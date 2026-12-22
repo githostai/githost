@@ -80,6 +80,7 @@ import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
+import * as Inbound from "@githost/lib/inbound";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
@@ -655,6 +656,7 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     swept,
     reclaimed,
     saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    work: Inbound.retiredWorkOf(b["work"]),
     // Cut, not dropped: a long reason still says the save failed.
     save_failed:
       typeof b["save_failed"] === "string"
@@ -815,7 +817,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
       // Deleted since: there's no name left to say.
       refused:
         on !== null && repo === undefined
-          ? "Its repository isn't there any more"
+          ? "Its repository isn't there anymore"
           : opened.refused,
       devcontainer: opened.devcontainer,
     },
@@ -1096,7 +1098,12 @@ async function state(
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
-            : undefined,
+            : to === "asleep" &&
+                b["goal_unasked"] === true &&
+                b["cause"] === undefined &&
+                b["why"] === undefined
+              ? "goal-unasked"
+              : undefined,
         after_turn:
           to === "asleep" &&
           b["cause"] === "harness-failed" &&
@@ -1272,7 +1279,10 @@ async function agentOf(
   }
 }
 
-/** POST /api/runner/sessions/:id/token: an hour-long token for a session on this runner. */
+/**
+ * POST /api/runner/sessions/:id/token: an hour-long token for a session on this runner; or, for a retired agent's
+ * that has ended with work still to save in a codespace, what creates `ref` alone, half an hour.
+ */
 async function token(
   call: ProtocolCall,
   who: Verified,
@@ -1289,7 +1299,11 @@ async function token(
       ? refuse(409, "the session has ended")
       : refuse(404, "no such session on this runner");
   // Unix seconds, as githostd reads it.
-  return answer({ token: t.token, expires_at: Math.floor(t.expiresAt / 1000) });
+  return answer({
+    token: t.token,
+    expires_at: Math.floor(t.expiresAt / 1000),
+    ...(t.ref === undefined ? {} : { ref: t.ref }),
+  });
 }
 
 /**

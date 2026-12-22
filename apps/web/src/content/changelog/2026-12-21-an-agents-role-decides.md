@@ -1,8 +1,8 @@
 ---
 title: "An agent's role decides what it may do"
 date: "2026-12-22"
-order: 1
-added: "2026-12-22T07:31:35Z"
+order: 4
+added: "2026-12-22T08:14:32Z"
 docs:
   label: "What an agent may do"
   href: "/docs/using/agents#what-an-agent-may-do"

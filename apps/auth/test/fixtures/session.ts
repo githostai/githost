@@ -29,6 +29,7 @@ const start = {
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -133,6 +134,7 @@ const sessionById = {
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -354,6 +356,30 @@ const claudeSaved = {
   answer: null,
   match: [],
 } satisfies Fixture<Inbound.ClaudeSavedMessage, null>;
+
+const repoStands = {
+  name: "the session-moved consumer tells an agent a repository was deleted",
+  method: "POST",
+  route: "/session/repo-stands",
+  path: "/session/repo-stands",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "repo/stands",
+    agentId: ACCOUNTS.agent,
+    repo: { id: 900, name: "mona/site" },
+    deleted: true,
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RepoStandsMessage, null>;
 
 const removeStranger = {
   name: "a stranger can't remove an agent's folder",
@@ -1128,6 +1154,7 @@ const SESSION_FIXTURES = {
   removed,
   back,
   claudeSaved,
+  repoStands,
   removeStranger,
   wakeCheck,
   mod,
