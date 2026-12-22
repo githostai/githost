@@ -404,14 +404,16 @@ describe("an agent's goal", () => {
     const message = () =>
       inAgent((c) => SessionSql.selectLive(c.sql, AGENT)?.message);
     const login = await inAgent((c) => c.entity.login);
-    const read = "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
+    const read = "`gh api users/" + encodeURIComponent(login) + "/goal --jq ";
     const heard = () => sentTo(env.InboxDomain, "i" + String(AGENT));
     const body = "Every red is yours. ".repeat(600);
     await set({ ...WORDS, body });
     const told = await message();
     expect(told).toHaveLength(10_000);
     expect(told).toContain(
-      "10000 of 12000 characters in: `goal.body` in " + read,
+      "10000 of 12000 characters in. Read it whole before you begin: " +
+        read +
+        ".goal.body`",
     );
     // The agent reads there what was cut.
     expect(await call("agent", "GET", "/goal")).toMatchObject({
@@ -423,7 +425,7 @@ describe("an agent's goal", () => {
     expect((await judge("done", "person", { reason })).status).toBe(201);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(JSON.stringify((await heard()).slice(from))).toContain(
-      "called done: It holds. (cut here: `last_call` in " + read,
+      "called done: It holds. (cut here: " + read + ".last_call.reason`",
     );
     expect(await call("agent", "GET", "/goal")).toMatchObject({
       body: { lastCall: { reason } },
