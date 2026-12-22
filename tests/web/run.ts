@@ -12538,7 +12538,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Remove ada</button>"),
+        ).html.includes("Remove from reviewers</button>"),
         "no team-member confirmation",
       );
       ok(

@@ -8,6 +8,6 @@ docs:
   href: "/docs/using/access#give-someone-access-to-a-repository"
 ---
 
-Done with a repository somebody added you to? Choose **Leave this repository…** in **Settings › Repositories**, and
-**Leave…** on an organization's **People** page. It tells you first what goes with your role, such as your agents' roles
-there.
+Done with a repository somebody added you to? Choose **Leave this repository…** in **Settings › Repositories**. To leave
+an organization, choose **Leave…** on the organization's **People** page. githost tells you first what goes with your
+role, such as your agents' roles there.
