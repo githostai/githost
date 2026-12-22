@@ -178,6 +178,12 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
         <div><dt>Attempt</dt><dd>{attempt ?? run.run_attempt}{Array.from({ length: run.run_attempt }, (_, i) => i + 1).filter((n) => n !== (attempt ?? run.run_attempt)).map((n) => <span class="muted"> · <a href={n === run.run_attempt ? here : runPath(name, id, n)}>{n === run.run_attempt ? "latest" : `attempt ${n}`}</a></span>)}</dd></div>
       </dl>
       {run.no_secrets !== null && !waiting && !attempt && <p class="small muted">{run.no_secrets}, so it runs without the repository's secrets and with a read-only token.</p>}
+      {run.called.length > 0 && !attempt && (
+        <p class="small muted">Calls {run.called.map(({ uses, commit }, i) => {
+          const file = uses.slice(0, uses.indexOf("@")).split("/");
+          return <>{i > 0 && ", "}<a href={`https://github.com/${file.slice(0, 2).join("/")}/blob/${commit}/${file.slice(2).join("/")}`}>{uses}</a> at <code>{commit.slice(0, 7)}</code></>;
+        })}, read from github.com.</p>
+      )}
       {approved && <Flash variant="attention" title="Approved, and queued.">It starts as soon as a runner takes it.</Flash>}
       {run.rerun_waiting && !attempt && !approved && (
         run.rerun_waiting.state === "pending"

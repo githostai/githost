@@ -9246,12 +9246,60 @@ void describe("server rendering", () => {
           session: string;
           login: string;
           state: string;
+          held: boolean;
+          agentId?: number;
         }[]
-      ).map((a) => [a.session, a.login, a.state]),
+      ).map((a) => [a.session, a.login, a.state, a.held, a.agentId]),
       [
-        ["s1", "acceptance/scout", "awake"],
-        ["s2", "ada/builder-1", "asleep"],
+        ["s1", "acceptance/scout", "awake", false, undefined],
+        ["s2", "ada/builder-1", "asleep", true, undefined],
       ],
+    );
+    // What builder-1 was in the middle of goes on, or its session ends: only one that's there, and only from here.
+    const press = (what: string, from = base) =>
+      fetch(`${base}/-/machine/${what}`, {
+        method: "POST",
+        headers: { cookie: `githost_session=${SESSION}`, origin: from },
+      });
+    const harbor = "codespace=harbor-2222222222222222";
+    for (const what of ["go-on", "end"]) {
+      assert.equal((await press(`${what}?${harbor}&session=s2`)).status, 202);
+      assert.equal((await press(`${what}?${harbor}&session=s9`)).status, 404);
+      assert.equal(
+        (await press(`${what}?${harbor}&session=s2`, "https://else.example"))
+          .status,
+        403,
+      );
+      assert.equal(
+        (await press(`${what}?codespace=nobodys-1111111111111111&session=s2`))
+          .status,
+        404,
+      );
+    }
+    // Writing to one from its place sends what its own page's box does, and only from here.
+    const tell = (agent: string, body: unknown, from = base) =>
+      fetch(`${base}/-/machine/tell?agent=${agent}`, {
+        method: "POST",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: from,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const told = await tell("ada/builder-1", { text: "Run the tests" });
+    assert.equal(told.status, 200);
+    assert.match(
+      ((await told.json()) as { done: string }).done,
+      /^Sent to builder-1/,
+    );
+    assert.equal((await tell("ada/builder-1", { text: " " })).status, 422);
+    assert.equal((await tell("ada/builder-1", {})).status, 422);
+    assert.equal((await tell("builder-1", { text: "Hi" })).status, 400);
+    assert.equal(
+      (await tell("ada/builder-1", { text: "Hi" }, "https://else.example"))
+        .status,
+      403,
     );
     // Nobody else's, and nobody's when the list can't be read: one's own files still open.
     assert.equal(

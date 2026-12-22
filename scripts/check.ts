@@ -400,6 +400,8 @@ if (
     "-D",
     "warnings",
   );
+  // githostd for Windows, where the crates it's made of can break it too: on GitHub's machines alone.
+  step("windows", "node", "scripts/windows.ts");
   const crates = new Set(
     files.flatMap((f) => {
       const dir = /^crates\/[^/]+(?=\/)/.exec(f)?.[0];

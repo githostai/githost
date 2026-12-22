@@ -150,8 +150,13 @@ export type News =
   | { readonly file: string; readonly etag: string | null }
   | { readonly folder: string };
 
-interface Watched {
-  readonly files: readonly { readonly path: string; readonly etag: string }[];
+/** What a page has open, whole. */
+export interface Watched {
+  /** A path by itself is one the page holds no version of. */
+  readonly files: readonly (
+    | string
+    | { readonly path: string; readonly etag: string }
+  )[];
   readonly folders: readonly string[];
 }
 
