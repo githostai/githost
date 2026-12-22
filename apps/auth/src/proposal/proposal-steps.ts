@@ -42,7 +42,7 @@ import { signService } from "../sign.ts";
 import * as ProposalClient from "./proposal-client.ts";
 import { ROLES } from "./proposal-roles.ts";
 import * as ProposalSql from "./proposal-sql.ts";
-import * as Proposal from "./proposal.ts";
+import type * as Proposal from "./proposal.ts";
 import {
   AGENTS_FILE,
   agentsFile,
