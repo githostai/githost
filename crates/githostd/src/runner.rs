@@ -9876,9 +9876,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
         p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
               at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
     }
-    p += "\nA web page you make as one HTML file, with everything in it, opens and runs from its link on \
-          githost once it's pushed, on a phone too, and `localStorage` works there. It loads nothing from \
-          elsewhere. Link the file on its branch, not at a commit.";
+    p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
+          its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
+          can load nothing from elsewhere; `localStorage` works.";
     p
 }
 
