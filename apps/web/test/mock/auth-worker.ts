@@ -463,7 +463,17 @@ function sessions(
     // old-bot's, last in ada's codespace too, and its access was revoked since: that save never comes.
     [`a${String(AGENT + 3)}`]: {
       byId: { s18: { ...s17, id: "s18", nativeId: "n18" } },
-      budget: SESSION_FIXTURES.budgetView.answer,
+      // It made no model calls and has no limit: the CI it set going is all there is to say (githost#456).
+      budget: {
+        ...SESSION_FIXTURES.budgetView.answer,
+        state: { ...budget, budget: null, spent: 0, allotted: 0 },
+        time: {
+          machineMs: 0,
+          ciSeconds: 12 * 60,
+          own: { machineMs: 0, ciSeconds: 12 * 60 },
+          since: null,
+        },
+      },
     },
     // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
     [`a${String(AGENT + 5)}`]: {
