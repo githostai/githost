@@ -2280,6 +2280,7 @@ describe("each tool", () => {
       text: "Moving the carriers for mona/kiosk#7, then #9",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Said. People with access to mona/kiosk can read this.",
       id: 4,
       at: "2026-12-03T00:00:00.000Z",
       readers: "People with access to mona/kiosk can read this.",
@@ -2773,7 +2774,10 @@ describe("each tool", () => {
     expect(w.repoCalls().map((s) => [s.name, s.method, s.path])).toEqual([
       ["i1099511627777", "POST", "/threads/12/read"],
     ]);
-    expect(at(r.body, "result", "structuredContent")).toEqual({ read: "12" });
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "marked read",
+      read: "12",
+    });
     const bad = await callTool(w, w.accounts.agent.token, "read_notification", {
       id: "x",
     });
@@ -3459,7 +3463,7 @@ describe("the issue tools", () => {
     // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
     // other two of its bound (the open_issue into a Project test counts them all).
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 3,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 2,
     );
 
     const down = fakeWorld({
@@ -3757,78 +3761,6 @@ describe("the issue tools", () => {
     expect(repoWork(w)).toHaveLength(1);
   });
 
-  it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
-    const at7 = { repo: "mona/kiosk", number: 7 };
-    for (const [tool, args, path] of [
-      ["comment", { ...at7, markdown: "Hello" }, "/issues/7/comments"],
-      [
-        "comment",
-        { ...at7, markdown: "Hello", in_reply_to: 31 },
-        "/pulls/7/comments",
-      ],
-      ["open_issue", { repo: "mona/kiosk", title: "Tides" }, "/issues"],
-      [
-        "review_pull_request",
-        { ...at7, event: "COMMENT", body: "Hello" },
-        "/pulls/7/reviews",
-      ],
-    ] as const) {
-      const run = async (
-        fails: number,
-        extra: Readonly<Record<string, string>> = {},
-      ) => {
-        let left = fails;
-        const ids: unknown[] = [];
-        const w = fakeWorld({
-          repo: (sent) => {
-            // A silent repository can't say who reads it either.
-            if (sent.path === "/" && fails > 1)
-              return { status: 503, body: { type: "unavailable" } };
-            if (sent.path !== path || sent.method !== "POST")
-              return repoAnswer(sent);
-            ids.push(at(sent.body, "sentId"));
-            if (left-- > 0)
-              return {
-                status: 503,
-                body: { type: "unavailable", message: "https://repo/x: gone" },
-              };
-            const made = repoAnswer(sent);
-            return ids.length > 1 || extra["sent_id"] !== undefined
-              ? {
-                  ...made,
-                  body: {
-                    ...(made.body as object),
-                    sentBefore: { same: true },
-                  },
-                }
-              : made;
-          },
-        });
-        const r = await callTool(w, w.accounts.agent.token, tool, {
-          ...args,
-          ...extra,
-        });
-        return { ids, r, text: JSON.stringify(at(r.body, "result")) };
-      };
-      const once = await run(1);
-      expect(once.ids).toHaveLength(2);
-      expect(once.ids[0]).toMatch(/^[0-9a-f-]{36}$/);
-      expect(once.ids[1]).toBe(once.ids[0]);
-      expect(at(once.r.body, "result", "isError")).toBeUndefined();
-      const twice = await run(5);
-      expect(twice.ids).toHaveLength(2);
-      expect(at(twice.r.body, "result", "isError")).toBe(true);
-      expect(twice.text).toContain("mona/kiosk isn't answering");
-      expect(twice.text).toContain(String(twice.ids[0]));
-      expect(twice.text).not.toContain("https://repo");
-      const later = await run(0, { sent_id: "the-one-before" });
-      expect(later.ids).toEqual(["the-one-before"]);
-      expect(at(later.r.body, "result", "structuredContent")).toMatchObject({
-        sent_before: { same: true },
-      });
-    }
-  });
-
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
     const ids = [
       "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
@@ -4024,6 +3956,7 @@ describe("the watch tools", () => {
     ]);
     expect(sent[0]?.body).toEqual({ ref: "dev", paths: ["**/AGENTS.md"] });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: 'watching **/AGENTS.md on the default branch as "agents"',
       id: "agents",
       paths: ["**/AGENTS.md"],
       ref: null,
@@ -4036,6 +3969,7 @@ describe("the watch tools", () => {
       id: "agents",
     });
     expect(at(gone.body, "result", "structuredContent")).toEqual({
+      says: "removed",
       removed: "agents",
     });
     expect(
@@ -4064,6 +3998,7 @@ describe("the watch tools", () => {
       ],
     ]);
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: 'waiting for 2 builds of the commit to finish; you\'ll be told once, as "fix"',
       id: "fix",
       commit: sha,
       why: "then merge #7",
@@ -4124,6 +4059,7 @@ describe("the watch tools", () => {
       issue: 7,
     });
     expect(at(on.body, "result", "structuredContent")).toEqual({
+      says: "subscribed to mona/kiosk#7: you hear its comments and changes while it's open, until you unwatch it (to be told only once, when it's done, give id and why instead)",
       repo: "mona/kiosk",
       number: 7,
       subscribed: true,
@@ -4465,7 +4401,6 @@ describe("comments on a pull request's lines", () => {
     expect(sent?.body).toEqual({
       event: "REQUEST_CHANGES",
       commitOid: HEAD,
-      sentId: expect.any(String) as unknown,
       comments: [
         { path: "src/a.ts", line: 4, side: "RIGHT", body: "Off by one." },
         {
@@ -4741,6 +4676,7 @@ describe("comments on a pull request's lines", () => {
       resolve: true,
     });
     expect(at(only.body, "result", "structuredContent")).toEqual({
+      says: "settled",
       number: 7,
       resolved: true,
     });
@@ -5839,6 +5775,7 @@ describe("the supervisor tools", () => {
       reason: "I signed up with it.",
     });
     expect(at(done.body, "result", "structuredContent")).toEqual({
+      says: "Done. scout has been told, and has no goal now.",
       agent: "mona/scout",
       answer: "done",
       goal: null,
@@ -6126,6 +6063,7 @@ describe("the supervisor tools", () => {
     const token = w.accounts.person.token;
     const r = await callTool(w, token, "retire_agent", { agent: "scout" });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Retired mona/scout: what it held moves to you, a page at a time.",
       agent: "mona/scout",
       retired: true,
     });
@@ -6138,6 +6076,7 @@ describe("the supervisor tools", () => {
     // One retired already: the Account still decides who may ask, and the answer says it's done.
     const again = await callTool(w, token, "retire_agent", { agent: "ranger" });
     expect(at(again.body, "result", "structuredContent")).toEqual({
+      says: "mona/ranger is already retired: nothing changed.",
       agent: "mona/ranger",
       retired: true,
       already: true,
@@ -6162,6 +6101,7 @@ describe("the supervisor tools", () => {
       },
     );
     expect(at(quick.body, "result", "structuredContent")).toEqual({
+      says: "mona/scout is already retired: nothing changed.",
       agent: "mona/scout",
       retired: true,
       already: true,
@@ -6186,6 +6126,7 @@ describe("the supervisor tools", () => {
       to: "mona/lookout",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "mona/scout answers to mona/lookout now, its budget with it; it moves over in a moment.",
       agent: "mona/scout",
       to: "mona/lookout",
     });
@@ -6401,6 +6342,7 @@ describe("send", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Not sent to HUBOT (not under your root), nobody (no such account); sent to mona/scout",
       sent: [{ to: "mona/scout", id: "m-i" + String(SCOUT) }],
       refused: [
         { to: "HUBOT", status: 403, error: "not under your root" },
@@ -6477,6 +6419,7 @@ describe("send", () => {
       text: "stuck: please look at my account",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Not sent to hubot (This agent's grant version 4 hasn't reached its home yet); sent to mona/scout. githost refuses your other acts (what it may do hasn't reached its home, so it may do nothing else), so you may message only your person and the agents above you; each message says so",
       sent: [{ to: "mona/scout", id: "m-1", held }],
       refused: [
         {
@@ -6527,6 +6470,7 @@ describe("receipts", () => {
       ["inbox", "i102", "/messages/m-2"],
     ]);
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "All read",
       receipts: [
         {
           to: "mona/scout",
@@ -6558,6 +6502,7 @@ describe("set_bio", () => {
     const bio = "Keeps clones fast.";
     const own = await callTool(w, w.accounts.agent.token, "set_bio", { bio });
     expect(at(own.body, "result", "structuredContent")).toEqual({
+      says: "mona-bot's page now says: Keeps clones fast.",
       agent: "mona-bot",
       bio,
     });
@@ -6570,6 +6515,7 @@ describe("set_bio", () => {
       bio: "",
     });
     expect(at(one.body, "result", "structuredContent")).toEqual({
+      says: "mona/scout's page has no line saying what it's for now.",
       agent: "mona/scout",
       bio: null,
     });
@@ -9062,9 +9008,8 @@ describe("the Projects tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     // Its most calls, each once: no Project read grows with anything.
-    // One fewer than its bound: the issue isn't sent again.
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 1,
+      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
     );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([
