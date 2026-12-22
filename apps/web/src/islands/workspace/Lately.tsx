@@ -100,9 +100,7 @@ export function Lately(p: {
             </div>
             <div>
               <dt>Signed in to githost</dt>
-              <dd>
-                as {p.short}, with its own grant. Nothing of yours is in here.
-              </dd>
+              <dd>as {p.short}, not as you. Nothing of yours is in here.</dd>
             </div>
           </dl>
         </>

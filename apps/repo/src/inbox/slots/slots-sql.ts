@@ -912,7 +912,7 @@ type WaitingRow = {
 /**
  * What waits unacked in the channel (in a session's hands or not), oldest first: the wake's causes. A line whose
  * every part was only sent waits for the agent's next pause, so it's no cause, and neither is one
- * the agent's grant wouldn't let it take.
+ * the agent's token wouldn't let it take.
  */
 function waitingSlots(
   sql: SqlStorage,

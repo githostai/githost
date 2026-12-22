@@ -220,12 +220,12 @@ async function repository(
                 ],
           countsAs: tenant.countsAs,
           cappedBy: null,
-          grantVersion: null,
-          grant: null,
+          version: null,
+          ended: false,
           stopped: null,
           teams: [],
         }),
-        grant: () => Promise.reject(new Error("no grant reads here")),
+        standing: () => Promise.reject(new Error("no standing reads here")),
         reserve: async (_t, r) => {
           tenant.reserved.push(r.bytes);
           return tenant.overLimit && r.deletes !== true

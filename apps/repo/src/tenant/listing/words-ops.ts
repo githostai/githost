@@ -98,19 +98,14 @@ async function wordsOf(
     about.map(({ text, issue }) => ({ text, issueRepo: issue.repo })),
     context.env.PUBLIC_ORIGIN,
   );
-  const stands = DirectoryOps.standing(
-    context,
-    reader,
-    [
-      ...new Set(
-        about.flatMap(({ issue }, i) => {
-          const others = named[i] ?? "hidden";
-          return others === "hidden" ? [] : [issue.repoId, ...others];
-        }),
-      ),
-    ],
-    now,
-  );
+  const stands = DirectoryOps.standing(context, reader, [
+    ...new Set(
+      about.flatMap(({ issue }, i) => {
+        const others = named[i] ?? "hidden";
+        return others === "hidden" ? [] : [issue.repoId, ...others];
+      }),
+    ),
+  ]);
   const { id, owner } = TenantAuth.principalOf(access);
   // This owner's own agents count as having a role in each repository they read (repo/can.ts insideOf).
   const ours = owner === tenantId && isAgentId(id);

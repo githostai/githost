@@ -55,7 +55,7 @@ const PERMISSIONS = Object.keys(ROLES) as (keyof typeof ROLES)[];
 const PUT_FIELDS = ["permission", "refs", "ref_patterns", "paths"] as const;
 
 /**
- * `refs`, as a token's and an agent's grant name it, or `ref_patterns`, as this list answers it: a
+ * `refs`, as a token names it, or `ref_patterns`, as this list answers it: a
  * non-empty list of ref patterns, normalized; null for every ref; undefined, left out, to keep the
  * limit there is.
  */

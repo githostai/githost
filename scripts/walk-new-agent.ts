@@ -76,7 +76,7 @@ export default async function walk({
   await says("it's made", /scout is made/);
   await says(
     "where it works, and what it can do there",
-    /Works only in harbor\/host, and can change code, issues and pull requests there\./,
+    /Writes in harbor\/host\./,
   );
   await says("what next", /What should it do\?/);
   await four("next");
@@ -84,19 +84,19 @@ export default async function walk({
   await says("the way back", /scout has nothing to do yet\./);
   await four("not-now");
   await page.getByRole("link", { name: "What should it do?" }).click();
-  await says(
-    "the same form",
-    /Works only in harbor\/host.*What should it do\?/,
-  );
+  await says("the same form", /Writes in harbor\/host.*What should it do\?/);
 
-  // Taken off a repository of its person's own since: its start form says so before it's given work there.
+  // Taken off a repository of its person's own since: its start form says where it works now.
   await make("garden", "private");
   await page.goto(`${base}/settings/agents?new=1&repo=mara/garden`);
   await page.locator("#agent-login").fill("gardener");
   await box(1).fill("mara/garden harbor/host");
   await create();
   await page.waitForURL((url) => url.searchParams.get("made") === "1");
-  await says("both are its", /Works only in mara\/garden and harbor\/host/);
+  await says(
+    "both are its",
+    /Writes in (mara\/garden and harbor\/host|harbor\/host and mara\/garden)/,
+  );
   const made = page.url();
   const off = await page.request.post(`${base}/mara/garden/settings/access`, {
     form: { action: "remove", login: "mara/gardener" },
@@ -111,8 +111,8 @@ export default async function walk({
   );
   await page.goto(made);
   await says(
-    "where it can't work is said before what it should do",
-    /gardener can't work in mara\/garden yet.*What should it do\?/,
+    "where it works is what it has now",
+    /Writes in harbor\/host\. What should it do\?/,
   );
   await four("shut-out");
 
@@ -142,16 +142,25 @@ export default async function walk({
   await page.goto(`${base}/orgs/harbor/settings/agents?new=1`);
   await four("organization");
   await page.locator("#agent-login").fill("surveyor");
-  // Somebody else's public repository is one it takes part in, without a role there.
+  // Somebody else's repository isn't harbor's to give: nothing is made, and why is beside its box.
   await box(1).fill("harbor/host mara/commons");
   await create();
-  await page.waitForURL((url) => url.searchParams.get("made") === "1");
-  await says("an organization's agent is made too", /surveyor is made/);
   await says(
-    "a public repository it only takes part in",
-    /Works everywhere it has a role, and can change code, issues and pull requests there\..*In mara\/commons it can read, open issues and comment, as anyone can\. It can't push there\./,
+    "nothing is made for an organization",
+    /surveyor isn't made yet\./,
   );
-  await four("takes-part");
+  await says(
+    "whose repositories it can be given",
+    /Only harbor's own repositories can be given here\./,
+  );
+  await four("not-theirs");
+  await box(2).fill("");
+  await create();
+  await page.waitForURL((url) => url.searchParams.get("made") === "1");
+  await says(
+    "an organization's agent is made too",
+    /surveyor is made Writes in harbor\/host\./,
+  );
 
   // Three owners' repositories: the first two named as it's made, the third once it's made. One that can't be
   // given is said on the step after, with why, and the rest stand.

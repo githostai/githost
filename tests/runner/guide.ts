@@ -549,11 +549,9 @@ try {
       ines.token,
       {
         name,
-        grant: {
-          permissions: { issues: "write", contents: "read" },
-          repositories: "all",
-          budget_usd: 5,
-        },
+        repositories: "all",
+        role: "triage",
+        budget_usd: 5,
       },
     );
     return made.login;

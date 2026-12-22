@@ -5,7 +5,7 @@
 // - /users/owner%2Frev and /users/owner/rev both resolve, with gh, Octokit and plain HTTP, while
 //   /users/owner/repos is still the owner's repositories;
 // - the agent signs in by its token alone: Basic's username is ignored, so git works with any;
-// - its POST /user/repos creates in its owner's account;
+// - its POST /user/repos creates in its owner's account, once it works in all of its owner's repositories;
 // - an organization's teams and agents share one set of names;
 // - `@owner/name` reaches the agent, and a bare name in the owner's repositories is the owner's
 //   agent before a user of that name; MCP's tools act as `owner/name`.
@@ -39,10 +39,10 @@ export async function run(t: Helpers): Promise<void> {
   const owner = await mk("sco", "user");
   // A person whose login is also the name of one of owner's agents: names only, never access.
   const namesake = await mk("scn", "user");
-  const make = (login: string) =>
+  const make = (login: string, given: { repositories?: "all" } = {}) =>
     call<Agent>("POST", "/api/v3/user/agents", {
       auth: bearer(owner),
-      body: { name: login },
+      body: { name: login, ...given },
     });
   // Its owner rotates in a full-access token (docs/api/auth.md): the agent signs in by it alone.
   const tokenOf = (login: string) =>
@@ -57,7 +57,7 @@ export async function run(t: Helpers): Promise<void> {
   await check(
     "scoped agents: an owner's agent is owner/name, a Bot whose owner says so",
     async () => {
-      const made = await make("rev");
+      const made = await make("rev", { repositories: "all" });
       eq(made.status, 201, `made: ${made.text}`);
       eq([made.json.login, made.json.type], [rev, "Bot"], "the agent");
       // Making answers without agent_owner (docs/api/accounts.md); the account says whose it is.
