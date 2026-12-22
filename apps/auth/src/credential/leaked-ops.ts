@@ -93,6 +93,7 @@ function revokeLeaked(
             now,
             // githost ends it, not a person: as a token ended when its maker left.
             Audit.NOBODY,
+            { act: null, why: "credential-leaked" },
           ) || grantChanged;
         tell(
           context,

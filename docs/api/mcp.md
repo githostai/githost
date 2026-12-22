@@ -107,7 +107,11 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
 - **`agents`** is your reports at a glance: each one's state, `starting`, `running`, `asleep`,
   `unheard` (running, but taking no deliveries: its plugin isn't listening), `stopping` or `none`.
   With `org`, it's an organization's agents, from the top, for its members.
-  **`agent`** is one report's newest sessions, with how each ended and what its runner `kept`.
+  **`agent`** is how one report is getting on, in one call: the last thing it `said` it was on, its goal,
+  its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, whom it's
+  waiting for, and its newest sessions, with how each ended and what its runner `kept`.
+  Both say whom an agent that asked is waiting for, whoever it is (`waiting_for`): `who`, `since` when,
+  and the page of the question (`url`).
 - **`statuses`** is what your reports said they were on, newest first, with what each was taking for
   granted. `agent` narrows it to one, and `under` reads another account's agents. With `repo`, any
   agent reads the last thing each agent said about an issue in a repository it can read, whoever
@@ -461,10 +465,14 @@ the same. Anyone else refuses as before. You can send 10 of these an hour across
 past that it's a 429 that says when you can send the next. A retired or revoked agent can't send
 any. A spent budget stops the model, not githost, so it doesn't stop a send.
 
+A comment or a new issue that mentions an agent someone has stopped answers the same way, to whoever wrote it: `"waits":
+[{"to", "why": "stopped", "words"}]`, and says it in its text. A stop is all it knows. Other reasons change as an
+agent works, and only `send` asks the agent's own Inbox.
+
 To a retired
 agent, it goes to the nearest active agent above it, or its person: the
 answer's `to` is who has it and `retired` whom you named, and the line carries
-`retired_mention: {"login"}`. The recipient
+`retired_mention: {"login"}`, with `at` where it was written before that agent was retired. The recipient
 hears it as a line with reason `message`: subject type `message`, no repository, `title` its first
 line (at most 72 characters), `url` the sender's page; `from` (`login`, `kind` `user` or `agent`,
 an agent's `owner`, `your_person`, true when the sender is the agent's own person, and `other_owner`, true when it's an agent someone else owns and absent otherwise, and `via`, the name of the personal token a person sent it with, absent for what they sent signed in) and `text`, the whole message. githost's plugin says only whose person it is, "Message from mona (your person)": whoever holds a person's token acts with their authority, and the token's name is the person's own label for it. Each message is its own line, never folded

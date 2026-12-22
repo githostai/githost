@@ -267,6 +267,16 @@ export function shots(s: Seed): Shot[] {
       path: "/settings/agents?confirm=revoke&login=ines%2Fscout",
     },
     {
+      id: "org-hooks",
+      title: "An organization's webhooks, as its owner",
+      path: "/orgs/routing/settings/hooks",
+    },
+    {
+      id: "org-hooks-new",
+      title: "Adding an organization's webhook",
+      path: "/orgs/routing/settings/hooks/new",
+    },
+    {
       id: "org-settings",
       title: "An organization's settings, as its owner",
       path: "/orgs/routing/settings",

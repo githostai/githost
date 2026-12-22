@@ -6,7 +6,7 @@ import AuditList from "../../components/AuditList.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { auditOf, auditWord } from "../../lib/account/audit";
+import { auditOf, auditWord, emptyWords } from "../../lib/account/audit";
 import { viewerRef } from "../../lib/account/read";
 import { idKey, keyAt, keyLinks } from "../../lib/paging";
 
@@ -30,7 +30,7 @@ const links = keyLinks(Astro.url, at, page.next);
     {(what !== null || why !== null) && <p class="sl-d">Showing one kind of change. <a href={Astro.url.pathname}>Show everything</a></p>}
     <Pagination label="Pages of your security log" previous={links.previous} following={links.next}>
       {page.items.length === 0 ? (
-        <div class="set-sheet"><p class="set-empty">{at.after === null ? "Nothing recorded yet." : "No earlier entries."}</p></div>
+        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed: what !== null || why !== null, more: page.next !== null })}</p></div>
       ) : (
         <AuditList rows={page.items} />
       )}

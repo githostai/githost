@@ -152,7 +152,7 @@ whether it has a session or not.
   it, and it goes on from there. It asks nothing.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
-  wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
+  wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
   unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
   only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while
@@ -412,9 +412,11 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
-   Sessions here run in the mode `permission_mode` sets in githost-runner's `config.json`, or Claude
-   Code's `auto` where it sets none, so Claude Code decides what an agent does without asking, as it
-   would for you. Your own Claude Code settings apply to them too: what you allow, your hooks and your
+   Claude Code decides what an agent may do here the way it does for you: in the mode you, your
+   organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
+   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   mode than your own, set `permission_mode` in githost-runner's `config.json`.
+   The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's
    page under **Settings › Runners** says when Claude Code doesn't trust the agents' folder.
 
@@ -455,7 +457,7 @@ whoever added it, as below. Its row under **Removed** says which.
    says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
    somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
    To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
-   agents wait for that computer however long it takes. An agent that moves
+   agents wait for that computer however long it takes, unless you start one somewhere else. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
@@ -944,8 +946,10 @@ until the change is in force: it never keeps its old reach in the meantime.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
-  only a site administrator can undo a site administrator's revocation. When a person's account is
-  revoked, it stays revoked, and only a site administrator can restore their agents.
+  only a site administrator can undo a site administrator's revocation. An administrator restores it without a
+  token, and its person or its organization's owner makes it one. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their
+  own then has nobody who can make it a token; one of an organization's gets it from an owner there.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60

@@ -43,10 +43,10 @@ declare namespace App {
     /** Set when a limit refused the page view (429): seconds to wait (pages/429.astro). */
     retryAfter?: number;
     /**
-     * With retryAfter: which limit refused it, so the 429 page says what happened: the signed-in
-     * account's page views an hour, or the address's requests a minute (a stranger, or a sign-in).
+     * With retryAfter: which limit refused it, so the 429 page says what happened: one of the signed-in
+     * account's, or the address's requests a minute (a stranger, or a sign-in).
      */
-    limitedBy?: "account" | "address";
+    limitedBy?: import("./lib/services/identity").LimitedBy;
     /** With retryAfter: the page that was refused, for the 429 page's "Try again". */
     retryPath?: string;
     /** Set by pages/[org].astro when it serves a user's profile at `/<login>` through
