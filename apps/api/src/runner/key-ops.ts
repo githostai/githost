@@ -206,10 +206,10 @@ const CUT: Readonly<Record<"agent" | "stopped", string>> = {
   stopped: "this agent is stopped, and can use it again once it's started",
 };
 
-/** Why an agent may use no key now, or its owner, whose Tenant is its home (undefined: its account didn't say). */
+/** Why an agent may use no key now, or its owner, whose Tenant is its home. */
 type Standing =
   | { readonly cut: string }
-  | { readonly cut: undefined; readonly homeId: number | undefined };
+  | { readonly cut: undefined; readonly homeId: number };
 
 /** Whether agent `agentId` may use its keys now, as its own account has it. One call. */
 async function standingOf(
@@ -259,35 +259,28 @@ async function postKeyUse(call: KeyCall): Promise<Response> {
       message:
         "uses must each name a key, all of one repository's or one account's",
     });
-  const stands: Standing =
-    agentId === undefined
-      ? { cut: undefined, homeId: undefined }
-      : await standingOf(call, token, agentId);
-  const { cut } = stands;
-  if (cut !== undefined)
+  // Undefined: a job's or a mirror's, whose keys object judges it by its own rows.
+  const stands =
+    agentId === undefined ? undefined : await standingOf(call, token, agentId);
+  if (stands?.cut !== undefined) {
+    const { cut } = stands;
     return answered({
       answers: (Array.isArray(uses) ? uses : []).map(() => ({
         may: false,
         message: cut,
       })),
     });
+  }
   const keys: KeysClient.Access = { KeysDomain: env.KeysDomain, token };
   const id = Number(scope.slice(1));
   if (scope.startsWith("r"))
     return answered(await KeysClient.use(keys, { repoId: id }, question));
-  // An account on the version before a deploy: it passes in minutes, and without a home the answer would be a wrong no.
-  if (stands.homeId === undefined)
-    throw new HttpError({
-      status: 503,
-      type: "unavailable",
-      message: "Couldn't check this agent just now. Try again shortly",
-    });
   return answered(
     await KeysClient.use(
       keys,
       { accountId: id },
       // Its owner is its account's word, whatever the question says; where it works is the engine's.
-      { ...question, homeId: stands.homeId },
+      stands === undefined ? question : { ...question, homeId: stands.homeId },
     ),
   );
 }
