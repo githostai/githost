@@ -30,6 +30,8 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
 import type * as Goal from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
+import * as PlaceClient from "@githost/auth/place-client";
+import * as Runner from "@githost/auth/runner";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import type * as StopWalk from "@githost/auth/stop-walk";
@@ -42,6 +44,7 @@ import {
   type Named,
   reposByIds,
 } from "@githost/directory/read";
+import { causeRow, isCause } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
@@ -55,6 +58,7 @@ import {
 } from "@githost/rest/limits";
 import { suspensionShape } from "@githost/rest/suspensions";
 import { agentWords, agoWords, iso, loginOf } from "./collab-kit.ts";
+import { isConnector } from "../caller/caller.ts";
 import { budgetView } from "./session-tools.ts";
 import {
   READ,
@@ -1105,17 +1109,26 @@ const lowerFirst = (said: string): string =>
   said.charAt(0).toLowerCase() + said.slice(1);
 
 /**
- * An asleep session wakes when someone writes to it, unless its last wake was refused or it waits on
- * its Claude limit: then saying so would promise what won't happen (githost#583).
+ * An asleep session wakes when someone writes to it, but for a spent budget or its Claude limit. Where its last
+ * wake was refused, a message is tried again, which is enough by itself only for some causes (causes.ts
+ * `messageWakes`): for the rest, what's wrong is put right first (githost#583, #464).
  */
 function asleepWords(live: Session.List["sessions"][number]): string {
   if (live.waitsUntil !== null)
     return "is asleep until its Claude limit resets, and nothing wakes it before then";
-  if (live.wakeRefused !== null)
+  if (live.wakeRefused !== null) {
+    const why = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    const row = isCause(live.stopCause) ? causeRow(live.stopCause) : undefined;
+    if (row?.next === "fund")
+      return (
+        "is asleep, and writing to it won't wake it until it's funded: " + why
+      );
+    if (row?.messageWakes === true)
+      return "is asleep, and wakes when someone writes to it: " + why;
     return (
-      "is asleep, and writing to it won't wake it: " +
-      lowerFirst(live.wakeRefused.replace(/\.$/, ""))
+      "is asleep: " + why + ". Once that's put right, writing to it wakes it"
     );
+  }
   return "is asleep, and wakes when someone writes to it";
 }
 
@@ -1325,7 +1338,7 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `on` says where it went (`kind`: `computer`, `codespace` or `githost`, and its `name`), `waits` why it can't run there yet (`offline`: it waits 15 minutes; `full`: for room), and `on.others` where else you could start it now. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `on` says where it went (`kind`: `computer`, `codespace` or `githost`, and its `name`), `waits` why it can't run there yet (`offline`: it waits 15 minutes; `full`: for room; `sign-in`: for its person to sign in to Claude in that codespace; `not-standing-by`: for them to let agents work there; `stopped`: for them to let it go on in the codespace they stopped), and `on.others` where else you could start it now. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
   inputSchema: object(
     {
       agent: {
@@ -1354,7 +1367,7 @@ const startAgent: Tool = {
       runner: {
         type: "string",
         description:
-          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
+          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1391,8 +1404,8 @@ const startAgent: Tool = {
   annotations: { title: "Start an agent", ...WRITE_ONCE },
   purpose: "session",
   otherPurposes: ["agents", "reads"],
-  // Making it (its repositories' read, its creation) or the directory read, then the start.
-  bound: 3,
+  // Making it (its repositories' read, its creation) or the directory read, the start, and keeping where it runs.
+  bound: 4,
   write: true,
   async handler(a, ctx) {
     const goal = goalOf(a);
@@ -1476,6 +1489,10 @@ const startAgent: Tool = {
           without,
       );
     }
+    const kept =
+      isConnector(ctx.principal) && runner === Runner.CODESPACES_RUNNER
+        ? await keepInCodespaces(ctx, report.id)
+        : undefined;
     return toolResult(
       false,
       {
@@ -1484,9 +1501,11 @@ const startAgent: Tool = {
         session: started.id,
         state: started.state,
         runner: started.runner,
-        place: started.place,
+        // Not `place`, whose "codespace" is githost's own container: a chat told its person it was in a
+        // codespace, as one of theirs would be (githost#583).
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
+        ...(kept === undefined ? {} : { kept }),
         resumes: started.resumes,
         pending: started.pending,
         ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
@@ -1508,6 +1527,31 @@ const startAgent: Tool = {
     );
   },
 };
+
+/**
+ * Their person said "in my codespaces" in a chat: it's kept, so a later wake doesn't land it on a laptop
+ * (program#474). Whether it was; the start stands either way.
+ */
+async function keepInCodespaces(
+  ctx: ToolContext,
+  agentId: number,
+): Promise<boolean> {
+  try {
+    // Only a person's own agents run in their codespaces, so the place is kept at their account.
+    await ctx.call("auth", (token) =>
+      PlaceClient.set(
+        at(ctx, token),
+        { accountId: ctx.principal.id },
+        agentId,
+        { place: "codespaces", runner: null },
+      ),
+    );
+    return true;
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return false;
+  }
+}
 
 /**
  * A start accepted and not yet running, said so it can't be read as running: what's still to do,

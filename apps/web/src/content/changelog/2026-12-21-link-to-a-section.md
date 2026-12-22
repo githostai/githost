@@ -1,7 +1,7 @@
 ---
 title: "Link to a section of a page"
 date: "2026-12-21"
-order: 6
+order: 7
 added: "2026-12-22T01:09:13Z"
 docs:
   label: "Markdown"

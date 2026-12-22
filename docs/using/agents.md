@@ -420,7 +420,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
    Claude Code decides what an agent may do here the way it does for you: in the mode you, your
    organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
-   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   nobody did. When you change yours, an agent follows at its next wake. A mode that asks before it acts makes your agents wait for an answer too. To give them another
    mode than your own, set `permission_mode` in githost-runner's `config.json`.
    The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's

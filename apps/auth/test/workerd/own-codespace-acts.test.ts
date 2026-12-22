@@ -255,6 +255,7 @@ describe("making codespaces", () => {
         size: "standard-2",
         idleMinutes: 30,
         start: true,
+        locked: false,
         standing: { on: true, choice: 0 },
       });
       expect(await logged(c.id)).toMatchObject([
@@ -580,7 +581,11 @@ describe("locked, once the token that made it is revoked", () => {
       "POST /machine/down",
     ]);
     // Its agents may not work there; and it isn't brought up.
-    expect(await lastPut(c.id)).toMatchObject({ press: false, start: false });
+    expect(await lastPut(c.id)).toMatchObject({
+      locked: true,
+      press: false,
+      start: false,
+    });
     expect(await opens(c)).toBe(404);
     expect(await opens(other)).toBe(204);
     // Its person still reads it, and why.
@@ -610,7 +615,10 @@ describe("locked, once the token that made it is revoked", () => {
     ).toEqual([{ name: c.name, done: true }]);
     expect(await read(c.id)).toMatchObject({ state: "Queued", locked: null });
     await settle();
-    expect(await lastPut(c.id)).toMatchObject({ start: true });
+    expect(await lastPut(c.id)).toMatchObject({
+      start: true,
+      locked: false,
+    });
     await machineSays(c.id, { state: "Available" });
     expect(await opens(c)).toBe(204);
     // And after that as any other.
@@ -698,6 +706,7 @@ describe("locked, once the token that made it is revoked", () => {
     await settle();
     expect(await read(c.id)).toMatchObject({ state: "Available" });
     expect(await heard(c.id)).not.toContain("POST /machine/down");
+    expect(await lastPut(c.id)).toMatchObject({ locked: true, start: false });
     const looked = await send(
       "POST",
       `/codespaces/${c.id}/look`,

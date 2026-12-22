@@ -91,8 +91,8 @@ and size.
 
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
-page says when it stopped and when its files are from. An agent that was working there keeps its conversation to
-within about a minute, is told how old its files are, and goes on with what you asked. If the codespace
+page says when it stopped and when its files are from. An agent that was working there goes on
+from the last saved copy of its conversation, and is told how old its files are. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
 
 **When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
