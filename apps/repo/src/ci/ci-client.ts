@@ -653,6 +653,25 @@ async function getPullTarget(
   ).json<Ci.PullTarget>();
 }
 
+/** `GET /ci/lends`: whether the owner's other repositories may call this one's workflows. */
+async function getLends(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Ci.Lends> {
+  return (await callRepo(access, repoId, "GET", "/ci/lends")).json<Ci.Lends>();
+}
+
+/** `PUT /ci/lends`: let the owner's other repositories call this one's workflows, or stop. */
+async function setLends(
+  access: CollabAccess,
+  repoId: number,
+  set: Ci.Lends,
+): Promise<Ci.Lends> {
+  return (
+    await callRepo(access, repoId, "PUT", "/ci/lends", set)
+  ).json<Ci.Lends>();
+}
+
 /** `PUT /ci/pull-target`: allow pull_request_target, or stop allowing it; the setting as it stands. */
 async function setPullTarget(
   access: CollabAccess,
@@ -1172,6 +1191,8 @@ export {
   suiteChecks,
   getRetention,
   setRetention,
+  getLends,
+  setLends,
   getPullTarget,
   setPullTarget,
   approveRun,

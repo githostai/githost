@@ -6086,7 +6086,7 @@ export class Shipper {
         if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
         this.once(
           "not-chosen",
-          "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+          "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
       }

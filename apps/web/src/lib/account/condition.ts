@@ -3,7 +3,8 @@
 import type { Listing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { causeWords } from "@githost/auth/cause-words";
-import { whoDid } from "../format.ts";
+import { lasting, whoDid } from "../format.ts";
+import { UNHEARD } from "./agent-state.ts";
 import { isHeldStart } from "./spoke-words.ts";
 import type { ShownCompact } from "./people-index.ts";
 
@@ -108,4 +109,15 @@ export function conditionOf(
         : (a.run.resting ?? since),
     session,
   };
+}
+
+/** What keeps it from working or hearing, in a few words for beside its name; null while nothing does. */
+export function troubleWords(
+  c: Pick<Condition, "state" | "since">,
+  now = Date.now(),
+): string | null {
+  if (c.state === "unheard")
+    return c.since === null ? UNHEARD : `${UNHEARD} ${lasting(c.since, now)}`;
+  if (c.state === "exhausted") return "Out of budget";
+  return c.state === "stopped" ? "Stopped" : null;
 }
