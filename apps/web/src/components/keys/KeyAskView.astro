@@ -44,8 +44,8 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
   {over !== null && over.given && <Flash variant="success" title={`${who} let ${agent} use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
   {over !== null && over.given && saved !== null && off.length > 0 && <p class="key-plain">The key goes to <span class="mono">{hostList(saved.hosts)}</span>. {agent} asked for <span class="mono">{hostList(off)}</span>, where githost doesn't send the key.</p>}
   {over !== null && !over.given && (over.by === undefined && !over.byViewer
-    ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself, and the agent has been told."}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>
-    : <Flash title={`${who} said no.`} focus>{over.because === null ? `${agent} has been told.` : `${agent} has been told why: “${over.because}”`}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>)}
+    ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself; githost tells the agent."}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>
+    : <Flash title={`${who} said no.`} focus>{over.because === null ? `githost tells ${agent}.` : `githost tells ${agent} why: “${over.because}”`}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>)}
   {over === null && elsewhere && ask.usual !== null && saved === null && (
     <Flash variant="attention" title="Check where it goes.">
       {agent} asks to use the key at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. {ask.usual.service}'s address is filled in below. Change the address only if you know that the one {agent} asked for is {ask.usual.service}'s.
