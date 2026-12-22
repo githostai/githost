@@ -1142,6 +1142,42 @@ describe("a start", () => {
       expect(body).toMatchObject({ overflowed: short });
     });
 
+  it("an agent whose conversation is on a full computer waits there, and goes to githost when that's named, with what the waiting start was given", async () => {
+    await world();
+    await choose(on("computer-or-githost"));
+    await keep(true);
+    await computer(true, 4);
+    await ranOn("r1", "computer");
+    const sql = async (query: string): Promise<void> => {
+      await runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec(query);
+      });
+    };
+    // Stopped rather than failed, so a start goes on with its conversation.
+    await sql(
+      "UPDATE Session SET endedWhy = 'stopped', stopCause = 'stopped' WHERE state = 'ended'",
+    );
+    await computer(true, 0);
+    const waiting = (await start()).body;
+    expect(waiting).toMatchObject({
+      runner: "r1",
+      overflowed: null,
+      waits: "full",
+      on: { others: [{ name: "githost", kind: "githost" }] },
+    });
+    await sql(
+      "UPDATE Session SET message = 'Fix the build.', state = 'ended', endedAt = 2, endedWhy = 'stopped', stopCause = 'stopped' WHERE state = 'starting'",
+    );
+    const { body } = await start("githost");
+    expect(body).toMatchObject({
+      place: "githost",
+      resumes: null,
+      message: "Fix the build.",
+    });
+    expect(body).not.toHaveProperty("waits");
+    await computer(true, 4);
+  });
+
   for (const cannot of ["claude-missing", "not-trusted"] as const) {
     it(`a first start goes to githost where no agent can start on the computer (${cannot}), and says why (githost#639)`, async () => {
       await world();

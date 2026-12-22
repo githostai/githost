@@ -533,7 +533,8 @@ interface SessionOn {
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
-    readonly kind: "computer" | "codespace";
+    /** `githost`: its own container, for one that waits where its conversation is, in a new one. */
+    readonly kind: "computer" | "codespace" | "githost";
   }[];
 }
 

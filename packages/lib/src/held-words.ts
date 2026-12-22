@@ -25,6 +25,8 @@ export type Held =
       readonly mine?: boolean | undefined;
       readonly running?: number | undefined;
       readonly capacity?: number | undefined;
+      /** Its last conversation is there, which is why it waits rather than start elsewhere: said where it's full. */
+      readonly back?: boolean | undefined;
     }
   | {
       readonly on: "codespace";
@@ -112,7 +114,7 @@ export function heldWords(h: Held): HeldWords {
         }
       : {
           head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
+          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
         };
   if (h.stopped === true)
     return {

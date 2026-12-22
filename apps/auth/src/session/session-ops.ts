@@ -31,7 +31,6 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
-import { cannotStartOf } from "@githost/lib/cannot-start";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
@@ -2252,9 +2251,11 @@ async function startAs(
   // of the one it was stopped in (githost#742).
   const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
+  // A start that was to go on from it and never ran leaves what it was given to do for this one.
   const toldBefore =
-    body.goal === null && body.message === null
-      ? (without?.message ?? null)
+    body.goal === null && body.message === null && without !== undefined
+      ? (SessionSql.selectNeverWentOn(sql, accountId, without)?.message ??
+        without.message)
       : null;
   const from =
     without === undefined
@@ -3804,8 +3805,8 @@ const busy = (): HttpError =>
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
  * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
  * when the computer is off or full, as the computer's own queue says (2 calls more), or can't start any agent
- * now. Then one whose conversation is there waits for it instead, and so does any while somebody is signing in
- * to Claude there: both are usually put right in minutes (githost#639).
+ * now. One whose conversation is there waits for it unless it's off, since anywhere else it would begin a new one.
+ * So does any while somebody is signing in to Claude there, which is usually over in minutes (githost#639).
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -3962,26 +3963,30 @@ async function pickRunner(
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
     if (short === undefined) return { ...at, on, ...moved };
-    if (
-      short === "signing-in" ||
-      (cannotStartOf(short) !== null && ask.resumes === id)
-    )
-      return { ...at, waits: short, on };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
       { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
     );
-    // Its credential gone meanwhile: it waits for the computer.
-    return there.picked
-      ? {
-          id: there.id,
-          container: there.container,
-          stoppedIn,
-          overflowed: short,
-          on: onGithost,
-        }
-      : { ...at, waits: short, on };
+    // No credential kept for it: it waits for the computer.
+    if (!there.picked) return { ...at, waits: short, on };
+    // Its conversation is there, and moving would cost it that: it waits, and a start that names githost goes now.
+    if (short === "signing-in" || (short !== "offline" && ask.resumes === id))
+      return {
+        ...at,
+        waits: short,
+        on: {
+          ...on,
+          others: [...on.others, { name: "githost", kind: "githost" }],
+        },
+      };
+    return {
+      id: there.id,
+      container: there.container,
+      stoppedIn,
+      overflowed: short,
+      on: onGithost,
+    };
   }
   // In its person's codespaces, what it waits for there; one asleep is waking for it, not off.
   if (picked.waits !== undefined)
