@@ -1553,10 +1553,10 @@ mod carry_tests {
                 _ => panic!("not JSON"),
             }
         };
-        // The base's commit, tree and file, and the replayed commit and its tree: past four, refused.
-        assert_eq!(ask(ours, theirs, "over", Some(4)).0, 422);
-        let (status, v) = ask(ours, theirs, "onto", Some(5));
-        assert_eq!((status, v["method"].as_str(), v["pack"]["objects"].as_u64()), (200, Some("rebase"), Some(5)), "{v}");
+        // The base's commit, tree and file, and the replayed commit, its tree and its file: past five, refused.
+        assert_eq!(ask(ours, theirs, "over", Some(5)).0, 422);
+        let (status, v) = ask(ours, theirs, "onto", Some(6));
+        assert_eq!((status, v["method"].as_str(), v["pack"]["objects"].as_u64()), (200, Some("rebase"), Some(6)), "{v}");
         assert_eq!(v["rewritten"], json!([[ours.to_string(), v["oid"]]]), "{v}");
         let stored: Vec<String> = std::fs::read_dir(&pack)
             .unwrap()
