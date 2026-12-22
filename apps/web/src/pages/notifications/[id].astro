@@ -24,6 +24,7 @@ import * as Inbox from "../../lib/inbox/read";
 import type { User } from "../../lib/collab";
 import { notificationsPath, viaWords } from "../../lib/format";
 import { unwrap } from "../../lib/markdown";
+import { statusHtml } from "../../lib/status-html";
 import { flash, load } from "../../lib/page";
 import { myOrgs } from "../../lib/account/orgs";
 
@@ -47,6 +48,8 @@ if (got.subject.type !== "Message") {
 const t = got;
 const from = t.actor ?? null;
 const text = t.message?.text ?? "";
+/** A message's Markdown, drawn as the agent's own page draws it (Steer.astro), with no request. */
+const drawn = (words: string): string => statusHtml(unwrap(words));
 
 let failed: string | null = null;
 let draft = "";
@@ -114,11 +117,11 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
   {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Sent." : "Not sent."} focus>{note.text}</Flash></div>}
   <div class="msg">
     {meantFor && <p class="meant">Written to {meantFor.login}, which has since been retired, so it comes to you.</p>}
-    {user !== null && <Comment id="message" user={user} at={writtenAt} verb="wrote" body={unwrap(text)} empty="The message is gone: only its first line was kept." forWhom={forWhom} via={from?.via} />}
+    {user !== null && <Comment id="message" user={user} at={writtenAt} verb="wrote" body={text} html={drawn(text)} empty="The message is gone: only its first line was kept." forWhom={forWhom} via={from?.via} />}
     {replies === null && <CouldntRead what={`what you've sent ${name} since`} />}
     {meUser !== null && replies !== null && replies.length > 0 && (
       <section class="sent" aria-label={`What you've sent ${name} since`}>
-        {replies.map((r) => <Comment id={`sent-${r.id}`} user={meUser} at={new Date(r.at).toISOString()} verb="replied" body={unwrap(r.text)} />)}
+        {replies.map((r) => <Comment id={`sent-${r.id}`} user={meUser} at={new Date(r.at).toISOString()} verb="replied" body={r.text} html={drawn(r.text)} />)}
       </section>
     )}
     {from !== null && (
@@ -128,7 +131,7 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
           <div class="field">
             <label for="reply-text" class="sr-only">Your reply to {from.login}</label>
             <textarea id="reply-text" name="text" rows="6" required maxlength="16384" aria-describedby="reply-hint" data-send>{draft}</textarea>
-            <span class="hint" id="reply-hint">{from.login} gets it as a message, whole.{forWhom !== undefined && " It may not read this right away."} Plain text.<span class="reply-keys"> ⌘ or Ctrl + Enter sends.</span></span>
+            <span class="hint" id="reply-hint">{from.login} gets it as a message, whole.{forWhom !== undefined && " It may not read this right away."}<span class="reply-keys"> ⌘ or Ctrl + Enter sends.</span></span>
           </div>
           <div class="reply-actions">
             <Button type="submit" name="action" value="reply" variant="primary">Send reply</Button>

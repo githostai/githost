@@ -2249,7 +2249,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The Inbox's outbox: messages its owner's agents sent or received, whole, at most 20, each kept once for its agent (by message, agent and direction), and at most 20 it heard (`heard`: its session acknowledged it). One for an account that isn't an agent homed here is left out.",
-    rows: { read: 30, written: 15 },
+    // A message received reads its agent's row, to say it has been written to (listing-sql.ts wroteTo).
+    rows: { read: 50, written: 15 },
   },
   {
     aspect: "timeline",

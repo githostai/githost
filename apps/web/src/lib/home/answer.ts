@@ -51,7 +51,10 @@ export interface Trouble {
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
-    | { readonly kind: "fund" | "restart" | "renew"; readonly agent: string }
+    | {
+        readonly kind: "fund" | "restart" | "renew" | "write";
+        readonly agent: string;
+      }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
     | { readonly kind: "key"; readonly org: string | null }
     /** Where the reader's own sign-in for Remote Control is saved. */
@@ -322,7 +325,7 @@ function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
     readonly need: string;
     readonly lead: { readonly login: string | null } | null;
   }): string | null =>
-    from.need === "stuck" || from.need === "asks"
+    from.need === "stuck" || from.need === "asks" || from.need === "idle"
       ? (from.lead?.login ?? null)
       : null;
   const above = new Map(
@@ -396,19 +399,40 @@ export function troublesOf(
     return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
   };
   const troubles = needs.groups.flatMap((g): Trouble[] => {
-    if (g.need === "asks" || (g.need === "stuck" && g.lead?.login != null))
+    if (
+      g.need === "asks" ||
+      ((g.need === "stuck" || g.need === "idle") && g.lead?.login != null)
+    )
       return [];
     // Those that wait for a lead are on its line, and so is a lead that others wait for.
     const named = needs.agents.filter(
       (a) =>
         a.need === g.need &&
         causeOf(a.why) === g.why &&
-        (a.need !== "stuck" || a.lead?.id === g.lead?.id) &&
+        ((a.need !== "stuck" && a.need !== "idle") ||
+          a.lead?.id === g.lead?.id) &&
         !under.has(a.agent.login ?? ""),
     );
     const n = whole ? named.length : g.agents_count;
     if (n === 0) return [];
     const one = n === 1 && named.length === 1 ? named[0] : undefined;
+    if (g.need === "idle") {
+      const agent = one?.agent.login ?? null;
+      const who = agent === null ? agents(n) : shortOf(agent);
+      return [
+        {
+          incident: incidentOf(g, n, agent, viewer),
+          kind: "wrong",
+          title: `${who} stopped with ${n === 1 ? "its goal" : "their goals"} not done`,
+          detail:
+            agent === null
+              ? "githost sees nothing in their way. Write to each of them, or change their goals."
+              : `githost sees nothing in the way. Write to ${who}, or change the goal.`,
+          agent,
+          act: agent === null ? { kind: "agents" } : { kind: "write", agent },
+        },
+      ];
+    }
     if (g.need === "unheard") {
       const agent = one?.agent.login ?? null;
       const who = agent === null ? agents(n) : shortOf(agent);
