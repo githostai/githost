@@ -1495,7 +1495,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\./,
+      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\. What they hadn(?:'|&#39;)t pushed is kept where each one ran, /,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);
