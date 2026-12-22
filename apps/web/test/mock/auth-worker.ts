@@ -238,7 +238,9 @@ function tokens(): {
  * ada's laptop runner (r1) on atlas's issue 3, renewing s1, which ended; s2's transcript is
  * empty so far. Its budget is auth's fixture's.
  */
-function sessions(): Record<
+function sessions(
+  limit: "none" | "minutes" | "cost",
+): Record<
   string,
   { readonly byId: Record<string, Session.Detail>; readonly budget: unknown }
 > {
@@ -410,10 +412,25 @@ function sessions(): Record<
     modelFrom: "role",
     effortFrom: "role",
   });
+  // Past the month's limit on ada's machines (`limit`), builder-1 waits, though something asked it awake just now.
+  const s15 = waiting("s15", {
+    state: "asleep",
+    since: at - 300_000,
+    wakeRefused:
+      limit === "minutes"
+        ? "failed: ada has used 2,200 minutes this month"
+        : "failed: ada's cloud machines have reached their limit for the month",
+    stopCause: limit === "minutes" ? "machine-minutes" : "machine-limit",
+    waitsUntil: null,
+    wokenAt: Date.now() - 5_000,
+  });
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
+      byId:
+        limit === "none"
+          ? { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 }
+          : { s1, s15 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
@@ -634,7 +651,7 @@ export function mockAuth(
         AGENTS: { type: "text", value: JSON.stringify(agents()) },
         SESSION: { type: "text", value: SESSION },
         TOKENS: { type: "text", value: JSON.stringify(tokens()) },
-        SESSIONS: { type: "text", value: JSON.stringify(sessions()) },
+        SESSIONS: { type: "text", value: JSON.stringify(sessions(limit)) },
         OPENED: {
           type: "text",
           value: JSON.stringify({

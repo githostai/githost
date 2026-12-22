@@ -367,6 +367,9 @@ function parseHeardBody(body: unknown): Session.HeardBody {
   if (!Session.isRecord(body) || !isTime(body.at)) throw invalid("at: a time");
   if (body.gone !== undefined && body.gone !== true)
     throw invalid("gone: true or absent");
+  if (body.gaveUp !== undefined && body.gaveUp !== true)
+    throw invalid("gaveUp: true or absent");
+  if (body.gaveUp === true) return { at: body.at, gaveUp: true };
   return body.gone === true ? { at: body.at, gone: true } : { at: body.at };
 }
 
@@ -3834,7 +3837,7 @@ async function pickRunner(
       status: 422,
       type: "no-runner",
       message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on, at Settings → Runners → Add a computer",
+        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
     });
   const { id, container } = picked;
   // On another computer than its conversation's, which is offline, or back on githost, its computer
@@ -5957,24 +5960,33 @@ async function listSessions(
 
 /**
  * What its starting or asleep session waits on its person for (program#474), as a reader of its sessions may see
- * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
+ * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R). Its
+ * organization's computer is nobody's in particular, so it's named to them all (githost#763; 1 R more).
  */
 function heldOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
 ): Session.ListHeld | null {
-  if (access.context.entity.type !== "Bot") return null;
-  const ask = heldAskOf(access.context, open);
+  const { context } = access;
+  const agent = context.entity;
+  if (agent.type !== "Bot") return null;
+  const ask = heldAskOf(context, open);
   if (ask === null) return null;
   const principal = AccountOps.principalOf(access);
   const theirs = principal?.kind === "user" && principal.id === ask.account;
+  // Its owner's, and its owner isn't the person it answers to: an organization's.
+  const shared =
+    ask.on === "computer" &&
+    ask.account === agent.ownerId &&
+    personOf(context, agent) !== agent.ownerId;
   return {
     person: ask.account,
     on: ask.on,
     reason: ask.reason,
-    machine: theirs
-      ? { name: ask.runner.name, displayName: ask.runner.displayName }
-      : null,
+    machine:
+      theirs || shared
+        ? { name: ask.runner.name, displayName: ask.runner.displayName }
+        : null,
     since: ask.at,
   };
 }
@@ -8159,6 +8171,54 @@ async function covered(
 }
 
 /**
+ * POST /session/heard with `gaveUp`: its Inbox woke it for what waits as often as it tries, and nothing
+ * took it (githost#280). Asleep again after each, it was never up long enough to be marked unheard
+ * (lookUnheard), so its page would say it's done for now, and nobody would know. It's asleep as one that
+ * never answered (causes.ts `unanswered`), and whoever made it hears (1). Not where its sleep has a reason of
+ * its own, which was said already, nor while a wake for it is still on its way.
+ * `at`: when its Inbox gave up.
+ */
+async function neverTook(
+  access: Account.ContextAccess,
+  at: number,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const cause = "unanswered";
+  const marked = context.storage.transactionSync(() => {
+    const live = SessionSql.selectLive(context.sql, agent.accountId);
+    const state = SessionSql.selectState(context.sql, agent.accountId);
+    if (
+      live?.state !== "asleep" ||
+      Machine.onMachine(live.runner) ||
+      live.wakeRefused !== null ||
+      live.waitsUntil !== null ||
+      live.wokenAt === null ||
+      live.wokenAt >= live.since ||
+      // The word came late: it was woken again since, or took what waited.
+      live.wokenAt >= at ||
+      (state?.heardAt ?? 0) >= live.wokenAt ||
+      StopOps.markOf(context) !== undefined ||
+      heldAskOf(context, live) !== null ||
+      (state?.heldAt ?? null) !== null
+    )
+      return false;
+    SessionSql.setWakeRefused(context.sql, live, NEVER_TOOK, cause);
+    recompact(context);
+    return true;
+  });
+  if (marked)
+    await tellWakeRefused(access, agent, { cause, detail: NEVER_TOOK }, now);
+}
+
+/** Why its sleep goes on, as its runner says it of one that never began (githostd's cause.rs). */
+const NEVER_TOOK =
+  "It hasn't answered since it was last started, though it was tried again.";
+
+/**
  * POST /session/heard (the wake consumer, a took): something takes its deliveries again. The take's
  * time is kept, so a wake from before it, delivered after it, marks nothing; its live session is no
  * longer unheard. A session on a person's own machine has no runner to say whether it's there, so
@@ -9293,6 +9353,7 @@ export {
   putListed,
   relist,
   sessionHeard,
+  neverTook,
   parseRemoveBody,
   removeFolder,
   runnerDisk,

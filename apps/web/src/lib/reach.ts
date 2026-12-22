@@ -288,6 +288,7 @@ export function assignedPieces(
           reason,
           name: machine?.display_name ?? null,
           person: person === "" ? null : person,
+          mine: person === viewer,
         }).line,
       },
     ];

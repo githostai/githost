@@ -266,7 +266,7 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
               <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
             </div>
           )}
-          {!can.can_label.ok && <p class="hint">{template !== undefined && sets.length > 0 ? `The ${template.name} template sets this issue's ${sets.length < 3 ? sets.join(" and ") : "labels, assignees and type"}.` : can.can_label.why}</p>}
+          {!can.can_label.ok && <p class="hint">{template !== undefined && sets.length > 0 ? <>The <strong>{template.name}</strong> template sets this issue's {sets.length < 3 ? sets.join(" and ") : "labels, assignees and type"}.</> : can.can_label.why}</p>}
           <div class="btn-group">
             <Button type="submit" variant="primary">Open issue</Button>
             <Button href={from !== undefined ? from.back.path : repoIssuesPath(name)} data-keep-cancel="">{opened !== undefined ? "Done" : "Cancel"}</Button>

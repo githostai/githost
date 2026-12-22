@@ -240,7 +240,8 @@ export async function budgetActions({
       // that asks a person for money, which money moving may settle (githost#730). 212 R in two full
       // runs on GitHub's machines, where an account slept between runs and read itself in again.
       // And its place in each Tenant's log by when: 2 more written.
-      rows: { read: 215, written: 70 },
+      // A round that finds an account cold adds its ledger up too, as for handing some on: 243 R, 26 of them that.
+      rows: { read: 215 + 55, written: 70 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,
