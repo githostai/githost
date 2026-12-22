@@ -973,14 +973,23 @@ function Open({
         {following.line}
       </div>
       <div role="status">
-        {limit !== null && (
+        {limit !== null && limited?.kind === "cost" && (
+          <LimitNote
+            words={limitWords(
+              limited,
+              limit.stopped
+                ? { as: "asleep", name: short }
+                : { as: "running", sleepsAt: limit.stopsAt },
+            )}
+          />
+        )}
+        {limit !== null && limited?.kind !== "cost" && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
               ? "The machine has stopped, with its work saved."
-              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, so push anything you'll need.`}{" "}
-            It can open again when the month turns, or when whoever runs this
-            githost raises the limit.
+              : `The machine saves its work and stops at about ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, so push anything you'll need.`}{" "}
+            It can open again when the month turns, or when the limit is raised.
           </p>
         )}
         {limit === null && up.kind === "up" && limited?.kind === "minutes" && (

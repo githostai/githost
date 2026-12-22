@@ -5,7 +5,7 @@
 //
 // "minutes" and "cost" differ where work could be lost: at the plan's minutes what's running goes on, and at the
 // monthly cost limit it saves its files and sleeps within minutes (#243).
-import { currentZone, momentDay, timeOfDay } from "./format.ts";
+import { dayAndTime, timeOfDay } from "./format.ts";
 
 export interface LimitSeen {
   readonly kind: "minutes" | "cost";
@@ -36,6 +36,8 @@ export type Limited =
 
 export interface LimitWords {
   readonly line: string;
+  /** The words in `line` that say when it lifts, for a page to mark up as a time. */
+  readonly lift: string;
   /** For whoever may raise it. */
   readonly link: { readonly text: string; readonly href: string } | null;
   /** For whoever may not: who can. */
@@ -48,20 +50,16 @@ const monthOf = (until: number): string =>
     until - 1,
   );
 
-/** With the time: the month turns at midnight UTC, which for many readers is during the day before. */
-const at = (ms: number): string =>
-  currentZone() === undefined
-    ? momentDay(ms)
-    : `${momentDay(ms)} at ${timeOfDay(ms)}`;
-
 export function limitWords(l: LimitSeen, on: Limited): LimitWords {
   const spent =
     l.kind === "minutes"
       ? `${l.mine ? "You've" : `${l.account} has`} used ${monthOf(l.until)}'s machine minutes`
       : `${l.mine ? "Your" : `${l.account}'s`} cloud machines have reached this month's limit`;
-  const lift = at(l.until);
+  // With the time: the month turns at midnight UTC, which for many readers is during the day before.
+  const lift = dayAndTime(l.until);
   return {
     line: lineOf(l, on, spent, lift),
+    lift,
     link:
       l.mayRaise && l.page !== null
         ? {
@@ -96,6 +94,6 @@ function lineOf(
     case "running":
       return l.kind === "minutes"
         ? `${spent}. This keeps running while you use it. Once it sleeps it can't start again until ${lift}, so push anything you'll need.`
-        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within minutes" : `at ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${lift}.`;
+        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within minutes" : `at about ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${lift}.`;
   }
 }

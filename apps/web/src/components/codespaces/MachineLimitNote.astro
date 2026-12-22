@@ -7,6 +7,7 @@
  */
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
+import Time from "../Time.astro";
 import { type Limited, type LimitSeen, limitWords } from "../../lib/limit-words";
 
 interface Props {
@@ -17,10 +18,12 @@ interface Props {
 }
 const { limit, on, focus = false } = Astro.props;
 const words = limit === undefined ? undefined : limitWords(limit, on);
+// The time it lifts is marked up as one, so the browser writes it in its own zone where the server only guessed it.
+const [before = "", ...rest] = words === undefined ? [] : words.line.split(words.lift);
 ---
-{words !== undefined && (
+{limit !== undefined && words !== undefined && (
   <Flash variant="attention" focus={focus} live={focus}>
-    {words.line}{words.who !== null && <>{" "}{words.who}</>}
+    {before}{rest.map((after) => <><Time at={limit.until} format="day-time" />{after}</>)}{words.who !== null && <>{" "}{words.who}</>}
     {words.link !== null && <Button slot="actions" size="sm" href={words.link.href}>{words.link.text}</Button>}
   </Flash>
 )}

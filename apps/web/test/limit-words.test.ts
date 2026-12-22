@@ -33,6 +33,7 @@ after(() => {
 void test("a sleeping codespace says it's safe, why it can't start and when it can, in the reader's time", () => {
   deepStrictEqual(limitWords(mine, { as: "asleep", name: "harbor-3" }), {
     line: "harbor-3 is asleep. You've used November's machine minutes, so it can't start until Nov 30 at 4:00 PM. Its files are safe.",
+    lift: "Nov 30 at 4:00 PM",
     link: { text: "Get more minutes", href: "/settings/billing/plan" },
     who: null,
   });
@@ -53,7 +54,7 @@ void test("one that's running goes on at the minutes, and sleeps soon at the cos
       { ...mine, kind: "cost" },
       { as: "running", sleepsAt: Date.UTC(YEAR, 10, 20, 23, 42) },
     ).line,
-    "Your cloud machines have reached this month's limit. This codespace saves its files and goes to sleep at 3:42 PM, so push anything you'll need. It can't start again until Nov 30 at 4:00 PM.",
+    "Your cloud machines have reached this month's limit. This codespace saves its files and goes to sleep at about 3:42 PM, so push anything you'll need. It can't start again until Nov 30 at 4:00 PM.",
   );
 });
 
