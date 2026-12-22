@@ -50,6 +50,24 @@ export function askWords(
 }
 
 /**
+ * The newest words on `on` that @mention `reader`, whoever wrote them and read or not, as they stand: what a
+ * notification still waiting for an answer quotes (githost#793). Undefined where the Inbox holds none.
+ */
+export function mentionWords(
+  asked: readonly AskedThere[],
+  on: On,
+  reader: string,
+): string | undefined {
+  for (const a of asked)
+    if (a.repoId === on.repoId && a.type === on.type && a.number === on.number)
+      for (const m of a.mentions) {
+        const words = passageFor(m.passages, reader);
+        if (words !== undefined) return words;
+      }
+  return undefined;
+}
+
+/**
  * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked
  * reads as a question, not an address. Words that are only the mention are kept whole.
  */
