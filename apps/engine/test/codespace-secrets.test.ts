@@ -682,6 +682,7 @@ void describe("a start with codespace secrets", () => {
         env: { MINE: "v", GITHOST_SECRET_ENV: "MINE" },
         secretNames: ["MINE"],
         userOf: 101,
+        persons: ["MINE"],
         held: [],
         left: [],
         repoId: null,
@@ -700,6 +701,27 @@ void describe("a start with codespace secrets", () => {
       }),
       {},
     );
+  });
+
+  void it("leaves its person's own out of a machine that can't take them in, and names them", async () => {
+    const secrets = [
+      await entry("API_TOKEN", "r12", "made-up-repo-value"),
+      await entry("MINE", "a101", "made-up-own-value", "user"),
+    ];
+    const got = await CodespaceSecrets.forStart(
+      githostWith(() => answered(secrets)).githost,
+      OF,
+      OPENS,
+      ELSEWHERE,
+    );
+    assert.equal(got.userOf, 101);
+    const without = CodespaceSecrets.withoutPersons(got);
+    assert.equal(without.userOf, null);
+    assert.deepEqual(CodespaceSecrets.atLaunch(without, {}), {
+      secrets: { API_TOKEN: "made-up-repo-value" },
+      left: [{ name: "MINE", why: "opened" }],
+      standIns: [],
+    });
   });
 
   void it("adds nothing when there are none", () => {

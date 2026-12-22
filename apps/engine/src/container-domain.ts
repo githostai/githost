@@ -145,9 +145,12 @@ const IDLE = "idle-minutes";
 const IDLE_MINUTES = 30;
 /**
  * Whose user-level codespace secrets the running container holds (CodespaceSecrets.forStart's userOf), set at
- * every start and deleted when it holds none: a machine call by anyone else is refused.
+ * every start and deleted when it holds none: a machine call by anyone else is refused. While it's up it only goes
+ * from nobody's to somebody's (`bring`): what the agent saved or left running may have them still.
  */
 export const SECRETS_OF = "secrets-of";
+/** Who has been in an agent's own machine since it started (MachineDoor.Inside). */
+export const INSIDE = "inside";
 /** What a machine's key door has since its start (held-there.ts). */
 const HELD_THERE = "held-there";
 
@@ -485,21 +488,34 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const now = (): HeldThere.HeldThere | undefined =>
       kv.get<HeldThere.HeldThere>(HELD_THERE);
     const caller = { kind: "agent", of } as const;
-    let read: Awaited<ReturnType<typeof this.secretsFor>>;
-    try {
-      read = await this.secretsFor(caller, (held) => {
-        const there = now();
-        return there === undefined ? [] : HeldThere.fitting(there, null, held);
-      });
-    } catch (error) {
-      if (!(error instanceof ContainerLife.StartRefused)) throw error;
-      return { unread: { final: error.final, message: error.message } };
+    let secrets: CodespaceSecrets.StartSecrets;
+    let keys: AgentKeys.AgentKeys;
+    let tries = 0;
+    for (;;) {
+      const before = JSON.stringify(now()?.settled);
+      try {
+        secrets = await this.readSecrets(caller);
+      } catch (error) {
+        if (!(error instanceof ContainerLife.StartRefused)) throw error;
+        return { unread: { final: error.final, message: error.message } };
+      }
+      if (container?.running !== true)
+        return { unread: { final: false, message: "its machine stopped" } };
+      if (secrets.userOf !== null && !this.bring(secrets.userOf))
+        secrets = CodespaceSecrets.withoutPersons(secrets);
+      const there = now();
+      ({ secrets, keys } = await this.standInsOf(
+        caller,
+        secrets,
+        there === undefined ? [] : HeldThere.fitting(there, null, secrets.held),
+      ));
+      // A key given meanwhile (give) may be missing from this answer, and its agent has been told it's there.
+      if (JSON.stringify(now()?.settled) === before) break;
+      if (++tries === 3)
+        return {
+          unread: { final: false, message: "its keys kept changing" },
+        };
     }
-    if (container?.running !== true)
-      return { unread: { final: false, message: "its machine stopped" } };
-    const { secrets, keys } = read;
-    if (secrets.userOf === null) kv.delete(SECRETS_OF);
-    else kv.put(SECRETS_OF, secrets.userOf);
     const there = now();
     if (there !== undefined) {
       kv.put(
@@ -523,6 +539,30 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       );
     }
     return CodespaceSecrets.atLaunch(secrets, keys.env);
+  }
+
+  /**
+   * Whether `person`'s own secrets may come into this machine while it's up. From then on it opens for them alone
+   * until its next start: noted here, as it's decided, so nobody comes in between the two.
+   */
+  private bring(person: number): boolean {
+    const { kv } = this.ctx.storage;
+    if (
+      !MachineDoor.mayBring(
+        kv.get<unknown>(SECRETS_OF),
+        kv.get<unknown>(INSIDE),
+        person,
+      )
+    )
+      return false;
+    kv.put(SECRETS_OF, person);
+    return true;
+  }
+
+  /** Somebody has come into this machine, where they can leave something running (`bring`). */
+  private enter(by: string | null): void {
+    const { kv } = this.ctx.storage;
+    kv.put(INSIDE, MachineDoor.entered(kv.get<unknown>(INSIDE), by));
   }
 
   /** Each of `hosts` on the running container's key door, with every stand-in kept for it. */
@@ -611,27 +651,42 @@ class ContainerDomain extends DurableObject<EngineEnv> {
    */
   private async secretsFor(
     caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
-    /** Those there's room for, on a machine that's up already. */
-    fitting: (
-      held: readonly AgentKeys.HeldKey[],
-    ) => readonly AgentKeys.HeldKey[] = (held) => held,
   ): Promise<{
     readonly secrets: CodespaceSecrets.StartSecrets;
     readonly keys: AgentKeys.AgentKeys;
   }> {
+    const secrets = await this.readSecrets(caller);
+    return await this.standInsOf(caller, secrets, secrets.held);
+  }
+
+  private readSecrets(
+    caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
+  ): Promise<CodespaceSecrets.StartSecrets> {
     const { env } = this;
-    const secrets = await CodespaceSecrets.forStart(
+    return CodespaceSecrets.forStart(
       githostOf(env),
       caller.of,
       env.KEYS_PRIVATE_KEYS,
       AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
     );
+  }
+
+  /** The stand-ins for `held`, those of `secrets` there's room for, and `secrets` naming any that has none. */
+  private async standInsOf(
+    caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
+    secrets: CodespaceSecrets.StartSecrets,
+    held: readonly AgentKeys.HeldKey[],
+  ): Promise<{
+    readonly secrets: CodespaceSecrets.StartSecrets;
+    readonly keys: AgentKeys.AgentKeys;
+  }> {
+    const { env } = this;
     if (secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined)
       return { secrets, keys: AgentKeys.NONE };
     const keys = await AgentKeys.keysFor(
       env.KEYS_PRIVATE_KEYS,
       caller,
-      fitting(secrets.held),
+      held,
       AgentKeys.githostHosts(env),
     ).catch((error: unknown) => {
       console.error("keys and held-back secrets: left out", error);
@@ -760,6 +815,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     else kv.delete(HELD_THERE);
     if (secrets.userOf === null) kv.delete(SECRETS_OF);
     else kv.put(SECRETS_OF, secrets.userOf);
+    kv.delete(INSIDE);
     return agentStart(
       this.nextImage(container),
       env.RUNNER_GATEWAY,
@@ -1067,6 +1123,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         type: "not-running",
         message: "its machine isn't running",
       });
+    // Not the page's own reads, which ask by themselves: nobody is in for having looked at an agent.
+    if (op === "shell" || op === "tunnel")
+      this.enter(request.headers.get(MachineDoor.BY_HEADER));
     return await MachineDoor.relay(
       container.getTcpPort(MachineDoor.DOOR_PORT),
       key,
@@ -1134,6 +1193,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         type: "not-running",
         message: "its machine isn't running",
       });
+    // An app may be a terminal or a notebook, and stays connected.
+    this.enter(String(grant.by));
     return await MachineDoor.relayApp(
       container.getTcpPort(MachineDoor.DOOR_PORT),
       key,

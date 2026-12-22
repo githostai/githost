@@ -66,6 +66,8 @@ interface StartSecrets {
    * asks to open this machine is refused (container-domain's SECRETS_OF): it holds that person's secrets.
    */
   readonly userOf: number | null;
+  /** Which of them are that person's, plain and held back. */
+  readonly persons: readonly string[];
   /**
    * As the key door takes them, a stand-in each toward its hosts only: an agent's saved keys first (a person's own
    * codespace has none), then the held-back secrets. A name is there once, and `env` never has it too.
@@ -81,6 +83,7 @@ const NONE: StartSecrets = {
   env: {},
   secretNames: [],
   userOf: null,
+  persons: [],
   held: [],
   left: [],
   repoId: null,
@@ -475,6 +478,7 @@ async function forStart(
   const held: AgentKeys.HeldKey[] = [...keys.saved];
   const names = new Set(held.map((key) => key.name));
   let userOf: number | null = null;
+  const persons: string[] = [];
   for (const e of read.entries) {
     if (names.has(e.name)) continue;
     if (
@@ -484,7 +488,10 @@ async function forStart(
     ) {
       held.push(e.standIn);
       // A machine holding a person's held-back secret holds a way to use it: it opens for that person alone.
-      if (e.level === "user") userOf = Number(e.scope.slice(1));
+      if (e.level === "user") {
+        userOf = Number(e.scope.slice(1));
+        persons.push(e.name);
+      }
       continue;
     }
     const value =
@@ -497,7 +504,10 @@ async function forStart(
     }
     env[e.name] = value;
     // A box opens only for its own scope, so a user-level one that opened is that person's.
-    if (e.level === "user") userOf = Number(e.scope.slice(1));
+    if (e.level === "user") {
+      userOf = Number(e.scope.slice(1));
+      persons.push(e.name);
+    }
   }
   if (left.length > 0)
     console.log(
@@ -518,9 +528,29 @@ async function forStart(
             : { ...env, GITHOST_SECRET_ENV: secretNames.join(" ") },
         secretNames,
         userOf,
+        persons,
         held,
         left: told,
       };
+}
+
+/**
+ * `secrets` without its person's own, each named to the agent: for a machine that's up and can't take them in
+ * (MachineDoor.mayBring). It has them at its next start.
+ */
+function withoutPersons(secrets: StartSecrets): StartSecrets {
+  const gone = new Set(secrets.persons);
+  return {
+    ...secrets,
+    secretNames: secrets.secretNames.filter((name) => !gone.has(name)),
+    held: secrets.held.filter(({ name }) => !gone.has(name)),
+    userOf: null,
+    persons: [],
+    left: [
+      ...secrets.left,
+      ...secrets.persons.map((name) => ({ name, why: "opened" })),
+    ],
+  };
 }
 
 /** `secrets`, also naming those `made` has no stand-in for: undefined when none could be made (unheldOf). */
@@ -611,4 +641,5 @@ export {
   forStart,
   naming,
   oneSaved,
+  withoutPersons,
 };

@@ -1093,6 +1093,10 @@ pub struct Runner {
     /// sets itself: by its session in a codespace, and on its own machine under no session (`given_as`), where
     /// until the first launch they're those the machine started with (secrets.rs).
     given: Mutex<BTreeMap<String, Vec<(String, String)>>>,
+    /// The names of every secret any agent has had here since githostd started. A shell opened in the machine has
+    /// them, and a daemon that a `claude` run there started would give them to each session after, so a session
+    /// has those it isn't given set empty (`write_secrets`).
+    had: Mutex<BTreeSet<String>>,
     /// The machine door, in a container whose start set its key (machine_door.rs).
     machine_door: Mutex<Option<Arc<crate::machine_door::Door>>>,
     /// A person's visit to the machine (an `open` job): when it was taken, and whose machine.
@@ -2563,10 +2567,11 @@ impl Runner {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let given = Mutex::new(BTreeMap::from([(
-            String::new(),
-            crate::secrets::agents(&cfg.pass_env),
-        )]));
+        let at_start = crate::secrets::agents(&cfg.pass_env);
+        let names = at_start.iter().map(|(k, _)| k.clone());
+        let had = names.filter(|k| !CLAUDE_SIGN_IN.contains(&k.as_str()));
+        let had = Mutex::new(had.collect());
+        let given = Mutex::new(BTreeMap::from([(String::new(), at_start)]));
         let persons_secrets = crate::secrets::persons(&cfg.pass_env);
         let claude = Claude {
             program: cfg.claude.clone(),
@@ -2637,6 +2642,7 @@ impl Runner {
             visit: Mutex::default(),
             persons_secrets,
             given,
+            had,
             sandbox_helper: Mutex::default(),
             mcp: Mutex::default(),
             unresumable: Mutex::default(),
@@ -3397,14 +3403,23 @@ impl Runner {
         // Nor does a codespace going to sleep wait for it (`rest`).
         let live =
             || !self.stopping.load(Ordering::Relaxed) && !self.resting.load(Ordering::SeqCst);
-        let answer = ask_again(within, live, || self.api.agents_secrets(&s.session))?;
-        let given = answer.secrets.into_iter().collect();
-        let given = crate::secrets::usable(&given, &self.cfg.pass_env);
-        self.given
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(self.given_as(&s.session).to_string(), given);
-        Ok(answer.told)
+        let whose = self.given_as(&s.session).to_string();
+        let mut tries = 0;
+        loop {
+            let before = self.given_to(&s.session);
+            let answer = ask_again(within, live, || self.api.agents_secrets(&s.session))
+                .map_err(|e| crate::cause::tag(Cause::SecretsUnread, e))?;
+            let mut all = self.given.lock().unwrap_or_else(PoisonError::into_inner);
+            // A key given while it asked (`set_key`) may be missing from the answer.
+            tries += 1;
+            if tries < 3 && all.get(&whose).is_some_and(|now| *now != before) {
+                continue;
+            }
+            let given = answer.secrets.into_iter().collect();
+            let given = crate::secrets::usable(&given, &self.cfg.pass_env);
+            all.insert(whose, given);
+            return Ok(answer.told);
+        }
     }
 
     /// `prompt`, and in a new conversation what to do about a codespace's repository whose history couldn't be
@@ -4003,11 +4018,19 @@ impl Runner {
         // never changes.
         let now = self.write_sourced(s, dir)?;
         written(dir.join("secrets.sh"), sourcing(&now).as_bytes())?;
+        let mut had = self.had.lock().unwrap_or_else(PoisonError::into_inner);
+        for k in had.iter() {
+            if settings["env"].get(k).is_none() {
+                settings["env"][k] = "".into();
+            }
+        }
         for (k, v) in given {
             if !CLAUDE_SIGN_IN.contains(&k.as_str()) {
+                had.insert(k.clone());
                 settings["env"][k] = v.into();
             }
         }
+        drop(had);
         written(
             dir.join("settings.json"),
             &serde_json::to_vec_pretty(&settings).unwrap(),
@@ -12213,9 +12236,9 @@ mod tests {
             ("GH_TOKEN".into(), "ghp_ada".into()),
         ];
         // Set empty for an agent, and in nothing it starts with.
-        let (sp, _) = r.files(&s).unwrap();
+        r.files(&s).unwrap();
         let settings: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+            serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
         // In a container its commands read a second file as each runs, there with nothing in it yet.
         let envf = PathBuf::from(settings["env"]["CLAUDE_ENV_FILE"].as_str().unwrap());
         let read = || {

@@ -3867,8 +3867,9 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
     let agent = json!({ "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" });
     let mut before: Vec<PathBuf> = Vec::new();
     for (session, has) in [
-        ("s-1", &["ONE=first", "TWO=changed"][..]),
-        ("s-2", &["TWO=again"][..]),
+        // Set empty where the machine had one it isn't given.
+        ("s-1", &["ONE=first", "TWO=changed", "ZERO="][..]),
+        ("s-2", &["ONE=", "TWO=again", "ZERO="][..]),
     ] {
         // Taken together, so the machine is up for both.
         if session == "s-2" {
@@ -4068,6 +4069,7 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         refused.to_string().contains("its secrets couldn't be read"),
         "{refused}"
     );
+    assert_eq!(refused["cause"], "secrets-unread", "{refused}");
     fake.push_job(json!({ "id": "j3", "kind": "start", "agent": { "login": "finch", "name": "finch", "email": "9+a@noreply.githost.test" }, "session": "s-finch", "repos": [] }));
     let asked = |g: &support::State| {
         g.calls

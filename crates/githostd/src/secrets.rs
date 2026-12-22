@@ -198,6 +198,11 @@ fn left_words(left: &[Left]) -> Option<String> {
             "Of a repository or an organization whose owner isn't this codespace's repository's, so not given here: {names}."
         )
     });
+    let opened = of(&["opened"]).map(|names| {
+        format!(
+            "One person's own, which your machine can't take in now, since somebody else has opened it or it holds somebody else's: {names}. You have them once it has stopped and started again."
+        )
+    });
     let unread = of(&["unreadable"]).map(|names| {
         format!("These couldn't be read to set them, so setting them again may help: {names}.")
     });
@@ -260,6 +265,7 @@ fn left_words(left: &[Left]) -> Option<String> {
         no_host,
         not_looked,
         goals,
+        opened,
         unread,
     ]
     .into_iter()
