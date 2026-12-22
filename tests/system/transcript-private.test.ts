@@ -59,9 +59,12 @@ function field(v: unknown, ...keys: readonly string[]): unknown {
   return at;
 }
 
+/** When it was all said: one time, so that a transcript made twice, for its hash and to be sent, is the same. */
+const SAID_AT = new Date().toISOString();
+
 /** A transcript as Claude Code writes one, the marker in each part. */
 function transcriptText(): string {
-  const at = new Date().toISOString();
+  const at = SAID_AT;
   return (
     [
       {
