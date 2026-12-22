@@ -248,6 +248,67 @@
       ]
     },
     {
+      "what": "what a subagent was told once it had finished goes as its words alone, and no other line of Claude Code's own",
+      "lines": [
+        {
+          "type": "user",
+          "isSidechain": true,
+          "isMeta": true,
+          "origin": { "kind": "coordinator" },
+          "message": {
+            "role": "user",
+            "content": "The coordinator sent a message while you were working:\nNow say pear.\n\nThen plum.\n\nAddress this before completing your current task."
+          }
+        },
+        {
+          "type": "user",
+          "isSidechain": true,
+          "isMeta": true,
+          "origin": { "kind": "coordinator" },
+          "message": { "content": "Said in a later Claude Code's way." }
+        },
+        {
+          "type": "user",
+          "isSidechain": true,
+          "isMeta": true,
+          "origin": { "kind": "unclassified" },
+          "message": { "content": "STAYS" }
+        },
+        {
+          "type": "user",
+          "isSidechain": true,
+          "isMeta": true,
+          "message": {
+            "content": "The coordinator sent a message while you were working:\nSTAYS"
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "origin": { "kind": "coordinator" },
+          "message": { "content": "STAYS" }
+        }
+      ],
+      "sends": [
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              { "type": "text", "text": "Now say pear.\n\nThen plum." }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              { "type": "text", "text": "Said in a later Claude Code's way." }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "what": "Claude Code's own words among the ones it was given stay, and what others said goes whole",
       "texts": [
         ["<command-name>/status</command-name> STAYS", null],

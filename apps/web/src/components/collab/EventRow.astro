@@ -74,6 +74,8 @@ const KINDS: Record<string, IconName | null> = {
   // resolution shows on the thread itself.
   auto_merge_enabled: null, review_thread_resolved: null, review_thread_unresolved: null,
 };
+/** What became of the pull request itself, which its merge box says too: an open page adds these as they come (lib/live-page.ts). */
+const STANDS: ReadonlySet<string> = new Set(["added_to_merge_queue", "removed_from_merge_queue", "auto_merge_disabled", "auto_merge_refused", "merged", "closed", "reopened", "ready_for_review", "convert_to_draft"]);
 const ev = e.event === "edited" && e.rename ? "renamed" : pull && e.event === "closed" && e.commit_id ? "merged" : e.event;
 const msTitle = e.milestone ? (e.milestone.title ?? milestones?.get(e.milestone.number) ?? `milestone ${e.milestone.number}`) : "";
 // A kind not listed says only that something changed; a mention whose source can't be read says nothing.
@@ -112,7 +114,7 @@ const self = (u: { login: string } | undefined) => u !== undefined && e.actor !=
 const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_request ? (src.pull_request.merged_at ? "git-merge" : src.state === "closed" ? "git-pull-request-closed" : "git-pull-request") : "issue-opened") : ev === "closed" && e.state_reason === "not_planned" ? "skip" : (listed ? (KINDS[ev] ?? undefined) : "dot-fill");
 ---
 {known && (
-  <li class="ev" id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
+  <li class="ev" id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-live-line={pull && STANDS.has(ev) ? "" : undefined} data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
     <span class="ev-icon" aria-hidden="true"><Icon name={icon!} /></span>
     <p class="ev-text ink-links">
       {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} you /> : !bare && <span>{e.template !== undefined ? <>The <strong>{e.template}</strong> template</> : byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}

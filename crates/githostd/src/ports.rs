@@ -187,6 +187,89 @@ fn name_of(args: &[&[u8]], comm: &str) -> String {
     program
 }
 
+/// Servers a person knows by name: a script called one of these says what the app is, and nothing about its project.
+const KNOWN_SERVERS: &[&str] = &[
+    "angular",
+    "astro",
+    "esbuild",
+    "expo",
+    "flask",
+    "gunicorn",
+    "http-server",
+    "http.server",
+    "jupyter-lab",
+    "jupyter-notebook",
+    "metro",
+    "next",
+    "ng",
+    "nodemon",
+    "nuxt",
+    "parcel",
+    "puma",
+    "rails",
+    "react-router",
+    "react-scripts",
+    "remix",
+    "rollup",
+    "serve",
+    "storybook",
+    "streamlit",
+    "svelte-kit",
+    "uvicorn",
+    "vite",
+    "webpack",
+    "webpack-dev-server",
+    "workerd",
+    "wrangler",
+];
+
+/// The most apps githost is told of in one session, and the longest name (auth's session-apps.ts).
+const MAX_TOLD: usize = 20;
+const MAX_TOLD_NAME: usize = 64;
+
+/// A program's name as githost keeps it: a runtime's script only where it's a server anybody knows, since a file's
+/// own name can say what somebody's project is. None where there's nothing to call it.
+fn told_name(program: &str) -> Option<String> {
+    let (first, script) = match program.split_once(' ') {
+        Some((first, script)) => (first, Some(script)),
+        None => (program, None),
+    };
+    let sayable = |s: &str| {
+        !s.is_empty()
+            && !s.contains(|c: char| c.is_whitespace() || c.is_control() || "/\\".contains(c))
+    };
+    if !sayable(first) || first.len() > MAX_TOLD_NAME {
+        return None;
+    }
+    let known = script
+        .map(|s| {
+            [".js", ".mjs", ".cjs", ".py"]
+                .iter()
+                .find_map(|end| s.strip_suffix(end))
+                .unwrap_or(s)
+        })
+        .filter(|s| KNOWN_SERVERS.contains(s));
+    Some(match known {
+        Some(script) => format!("{first} {script}"),
+        None => first.to_string(),
+    })
+}
+
+/// What githost is told a session has listening: `{"apps": [{port, program}]}`, by port.
+pub fn told(there: &[Listening]) -> serde_json::Value {
+    let mut apps: Vec<_> = there
+        .iter()
+        .map(|l| (l.port, l.program.as_deref().and_then(told_name)))
+        .collect();
+    apps.sort();
+    apps.truncate(MAX_TOLD);
+    let apps: Vec<_> = apps
+        .into_iter()
+        .map(|(port, program)| serde_json::json!({ "port": port, "program": program }))
+        .collect();
+    serde_json::json!({ "apps": apps })
+}
+
 /// What a process ran, its arguments split, or nothing for a process that's gone or isn't ours.
 fn command_line(pid: u32) -> Vec<u8> {
     std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default()
@@ -494,6 +577,36 @@ mod tests {
         format!(
             "   0: {local} 00000000:0000 {state} 00000000:00000000 00:00000000 00000000  1000        0 4242 1 0 100 0 0 10 0"
         )
+    }
+
+    #[test]
+    fn githost_is_told_a_server_anybody_knows_by_name_and_no_other_script() {
+        let on = |port, program: Option<&str>| Listening {
+            port,
+            program: program.map(Into::into),
+            since: Some(1),
+        };
+        let named = |p: &str| told(&[on(1, Some(p))])["apps"][0]["program"].clone();
+        for (program, said) in [
+            ("node vite", "node vite"),
+            ("node vite.js", "node vite"),
+            ("python3 http.server", "python3 http.server"),
+            ("node acme-payroll.js", "node"),
+            ("bash", "bash"),
+            ("caddy", "caddy"),
+        ] {
+            assert_eq!(named(program), said, "{program}");
+        }
+        assert!(named(&"x".repeat(MAX_TOLD_NAME + 1)).is_null());
+        assert_eq!(
+            told(&[on(8000, None), on(4321, Some("node vite"))]),
+            serde_json::json!({ "apps": [
+                { "port": 4321, "program": "node vite" },
+                { "port": 8000, "program": null },
+            ] })
+        );
+        let many: Vec<_> = (1..=30).map(|p| on(p, None)).collect();
+        assert_eq!(told(&many)["apps"].as_array().unwrap().len(), MAX_TOLD);
     }
 
     #[test]
