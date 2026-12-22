@@ -85,6 +85,7 @@ import { spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
+import type { Listing } from "@githost/repo/tenant";
 
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import { needsYou, type Spoke } from "./spoke-words";
