@@ -525,9 +525,12 @@ try {
   check("drafter's folder goes too", last.includes("is deleted"), last);
 
   // ---- after it has slept again: its disk is put back, which gives every file a new time ----
-  const seen = await looked("late");
+  // A disk here may come back with its times as they were, so they're made new first, with nothing else changed.
+  inside(`find ${late} -not -type l -exec chmod u+r {} +`);
   await rest("POST", `/user/codespaces/${name}/stop`);
   await reaches("Shutdown");
+  // Asleep, so a later look is one made after the start.
+  const seen = String(Date.now());
   console.log("       Start:", await press({ action: "start" }));
   await reaches("Available");
   const lookedAfter = (than: string): Promise<string> =>
@@ -543,7 +546,7 @@ try {
   const kept = rowOf(await words(), "late") ?? "";
   check(
     "late's work is still known to be saved",
-    /saved there, on ended\//.test(kept) && !kept.includes("Never pushed"),
+    /saved there, on ended\//.test(kept) && !/never pushed/i.test(kept),
     kept,
   );
   inside(`echo later >> ${late}/garden/unsaved.txt`);
@@ -557,7 +560,7 @@ try {
   const changed = rowOf(await words(), "late") ?? "";
   check(
     "a file changed there since is only there",
-    /Never pushed/.test(changed) && !/saved there, on ended\//.test(changed),
+    /never pushed/i.test(changed) && !/saved there, on ended\//.test(changed),
     changed,
   );
 } catch (e) {
