@@ -1070,7 +1070,12 @@ describe("starting and stopping", () => {
     await send("POST", "/codespaces/stop", { names: [c.name] });
     expect((await read(c.id))?.state).toBe("ShuttingDown");
     await settle();
-    expect(await heard(c.id)).toEqual(["PUT /codespace", "POST /machine/down"]);
+    expect(await heard(c.id)).toEqual([
+      "PUT /codespace",
+      "PUT /codespace",
+      "POST /machine/down",
+    ]);
+    expect(await lastPut(c.id)).toMatchObject({ start: false, locked: false });
     await machineSays(c.id, { state: "Shutdown" });
     expect(await read(c.id)).toMatchObject({
       state: "Shutdown",
@@ -1161,7 +1166,10 @@ describe("starting and stopping", () => {
     await send("POST", "/codespaces/stop", { names: [other.name] });
     await settle();
     expect((await read(other.id))?.state).toBe("Shutdown");
-    expect(await heard(other.id)).toEqual(["POST /machine/down"]);
+    expect(await heard(other.id)).toEqual([
+      "PUT /codespace",
+      "POST /machine/down",
+    ]);
   });
 
   it("lets agents work there, or not, as the page says at once", async () => {

@@ -225,6 +225,26 @@ function stopLocked(
   CodespaceSql.setExpiry(context.sql, c.id);
 }
 
+/**
+ * `c`, up though its person's access has ended, stops once its work is kept: nothing is left for its machine to do.
+ * Never before, since that would cut the keep off. In the caller's transaction.
+ */
+function stopKept(
+  context: Account.Context,
+  c: Codespace.Val,
+  now: number,
+): void {
+  if (
+    Codespace.shutBy(c) !== "access-ended" ||
+    isDown(c) ||
+    c.state === "ShuttingDown"
+  )
+    return;
+  const keep = CodespaceSql.selectKeepOf(context.sql, c.id);
+  if (keep === undefined || keep.keptAt === null) return;
+  stopOne(context, c, null, now);
+}
+
 /** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
 const noSuch = (): HttpError =>
   new HttpError({
@@ -412,6 +432,7 @@ function told(context: Account.Context, said: Codespace.Told): void {
       (said.standing.on || !(isDown(c) || c.state === "ShuttingDown"))
     )
       stopLocked(context, c, Date.now());
+    if (c !== undefined) stopKept(context, c, Date.now());
     CodespaceActor.queueExpiry(sql);
     CodespaceActor.queueLook(sql);
   });
@@ -425,7 +446,10 @@ function toldHeld(
   CodespaceSql.setHeld(context.sql, said.runner, said.held, said.at);
 }
 
-/** Its queue is told how it is now, and what they pressed; answers its choice as it then stands. */
+/**
+ * Its queue is told how it is now, and what they pressed; answers its choice as it then stands. Shut to its person, it's
+ * locked there: only githost's keeping its work brings its machine up, and its agents' starts wait.
+ */
 async function put(
   context: Account.Context,
   c: Codespace.Val,
@@ -458,7 +482,7 @@ async function put(
       idleMinutes: c.idleMinutes,
       start: asked.start,
       ...(asked.letGo === true ? { letGo: true } : {}),
-      locked: c.locked !== null,
+      locked: Codespace.shutBy(c) !== undefined,
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },
@@ -511,8 +535,8 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   const c = CodespaceSql.selectById(sql, id);
   if (asked === undefined || c === undefined) return true;
   try {
-    if (asked.up !== false || asked.standing !== null)
-      await putOrSleep(context, c, asked);
+    // A stop too: whether it's shut to its person reaches the queue only so.
+    await putOrSleep(context, c, asked);
     if (asked.up === false && !(await down(context, c)))
       settle(context, id, asked, stateNow("Shutdown", Date.now()));
   } catch (error) {
@@ -536,7 +560,11 @@ async function putOrSleep(
   c: Codespace.Val,
   asked: Codespace.Ask,
 ): Promise<void> {
-  const start = asked.up === true;
+  const shut = Codespace.shutBy(c) !== undefined;
+  const start = asked.up === true && !shut;
+  // Shut to its person since they asked for it up, it doesn't come up for that.
+  if (shut && c.state === "Queued")
+    settle(context, c.id, asked, stateNow("Shutdown", Date.now()));
   try {
     await put(context, c, {
       start,
@@ -711,6 +739,7 @@ export {
   stand,
   start,
   stop,
+  stopKept,
   stopLocked,
   stopOne,
   told,
