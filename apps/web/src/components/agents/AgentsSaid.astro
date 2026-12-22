@@ -155,7 +155,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
     {unread.length > 0 && <>What {and(unread)}'s agents said couldn't be read just now, so it isn't here. </>}
     {stopped === "unread" && page !== null && <>Which agents stopped couldn't be read just now. Reload to try again. </>}
     {stopsUnread.length > 0 && <>Which of {and(stopsUnread)}'s agents stopped couldn't be read just now. Reload to try again. </>}
-    {past.length > 0 && <>{and(past)}'s agents aren't in this list, stopped ones included: {past.length === 1 ? "open it" : "open each"} above.</>}
+    {past.length > 0 && <>{and(past)}'s agents aren't shown here, even those that stopped: {past.length === 1 ? "open it" : "open each"} above.</>}
   </p>
 )}
 <Follow on={following}>
