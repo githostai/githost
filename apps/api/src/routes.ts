@@ -102,7 +102,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?repo=owner/name&actor=login&after=cursor&wait=s&before=older&limit=: what happened in the repositories the caller reads, oldest first, {events, cursor, older, omitted?, joined?}: the names asked for (1), Repo's GET / with repo= (1), repo's merged reads, which wait (1), and the page's names, or the head for a 410 (1) (rest feed). 410 {cursor} past the feed's window; 401 for anonymous without repo=; 503 when an owner's feed doesn't answer a first page.",
+      "?repo=owner/name&actor=login&after=cursor&wait=s&before=older&limit=: what happened in the repositories the caller reads, oldest first, {events, cursor, older, omitted?, incomplete?, joined?}: the names asked for (1), Repo's GET / with repo= (1), repo's merged reads, which wait (1), and the page's names, or the head for a 410 (1) (rest feed). 410 {cursor} past the feed's window; 401 for anonymous without repo=; 503 when an owner's feed doesn't answer a first page.",
   },
   {
     aspect: "admin",
@@ -2891,6 +2891,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "What others did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: repo's merged reads (1), then the names (1) and the repositories as the caller reads them (1). Only the caller's own username (an agent's `owner/name`, one segment or two): anyone else's 404. rest listReceivedEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/events",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "What a person or an agent (`owner/name`, one segment or two) did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: who it is (1), repo's merged reads by them (1), then the names (1) and the repositories as the caller reads them (1). rest listUserEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/events/public",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Those in public repositories alone, by the same calls: rest listUserEvents.",
   },
   {
     aspect: "rest",
@@ -6856,9 +6874,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 50,
+    subrequests: 52,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. An agent's saved keys come with them (start-keys.ts, at most 17): its home for where it was given one, and up to 8 repositories' and 8 accounts' keys objects, as `keys`, with `repoId`, where it works; the directory (1) for whose each repository's is, in a codespace. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. An agent's saved keys come with them (start-keys.ts, at most 19): its home for where it was given one, up to 8 repositories' and 8 accounts' keys objects, and 2 of those accounts told which of their keys a nearer one replaced, as `keys`, with `repoId`, where it works; the directory (1) for whose each repository's is, in a codespace. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",

@@ -2171,6 +2171,8 @@ async function startAs(
   onBehalf?: { readonly owner: number | null },
 ): Promise<Session.Started> {
   const { context } = access;
+  // Its caller's own start, not githost's for somebody, nor what a mod or an assignment set off.
+  const pressed = onBehalf === undefined && cause === null;
   requireStartWithin(context, by, was.limit, body);
   // Words alone name no repository: nothing says its transcripts are off.
   const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
@@ -2215,20 +2217,13 @@ async function startAs(
   } else if (live === undefined || !asleepOnMachine(live)) {
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
-    if (live !== undefined && Session.waitsOnBudget(live))
-      return await goOn(access, live, by, body, was, now);
     // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
-    // it can use. Until then the pick refuses, saying which to choose (1 call).
-    if (live !== undefined && Session.waitsOnKey(live)) {
-      await pickRunner(access, agent, by, {
-        runner: live.runner,
-        renews: true,
-        resumes: null,
-        asked: false,
-      });
-      requireAsleepStill(context, live);
-      return await goOn(access, live, by, body, was, now);
-    }
+    // it can use. Until then the pick refuses, saying which to choose.
+    if (
+      live !== undefined &&
+      (Session.waitsOnBudget(live) || Session.waitsOnKey(live))
+    )
+      return await goOnThere(access, agent, live, by, body, was, now, pressed);
     // Stopped by anything else, such as a turn Claude refused or a Claude Code that kept crashing: the same, as its
     // page's Wake does (githost#240, #821). Its computer gone, or its codespace and the start names somewhere else,
     // what's below decides where it goes.
@@ -2238,23 +2233,9 @@ async function startAs(
       goneAsleep(live) === undefined &&
       (live.place !== "codespace" || startsHere(live, body.runner))
     ) {
-      if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
-      // Its place may have been chosen again since, as the Start form does before it starts it: never passed over
-      // (1 call). Somewhere else only for want of its computer isn't a choice: it waits for that one, as any wake does.
-      const goes = await pickRunner(access, agent, by, {
-        runner: body.runner,
-        renews: false,
-        resumes: live.runner,
-        asked: was.asked,
-      });
-      if (
-        goes.id !== live.runner &&
-        (goes.overflowed === undefined ||
-          (goes.on.kind === "codespace" && live.place !== "codespace"))
-      )
+      if (startsHere(live, body.runner) && asksAnother(live, body))
         throw goesOnAsItWas(agent.login);
-      requireAsleepStill(context, live);
-      return await goOn(access, live, by, body, was, now);
+      return await goOnThere(access, agent, live, by, body, was, now, pressed);
     }
     if (
       live !== undefined &&
@@ -2310,6 +2291,9 @@ async function startAs(
       (was.first === undefined ? resumes?.runner : renewed?.runner) ?? null,
     asked: was.asked,
     leaves: inCodespace !== undefined,
+    // Begun afresh for whoever pressed Start: a place chosen for it isn't passed over either. A wake that begins it
+    // afresh has no choice of theirs to go by, and goes on where it is.
+    stays: was.asleep === true && pressed && body.runner === null,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -2321,6 +2305,7 @@ async function startAs(
           agent.login +
           " was started already, by a message to it, and hasn't come up yet. To run it somewhere else, cancel that start, then start it there",
       });
+    if (was.asleep === true) throw startsWhereItIs(agent.login);
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
@@ -3972,7 +3957,7 @@ const startsHere = (live: Session.Val, runner: string | null): boolean =>
   (runner === Runner.CONTAINER_RUNNER && live.place === "githost") ||
   (runner === Runner.CODESPACES_RUNNER && live.place === "codespace");
 
-/** Whether a start asks for something a sleeping session's wake can't change: where it runs, or what it runs as. */
+/** Whether a start asks for something a sleeping session's wake can't change about what it runs as. */
 function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
   const { role } = body;
   const sameRole =
@@ -3981,7 +3966,6 @@ function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
       ? live.guide === null
       : live.guide?.role === role.role && live.guide.program === role.program);
   return (
-    !startsHere(live, body.runner) ||
     !sameRole ||
     typeof body.model === "string" ||
     typeof body.effort === "string" ||
@@ -4004,8 +3988,45 @@ const goesOnAsItWas = (login: string): HttpError =>
     type: "busy",
     message:
       login +
-      " is asleep, and a start goes on with its conversation as it was. To change its model, its role or where it runs, stop its session first, then start it",
+      " is asleep, and a start goes on with its conversation as it was. To change what it runs as, stop its session first, then start it",
   });
+
+/** Asleep in one place, and started with another named, or chosen for it since. */
+const startsWhereItIs = (login: string): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "busy",
+    message:
+      login +
+      " is asleep, and starts again where it is. To run it somewhere else, stop its session first, then start it there",
+  });
+
+/**
+ * A start on a session something stopped, where that session is: its owner is asked whether it may still run there
+ * (1 call). A place somebody named, or chose for it since, as the Start form does before it starts it, is never
+ * passed over when they press Start. While what's chosen allows where it is, it waits there for a computer that's off.
+ */
+async function goOnThere(
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  live: Session.Val,
+  by: Pick<Principal, "id" | "login">,
+  body: Session.StartBody,
+  was: { readonly asked: boolean },
+  now: number,
+  pressed: boolean,
+): Promise<Session.Started> {
+  if (!startsHere(live, body.runner)) throw startsWhereItIs(agent.login);
+  await pickRunner(access, agent, by, {
+    runner: live.runner,
+    renews: false,
+    resumes: live.runner,
+    asked: was.asked,
+    stays: pressed && body.runner === null,
+  });
+  requireAsleepStill(access.context, live);
+  return await goOn(access, live, by, body, was, now);
+}
 
 /**
  * A start on a session something stopped: what the start says goes to it, as a goal set anew does, and it's
@@ -4343,6 +4364,8 @@ async function pickRunner(
     readonly asked: boolean;
     /** It's to leave the codespace its session is asleep in, which only one its person stopped lets it. */
     readonly leaves?: boolean;
+    /** It's asleep at `runner` and the start named nowhere: only while the place chosen for it still allows that. */
+    readonly stays?: boolean;
   },
 ): Promise<{
   readonly id: string;
@@ -4376,7 +4399,8 @@ async function pickRunner(
     },
   );
   if (!picked.picked) {
-    if (picked.why === "live") throw busy();
+    if (picked.why === "live")
+      throw ask.stays === true ? startsWhereItIs(agent.login) : busy();
     throw PickRefused.refused(picked, agent.login, by.login, runner);
   }
   const { id, container, stoppedIn } = picked;
@@ -5602,8 +5626,10 @@ async function requireMachineOpener(
  * The person stands for this check alone, never as a principal anything else is done or signed as.
  */
 async function requireMachineOpenerFor(
-  access: Account.ContextAccess,
+  access: ShellRelay.Asking,
   personId: number,
+  // As requireMachineOpener's.
+  named = true,
 ): Promise<ReturnType<typeof refreshAgent>> {
   const { context } = access;
   const entity = context.entity;
@@ -5620,8 +5646,21 @@ async function requireMachineOpenerFor(
     (await AccountOps.orgStandingOf(access, entity.ownerId, personId)).member;
   if (!owner && !inChain) throw notFound();
   const agent = refreshAgent(context);
-  await requireLoginPerson(access, agent, personId);
+  await requireLoginPerson(access, agent, personId, named);
   return agent;
+}
+
+/**
+ * As much of the machine rule as this object's own rows say, for `personId` whom it let in: still its owner or in its
+ * chain, and not on somebody else's Claude login. Whether they're still in its organization is asked elsewhere.
+ */
+function mayStillOpen(context: Account.Context, personId: number): boolean {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return false;
+  if (personId !== entity.ownerId && !chainOf(context).includes(personId))
+    return false;
+  const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
+  return loginOf === undefined || loginOf === personId;
 }
 
 /**
@@ -5629,7 +5668,7 @@ async function requireMachineOpenerFor(
  * Remote Control on, whose login it runs on, opens the machine. 403 for anyone else, with their name.
  */
 async function requireLoginPerson(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context">,
   agent: ReturnType<typeof refreshAgent>,
   personId: number,
   named = true,
@@ -5863,7 +5902,6 @@ async function openMachine(
     op,
     op === "commit" ? committedBy(access, principal, request) : request,
     now,
-    () => requireMachineOpener(access),
   );
 }
 
@@ -5872,8 +5910,8 @@ async function openMachine(
  * the Dev Tunnels relay gh dials (`clientRelayUri`), carried to githostd's door `tunnel`, which serves the
  * SSH inside it. web brings it on its own claim for no one: the tunnel's only credential is its `connect`
  * token (tunnel-token.ts, `x-githost-tunnel`), for this agent, and the person it names must pass the
- * machine rule now (requireMachineOpenerFor), and the token gh used still stand, and both again every few
- * minutes it stays open. That person stands for this machine alone, as the visitor recorded and the one the
+ * machine rule now (requireMachineOpenerFor), and the token gh used still stand, and both again every
+ * minute it stays open. That person stands for this machine alone, as the visitor recorded and the one the
  * container checks its secrets' person against; never as a principal anything else is done as. 404 for any token that isn't right.
  */
 async function openTunnel(
@@ -5905,7 +5943,6 @@ async function openTunnel(
     "tunnel",
     request,
     now,
-    () => requireMachineOpenerFor(access, opened.by),
     "tunnel-relay-client",
   );
 }
@@ -5982,7 +6019,7 @@ const refusedIt = (error: unknown): boolean =>
  * once it has ended; throws when it can't be asked.
  */
 async function standingId(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context" | "rid">,
   by: number,
   openedWith: Credential.OpenedWith,
 ): Promise<string | undefined> {
@@ -6020,20 +6057,30 @@ async function requireStanding(
 }
 
 /**
- * How often an open one asks again: five minutes, since each is a call to the person's Account, and up to
- * two more for the machine rule.
+ * Whether person `by` may stay in the agent's machine, on what they opened it with: whether that stands, their
+ * Account's to say (1), and the machine rule (whether they're still in its organization, 1). Asked every minute
+ * while it's open. What can't be asked throws.
  */
-const ASK_EVERY_MS = 5 * 60_000;
-/**
- * The longest one stays open: a week, 2,016 askings of 3 calls at most, within the 10,000 one invocation may
- * make. Opened again, it's asked for afresh.
- */
-const OPEN_MOST_MS = 7 * 24 * 60 * 60_000;
+async function stillLetIn(
+  access: ShellRelay.Asking,
+  by: number,
+  tokenId: string,
+): Promise<ShellRelay.Answer> {
+  if ((await standingId(access, by, { token: tokenId })) === undefined)
+    return ShellRelay.CREDENTIAL_ENDED;
+  try {
+    await requireMachineOpenerFor(access, by, false);
+    return null;
+  } catch (error) {
+    if (refusedIt(error)) return ShellRelay.NOT_YOURS;
+    throw error;
+  }
+}
 
 /**
  * One call into the agent's machine for person `by`, whom the gate let in: carried through its runner's
  * queue (1), recorded on the agent's stream once the machine has done it, and a shell's or tunnel's
- * WebSocket relayed here while `tokenId`, what they opened it with, stands and `gate` lets them in.
+ * WebSocket relayed here while `tokenId`, what they opened it with, stands and they may be there (stillLetIn).
  * `tokenId` null: a call that opens none. `protocol`: the subprotocol the 101 says.
  */
 async function carryMachine(
@@ -6044,7 +6091,6 @@ async function carryMachine(
   op: string,
   request: Request,
   now: number,
-  gate: () => Promise<unknown>,
   protocol?: string,
 ): Promise<Response> {
   const { context } = access;
@@ -6117,22 +6163,13 @@ async function carryMachine(
   // A shell is relayed here, so its end is seen and recorded where its start was (rule 4): the visit's
   // "to" doesn't rest on anything that ends with an isolate.
   return ShellRelay.relay(res.webSocket, {
-    // The gate again, as it stands now: a refusal (removed from the chain, Remote Control switched on, the
-    // agent retired) ends it. What can't be asked throws, and is asked again at the next one.
-    ask: async () => {
-      const standing = await standingId(access, by, { token: tokenId });
-      if (standing === undefined) return ShellRelay.CREDENTIAL_ENDED;
-      try {
-        await gate();
-        return null;
-      } catch (error) {
-        if (refusedIt(error)) return ShellRelay.NOT_YOURS;
-        throw error;
-      }
+    storage: context.storage,
+    // An adoption, a move up its tree or Remote Control turned on is written here, so it closes at once.
+    here: () => (mayStillOpen(context, by) ? null : ShellRelay.NOT_YOURS),
+    away: {
+      openedWith: String(by) + ":" + tokenId,
+      ask: (asking) => stillLetIn(asking, by, tokenId),
     },
-    every: ASK_EVERY_MS,
-    lasts: OPEN_MOST_MS,
-    askedWith: null,
     ended: () => {
       // Hearing of what goes on there is no visit, so its end isn't one's either.
       if (!hears(op)) record("closed", Date.now());
@@ -6361,7 +6398,6 @@ async function portsOpen(
       "ports",
       new Request("https://account.local/machine/ports"),
       Date.now(),
-      () => Promise.resolve(),
     );
   } catch (error) {
     if (
@@ -6680,6 +6716,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
           },
     halted: StopOps.markOf(context) !== undefined,
     held: sees ? heldOf(context, live, personAsking(access)) : null,
+    limitedUntil: sees ? (live?.waitsUntil ?? null) : null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),
@@ -9183,8 +9220,8 @@ async function wakeCheck(
 /**
  * Something wakes an agent that somebody took over while it slept, or was at work: it begins afresh in the same
  * folder, as Renew… does, since whoever it answers to now can't read the conversation it had (githost#835). It
- * starts as the person who took it over, whatever woke it. A refusal leaves it asleep, and what waits waits for
- * the next wake. Calls: that person's login (1) and standing (1), and the start's own.
+ * starts as the person who took it over, whatever woke it. A refusal leaves it asleep, with why (afreshRefused), and
+ * what waits waits for the next wake. Calls: that person's login (1) and standing (1), and the start's own.
  */
 async function renewTakenOver(
   access: Account.ContextAccess,
@@ -9241,11 +9278,55 @@ async function renewTakenOver(
     });
     return { wake: false, why: "started" };
   } catch (error) {
-    if (!isFinalRefusal(error)) throw error;
-    return not(
-      (error instanceof HttpError ? error.type : undefined) ?? "refused",
-    );
+    if (!(error instanceof HttpError) || !isFinalRefusal(error)) throw error;
+    // It came up, was stopped or was revoked meanwhile: nothing went wrong.
+    if (error.status !== 409 && error.type !== "revoked")
+      afreshRefused(context, live, error, now);
+    return not(error.type ?? "refused");
   }
+}
+
+/** Why an agent can't begin afresh on the machine it sleeps on, by the refusal of that machine (runner's pick-refused.ts). */
+const NO_MACHINE_CAUSE: Readonly<Record<string, Cause>> = {
+  "not-allowed": "not-theirs",
+  // Its owner has that machine no more, or a person chose somewhere else for it since: it's stopped, then started there.
+  "no-runner": "not-theirs",
+  "not-there": "not-theirs",
+  "no-container": "no-key",
+};
+
+/** `live`, taken over while it slept, couldn't begin afresh: its page says why, and the person who answers for it hears (1). */
+function afreshRefused(
+  context: Account.Context,
+  live: Session.Val,
+  error: HttpError,
+  now: number,
+): void {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const cause =
+    NO_MACHINE_CAUSE[error.type ?? ""] ??
+    (isCause(error.type)
+      ? error.type
+      : Ending.causeOfRefusal(error.message, null));
+  context.storage.transactionSync(() => {
+    const still = SessionSql.selectLive(context.sql, agent.accountId);
+    if (still?.id !== live.id || still.state !== "asleep") return;
+    SessionSql.setWakeRefused(context.sql, still, error.message, cause);
+    recompact(context);
+    // The person's, and not whoever made it: it was to start as them, and only a person can put this right.
+    OwedOps.owe(
+      context,
+      {
+        to: personOf(context, agent),
+        as: "person",
+        kind: "wake-refused",
+        session: still.id,
+        ...failure(context, agent, "wake", { cause, detail: error.message }),
+      },
+      now,
+    );
+  });
 }
 
 /**

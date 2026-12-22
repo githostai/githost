@@ -53,6 +53,7 @@ import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
   RENDER_HEADER,
   STRANGER_PROFILE_TTL_S,
+  isKept,
   beaconSays,
   keptControl,
   pagesEntrypoint,
@@ -233,13 +234,26 @@ export const onRequest = defineMiddleware((ctx, next) => {
     zone: zoneOf(ctx.cookies.get(ZONE_COOKIE)?.value, guessedZone(ctx.request)),
   };
   return runInZone(slot, async () =>
-    nothingFound(await keepingWords(ctx, next, slot)),
+    nothingFound(
+      await keepingWords(ctx, next, slot),
+      ctx.locals.me === null,
+      ctx.locals.unsaid === true,
+    ),
   );
 });
 
-/** A 404 says that alone, for whatever reason it's one: not which calls were made to answer it. */
-function nothingFound(res: Response): Response {
-  if (res.status !== 404) return res;
+/**
+ * A 404 says that alone, for whatever reason it's one: not which calls were made to answer it. Nor does a
+ * signed-out reader's redirect, or anything else a repository answers them that isn't a page kept for everyone
+ * (`unsaid`), which come from the same place (lib/stranger-pages.ts).
+ */
+function nothingFound(
+  res: Response,
+  signedOut: boolean,
+  unsaid: boolean,
+): Response {
+  const sent = signedOut && res.status >= 300 && res.status < 400;
+  if (res.status !== 404 && !sent && !unsaid) return res;
   const out = new Response(res.body, res);
   for (const name of [...out.headers.keys()])
     if (name === "server-timing" || name.startsWith("x-githost-"))
@@ -584,6 +598,8 @@ const handle = async (
   // A repository's page goes to Workers Caching (lib/stranger-pages.ts); a profile to the named cache.
   const repoPage = repositoryRead(ctx.request.method, path);
   if (charged && !rendering) {
+    // However it's asked for: a cookie or a HEAD, which are rendered here, change nothing about it.
+    ctx.locals.unsaid = read && repoPage;
     // A page view is charged to PageLimiter, apart from the address's API calls (AnonLimiter), so
     // many readers behind one address (a phone network, an office) can read together. A raw file is
     // what a page embeds (a README's images): charged on RawLimiter, under its own key, so a
@@ -614,8 +630,9 @@ const handle = async (
       ctx.locals.retryPath = path + ctx.url.search;
       return status("/429");
     }
-    // Charged; a public repository's page, from the cache-enabled entrypoint once repo's beacon says
-    // public (two calls, no Durable Object on a hit). Not public, missing or failing: rendered here.
+    // Charged; a repository's page from the cache-enabled entrypoint: one that isn't kept as it comes,
+    // any other once repo's beacon says public (two calls, asked together, no Durable Object on a
+    // hit). No answer, or neither: rendered here.
     if (cacheable && repoPage) {
       const env = await boundEnv();
       const pages = pagesEntrypoint(
@@ -643,6 +660,7 @@ const handle = async (
               spend: (what) => budget.spend(what),
             });
       if (forwarded !== null) {
+        ctx.locals.unsaid = !isKept(forwarded);
         // Signed here, never in the kept copy (signImages); the browser keeps nothing.
         const out = await signImages(new Response(forwarded.body, forwarded), {
           origin: ctx.url.origin,

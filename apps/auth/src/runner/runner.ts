@@ -424,6 +424,11 @@ interface RunnerPickBody {
    * its person stopped that codespace (githost/program#474): refused as `live` otherwise. Absent: not.
    */
   readonly leaves?: boolean;
+  /**
+   * `runner` is where its session sleeps, and the start named nowhere: it goes on there only while the place chosen
+   * for the agent still allows it, and is refused as `live` otherwise (githost#821). Absent: not.
+   */
+  readonly stays?: boolean;
 }
 
 /**
@@ -504,7 +509,10 @@ type RunnerPick =
       readonly stoppedIn?: string;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
-  /** `leaves`, and the codespace its session is asleep in wasn't stopped by its person. */
+  /**
+   * `leaves`, and the codespace its session is asleep in wasn't stopped by its person; or `stays`, and the place
+   * chosen for the agent is another.
+   */
   | { readonly picked: false; readonly why: "live" }
   | {
       /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */

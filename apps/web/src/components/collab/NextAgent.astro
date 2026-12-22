@@ -1,0 +1,97 @@
+---
+/**
+ * A pull request's Next sentence where the move is an agent's (githost#842): as the page writes it, until the agent
+ * turns out to be out of budget, stopped, held where it starts, or waiting on a usage limit, which is said in its place with what gets it going.
+ * That is told to whoever the comment box tells it to (lib/reach.ts), and asked while the page is looked at, less and
+ * less often while nothing changes. Anyone else, and a reader without JavaScript, reads the sentence as written.
+ *
+ * @example <NextAgent agent="ines/scout" shown="scout" todo="finish this draft" repo="ines/atlas" says="This draft is scout's to finish." />
+ */
+interface Props {
+  /** The agent, `owner/name`. */
+  agent: string;
+  /** Its name as the sentence says it. */
+  shown: string;
+  /** What it has to do, after "can". */
+  todo: string;
+  repo: string;
+  /** The sentence as the page writes it. */
+  says: string;
+}
+const { agent, shown, todo, repo, says } = Astro.props;
+const viewer = Astro.locals.me?.name;
+---
+<span data-next-agent={viewer === undefined ? undefined : agent} data-shown={shown} data-todo={todo} data-repo={repo} data-viewer={viewer} data-says={says} role="status">{says}</span>
+<script>
+  import { LIVE_MS, paceMs, REFUSED_MS, refusedMs, WRITTEN } from "../../lib/live-page";
+  import { localizeAll } from "../../lib/local-times";
+  import { nextPieces, reachUrl, type OutsideRead, type ReachRead } from "../../lib/reach";
+  import { draw } from "../../lib/reach-draw";
+
+  /** Asked for afresh each time: the page that keeps itself up to date may have written it again, or taken it away. */
+  const line = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-next-agent]");
+  let read: ReachRead | OutsideRead | undefined;
+  let said = "";
+  let moved = Date.now();
+  let timer = 0;
+  let asking = false;
+  let over = false;
+  /** Refused for the hour's pages until then. */
+  let until = 0;
+
+  const say = (): void => {
+    const l = line();
+    if (l === null || read === undefined) return;
+    const { shown = "", todo = "", viewer = "", says = "" } = l.dataset;
+    const pieces = nextPieces(shown, read, todo, viewer);
+    const now = JSON.stringify(pieces);
+    if (now !== said) moved = Date.now();
+    else if (pieces === null) return;
+    said = now;
+    if (pieces === null) l.textContent = says;
+    else {
+      l.replaceChildren(...pieces.map(draw));
+      localizeAll(l);
+    }
+  };
+  const ask = async (): Promise<void> => {
+    const l = line();
+    if (l === null || document.hidden || asking || over) return;
+    asking = true;
+    let wait: number | undefined;
+    try {
+      const res = await fetch(reachUrl(l.dataset["nextAgent"] ?? "", l.dataset["repo"] ?? ""), { headers: { accept: "application/json" } });
+      if (res.ok) {
+        read = (await res.json()) as ReachRead | OutsideRead;
+        say();
+        over = read.state === "uncertain";
+      } else if (res.status === 404 || res.status === 401) over = true;
+      else {
+        wait = refusedMs(res.headers.get("retry-after"));
+        if (res.status === 429) until = Date.now() + wait;
+      }
+    } catch {
+      // Offline for a moment: the next ask catches up.
+      wait = REFUSED_MS;
+    } finally {
+      asking = false;
+    }
+    window.clearTimeout(timer);
+    if (!over) timer = window.setTimeout(() => void ask(), wait ?? Math.max(LIVE_MS, paceMs(Date.now() - moved)));
+  };
+  // Written afresh, the sentence is the page's own again: what's known of the agent goes back in before it's seen.
+  document.addEventListener(WRITTEN, () => {
+    said = "";
+    say();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || over) return;
+    window.clearTimeout(timer);
+    if (Date.now() < until) timer = window.setTimeout(() => void ask(), until - Date.now());
+    else void ask();
+  });
+  void ask();
+</script>
+<style is:global>
+  [data-next-agent] .reach-go { white-space: nowrap; }
+</style>

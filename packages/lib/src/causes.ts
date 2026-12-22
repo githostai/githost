@@ -165,6 +165,11 @@ const CAUSE_TABLE = {
    * woke it to say so (COMMAND_STOPPED). It was waiting for that command to end, so nothing else would wake it.
    */
   "command-stopped": { ...waits, messageWakes: true },
+  /**
+   * Somebody took it over while it slept, and may not start agents on the machine it sleeps on: its session is
+   * stopped, then it's started where they may (githost#835).
+   */
+  "not-theirs": { ...waits, move: "person" },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */

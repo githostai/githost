@@ -4589,6 +4589,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       claim: { at: now - H, evidence: [] },
       lastCall: null,
       version: 3,
+      idleSince: null,
     },
     run: {
       state: "running",
@@ -4624,6 +4625,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         evidence: [],
       },
       version: 2,
+      idleSince: null,
     },
 
     creatorId: BUILDER,
@@ -4742,6 +4744,49 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 96 * H,
     },
   }),
+  // Asleep with their goals not done and nothing in their way (githost#834): one ada's to answer, one its lead's.
+  ...(
+    [
+      [
+        44,
+        "lamp-keeper",
+        ADA,
+        "Every lamp on the quay has its hours listed",
+        5,
+      ],
+      [45, "bell-ringer", BUILDER, "The bells' history has a page", 6],
+    ] as const
+  ).map(([n, login, setBy, sentence, hours]) =>
+    teamRow(2 ** 40 + n, login, 0, {
+      saidAt: now - 97 * H,
+      creatorId: setBy,
+      goal: null,
+      held: {
+        state: "idle",
+        sentence,
+        setBy,
+        setAt: now - 98 * H,
+        claim: null,
+        lastCall: null,
+        version: 1,
+        idleSince: now - hours * H,
+      },
+      run: {
+        state: "asleep",
+        since: now - hours * H,
+        session: `s${String(n)}`,
+        resting: null,
+        cause: null,
+        last: null,
+      },
+      status: {
+        id: n + 100,
+        text: "The first half is on its page. The rest needs a longer look.",
+        issue: null,
+        at: now - 97 * H,
+      },
+    }),
+  ),
 ];
 
 /**
@@ -5827,6 +5872,7 @@ const TENANTS: Record<
         claim: null,
         lastCall: null,
         version: 1,
+        idleSince: null,
       };
       return json({
         said: {
@@ -6331,8 +6377,7 @@ function agentsNeeding(): Response {
 }
 
 /**
- * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
- * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
+ * `GET /agents/home?at=`: what an owner's agents spent (Home's totals); ada's own spent three times what they usually do today.
  * And what a merge got done (githost#218): two of atlas's issues, and one in a repository nobody here
  * reads, which Home leaves out.
  */
@@ -6369,21 +6414,6 @@ function agentsHome(url: URL, org: boolean): Response {
           ]
         : [],
       more: false,
-    },
-    incidents: {
-      incidents: org
-        ? [
-            {
-              cause: "budget",
-              about: `account:${String(SCOUT)}`,
-              since: Date.now() - 3 * 3_600_000,
-              until: null,
-              agents: 2,
-              login: "acceptance/scout",
-            },
-          ]
-        : [],
-      total: org ? { incidents: 1, agents: 2 } : { incidents: 0, agents: 0 },
     },
     spend: {
       days: org ? days.map(() => 0) : days,
@@ -7221,6 +7251,7 @@ function ownAuditPage(
       { id: 103, name: "hopper" },
       { id: SCOUT, name: "ada/scout" },
     ],
+    deleted: [],
     teams: [],
     projects: [],
     repository: null,
@@ -7474,6 +7505,7 @@ function auditPage(now: number): Audit.Page {
       { id: 103, name: "hopper" },
       { id: SCOUT, name: "acceptance/scout" },
     ],
+    deleted: [],
     teams: [{ id: 1, name: "core" }],
     projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",

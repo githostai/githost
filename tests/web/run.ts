@@ -6474,7 +6474,7 @@ jobs:
       // Its author's move, as the API says (waiting_on: author), on the page, /pulls and the
       // Overview (the review index's rows carry draft). Escaped: the page's own text.
       const working = (h: string) =>
-        h.includes("is still working on it") ||
+        h.includes("This draft is ") ||
         h.includes("Your draft: mark it ready for review");
       expect(
         working(shown.html),
@@ -13525,6 +13525,7 @@ jobs:
           anon <= signed,
           `${path}: ${anon} signed out > ${signed} signed in`,
         );
+        expect(anon > 0, `${path}: signed out, no count of its calls`);
         await b.get(path);
       }
 
@@ -13622,6 +13623,7 @@ jobs:
         sAnon <= sSigned,
         `${found}: ${sAnon} signed out > ${sSigned} signed in`,
       );
+      expect(sAnon > 0, `${found}: signed out, no count of its calls`);
       const via = await out.get(
         `/search?q=plaza&repo=${encodeURIComponent("ada/plaza")}`,
       );
