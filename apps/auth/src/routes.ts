@@ -264,12 +264,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
     // Each connected app that ends (at most 100) has an audit entry too, about 13 rows each way.
     // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
-    // The codespaces those tokens made are locked, about 13 rows each way for each.
+    // Each codespace of theirs is locked, about 13 rows each way.
     rows: { read: 47700, written: 47700 },
     accepts: [principal],
     subrequests: 1,
     summary:
-      "End a person's every credential, the account staying live: personal tokens, web sessions and connected apps. The person themselves, or a site administrator (whose own Account says so, 1), on a full credential. Their agents keep working. An agent gets 422; its tokens end one by one.",
+      "End a person's every credential, the account staying live: personal tokens, web sessions and connected apps; and stop their codespaces, each until they start it. The person themselves, or a site administrator (whose own Account says so, 1), on a full credential. Their agents keep working. An agent gets 422; its tokens end one by one.",
   },
   {
     aspect: "credential",
@@ -1296,7 +1296,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, evenIfLocked and asBefore: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked or its person signed out everywhere, unless `evenIfLocked`, with which its person starts it; `asBefore`: one that was locked is as it was until then, asleep if it was, with their agents let in if they were. 401 for a seal from before that sign-out, or of a token since ended. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1346,7 +1346,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 40, written: 14 },
     summary:
-      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, for every repository they can reach, an hour. Asked first, and kept, for one with a repository: that repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
   },
   {
     aspect: "codespace",
@@ -2179,17 +2179,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
     rows: { read: 10, written: 0 },
-  },
-  {
-    aspect: "session",
-    method: "POST",
-    path: "/session/retell",
-    accepts: [service(["api"], "standing")],
-    subrequests: 0,
-    summary:
-      "The agent's run told its home, and why a message to it would wait told its Inbox, as they stand, changed or not (api's admin retell, for a site administrator; githost#200): each a queued message. Anyone else's account: nothing.",
-    // recompact's own reads and writes, as a move's telling (session/told).
-    rows: { read: 30, written: 12 },
   },
   {
     aspect: "session",

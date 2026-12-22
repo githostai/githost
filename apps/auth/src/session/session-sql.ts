@@ -19,6 +19,7 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql";
+import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-start.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
@@ -61,6 +62,12 @@ const sessionMigrations: readonly Migration[] = [
     version: 2,
     name: "removed",
     sql: overflowed0002,
+  },
+  {
+    aspect: "session-overflowed",
+    version: 3,
+    name: "cannot-start",
+    sql: overflowed0003,
   },
   // The limit its starter's own set, held for the session's life: a column of Session, an aspect of its own.
   { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },

@@ -9,6 +9,8 @@ const ZERO_OID = "0".repeat(40);
 
 /** Where an agent's unpushed work is saved when its session ends: `ended/<login>/<time>`. */
 const ENDED = "refs/heads/ended/";
+/** The first name past every one of them: `0` follows `/`. */
+const ENDED_END = "refs/heads/ended0";
 
 /**
  * Saved work: a push of it starts nothing (no workflow, no `pushed` hook), whoever it's read by. A codespace's
@@ -86,6 +88,8 @@ interface RefListQuery {
   readonly descending?: boolean | undefined;
   readonly limit: number;
   readonly skip?: number | undefined;
+  /** Leave saved work out (isEnded), for a reader it isn't shown to (saved-ops.ts seesSaved). */
+  readonly hideSaved?: boolean | undefined;
   /** Only those whose name past `prefix` contains it, ignoring ASCII case. */
   readonly contains?: string | undefined;
   /** Whether the page says how many there are in all. */
@@ -358,6 +362,7 @@ export type {
 export {
   leadingNames,
   ENDED,
+  ENDED_END,
   isEnded,
   isRefName,
   keptName,

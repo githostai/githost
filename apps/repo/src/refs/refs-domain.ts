@@ -33,6 +33,7 @@ import type * as Repo from "../repo/repo.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
 import {
+  isEnded,
   isRefName,
   leadingNames,
   LOG_LIMIT_DEFAULT,
@@ -42,6 +43,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as RefsOps from "./refs-ops.ts";
 import * as RefsSql from "./refs-sql.ts";
+import * as SavedOps from "./saved-ops.ts";
 
 const ACCEPTANCE = { iss: ["api"], purpose: "acceptance" } as const;
 /** An administrator's expiry of kept tips: api's, once auth has said they're a site administrator. */
@@ -184,7 +186,16 @@ async function routeLog(
   }
   const q = logQuery(routing.url);
   countItems(q.limit);
-  const updates = RefsSql.selectLog(access.context.sql, q);
+  const found = RefsSql.selectLog(access.context.sql, q);
+  // The page goes on from the last update read, so a page of saves is an empty one with a next. One
+  // ref's own log, when that's a save, ends there: a next would say there's something to hide.
+  const hidden =
+    opened?.claims.kind !== "service" &&
+    (await SavedOps.hidesAny(
+      access,
+      found.map((u) => u.ref),
+    ));
+  const updates = hidden ? found.filter((u) => !isEnded(u.ref)) : found;
   // Who the reader is gets asked only when there's something to leave out, so most reads stay off
   // the owner's Tenant.
   const without =
@@ -195,7 +206,7 @@ async function routeLog(
     without === undefined || (await RefsOps.mayWrite(access))
       ? updates
       : without;
-  const last = items.at(-1);
+  const last = found.at(-1);
   const proposed = PullsSql.selectProposedAt(
     access.context.sql,
     items.map((u) => u.new),
@@ -206,7 +217,11 @@ async function routeLog(
       return pull === undefined ? u : { ...u, pull };
     }),
     next:
-      items.length === q.limit && last !== undefined ? String(last.seq) : null,
+      found.length === q.limit &&
+      last !== undefined &&
+      !(hidden && "ref" in q && q.ref !== undefined)
+        ? String(last.seq)
+        : null,
   };
   return Response.json(page);
 }
@@ -429,10 +444,17 @@ const contract = (message: string): never => {
 };
 
 /** `GET /refs/branches`: `?name=` for one branch (404 when there's none), else `?page=&per_page=&protected=`. */
-function branchesOf(sql: SqlStorage, url: URL): Refs.Branch | Refs.BranchPage {
+async function branchesOf(
+  access: Repo.ContextAccess,
+  url: URL,
+): Promise<Refs.Branch | Refs.BranchPage> {
+  const { sql } = access.context;
   const name = url.searchParams.get("name");
   if (name !== null) {
-    if (!isRefName("refs/heads/" + name))
+    if (
+      !isRefName("refs/heads/" + name) ||
+      (await SavedOps.hidesAny(access, ["refs/heads/" + name]))
+    )
       throw new HttpError({
         status: 404,
         type: "not-found",
@@ -449,11 +471,15 @@ function branchesOf(sql: SqlStorage, url: URL): Refs.Branch | Refs.BranchPage {
   if (!(want === null || want === "true" || want === "false"))
     contract("protected must be true or false");
   countItems(perPage);
-  return RefsOps.branches(sql, {
-    page,
-    perPage,
-    protected: want === null ? null : want === "true",
-  });
+  return RefsOps.branches(
+    sql,
+    {
+      page,
+      perPage,
+      protected: want === null ? null : want === "true",
+    },
+    await SavedOps.hidesSaved(access),
+  );
 }
 
 /** `/refs` (and `DELETE /refs?ref=`), `/refs/branches`, `/refs/counts`, `/refs/kept…`. */
@@ -471,11 +497,13 @@ async function routeRefs(
   if (routing.request.method !== "GET") return notAllowed();
   if (segment === "branches" && isPathEnd(rest)) {
     await allows(access, "contents:read");
-    return Response.json(branchesOf(access.context.sql, routing.url));
+    return Response.json(await branchesOf(access, routing.url));
   }
   if (segment === "counts" && isPathEnd(rest)) {
     await allows(access, "contents:read");
-    return Response.json(RefsSql.count(access.context.sql));
+    return Response.json(
+      RefsSql.count(access.context.sql, await SavedOps.hidesSaved(access)),
+    );
   }
   if (segment !== undefined)
     throw new HttpError({
@@ -487,8 +515,13 @@ async function routeRefs(
   const url = routing.url;
   const leads = url.searchParams.get("leads");
   if (leads !== null) {
+    const named = RefsSql.selectNamed(access.context.sql, leadingNames(leads));
+    const hidden = await SavedOps.hidesAny(
+      access,
+      named.map((r) => r.name),
+    );
     const page: Repo.Page<Refs.Val> = {
-      items: RefsSql.selectNamed(access.context.sql, leadingNames(leads)),
+      items: hidden ? named.filter((r) => !isEnded(r.name)) : named,
       next: null,
     };
     return Response.json(page);
@@ -500,6 +533,7 @@ async function routeRefs(
       type: "contract",
       message: `limit must be 1 to ${String(MAX_PAGE)}`,
     });
+  const hideSaved = await SavedOps.hidesSaved(access);
   if (url.searchParams.get("order") === "recent") {
     if (url.searchParams.has("after") || url.searchParams.has("skip"))
       throw new HttpError({
@@ -513,6 +547,7 @@ async function routeRefs(
       url.searchParams.get("prefix") ?? "",
       "refs/heads/" + entity.defaultBranch,
       limit + 1,
+      hideSaved,
     );
     const listed = found.slice(0, limit);
     const page: Repo.Page<Refs.Val> = {
@@ -528,6 +563,7 @@ async function routeRefs(
     descending: url.searchParams.get("order") === "desc",
     limit,
     skip: skipParam(url),
+    hideSaved,
   };
   const contains = url.searchParams.get("contains") ?? "";
   const items =
@@ -539,7 +575,7 @@ async function routeRefs(
     items,
     next: items.length === limit && last !== undefined ? last.name : null,
     ...(url.searchParams.get("count") === "1"
-      ? { total: RefsSql.countUnder(sql, q.prefix, contains) }
+      ? { total: RefsSql.countUnder(sql, q.prefix, contains, hideSaved) }
       : {}),
   };
   return Response.json(page);

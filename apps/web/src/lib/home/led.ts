@@ -55,6 +55,8 @@ export interface LedAgent extends AgentSaid {
    * answer here (githost#763). Null otherwise.
    */
   readonly ask: Spoke["asks"];
+  /** Whom it asked has written back, and it hasn't gone on yet, as the Agents list has it. */
+  readonly wroteBack: Spoke["wroteBack"];
   /** Its session is live and not held: starting, at work, or between turns. */
   readonly working: boolean;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
@@ -130,6 +132,10 @@ export function ledOf(
                 machine: machineOf(a.asks),
               }
             : null,
+        wroteBack:
+          a.wroteBack === null
+            ? null
+            : { id: a.wroteBack.account, at: a.wroteBack.at },
         stopped: stoppedOf(a, viewer),
         working:
           Listing.isLiveRun(a.run.state) &&

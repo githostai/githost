@@ -29,7 +29,7 @@ Under **Settings › Agents**, choose **New agent**:
 **Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
-**To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
+**To add it to another repository,** open that repository's **Settings › Collaborators**. A team gives an agent no repository.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own
 branches with a ref pattern such as `refs/heads/agents/<login>/**`.
 You can also add repositories from the agent's own page, with **Add a repository…** under **What it may do**.
@@ -297,10 +297,14 @@ page. Either way the choice is kept:
 - **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), or any of them when you have several, with
   the Claude Code signed in there. While
   the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
-  then you're told it couldn't start because the computer was off, with a button to start it again.
+  then you're told it couldn't start because the computer was off, with a button to start it again. While Claude Code is
+  missing or too old there, doesn't trust the agents' folder, or has its sign-in open, a start waits. The agent's page
+  says which, and what to do on the computer. The agent starts by itself once that's done.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
-- **On your computer, or on githost when it's off or full.** githost decides at each start. The
+- **On your computer, or on githost when it's off, full or can't start agents.** githost decides at each start. An agent
+  whose last conversation is on that computer waits there when Claude Code needs something put right, and so does
+  any agent while you're signing in to Claude there. The
   agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
@@ -338,8 +342,8 @@ computer goes offline with the agent on it, it [waits 15 minutes for the compute
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
-one. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
-computer was offline or full, and when it's on another computer because the one it last ran on was offline.
+one. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
 
@@ -397,7 +401,7 @@ as far as your Claude Code settings let them.
    (making that file, if Claude Code hasn't run there yet).
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, it
    says so at the end: install it, or no agent can work there. If nobody is signed in to it, its sign-in opens there and
-   then, and `githost-runner` goes on once you've signed in.
+   then, and `githost-runner` goes on once you've signed in. The computer's page says it's waiting for that.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
    If you signed in to githost with a token, it doesn't show the words: you type the ones on the computer instead.
@@ -555,6 +559,12 @@ repository. Then it removes the computer from githost and takes off what `githos
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
+
+**Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
+kept beside its clone, and files over 50 MiB. Files that git ignores aren't saved either. So githost-runner never
+deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
+want. When the disk is nearly full, githost-runner starts no agent, and names the largest
+of those folders in its terminal.
 
 Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.

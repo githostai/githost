@@ -1667,8 +1667,8 @@ interface FeedRead {
 
 /**
  * Sign the person `accountId` out everywhere, as themselves or an administrator: their tokens, web
- * sessions (the one that asks too, when it's theirs) and connected apps end, and their agents keep
- * working. Each stops within a minute. One subrequest, at their Account.
+ * sessions (the one that asks too, when it's theirs) and connected apps end, their
+ * codespaces stop until they start them, and their agents elsewhere keep working. Each stops within a minute. One subrequest, at their Account.
  */
 export async function signOutEverywhere(
   s: Services,
@@ -1681,7 +1681,7 @@ export async function signOutEverywhere(
 
 /**
  * Sign the person `login` out everywhere, as an administrator: auth ends their
- * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
+ * tokens, web sessions and connected apps and stops their codespaces; their agents elsewhere keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
 export async function personCutOff(s: Services, login: string): Promise<void> {
@@ -1764,7 +1764,7 @@ export interface Acted {
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: Session.View["place"];
-  readonly overflowed: "offline" | "full" | "removed" | null;
+  readonly overflowed: Session.Overflow | null;
   readonly waits: Session.StartWaits | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
   readonly on: Session.On | null;

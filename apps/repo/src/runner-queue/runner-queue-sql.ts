@@ -1,10 +1,12 @@
 // The runner-queue aspect's table: the one runner this queue is. Only this module writes it.
+import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
 import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.sql";
 import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
+import said0002 from "../../migrations/runner-queue/runner-said/0002-cannot-start.sql";
 import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -26,6 +28,7 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-lost", version: 1, name: "agents", sql: lost0001 },
   // What it says of itself for its owner's list (said-actor.ts): an aspect of its own for the same reason.
   { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
+  { aspect: "runner-said", version: 2, name: "cannot-start", sql: said0002 },
 ];
 
 type RunnerRow = {
@@ -56,6 +59,7 @@ type RunnerRow = {
   readonly arch: RunnerQueue.WorkflowArch | null;
   readonly workflowsRefused: string | null;
   readonly claudeSignedIn: number | null;
+  readonly cannotStart: string | null;
   readonly saidTold: string | null;
 };
 
@@ -66,7 +70,7 @@ const COLUMNS =
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
   "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
   "os, arch, workflows_refused AS workflowsRefused, " +
-  "claude_signed_in AS claudeSignedIn, said_told AS saidTold";
+  "claude_signed_in AS claudeSignedIn, cannot_start AS cannotStart, said_told AS saidTold";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
@@ -77,6 +81,7 @@ const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
         conditions: conditionsOf(row.conditions),
         claudeSignedIn:
           row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
+        cannotStart: cannotStartOf(row.cannotStart),
       };
 
 /** The stored conditions; anything unreadable is none. */
@@ -180,11 +185,13 @@ interface Said {
   readonly workflowsRefused: string | null;
   /** Whether Claude Code is signed in there, or null where it isn't said. */
   readonly claudeSignedIn: boolean | null;
+  /** What stops every agent from starting there, or null. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /**
  * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it, what
- * it runs, whether Claude Code is signed in there, and what it is and does with workflow jobs.
+ * it runs, whether Claude Code is signed in there, what stops agents from starting, and what it is and does with workflow jobs.
  */
 function seen(
   sql: SqlStorage,
@@ -195,7 +202,7 @@ function seen(
   const rows = sql
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
-        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, claude_signed_in = ?, " +
+        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, claude_signed_in = ?, cannot_start = ?, " +
         "os = ?, arch = ?, workflows_refused = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
@@ -206,6 +213,7 @@ function seen(
       versions.installed ?? null,
       versions.claude ?? null,
       said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
+      said.cannotStart,
       platform?.os ?? null,
       platform?.arch ?? null,
       said.workflowsRefused,
