@@ -367,9 +367,9 @@ export default function Workspace({
         return;
       }
       // On a phone the files come first: opening one would hide them.
-      if (narrow()) return;
+      const listOnly = narrow();
       const top = readmeIn("", folder);
-      if (top !== undefined) {
+      if (top !== undefined && !listOnly) {
         openFile({ path: top, arriving: true });
         return;
       }
@@ -381,7 +381,8 @@ export default function Workspace({
       setListings((m) => new Map(m).set(only.name, l));
       setOpen((had) => new Set(had).add(only.name));
       const readme = readmeIn(only.name, l);
-      if (readme !== undefined) openFile({ path: readme, arriving: true });
+      if (readme !== undefined && !listOnly)
+        openFile({ path: readme, arriving: true });
     })();
     // Once, on arriving.
   }, []);
