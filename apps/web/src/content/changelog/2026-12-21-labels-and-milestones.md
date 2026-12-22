@@ -1,7 +1,7 @@
 ---
 title: "Manage labels and milestones"
 date: "2026-12-21"
-order: 8
+order: 9
 added: "2026-12-21T22:45:29Z"
 docs:
   label: "Triage"
