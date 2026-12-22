@@ -5047,6 +5047,15 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // old-scribe, retired: its last session is still saving its work.
+          {
+            accountId: 1_099_511_627_816,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
+            saving: true,
+          },
           {
             accountId: SCOUT,
             role: "write",
@@ -5095,7 +5104,22 @@ const TENANTS: Record<
         next: null,
         trimmed: false,
       };
-      if (url.pathname === "/reach/people") return json(answer);
+      // Where the reader's own role comes from, on the direct list alone: ada's an owner, and builder-1
+      // stands in for somebody a team lets in.
+      if (url.pathname === "/reach/people")
+        return json(
+          url.searchParams.get("affiliation") === "direct"
+            ? {
+                ...answer,
+                you: agent
+                  ? [
+                      { kind: "team", team: "core", role: "write" },
+                      { kind: "org", role: "read" },
+                    ]
+                  : [{ kind: "org", role: "admin" }],
+              }
+            : answer,
+        );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
       const roles =
@@ -6389,6 +6413,7 @@ export class InboxDomain {
                 reason: "transcript_ask",
                 by: null,
                 mentions: [],
+                read: false,
               },
             ],
             more: false,
@@ -6409,6 +6434,7 @@ export class InboxDomain {
                 },
                 reason: "mention",
                 by: BUILDER,
+                read: true,
                 mentions: [
                   {
                     by: BUILDER,

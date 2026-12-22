@@ -24,6 +24,7 @@ import * as Queue from "@githost/lib/queue";
 import type { Cause } from "@githost/lib/causes";
 import type { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as HeldOps from "../held/held-ops.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
@@ -151,6 +152,7 @@ async function hold(
     dropPages(context);
     tellHeld(context, { type: "boot/limited", why, cause, after: 0 }, now);
     holdStarts(context);
+    HeldOps.limited(context);
     unwant(context);
     if (goesOn) return;
     BootSql.settle(context.sql);
