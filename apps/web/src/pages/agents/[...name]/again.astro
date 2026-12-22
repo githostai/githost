@@ -56,7 +56,8 @@ const held = agent === null ? null : await readKeysHeld(services, { id: agent.id
 if (held !== null && held.keys === null) return Astro.redirect(back, 303);
 const keys = held?.keys ?? [];
 const next = held?.next ?? null;
-const rows = keys.map((k) => ({ use: { repoId: k.repoId, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, mayTake: k.mayTakeAway === true }));
+// Null where the repository is another owner's, which nobody asked: offered, since the repository settles it on the post.
+const rows = keys.map((k) => ({ use: { repoId: k.repoId, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, mayTake: k.mayTakeAway !== false }));
 const some = rows.some((r) => r.mayTake);
 ---
 <Layout title={`Start ${short} again`} section="agents" narrow>
