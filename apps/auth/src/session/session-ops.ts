@@ -746,7 +746,12 @@ function waitsOf(
         };
   }
   return {
-    why: HELD_WHY[held.reason],
+    why:
+      held.reason !== "full"
+        ? HELD_WHY[held.reason]
+        : held.on === "computer"
+          ? "computer-full"
+          : "codespace-full",
     on: { machine: held.runner.displayName, personId: held.account },
   };
 }
@@ -758,7 +763,9 @@ interface Waits {
 }
 
 /** A hold on a person as what's said to whoever writes to the agent names it (waitWords). */
-const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
+const HELD_WHY: Readonly<
+  Record<Exclude<Session.MachineAskReason, "full">, HeldOnPerson>
+> = {
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
   runner: "codespace-runner",

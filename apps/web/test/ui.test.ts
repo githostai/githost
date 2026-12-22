@@ -27,6 +27,7 @@ import {
   RUN_SESSION,
   LIMITED_SESSION,
   CHANGEOVER_SESSION,
+  SILENT_SESSION,
   SESSION,
   TOKEN,
   TOKEN_SESSION,
@@ -3636,6 +3637,107 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(page, /This page didn(’|'|&#39;)t load/);
     assert.doesNotMatch(page, /Something went wrong/);
+  });
+
+  void test("a repository that doesn't answer: its reader is told by name, anyone else reads not found, and Home opens", async () => {
+    const ask = async (path: string, session: string | null) => {
+      const res = await fetch(base + path, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      return { res, page: await res.text() };
+    };
+    const [told, issues, hidden, stranger, home] = await Promise.all([
+      ask("/acceptance/tides", SESSION),
+      ask("/acceptance/tides/issues", SESSION),
+      ask("/hopper/letters", SESSION),
+      ask("/acceptance/tides", null),
+      ask("/", SESSION),
+    ]);
+    for (const { res, page } of [told, issues]) {
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "15");
+      assert.match(
+        page,
+        /acceptance\/tides isn(’|'|&#39;)t answering right now/,
+      );
+      assert.match(page, /This page opens by itself as soon as it can/);
+      assert.doesNotMatch(page, /no answer within|http:\/\/repo/);
+    }
+    for (const { res, page } of [hidden, stranger]) {
+      assert.equal(res.status, 404);
+      assert.doesNotMatch(page, /isn(’|'|&#39;)t answering/);
+    }
+    assert.equal(home.res.status, 200);
+  });
+
+  void test("a 404 is the same whatever the reason: its headers name no call and no count", async () => {
+    const headersOf = async (path: string, session: string | null) => {
+      const res = await fetch(base + path, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      await res.arrayBuffer();
+      assert.equal(res.status, 404);
+      return [...res.headers.keys()].filter((h) => h !== "date").toSorted();
+    };
+    for (const session of [SESSION, null]) {
+      const missing = await headersOf("/hopper/nothing", session);
+      for (const hidden of ["/hopper/diary", "/hopper/letters"])
+        assert.deepEqual(await headersOf(hidden, session), missing);
+      assert.ok(
+        missing.every(
+          (h) => h !== "server-timing" && !h.startsWith("x-githost-"),
+        ),
+      );
+    }
+  });
+
+  void test("an owner that doesn't answer: Home and Notifications open without it, and a repository's page never reads not found", async () => {
+    const ask = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      return { status: res.status, page: await res.text() };
+    };
+    await failRead("t1", "ANY", "*", 0);
+    await failRead("t101", "ANY", "*", 0);
+    try {
+      const [home, inbox, atlas] = await Promise.all([
+        ask("/"),
+        ask("/notifications"),
+        ask("/acceptance/atlas"),
+      ]);
+      assert.equal(home.status, 200);
+      assert.match(home.page, /couldn(’|'|&#39;)t (be )?read/);
+      assert.equal(inbox.status, 200);
+      assert.match(
+        inbox.page,
+        /Couldn(’|'|&#39;)t read what your agents have waiting on you/,
+      );
+      assert.equal(atlas.status, 503);
+      assert.match(
+        atlas.page,
+        /acceptance\/atlas isn(’|'|&#39;)t answering right now/,
+      );
+    } finally {
+      await failRead("t1", "ANY", "*", null);
+      await failRead("t101", "ANY", "*", null);
+    }
+  });
+
+  void test("an account that doesn't answer: the page says so, and that its person is still signed in", async () => {
+    const res = await fetch(`${base}/repos`, {
+      redirect: "manual",
+      headers: { cookie: `githost_session=${SILENT_SESSION}` },
+    });
+    assert.equal(res.status, 503);
+    // Their session is kept: nobody is signed out by an account that's only silent.
+    assert.equal(res.headers.get("set-cookie"), null);
+    const page = await res.text();
+    assert.match(page, /Your account isn(’|'|&#39;)t answering right now/);
+    assert.match(page, /still signed in/);
+    assert.doesNotMatch(page, />Sign in</);
   });
 
   void test("mid-deploy, a page waits once, then says githost is updating and reloads itself", async () => {
@@ -10215,7 +10317,8 @@ void describe("docs", () => {
       redirect: "manual",
     });
     assert.equal(miss.status, 404);
-    assert.equal(miss.headers.get("x-githost-web-subrequests"), "0");
+    // As every 404: it says nothing of how it was answered.
+    assert.equal(miss.headers.get("x-githost-web-subrequests"), null);
     assert.match(
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,
