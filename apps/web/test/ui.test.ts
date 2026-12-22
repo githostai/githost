@@ -11406,7 +11406,7 @@ void describe("server rendering", () => {
       await (await ask({ text: " \n" })).text(),
       /Nothing to preview/,
     );
-    // A suggestion is drawn over the lines it would replace.
+    // A suggestion is drawn over the lines it would replace, what it changes in them marked.
     const suggested = await (
       await ask({
         text: "```suggestion\nlet b = 2;\n```",
@@ -11414,8 +11414,8 @@ void describe("server rendering", () => {
       })
     ).text();
     assert.match(suggested, /Suggested change/);
-    assert.match(suggested, /let a = 1;/);
-    assert.match(suggested, /let b = 2;/);
+    assert.match(suggested, /let <u[^>]*>a<\/u> = <u[^>]*>1<\/u>;/);
+    assert.match(suggested, /let <u[^>]*>b<\/u> = <u[^>]*>2<\/u>;/);
     const long = await ask({ text: "x".repeat(65_537) });
     assert.equal(long.status, 422);
     assert.match(await long.text(), /longer than 65,536 characters/);
