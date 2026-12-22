@@ -139,6 +139,8 @@ function fakes(
             paths: [],
             // Production's answer for an unrestricted agent (and ignored for a person).
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: 0,
             ended: false,
