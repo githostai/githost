@@ -6605,7 +6605,7 @@ function failure(
   brought?: string,
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
-  const told = Ending.toldOf(ending);
+  const told = Ending.toldOf(ending, what === "wake");
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
@@ -6811,10 +6811,23 @@ function isBack(
 }
 
 /**
+ * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
+ * redo: it calls Claude with its person's kept key or sign-in (`metered`), so one Claude turned away is
+ * `key-refused` (githost#470). On Remote Control it runs on a person's own login, which they do redo.
+ */
+function causeOfMove(
+  body: Session.MovedBody,
+  { metered }: Pick<Session.Val, "metered">,
+): Cause | null {
+  const cause = causeSaid(body);
+  return cause === "credential" && metered ? "key-refused" : cause;
+}
+
+/**
  * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
  * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
  */
-function causeOfMove(body: Session.MovedBody): Cause | null {
+function causeSaid(body: Session.MovedBody): Cause | null {
   const named = causeOfWire(body.cause);
   if (body.state === "ended") return Ending.causeOfEnd(body.why ?? "", named);
   return body.state === "asleep" && body.why !== null
@@ -7135,7 +7148,7 @@ async function sessionMoved(
   const until = waitOf(body, now);
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { notRenewed: false, resaid: false };
-  const cause = causeOfMove(body);
+  const cause = causeOfMove(body, session);
   const moved = context.storage.transactionSync(() => {
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
