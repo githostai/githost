@@ -559,14 +559,18 @@ function push(
         handed(j, j.leaseUntil ?? now),
       )
     : [];
-  // Counted once, not for each job handed: it reads every session running. Each job that needs room
-  // takes one as it's handed (a wake of a session already running is counted too, which only leaves
+  // Counted once, not for each job handed: it reads every session running. Each job that takes or keeps a
+  // place is counted as it's handed (a wake of a session already running is counted too, which only leaves
   // the burst a place short: the next offer counts again).
   let busy = JobsSql.busy(context.sql);
   for (let i = 0; i < PUSH_BURST; i++) {
     const job = hand(context, now, { kind: "push", busy });
     if (job === undefined) break;
-    if (JobsSql.NEEDS_ROOM.includes(job.kind)) busy++;
+    if (
+      JobsSql.NEEDS_ROOM.includes(job.kind) ||
+      JobsSql.KEEPS_PLACE.includes(job.kind)
+    )
+      busy++;
     jobs.push(job);
   }
   return jobs;

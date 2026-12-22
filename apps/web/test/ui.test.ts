@@ -5640,7 +5640,10 @@ void describe("server rendering", () => {
       ownHtml,
       /Queued: 1st in line for <span class="ref"[^>]*><span class="ref-t"[^>]*>main<\/span><\/span>/,
     );
-    assert.match(own, /Not built yet Built with the ones ahead of it\./);
+    assert.match(
+      own,
+      /Not built yet Built onto main , with nothing ahead of it\./,
+    );
     assert.doesNotMatch(own, /Merge into main/);
     assert.match(own, /Remove from queue/);
     assert.match(
@@ -7112,7 +7115,7 @@ void describe("server rendering", () => {
       /Removed:<\/strong> the roles of ada\/builder-1, ada\/ledger-bot and ada\/x-sync \(brought by ada\)/,
     );
     assert.match(turningOff, /roles an administrator gave agents/);
-    assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
+    assert.match(turningOff, /Stop it, and remove 3 agents' roles/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         action: "writers-no",

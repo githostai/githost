@@ -230,8 +230,9 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
     .job-log table.log td { white-space: pre; overflow-wrap: normal; }
   }
   .job-log table.log td.ln { white-space: nowrap; position: sticky; left: 0; background: var(--bg-canvas); padding: 0; }
-  /* The whole number cell is the link's target, at least 24px tall on touch. */
-  .job-log table.log td.ln a { display: block; padding: 0 var(--space-inline); color: inherit; text-decoration: none; }
+  /* The whole number cell is the link's target, at least 24px tall on touch. With no padding there's no margin to
+     give back (components/target.css), which would lift each number off its line. */
+  .job-log table.log td.ln a { display: block; margin: 0; padding: 0 var(--space-inline); color: inherit; text-decoration: none; }
   @media (pointer: coarse) {
     .job-log table.log td.ln a { min-height: 24px; min-width: 24px; line-height: 24px; }
   }

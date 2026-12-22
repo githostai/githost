@@ -2,8 +2,9 @@
 // over the lines each comment is on, as one commit on the pull's head branch by the applier, with
 // the suggesters as co-authors, on the Repo Domain's own commit path (commits-ops.ts commitFiles).
 //
-// Subrequests, fixed: the engine's blobs at most SUGGEST_REVISIONS + 1 times (the head, and each
-// older revision a comment is on, to check its file is unchanged since), the directory once for
+// Subrequests, fixed: the engine's lines once for the comments not known to be right at the head (one
+// suggestion after another, before pulls/lines has looked at what the first moved), its blobs once, each
+// with a fork head's loan, the directory once for
 // the suggesters' logins, then commitFiles' own (the Tenant's reserve, the applier's login, and one
 // try's ≤ 5: it names the head it expects, so a head that moved meanwhile refuses a second). The commit moves the head through RefsOps.apply, so the pull follows
 // it as it follows any push (MergeQueueOps.pushedHead): a new revision, approvals as the branch's
@@ -21,10 +22,9 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Pulls from "./pulls.ts";
 import { MAX_APPLIED, mark, suggestionOf } from "./pulls-applied.ts";
+import * as PullsLines from "./pulls-lines.ts";
 import * as PullsSql from "./pulls-sql.ts";
 
-/** The older revisions one apply's comments may be on, at most, besides the head. */
-const SUGGEST_REVISIONS = 3;
 /** A commit message's length, at most, in characters. */
 const SUGGEST_MESSAGE_MAX = 10_000;
 
@@ -78,7 +78,7 @@ function spliced(
  * POST /pulls/:n/suggestions: apply the suggestions in review comments `ids` as one commit on the
  * pull's head branch. `answer` is the caller's contents:write on that branch, or for one in a fork
  * their read here: that's answered with the commit to ask the fork for. Each comment must be on the new
- * side of a line the head still has, its file unchanged since the comment's revision.
+ * side, its lines unchanged at the head.
  */
 async function applySuggestions(
   access: Repo.ContextAccess,
@@ -124,7 +124,7 @@ async function applySuggestions(
     RefsSql.select(sql, "refs/heads/" + pull.headRef)?.oid !== head
   )
     fail(409, "conflict", "the head branch has moved: review it and try again");
-  const comments = ids.map((id) => {
+  const asks = ids.map((id) => {
     const c = PullsSql.selectReviewComment(sql, entity.repoId, id);
     if (c === undefined || c.pull !== number)
       fail(
@@ -138,21 +138,6 @@ async function applySuggestions(
         "validation",
         `comment ${String(id)} is on a whole file: there are no lines to apply its suggestion to`,
       );
-    // It's in already: outdated by its own commit, or about to be, once the push's paths are read.
-    if (c.applied !== undefined && (c.line === null || c.applied === head))
-      fail(
-        409,
-        "conflict",
-        `comment ${String(id)}'s suggestion was applied already, as ${c.applied}`,
-      );
-    // The lines changed since: a conflict with what's there now, 409 as for a moved head
-    // (docs/api/pulls.md), not a request that could never have worked.
-    if (c.line === null)
-      fail(
-        409,
-        "conflict",
-        `comment ${String(id)} is outdated: its lines have changed since`,
-      );
     if (c.side !== "RIGHT" || (c.startSide !== null && c.startSide !== "RIGHT"))
       fail(
         422,
@@ -165,22 +150,48 @@ async function applySuggestions(
     return {
       id,
       path: c.path,
-      start: c.startLine ?? c.line,
-      end: c.line,
       lines,
-      at: c.commitOid,
+      applied: c.applied,
       author: c.author.accountId,
+      // Where it is at the head, or null: to ask.
+      place:
+        c.line === null || c.commitOid !== head || c.applied === head
+          ? null
+          : { line: c.line, startLine: c.startLine },
     };
   });
-  const older = [
-    ...new Set(comments.flatMap((c) => (c.at === head ? [] : [c.at]))),
-  ];
-  if (older.length > SUGGEST_REVISIONS)
-    fail(
-      422,
-      "validation",
-      `these comments are on ${String(older.length)} earlier revisions: apply at most ${String(SUGGEST_REVISIONS)} revisions' at once`,
+  const unplaced = asks.filter((c) => c.place === null).map((c) => c.id);
+  let places: Awaited<ReturnType<typeof PullsLines.places>>;
+  try {
+    places = await PullsLines.places(
+      context,
+      number,
+      pull.baseOid,
+      head,
+      PullsSql.selectLineOrigins(sql, number, unplaced, MAX_APPLIED),
     );
+  } catch (error) {
+    fail(
+      503,
+      "unavailable",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  const comments = asks.map(({ id, path, lines, applied, author, place }) => {
+    const at = place ?? places.get(id) ?? null;
+    // In already, or its lines changed since: a conflict with what's there now, 409 as for a moved head
+    // (docs/api/pulls.md), not a request that could never have worked.
+    if (at === null)
+      fail(
+        409,
+        "conflict",
+        applied === undefined
+          ? `comment ${String(id)} is outdated: its lines have changed since`
+          : `comment ${String(id)}'s suggestion was applied already, as ${applied}`,
+      );
+    const { line: end, startLine } = at;
+    return { id, path, start: startLine ?? end, end, lines, author };
+  });
   const grant = await codeGrant(
     context,
     answer.subject.accountId,
@@ -198,18 +209,6 @@ async function applySuggestions(
   };
   const paths = [...new Set(comments.map((c) => c.path))];
   const atHead = await read(head, paths);
-  // A comment on an older revision applies only where its file hasn't changed since.
-  for (const commit of older) {
-    const on = comments.filter((c) => c.at === commit);
-    const then = await read(commit, [...new Set(on.map((c) => c.path))]);
-    for (const c of on)
-      if (then.get(c.path)?.oid !== atHead.get(c.path)?.oid)
-        fail(
-          409,
-          "conflict",
-          `${c.path} has changed since comment ${String(c.id)}: apply it by hand`,
-        );
-  }
   const edits = paths.map((path) => {
     const f = atHead.get(path);
     if (f === undefined || f.oid === null)
@@ -332,4 +331,4 @@ async function applySuggestions(
   };
 }
 
-export { SUGGEST_REVISIONS, SUGGEST_MESSAGE_MAX, applySuggestions, spliced };
+export { SUGGEST_MESSAGE_MAX, applySuggestions, spliced };
