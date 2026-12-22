@@ -550,7 +550,7 @@ describe("replication: recording", () => {
       type: "repo/facts",
       archived: false,
       hasIssues: true,
-      hasWiki: true,
+      hasWiki: false,
     });
     expect(out.events[1]).toMatchObject({
       type: "repo/label",
