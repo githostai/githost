@@ -382,6 +382,15 @@ export function restingSince(
   return at !== null && at >= s.since ? at : null;
 }
 
+/** Since when a session that's up has been in a turn, as its plugin said; null between turns, or where nothing has said. */
+export function workingSince(
+  s: Pick<AgentSession, "state" | "since" | "usage">,
+): number | null {
+  if (s.state !== "running" || s.usage?.activity !== "working") return null;
+  const at = s.usage.activitySince;
+  return at !== null && at >= s.since ? at : null;
+}
+
 export function agentState(f: AgentStateFacts): AgentState {
   const none = {
     at: null,
