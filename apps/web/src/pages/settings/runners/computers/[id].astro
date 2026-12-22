@@ -136,7 +136,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
       <div class="tr-choose">
         <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
-        <Button type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
+        <Button wrap type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
@@ -190,8 +190,6 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-earlier label { font-weight: var(--fw-medium); }
   .tr-earlier-d { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
-  /* A computer's name may be longer than a phone is wide. */
-  .tr-choose > :global(.btn) { max-width: 100%; padding-block: var(--space-pair); white-space: normal; overflow-wrap: anywhere; }
   /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
   .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
   .tr-form + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }

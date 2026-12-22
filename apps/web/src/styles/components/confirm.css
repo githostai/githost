@@ -86,13 +86,6 @@ div.confirm-text > p {
   flex-wrap: wrap;
   gap: var(--space-inline);
 }
-/* The act repeats the thing's name, which may be longer than a phone is wide: it wraps inside the card. */
-.confirm-acts .btn {
-  max-width: 100%;
-  padding-block: var(--space-pair);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 /* With a first act, the form holds only the fields, so it adds no box (and no gap) of its own; the
    first act's form is its button in the row. */
 .confirm-form-apart,
