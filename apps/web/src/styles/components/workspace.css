@@ -1040,15 +1040,29 @@
 }
 .ws-running {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 60%;
   gap: var(--space-inline);
   min-width: 0;
+  overflow-x: auto;
 }
 .ws-running:empty {
   display: none;
 }
+/* On a narrow page a few apps would push the terminals' tabs off the bar, so they take a line of their own. */
+@media (max-width: 47.99rem) {
+  .mc-term-h:has(> .ws-running:not(:empty)) {
+    flex-wrap: wrap;
+  }
+  .ws-running {
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
 .ws-app {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-pair);
   min-height: var(--control-sm);
