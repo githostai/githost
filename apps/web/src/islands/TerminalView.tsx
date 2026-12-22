@@ -59,6 +59,8 @@ interface Props {
   /** Told which it joined, and all of them at each change. */
   onHere: (id: string) => void;
   onList: (all: readonly TerminalHere[]) => void;
+  /** Whether what's typed gets there now: not while it opens, after a drop, or once it has ended. */
+  onJoined?: ((joined: boolean) => void) | undefined;
   onEnded: (why: string | undefined) => void;
 }
 
@@ -173,6 +175,7 @@ export default function TerminalView({
   typingWords,
   onHere,
   onList,
+  onJoined,
   onEnded,
 }: Props): ReactNode {
   const host = useRef<HTMLDivElement>(null);
@@ -445,6 +448,12 @@ export default function TerminalView({
   useEffect(() => {
     if (shown) fit.current?.fit();
   }, [shown]);
+
+  const tell = useRef(onJoined);
+  tell.current = onJoined;
+  useEffect(() => {
+    tell.current?.(state === "open");
+  }, [state]);
 
   // Said once it's joined, and again if the connection dropped before it was heard.
   useEffect(() => {

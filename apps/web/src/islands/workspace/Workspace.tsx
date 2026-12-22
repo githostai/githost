@@ -94,6 +94,8 @@ export interface Beside {
 export interface WorkspaceHandle {
   openFile: (what: Opening) => void;
   showTerminal: () => void;
+  /** The agent's own session, over the whole page: a question of its is there, and has to be read whole. */
+  showSession: () => void;
   /** Put whatever is typed and unsaved into its files, before something that should find it there. */
   saveAll: () => Promise<void>;
   /** Files changed on the machine, open here or not: the tree and the list of changes look again. */
@@ -114,6 +116,12 @@ interface Props {
   pushes?: boolean | undefined;
   /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
   stopped: boolean;
+  /** What the page shows is how it is: while it can't look, it doesn't say that nothing is there. */
+  live: boolean;
+  /** The agent has a question open for its person. */
+  asking: boolean;
+  /** Whether the agent's session is what's in front. */
+  onSession: (inFront: boolean) => void;
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -198,6 +206,9 @@ export default function Workspace({
   beside,
   pushes = false,
   stopped,
+  live,
+  asking,
+  onSession,
   starts,
   onTheirOwn,
   following = false,
@@ -217,6 +228,7 @@ export default function Workspace({
   const [side, setSide] = useState<"files" | "search" | "changes">("files");
   /** The terminals fill the page, with the files behind them. */
   const [onlyTerminal, onOnlyTerminal] = useState(false);
+  const [toSession, setToSession] = useState(0);
   const [clones, setClones] = useState<readonly Clone[] | undefined>();
   /** Files with words this person left unsaved in another window. */
   const [elsewhere, setElsewhere] = useState<ReadonlyMap<string, DraftAt>>(
@@ -543,6 +555,11 @@ export default function Workspace({
     if (got !== undefined) setNames(got);
   }, [whose, names]);
 
+  const showSession = useCallback((): void => {
+    setEverShell(true);
+    onOnlyTerminal(true);
+    setToSession((n) => n + 1);
+  }, []);
   const showTerminal = useCallback((): void => {
     setEverShell(true);
     // Where there's room for one thing at a time, it's the terminal.
@@ -551,13 +568,15 @@ export default function Workspace({
   }, []);
 
   // Arriving with `?view=`: a link that says where to land, such as an agent's page asking its person to type
-  // in the terminal (`terminal`), or to look at what changed (`changes`, `search`, `files`). Read once.
+  // in the terminal (`terminal`), to answer it in its session (`session`), or to look at what changed (`changes`,
+  // `search`, `files`). Read once.
   useEffect(() => {
     const view = new URLSearchParams(window.location.search).get("view");
     if (view === "terminal") showTerminal();
+    else if (view === "session") showSession();
     else if (view === "changes" || view === "search" || view === "files")
       setSide(view);
-  }, [showTerminal]);
+  }, [showTerminal, showSession]);
 
   const saveAll = useCallback(async (): Promise<void> => {
     await Promise.all([...files.current.values()].map((f) => f.save()));
@@ -568,10 +587,11 @@ export default function Workspace({
     () => ({
       openFile,
       showTerminal,
+      showSession,
       saveAll,
       changed: changedHere,
     }),
-    [openFile, showTerminal, saveAll, changedHere],
+    [openFile, showTerminal, showSession, saveAll, changedHere],
   );
 
   const find = useCallback((): void => {
@@ -1070,7 +1090,7 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
-          {nothingYet(listings.get("")) && (
+          {live && nothingYet(listings.get("")) && (
             <p className="mc-cut">
               {whose.as !== undefined || whose.agent !== undefined
                 ? `${short} hasn't put any files here yet.`
@@ -1275,6 +1295,9 @@ export default function Workspace({
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}
+                asking={asking}
+                toSession={toSession}
+                onSession={onSession}
                 running={<Running whose={whose} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {

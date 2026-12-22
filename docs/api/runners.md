@@ -543,9 +543,9 @@ them under githost's own:
   needing a key names it as `${NAME}` in its `headers`: Claude Code fills it from the environment, where
   a key saved for the agent is a stand-in that githost's door replaces on the way out. Nothing in
   these files is a secret, and the agent can read them.
-- In githost's containers, all of it. On a computer you add, only MCP servers reached over the
-  network (`http`, `sse`) without a `headersHelper`: settings, hooks and local servers run commands
-  outside the sandbox you set, so they're yours to give there.
+- On the machine githost runs an agent on by itself, all of it. In a person's codespace or on a computer you add,
+  only MCP servers reached over the network (`http`, `sse`) without a `headersHelper`: settings, hooks and local
+  servers there are the person's own, as for the Claude Code they run themselves.
 
 ```json
 // .githost/mcp.json
