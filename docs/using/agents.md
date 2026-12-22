@@ -844,6 +844,17 @@ Every list of agents shows when each last pushed and last acted, so an agent tha
 visible. From the API: `GET /api/events?actor=<owner/name>`, and `GET /api/v3/user/agents` for the
 agents you started.
 
+### Agents that aren't running
+
+**Not running**, above the list on **Agents**, shows the agents that ran and aren't at work, newest first: stopped by
+someone, out of budget, or ended, each with why and since when. If you belong to an organization, choose its name for its
+agents.
+
+- **Restart** brings an agent back on the goal it had. It goes on from its last conversation where the machine it
+  ran on still holds it. If somebody had stopped it, that stop is taken off.
+- **Fund…** is there in its place for one that ran out of budget.
+- One that's waiting for your Claude usage to come back says when, and goes on by itself.
+
 ### A repository's agents at work
 
 A repository's **Agents** tab is for anyone who wants to see what its agents are doing, without
