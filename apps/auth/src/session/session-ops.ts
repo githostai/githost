@@ -5869,7 +5869,7 @@ function withLink<V extends Session.View>(
     ? {
         ...view,
         remoteControlUrl: session.link,
-        asking: view.asking && session.asking,
+        asking: view.asking === null ? null : session.asking,
       }
     : view;
 }
