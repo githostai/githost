@@ -4577,8 +4577,63 @@ function insertMentioned(
 }
 
 /**
- * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing. Returns how many were kept.
+ * What an agent was handed, as `mention_heard`'s subject_kind has it: the issue or pull request itself, or
+ * a review of it. Its subject_id is the number.
+ */
+type Handed = "assigned" | "review";
+
+/**
+ * Agent `agentId` was handed issue or pull request `number` by the event `toldSeq`, and hasn't heard it. One
+ * row for each `kind`: handed it again, it's the newest that counts.
+ */
+function upsertHanded(
+  sql: SqlStorage,
+  kind: Handed,
+  number: string,
+  agentId: number,
+  toldSeq: number,
+): void {
+  sql.exec(
+    "INSERT INTO mention_heard (subject_kind, subject_id, account_id, told_seq) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (subject_kind, subject_id, account_id) DO UPDATE SET " +
+      "told_seq = excluded.told_seq, heard_at = NULL, heard_in = NULL",
+    kind,
+    number,
+    agentId,
+    toldSeq,
+  );
+}
+
+/**
+ * Whether `agentId` heard the newest time it was handed `number`, and when; undefined where none was kept (it
+ * took it itself, or it was assigned before this was kept).
+ */
+function selectHandedHeard(
+  sql: SqlStorage,
+  kind: Handed,
+  number: number,
+  agentId: number,
+): Issues.MentionHeard | undefined {
+  const r = sql
+    .exec<{ readonly at: number | null; readonly session: string | null }>(
+      "SELECT heard_at AS at, heard_in AS session FROM mention_heard " +
+        "WHERE subject_kind = ? AND subject_id = ? AND account_id = ?",
+      kind,
+      String(number),
+      agentId,
+    )
+    .toArray()[0];
+  return r === undefined
+    ? undefined
+    : {
+        accountId: agentId,
+        heard: r.at === null ? null : { at: r.at, session: r.session },
+      };
+}
+
+/**
+ * Keep when each agent heard the comments that mentioned it, and what it was handed: the first time only.
+ * An event that told the account of neither keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4677,7 +4732,7 @@ function withMentionedPage<
   };
 }
 
-export type { FinishedRow, LabelOrder, MentionHeard };
+export type { FinishedRow, Handed, LabelOrder, MentionHeard };
 export {
   selectHidden,
   selectHiddenParent,
@@ -4692,6 +4747,8 @@ export {
   selectSubscribedOf,
   selectSubscriptionsOf,
   insertMentionsHeard,
+  selectHandedHeard,
+  upsertHanded,
   withMentioned,
   withMentionedPage,
   selectMentionsHeard,

@@ -241,6 +241,8 @@ export interface Budget {
   exhaustedAt: number | null;
   /** Models it couldn't price, priced at the dearest it knows. */
   unpriced: string[];
+  /** Running low, as auth calls it (Budget.View's lowAt), and what an hour of its work costs; null: it isn't, or the page didn't ask. */
+  low: { perHour: number } | null;
 }
 
 /**
