@@ -4982,9 +4982,13 @@ const onSomebodys = (open: Session.Val): boolean =>
 interface HandedOver {
   /** Whose Claude sign-in it ran on under Remote Control, off now. */
   readonly loginOf: number | undefined;
-  /** It was stopped on a computer: the computer's name, where its owner said it, and whether that was for not taking the new person. */
+  /** It was stopped on a computer: the computer's name, where it's known, and why, where it's one of these. */
   readonly stoppedOn:
-    | { readonly name: string | undefined; readonly notTheirs: boolean }
+    | {
+        readonly name: string | undefined;
+        /** `not-theirs`: its owner said it doesn't take the new person. `window`: it was in Claude Code there, with no runner. */
+        readonly why: "not-theirs" | "window" | undefined;
+      }
     | undefined;
 }
 
@@ -4998,6 +5002,9 @@ interface HandedOver {
  * At work on a computer, it runs commands there as whoever's computer it is, so it's stopped too unless `there` says
  * the new person may start agents on that same computer. Asleep there, its next wake begins it afresh as the new
  * person (renewTakenOver), which the same rule refuses.
+ *
+ * Open in Claude Code on somebody else's computer with no runner, asleep or not, it ends too: the token it's connected
+ * by has just ended (CredentialOps.endTakenOver), so its window can't say so. Its Inbox closes what it listens by.
  *
  * Call it in the transaction of the change.
  */
@@ -5019,6 +5026,11 @@ function handOver(
   if (loginOf !== undefined)
     SessionSql.setRemoteControl(sql, entity.accountId, undefined);
   const open = SessionSql.selectOpen(sql, entity.accountId);
+  const window =
+    open !== undefined && person !== to.was && Machine.onMachine(open.runner)
+      ? MachineSql.selectSessionMachine(sql, entity.accountId, open.id)
+      : undefined;
+  const windowEnds = window !== undefined && window.askedId !== person;
   // What was asked is of the runner it was on then.
   const there = to.there?.runner === open?.runner ? to.there : undefined;
   const refused =
@@ -5027,19 +5039,48 @@ function handOver(
     onSomebodys(open) &&
     !(loginOf === undefined && there?.takes === true);
   if (
-    refused ||
-    (loginOf !== undefined &&
-      open?.place === "githost" &&
-      open.state !== "asleep")
-  )
+    open !== undefined &&
+    (refused ||
+      windowEnds ||
+      (loginOf !== undefined &&
+        open.place === "githost" &&
+        open.state !== "asleep"))
+  ) {
     // By the new person, so a message starts it again as after any stop (goesOnAfter).
     stopEnded(context, { id: person, login: to.by }, now);
+    // The one it was renewing may run still: only the renewal's beginning ends that one, and it won't begin now.
+    let { renews } = open;
+    while (renews !== null) {
+      const before = SessionSql.select(sql, {
+        accountId: entity.accountId,
+        id: renews,
+      });
+      if (before?.state !== "stopping") break;
+      QueueSql.enqueue(
+        sql,
+        { type: "session/stop", session: before.id, by: to.by },
+        { priority: Queue.PRIORITY_FOREGROUND },
+      );
+      ({ renews } = before);
+    }
+  }
+  if (windowEnds) {
+    QueueSql.enqueue(
+      sql,
+      { type: "session/asleep", session: window.session, at: now, ended: true },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
+    return { loginOf, stoppedOn: { name: window.name, why: "window" } };
+  }
   return {
     loginOf,
     stoppedOn: refused
       ? {
           name: there?.name,
-          notTheirs: there?.name !== undefined && !there.takes,
+          why:
+            there?.name !== undefined && !there.takes
+              ? "not-theirs"
+              : undefined,
         }
       : undefined,
   };
