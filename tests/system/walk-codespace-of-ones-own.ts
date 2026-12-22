@@ -301,7 +301,7 @@ try {
   // An agent put there before anyone signed in, or said agents may work there, waits.
   const started = await tool(token, "start_agent", {
     agent: AGENT,
-    new: { repositories: [`${PERSON}/${REPO}`], role: "read" },
+    new: { repositories: [`${PERSON}/${REPO}`], role: "write" },
     message: "RUN echo hello from $(hostname) > hello.txt; ls -la",
     runner: name,
   });
@@ -834,9 +834,23 @@ try {
   );
   await api("POST", `${at}/start`, token);
   const started2 = Date.now();
-  const ref = await until("the retired agent's ended branch", endedRef, 300);
-  container = ours().find((id) => !made.includes(id)) ?? container;
-  if (!made.includes(container)) made.push(container);
+  container = await until(
+    "a container for the start after the retire",
+    () => Promise.resolve(ours().find((id) => !made.includes(id))),
+    300,
+  );
+  made.push(container);
+  const ref = await until(
+    "the retired agent's ended branch",
+    endedRef,
+    120,
+  ).catch(async (e: unknown) => {
+    const v = await first();
+    note("its session's kept", field(v, "kept"));
+    note("its session's retired_work", field(v, "retired_work"));
+    console.log(inside("tail -c 3000 ~/.githost-runner/records.jsonl"));
+    throw e;
+  });
   const file = await api(
     "GET",
     `/api/v3/repos/${PERSON}/${REPO}/contents/unsaved.txt?ref=${encodeURIComponent(ref.replace("refs/heads/", ""))}`,
