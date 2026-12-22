@@ -26,8 +26,12 @@ function leftWhy(l: LeftRow): string | null {
   if (l.why === null || l.folder === NO_REPOSITORY) return null;
   // githost's own answer, where git's words wrap it: "… (http status 403: <answer> (<what the agent might do>))".
   const answer = /\(http status \d+: ([^()]+)/.exec(l.why)?.[1] ?? l.why;
-  const why = answer.replace(/[.\s]+$/, "");
-  return why === "" ? null : "It wasn't pushed: " + why + ".";
+  const why = answer
+    .replace(/^githost refused the push to \S+:(\s|$)/, "")
+    .replace(/[.\s]+$/, "");
+  return why === ""
+    ? "githost refused the push, and didn't say why."
+    : "It wasn't pushed: " + why + ".";
 }
 
 /** What its reader can do with it, or who can; null while githost hasn't found out who. */

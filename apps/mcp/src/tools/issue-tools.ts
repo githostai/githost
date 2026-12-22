@@ -50,8 +50,11 @@ import {
   MAX_LABELS,
   MAX_LIST,
   S,
+  SENT_ID,
   WRITE_ONCE,
   collab,
+  sendOnce,
+  sentAgain,
   idsOf,
   isResult,
   iso,
@@ -1068,15 +1071,17 @@ const openIssue: Tool = {
         description:
           "With project: field name → value there (an option's or iteration's name, option names for a multi-select, a date YYYY-MM-DD, text or a number).",
       },
+      sent_id: SENT_ID,
     },
     ["repo", "title"],
   ),
   annotations: { title: "Open an issue", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
   otherPurposes: [PROJECTS_PURPOSE],
-  // The directory batch, the write, its parent's, its blockers', the open issues with titles like it;
-  // with a Project, the directory's Project (1) and the Project's add with its values (1).
-  bound: 7,
+  // The directory batch, the write (twice where it isn't answered), its parent's, its blockers', the open
+  // issues with titles like it; with a Project, the directory's Project (1) and the Project's add with
+  // its values (1).
+  bound: 8,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1119,16 +1124,20 @@ const openIssue: Tool = {
     const ids = idsOf(names, assignees ?? []);
     if (typeof ids === "string") return badArguments(ids);
     const repoId = names.repo.id;
-    const opened = await ctx.call("repo", (token) =>
-      IssuesClient.open(collab(ctx, token), repoId, {
-        title,
-        body,
-        labels,
-        type: str(a, "type"),
-        assignees: assignees === undefined ? undefined : ids,
-        ...mentionsAmong(names, body, full),
-      }),
+    const opened = await sendOnce(a, { full, what: "the issue" }, (sentId) =>
+      ctx.call("repo", (token) =>
+        IssuesClient.open(collab(ctx, token), repoId, {
+          title,
+          body,
+          labels,
+          type: str(a, "type"),
+          assignees: assignees === undefined ? undefined : ids,
+          ...mentionsAmong(names, body, full),
+          sentId,
+        }),
+      ),
     );
+    const again = sentAgain(opened);
     const url = pageOf(ctx, names, opened.number, false);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
@@ -1208,6 +1217,7 @@ const openIssue: Tool = {
       {
         number: opened.number,
         url,
+        ...again.fields,
         ...(parent === undefined
           ? {}
           : parentRefused === undefined
@@ -1234,6 +1244,7 @@ const openIssue: Tool = {
       },
       "opened #" +
         String(opened.number) +
+        again.words +
         (parent === undefined
           ? ""
           : parentRefused === undefined
@@ -1539,6 +1550,8 @@ const updateIssue: Tool = {
  * settled. An answer that was made stands however settling goes: an error would have it made again.
  */
 async function answerLine(
+  a: ToolArgs,
+  full: string,
   ctx: ToolContext,
   repoId: number,
   number: number,
@@ -1546,9 +1559,10 @@ async function answerLine(
     readonly inReplyTo: number;
     readonly resolve: boolean;
     readonly body: string | undefined;
+    readonly pictured: boolean;
   } & ReturnType<typeof mentionsAmong>,
 ): Promise<ToolResult> {
-  const { resolve: settle, body, ...said } = answer;
+  const { resolve: settle, body, pictured, ...said } = answer;
   const settled = () =>
     ctx.call("repo", (token) =>
       PullsClient.resolveThread(
@@ -1570,15 +1584,19 @@ async function answerLine(
     await settled();
     return toolResult(false, { number, resolved: true }, "settled");
   }
-  const made = await ctx.call("repo", (token) =>
-    // A reply sits where the comment it answers does, whatever these say.
-    PullsClient.commentOnLine(collab(ctx, token), repoId, number, {
-      ...said,
-      body,
-      path: "",
-      line: 1,
-    }),
+  const made = await sendOnce(a, { full, what: "the answer" }, (sentId) =>
+    ctx.call("repo", (token) =>
+      // A reply sits where the comment it answers does, whatever these say.
+      PullsClient.commentOnLine(collab(ctx, token), repoId, number, {
+        ...said,
+        body,
+        path: "",
+        line: 1,
+        sentId,
+      }),
+    ),
   );
+  const again = sentAgain(made, pictured);
   let refused: string | undefined;
   if (settle)
     try {
@@ -1598,14 +1616,15 @@ async function answerLine(
       path: made.path,
       line: made.line,
       created_at: iso(made.createdAt),
+      ...again.fields,
       ...(settle ? { resolved: refused === undefined } : {}),
       ...(refused === undefined ? {} : { not_resolved: refused }),
     },
     refused === undefined
       ? settle
-        ? "answered, and settled"
-        : "answered"
-      : "answered, but not settled: " + refused,
+        ? "answered" + again.words + ", and settled"
+        : "answered" + again.words
+      : "answered" + again.words + ", but not settled: " + refused,
   );
 }
 
@@ -1630,11 +1649,12 @@ const comment: Tool = {
         description:
           "With in_reply_to: settle the thread too. Without text, only settle it.",
       },
+      sent_id: SENT_ID,
       images: IMAGES_SCHEMA,
       asks: {
         type: "boolean",
         description:
-          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. It stays on a person's list until they answer; without it, it's off their list once they've read it. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
     },
     // Text too, unless it only settles a thread.
@@ -1642,8 +1662,9 @@ const comment: Tool = {
   ),
   annotations: { title: "Comment on an issue", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the comment, the thread settled, and one upload an image.
-  bound: 3 + MAX_IMAGES,
+  // The directory batch, the comment (twice where it isn't answered), the thread settled, and one upload
+  // an image.
+  bound: 4 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1683,10 +1704,11 @@ const comment: Tool = {
         ? said
         : await withImages(ctx, repoId, full, said ?? "", images);
     if (inReplyTo !== undefined)
-      return await answerLine(ctx, repoId, number, {
+      return await answerLine(a, full, ctx, repoId, number, {
         inReplyTo,
         resolve: a["resolve"] === true,
         body,
+        pictured: images.length > 0,
         ...mentionsAmong(names, body, full),
       });
     if (body === undefined) return badArguments("markdown is required");
@@ -1696,13 +1718,17 @@ const comment: Tool = {
       return badArguments(
         "asks needs an @mention of whom you're asking: your page says you wait for them",
       );
-    const made = await ctx.call("repo", (token) =>
-      IssuesClient.commentOn(collab(ctx, token), repoId, number, {
-        body,
-        ...mentioned,
-        ...(asks ? { asks } : {}),
-      }),
+    const made = await sendOnce(a, { full, what: "the comment" }, (sentId) =>
+      ctx.call("repo", (token) =>
+        IssuesClient.commentOn(collab(ctx, token), repoId, number, {
+          body,
+          ...mentioned,
+          ...(asks ? { asks } : {}),
+          sentId,
+        }),
+      ),
     );
+    const again = sentAgain(made, images.length > 0);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
     return toolResult(
@@ -1711,10 +1737,11 @@ const comment: Tool = {
         id: made.commentId,
         number,
         created_at: iso(made.createdAt),
+        ...again.fields,
         ...gone.fields,
         ...waiting.fields,
       },
-      "commented" + gone.words + waiting.words,
+      "commented" + again.words + gone.words + waiting.words,
     );
   },
 };

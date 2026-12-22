@@ -573,13 +573,16 @@ export async function compareBranches(
   owner: string,
   name: string,
   base: string,
+  /** A branch there, or one across the fork network (headIn). */
   head: string,
 ) {
+  const at = headIn(head, { owner, name });
   const c = listed<CodeActions["compare"]["answer"]>(
     await codeClient.read(await deps.code(), {
       repo: { owner, name },
       action: "compare",
-      params: { base, head, page: 1, perPage: 1, files: false },
+      params: { base, head: at.ref, page: 1, perPage: 1, files: false },
+      ...(at.repo === null ? {} : { headRepo: at.repo }),
     }),
   );
   return { ahead_by: c.aheadBy, behind_by: c.behindBy, status: c.status };

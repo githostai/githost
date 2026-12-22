@@ -17,6 +17,8 @@ const MAX_REFS_PAGE = 1000;
 const MAX_LENT_PACKS = 1000;
 /** Pulls a base marks in one call: one transaction each, no subrequest. */
 const HEAD_GONE_STEP = 100;
+/** The most of a fork's pull requests looked through for those that let maintainers push. */
+const MAX_ALLOWING = 100;
 
 /** A front creating for its caller, on the caller's seal (RepoService passes it on to the parent). */
 const CREATE = service(["api", "mcp", "web"], "create");
@@ -95,6 +97,39 @@ const FORKS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "forks",
+    method: "POST",
+    path: "/forks/maintained",
+    accepts: [FORK],
+    subrequests: 2,
+    summary:
+      "In a fork's parent, for a push to the fork by someone with no write there ({fork, branch, caller} → {pull: {number, act} | null}, Forks.Maintained): the open pull request from that branch whose author lets this repository's maintainers push to it, and the act that let them, when the caller may write all of this one: can(contents:write) ≤2 on the caller's own claims, with no limit to some branches or folders. Null otherwise, whatever the reason. Asked at each write and never kept.",
+    // The fork's row, the rules, the branch's pulls with their issues, newest first to the first that lets
+    // them, and its act.
+    rows: { read: 40, written: 0 },
+  },
+  {
+    aspect: "forks",
+    method: "GET",
+    path: "/forks/allowed",
+    accepts: [FORK],
+    subrequests: 0,
+    summary:
+      "In a fork's parent, for the fork (?fork=<id> → Forks.Allowed): the open pull requests whose author lets this repository's maintainers push to their branch there, by number, newest first, of the newest 100 that ever did. None for a repository it never forked.",
+    // An index row, its pull and its issue for each of the 101 looked through.
+    rows: { read: 10 + 3 * (MAX_ALLOWING + 1), written: 0 },
+  },
+  {
+    aspect: "forks",
+    method: "GET",
+    path: "/forks/allowing",
+    accepts: [principal, COLLAB],
+    subrequests: 3,
+    rows: { read: 20, written: 0 },
+    summary:
+      "In a fork, for its administrators (→ Forks.Allowed): the open pull requests that let its parent's maintainers push to a branch here (can.ts throughPull). can(members:admin) ≤2, then its parent asked, 1, each time and kept nowhere. None for a repository that isn't a fork, or whose parent is gone.",
+  },
+  {
+    aspect: "forks",
     method: "GET",
     path: "/forks/upstream",
     accepts: [anonymous, principal, job, COLLAB],
@@ -132,7 +167,7 @@ const FORKS_ROUTES: readonly Route[] = [
     path: "/forks/update-branch",
     movesRoots: true,
     accepts: [principal, COLLAB],
-    subrequests: 30,
+    subrequests: 33,
     // merge-upstream's reads of the fork's pack list, and update-branch's landing. `each`: a pack the base
     // lends that the fork doesn't list yet (merge-upstream's), or a commit a rebase replays (3 / 3).
     rows: {
@@ -145,7 +180,7 @@ const FORKS_ROUTES: readonly Route[] = [
       },
     },
     summary:
-      "In a pull's head repository, a fork ({branch, base: {repoId, branch}, method?: merge|rebase, expected?} → {oid, method}): what the base's PUT /pulls/:n/update-branch answers a front to ask for here, as the same caller. The base's branch brought into this one, judged as the caller's push of it, as update-branch is; nothing the base said is taken as fact. can(contents:write on the branch, a rebase's as a force push) ≤2, the base's loan of its keys and its branch's tip 1 (only in the network, while the caller reads the base, and never to a repository more widely read), the ledger's borrow of packs not listed yet ≤1, a path-limited writer's second dry run ≤1 (what the base brings is held to their paths too), then update-branch's own ≤25. 403 someone who can't push here or can't read the base; 422 a head that isn't `expected`, nothing new on the base, a conflict, a base outside the network; 409 the branch moved, or this repository's visibility changed, meanwhile.",
+      "In a pull's head repository, a fork ({branch, base: {repoId, branch}, method?: merge|rebase, expected?} → {oid, method}): what the base's PUT /pulls/:n/update-branch answers a front to ask for here, as the same caller. The base's branch brought into this one, judged as the caller's push of it, as update-branch is; nothing the base said is taken as fact. can(contents:write on the branch, a rebase's as a force push) ≤5 (someone a pull request lets push there: its parent asked 1, its author's access ≤2), the base's loan of its keys and its branch's tip 1 (only in the network, while the caller reads the base, and never to a repository more widely read), the ledger's borrow of packs not listed yet ≤1, a path-limited writer's second dry run ≤1 (what the base brings is held to their paths too), then update-branch's own ≤25. 403 someone who can't push here or can't read the base; 422 a head that isn't `expected`, nothing new on the base, a conflict, a base outside the network; 409 the branch moved, or this repository's visibility changed, meanwhile.",
   },
   {
     aspect: "forks",
@@ -230,6 +265,7 @@ export {
   FORKS_ROUTES,
   FORKS_SERVICE_ROUTES,
   HEAD_GONE_STEP,
+  MAX_ALLOWING,
   MAX_LENT_PACKS,
   MAX_REFS_PAGE,
 };

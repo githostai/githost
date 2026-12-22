@@ -111,10 +111,17 @@ export default async function walk(w: Walk): Promise<void> {
     "POST",
     `/api/v3/repos/${REPO}/issues`,
     ines,
-    { title: TITLE, body: "@mara the two disagree by 4 cm. Which one?" },
+    { title: TITLE, body: "The two disagree by 4 cm." },
+  );
+  await send(
+    "POST",
+    `/api/v3/repos/${REPO}/issues/${String(issue.number)}/comments`,
+    ines,
+    { body: "@mara the north one reads low. Shall we go by the south one?" },
   );
   const at = `${base}/${REPO}/issues/${String(issue.number)}`;
   const ready = page.locator(".nt-ready .nt-row");
+  const stopped = ready.filter({ hasText: /stopped:|used up its budget/ });
   const question = ready.filter({ hasText: TITLE });
   /** Notifications as somebody lands on it, until `holds`, or the time is up. */
   const lands = async (
@@ -137,6 +144,11 @@ export default async function walk(w: Walk): Promise<void> {
     "read, it's still ready for her",
     async () => (await question.count()) === 1,
   );
+  check(
+    "with the words she still owes an answer",
+    (await question.innerText()).includes("Shall we go by the south one?"),
+    await question.innerText(),
+  );
   await question.scrollIntoViewIfNeeded();
   await four("question-read");
   await page.getByRole("link", { name: "All", exact: true }).click();
@@ -157,19 +169,20 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: "Mark all read" }).click();
   await lands(
     "a stopped agent stays, by how it stands",
-    async () => (await ready.filter({ hasText: "stopped:" }).count()) > 0,
+    async () => (await stopped.count()) > 0,
   );
-  const names = await ready
-    .filter({ hasText: "stopped:" })
-    .locator(".who")
-    .allInnerTexts();
+  const names = await stopped.locator(".who").allInnerTexts();
   check("each once", new Set(names).size === names.length, names);
   check(
     "with nothing to mark read or done",
-    (await ready
-      .filter({ hasText: "stopped:" })
-      .getByRole("button")
-      .count()) === 0,
+    (await stopped.getByRole("button").count()) === 0,
+  );
+  check(
+    "and the button that gets it going",
+    (await stopped.getByRole("link", { name: /^Fund: / }).count()) === 1 &&
+      (await stopped.getByRole("link", { name: /^Start it again: / }).count()) >
+        0,
+    await stopped.allInnerTexts(),
   );
   await four("agents");
 }

@@ -507,7 +507,7 @@ export function userSettingsNav(
     {
       key: "tokens",
       label: "Tokens",
-      icon: "key",
+      icon: "id-badge",
       href: settingsPath("tokens"),
       enabled: viewer.human !== false,
     },
@@ -538,6 +538,13 @@ export function userSettingsNav(
       icon: "cpu",
       href: settingsPath("agents"),
       enabled: true,
+    },
+    {
+      key: "keys",
+      label: "Keys",
+      icon: "key",
+      href: settingsPath("keys"),
+      enabled: viewer.human !== false,
     },
     {
       key: "codespaces",
@@ -708,6 +715,7 @@ export type OrgSettingsKey =
   | "repositories"
   | "hooks"
   | "blocked_users"
+  | "keys"
   | "secrets-actions"
   | "secrets-codespaces"
   | "codespaces"
@@ -802,6 +810,14 @@ export function orgSettingsNav(
       href: runnersPath(org),
       enabled: true,
       group: "Actions",
+    },
+    {
+      key: "keys",
+      label: "Keys",
+      icon: "key",
+      href: at("/keys"),
+      enabled: true,
+      group: "Secrets and variables",
     },
     {
       key: "secrets-actions",

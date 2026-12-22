@@ -44,7 +44,7 @@ const { here, name, any, agents, more, repositories = [], agent, until, problems
       {more ? (
         <>
           <input id="key-agent" name="to" type="text" class="mono" list="key-agents" required autocomplete="off" spellcheck="false" placeholder="owner/name" value={agent} aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load />
-          <datalist id="key-agents">{agents.map((l) => <option value={l} />)}</datalist>
+          <datalist id="key-agents">{agents.map((l) => <option value={l} />)}{repositories.map((l) => <option value={`${IN}${l}`}>Any agent working in {l}</option>)}</datalist>
         </>
       ) : (
         <select id="key-agent" name="to" required aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load>{agents.map((l) => <option value={l} selected={l === agent}>{l}</option>)}{repositories.length > 0 && <optgroup label="Any agent working in">{repositories.map((l) => <option value={`${IN}${l}`} selected={`${IN}${l}` === agent}>{l}</option>)}</optgroup>}</select>
@@ -53,7 +53,7 @@ const { here, name, any, agents, more, repositories = [], agent, until, problems
       <span class="hint" id="key-agent-hint">{any ? "It hears the name to use the key by. Any request is allowed, so it may be able to get the key itself." : "It hears the name to use the key by, and never gets the key."}</span>
     </div>
     <div class="field">
-      <label for="key-until">Until</label>
+      <label for="key-until">Until <span class="key-optional">(optional)</span></label>
       <input id="key-until" name="until" type="date" class="input" min={dateValue(Date.now())} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
       <KeyWhy id="key-until-why" why={problems.until} />
       <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
