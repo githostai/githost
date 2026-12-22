@@ -177,7 +177,7 @@ interface SessionModCause {
   readonly picker?: { readonly accountId: number; readonly login: string };
 }
 
-/** What a mod's start was answered, kept by its key: the session started, or why not. */
+/** What a mod's start was answered, kept by its key: the session started, why not, or both, when it had that one already. */
 interface SessionModStart {
   readonly key: string;
   readonly session: string | null;
@@ -536,6 +536,15 @@ interface SessionOn {
   readonly kind: "computer" | "codespace" | "githost";
   /** Null for githost's container, and for a codespace to anyone but its person. */
   readonly name: string | null;
+  /**
+   * The codespace, to its person alone: its address, whether it's asleep, and whether Claude is signed in there as it
+   * last said (null: it hasn't said). A sign-in can end while it's asleep, so only one that's up is sure.
+   */
+  readonly codespace?: {
+    readonly name: string;
+    readonly asleep: boolean;
+    readonly signedIn: boolean | null;
+  };
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
