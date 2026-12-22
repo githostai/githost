@@ -116,6 +116,8 @@ pub struct State {
     /// What the engine answers for an agent's secrets in a person's codespace, by session: a status and a
     /// body; none of them, for one that isn't here.
     pub agents_secrets: BTreeMap<String, (u16, serde_json::Value)>,
+    /// What it answers for a saved key given to an agent at work, by the key's id; not given, for any other.
+    pub agent_keys: BTreeMap<String, serde_json::Value>,
 }
 
 pub struct Fake {
@@ -523,6 +525,18 @@ fn handle(
         g.calls.push((method, path, serde_json::Value::Null));
         drop(g);
         return json(rq, status, answer);
+    }
+    if path.starts_with("/agent-key/") {
+        let asked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let answer = g
+            .agent_keys
+            .get(asked["id"].as_str().unwrap_or_default())
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({ "notSet": "not-given" }));
+        g.calls.push((method, path, asked));
+        drop(g);
+        return json(rq, 200, answer);
     }
     if path == "/api/runner" {
         let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);

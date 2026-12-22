@@ -37,6 +37,7 @@ describe("CiTriggers", () => {
       "{ push: { branches: [main] }, issues: , issue_comment: { types: [created] } }",
       "{ schedule: [{ cron: '0 4 * * *' }] }",
       "{ release: { types: [published, released] } }",
+      "workflow_call",
     ])
       expect(unstarted("on: " + on), on).toEqual(fine);
     // What can't be read isn't judged here: its run says what's wrong.

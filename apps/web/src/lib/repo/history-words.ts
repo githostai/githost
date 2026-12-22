@@ -120,7 +120,7 @@ const PARTS: Readonly<Record<string, string>> = {
 const KINDS: Readonly<Record<string, string>> = {
   comment: "a comment from its history",
   review: "a review from its history",
-  "review-comment": "a comment on a line from its history",
+  "review-comment": "a review comment from its history",
   thread: "a conversation from its history",
 };
 
