@@ -303,8 +303,12 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
  * knows nothing of the goal has its brief after them, so what's wrong with the work is read first.
  */
-function notYetWords(reason: string, brief: string | null): string {
-  const said = "Not yet: " + reason;
+const notYetWords = (reason: string, brief: string | null): string =>
+  withBrief("Not yet: " + reason, brief) ?? "";
+
+/** Words said to it (null: none), and its goal's brief after them. */
+function withBrief(said: string | null, brief: string | null): string | null {
+  if (said === null || said.trim() === "") return brief ?? said;
   return brief === null
     ? said
     : said + "\n\nThe goal's brief, from when it was set:\n\n" + brief;
@@ -353,4 +357,5 @@ export {
   ofSession,
   standingNotYet,
   toSession,
+  withBrief,
 };
