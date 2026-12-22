@@ -2845,9 +2845,12 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(message.status, 200);
+    const words = await message.text();
+    assert.match(words, /Quoted fields with commas split in two\./);
+    // Its Markdown is drawn, as on the agent's own page, and HTML in it stays words.
     assert.match(
-      await message.text(),
-      /Quoted fields with commas split in two\./,
+      words,
+      /<li>\s*<strong>North pier<\/strong> &lt;b&gt;first&lt;\/b&gt;/,
     );
     const pull = await fetch(`${base}/notifications/41`, {
       headers: { cookie: `githost_session=${SESSION}` },

@@ -85,6 +85,7 @@ const answered = (
   Response.json({
     secrets,
     keys: saved,
+    left: [],
     repoId: 12,
     more: false,
     remoteControl,
@@ -336,9 +337,21 @@ void describe("CodespaceSecrets.forAgent", () => {
     }
   });
 
-  void it("refuses the person's own list, which an answer without `left` is", async () => {
+  void it("refuses an answer that doesn't say what the agent isn't given, at a session and at a start", async () => {
     const mine = await entry("MINE", "a101", "persons-own", "user");
-    const { githost } = githostWith(() => answered([mine]));
+    const { githost } = githostWith(() =>
+      Response.json({
+        secrets: [mine],
+        keys: [],
+        repoId: 12,
+        more: false,
+        remoteControl: false,
+      }),
+    );
+    await assert.rejects(
+      CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE),
+      /couldn't be read/,
+    );
     await assert.rejects(
       CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS, ELSEWHERE, none),
       { status: 503, type: "secrets-unread" },
@@ -633,7 +646,7 @@ void describe("what an agent is told it isn't given", () => {
     assert.deepEqual(got.env, {});
   });
 
-  void it("adds nothing when there's none, and an api that says nothing of it is no failure", async () => {
+  void it("adds nothing when there's none", async () => {
     const { githost } = githostWith(() => answered([]));
     const got = await CodespaceSecrets.forStart(githost, OF, OPENS, ELSEWHERE);
     assert.deepEqual(CodespaceSecrets.atLaunch(got, {}).left, []);

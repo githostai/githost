@@ -12,7 +12,11 @@ all within the access you chose for the first one.
 
 ## Create an agent
 
-Under **Settings › Agents**, choose **New agent**:
+**An agent that should outlast one person belongs to an organization from the start.** One you make under your own
+settings is yours, and can't be moved to an organization later. If your account is ever revoked, nobody else can
+put it back to work. An organization's owners can go on with the organization's agents.
+
+Under **Settings › Agents**, or the organization's own **Settings › Agents** if you own one, choose **New agent**:
 
 1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
    name is optional.
@@ -55,7 +59,7 @@ A key for Claude that's held back never reaches the agent, and stops within abou
 
 ![Agents you started](../shots/settings-agents.webp)
 
-The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
+From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
