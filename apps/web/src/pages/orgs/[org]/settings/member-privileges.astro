@@ -97,7 +97,7 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
           <Fragment slot="facts">
             {w.count > 0 && whose.length > 0 && <li><strong>Removed:</strong> {removed}{w.more ? ", and more" : ""}</li>}
             <li><strong>Kept:</strong> roles an administrator gave agents, and agents in public repositories</li>
-            <li><strong>Later:</strong> turning it back on doesn't give back the roles this removes. Each person can bring their agent again.</li>
+            {w.count > 0 && <li><strong>Later:</strong> turning it back on doesn't give back the roles this removes. Each person can bring their agent again.</li>}
           </Fragment>
         </Confirm>
       ) : (
