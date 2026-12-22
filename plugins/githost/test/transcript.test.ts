@@ -389,6 +389,7 @@ function world(opts: {
       return yes === mark() ? undefined : "changed";
     },
     size: async () => file.byteLength,
+    written: async () => file.byteLength,
     read: async (p, offset, length) => {
       const other = beside.get(p);
       return (other === undefined ? file : enc.encode(other.text)).slice(

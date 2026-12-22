@@ -5777,6 +5777,8 @@ export interface Dock {
     path: string,
   ): Promise<readonly { name: string; size: number; mtimeMs: number }[]>;
   size(path: string): Promise<number>;
+  /** The same, and 0 for one not written yet, as a conversation's is until its first prompt; rejects where it's there and can't be read. */
+  written(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
   /** The person's home folder; empty where it isn't known. */
@@ -6586,7 +6588,7 @@ export class Shipper {
     // The prompt doesn't wait for githost where there's been a yes, so what the file holds is read first.
     const before =
       yes !== undefined && starts && settledNow()
-        ? await this.dock.size(own.path).catch(() => undefined)
+        ? await this.dock.written(own.path).catch(() => undefined)
         : undefined;
     const asked = this.running.then(async () => {
       if (yes === undefined && tooLate()) return;
@@ -6622,7 +6624,7 @@ export class Shipper {
       if (yes === undefined) {
         await Promise.race([settled, over]);
         if (tooLate()) return;
-        size = await this.dock.size(own.path);
+        size = await this.dock.written(own.path);
       }
       // Read once the prompt had gone on, the size may take in some of it, or of what answers it. And a
       // yes heard that late may have come after the prompt.
@@ -7535,6 +7537,15 @@ export function dock($: Host): Dock {
       }
     },
     size: async (path) => (await $.fs.stat(path)).size,
+    written: (path) =>
+      $.fs.stat(path).then(
+        (f) => f.size,
+        async (e: unknown) => {
+          // One that's there and can't be read isn't empty: its size may be of what was said under a no.
+          if (await $.fs.exists(path)) throw e;
+          return 0;
+        },
+      ),
     read: async (path, offset, length) =>
       bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
     redact: (t) => $.session.redact(t),
