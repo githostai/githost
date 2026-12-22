@@ -82,7 +82,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                 {!w.builtIn && (
                   <div class="pjw-set">
                     <label for={`pjw-wname-${w.number}`} class="pjw-field">Name</label>
-                    <input id={`pjw-wname-${w.number}`} class="input" name="name" type="text" value={w.name} required maxlength="256" autocomplete="off" />
+                    <input id={`pjw-wname-${w.number}`} class="input" name="name" data-keep={`name:${String(w.number)}`} type="text" value={w.name} required maxlength="256" autocomplete="off" />
                   </div>
                 )}
                 {w.kind === "issue_auto_close" ? (
@@ -95,7 +95,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                 {w.kind !== "sub_issues_added" && (
                   <div class="pjw-set">
                     <label for={`pjw-filter-${w.number}`} class="pjw-field">For items matching</label>
-                    <input id={`pjw-filter-${w.number}`} class="input" name="filter" type="text" value={w.filter ?? ""} maxlength="1024" placeholder="Every item" autocomplete="off" spellcheck="false" aria-describedby={`pjw-filter-d-${w.number}`} />
+                    <input id={`pjw-filter-${w.number}`} class="input" name="filter" data-keep={`filter:${String(w.number)}`} type="text" value={w.filter ?? ""} maxlength="1024" placeholder="Every item" autocomplete="off" spellcheck="false" aria-describedby={`pjw-filter-d-${w.number}`} />
                     <p class="small muted pjw-hint" id={`pjw-filter-d-${w.number}`}>A view's filter, such as <code>is:pr</code>.</p>
                   </div>
                 )}
@@ -148,7 +148,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
               <p class="pjw-when small muted" id="pjw-archive-why">Archives items this filter matches, at once, within a minute of a change, and every few hours. They leave the views for <a href={`${base}/archive`}>Archived items</a>, where you can restore one. One you restore stays unless it stops matching and matches again.</p>
               <div class="pjw-filter">
                 <label for="pjw-archive" class="pjw-field">Filter</label>
-                <input id="pjw-archive" name="filter" type="text" value={typed("auto-archive")?.filter ?? autoArchive.filter} required maxlength="1024" autocomplete="off" spellcheck="false" aria-describedby="pjw-archive-why" />
+                <input id="pjw-archive" name="filter" data-keep="filter:archive" type="text" value={typed("auto-archive")?.filter ?? autoArchive.filter} required maxlength="1024" autocomplete="off" spellcheck="false" aria-describedby="pjw-archive-why" />
               </div>
             </div>
             <div class="set-foot pjw-save"><Button type="submit">Save</Button></div>
@@ -187,7 +187,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                     </div>
                     <div class="pjw-filter">
                       <label for={`pjw-add-${w.number}`} class="pjw-field">Filter</label>
-                      <input id={`pjw-add-${w.number}`} name="filter" type="text" value={typed(`auto-add-${w.number}`)?.filter ?? w.filter} maxlength="1024" placeholder="Every issue and pull request" autocomplete="off" spellcheck="false" />
+                      <input id={`pjw-add-${w.number}`} name="filter" data-keep={`filter:add-${String(w.number)}`} type="text" value={typed(`auto-add-${w.number}`)?.filter ?? w.filter} maxlength="1024" placeholder="Every issue and pull request" autocomplete="off" spellcheck="false" />
                     </div>
                   </div>
                   <div class="set-foot pjw-foot pjw-save">
@@ -216,11 +216,11 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
             <h3 class="pjw-name">Add from a repository</h3>
             <div class="pjw-filter">
               <label for="pjw-new-repo" class="pjw-field">Repository</label>
-              <input id="pjw-new-repo" name="repo" type="text" value={typed("auto-add")?.repo ?? `${owner}/`} required autocomplete="off" spellcheck="false" />
+              <input id="pjw-new-repo" name="repo" data-keep="repo:new" type="text" value={typed("auto-add")?.repo ?? `${owner}/`} required autocomplete="off" spellcheck="false" />
             </div>
             <div class="pjw-filter">
               <label for="pjw-new-filter" class="pjw-field">Filter</label>
-              <input id="pjw-new-filter" name="filter" type="text" value={typed("auto-add")?.filter ?? "is:issue is:open"} maxlength="1024" placeholder="Every issue and pull request" autocomplete="off" spellcheck="false" />
+              <input id="pjw-new-filter" name="filter" data-keep="filter:new" type="text" value={typed("auto-add")?.filter ?? "is:issue is:open"} maxlength="1024" placeholder="Every issue and pull request" autocomplete="off" spellcheck="false" />
             </div>
           </div>
           <div class="set-foot"><Button type="submit" variant="primary">Turn on auto-add</Button></div>
@@ -260,7 +260,8 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
 <script>
   // A switch saves its workflow as it's turned, with whatever else is set beside it, and so does a
   // choice from a list (a workflow's Status); typing a filter shows that form's Save. Without this,
-  // each form's Save does both.
+  // each form's Save does both. Saving one draws the page anew, so what's typed and not saved in any
+  // of them is kept (`data-keep`), and its Save shows again.
   document.documentElement.classList.add("pjw-js");
   for (const form of document.querySelectorAll<HTMLFormElement>(".pjw form")) {
     const save = form.querySelector(".pjw-save");
@@ -272,6 +273,8 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
     form.addEventListener("input", (e) => {
       if (e.target !== sw && !(e.target instanceof HTMLSelectElement)) save.classList.add("pjw-changed");
     });
+    const boxes = [...form.querySelectorAll<HTMLInputElement>("[data-keep]")];
+    if (boxes.some((b) => b.value !== b.defaultValue)) save.classList.add("pjw-changed");
     for (const list of form.querySelectorAll("select"))
       list.addEventListener("change", () => {
         form.requestSubmit(save.querySelector<HTMLButtonElement>("[data-pjw-save]") ?? undefined);
