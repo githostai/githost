@@ -382,13 +382,17 @@ function judgedAt(
   at: number,
 ): number {
   const closed = context.channelClosedAt;
-  return row.goneAt !== null || closed === undefined
+  return WakeSql.notHeardSince(row) || closed === undefined
     ? at
     : Math.max(at, closed + LISTEN_GAP_MS);
 }
 
 type Judgment =
-  | { readonly kind: "took" | "gone"; readonly message: Inbox.WakeMessage }
+  | {
+      readonly kind: "took";
+      readonly message: Extract<Inbox.WakeMessage, { readonly kind: "took" }>;
+    }
+  | { readonly kind: "gone"; readonly message: Inbox.WakeMessage }
   | {
       readonly kind: "unheard";
       readonly message: Inbox.WakeMessage;
@@ -416,8 +420,12 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
   const row = WakeSql.select(sql);
   const agentId = context.entity.accountId;
   if (row !== undefined && row.tookPending !== 0) {
-    WakeSql.setTookPending(sql, false);
-    return { kind: "took", message: { kind: "took", agentId, at } };
+    WakeSql.clearTook(sql);
+    const window = WakeSql.tookByWindow(row);
+    return {
+      kind: "took",
+      message: { kind: "took", agentId, at, ...(window ? { window } : {}) },
+    };
   }
   // Never listened to: no session to wake, and none to miss.
   if (row === undefined || row.tookAt === null)
@@ -581,7 +589,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         next = at;
       } catch (error) {
         console.warn("inbox wake: the took send failed", error);
-        WakeSql.setTookPending(sql, true);
+        WakeSql.oweTook(sql, j.message.window === true);
         next = at + SEND_RETRY_MS;
       }
       break;
@@ -636,14 +644,15 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
 
 /**
  * The agent listens (a channel opened, or a take): writes only what changes (WakeSql.listenChanges),
- * and a "took" owed is judged now. In a transaction.
+ * and a "took" owed is judged now. `window`: it names the agent's live window, as the plugin does once its
+ * session has begun; anything else listening doesn't say that session runs. In a transaction.
  */
-function listen(context: Ctx.Context, at: number): void {
+function listen(context: Ctx.Context, at: number, window: boolean): void {
   const row = WakeSql.select(context.sql);
-  if (!WakeSql.listenChanges(row)) return;
+  if (!WakeSql.listenChanges(row, window)) return;
   // Listening anew: gone is judged from its first step again.
   context.goneChecks = 0;
-  if (WakeSql.listened(context.sql, at, row)) armJudge(context, at);
+  if (WakeSql.listened(context.sql, at, row, window)) armJudge(context, at);
 }
 
 /** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
@@ -834,7 +843,7 @@ function handed(context: Ctx.Context, at: number): void {
  * clears its unheard mark. In a transaction.
  */
 function heardAgain(context: Ctx.Context, at: number): void {
-  WakeSql.setTookPending(context.sql, true);
+  WakeSql.oweTook(context.sql, false);
   armJudge(context, at);
 }
 

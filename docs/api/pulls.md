@@ -174,7 +174,7 @@ one: it's posted once, however often it's sent.
 - **Deleted since:** `410`. It isn't posted again.
 - **Refused:** nothing is kept, so the same key works once what was wrong is put right.
 - A key is yours alone, and for one thing: used again for another issue, or another kind of thing, it's `422`.
-  A repository's workflows all post as one author, so in a workflow put the run's id in the key.
+  In a workflow, a key is that job's alone: another job, the next run and a re-run may each use it again.
 - It's taken by `POST …/issues`, `…/issues/:number/comments`, `…/pulls/:number/reviews`,
   `…/pulls/:number/comments` and its replies. There's no limit on how much later you may send again.
 
@@ -492,15 +492,22 @@ the timeline), shown on its page, and written to the repository's audit log with
 latest commits brought into the head branch, by a merge commit whose author is the caller, or with
 `rebase` by replaying the head's commits on the base. `update_method` is ours: GitHub takes it only
 in GraphQL (`updatePullRequestBranch`, which `gh pr update-branch` sends, is served too). The branch
-has moved when this answers.
+has moved when this answers. When it's in a fork, the pull request follows it a moment later, as it
+does a push there.
 
 It is judged as the caller's push to the head branch would be: write access to it, its protection
 rule (a rebase is a force push; linear history takes no merge commit), push hooks and push
 protection. A caller limited to some paths may update a pull request whose whole change is inside
 them. The new commit's workflow runs get no secrets that whoever pushed the head couldn't give them,
-nor whoever pushed the base when it isn't the default branch. 422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
-conflict, when the pull request is closed, and when its head branch is in a fork (update it in the
-fork); 409 when the branch moved meanwhile.
+nor whoever pushed the base when it isn't the default branch.
+
+A head branch in a fork is the fork's: it takes the update from anyone who could push it there and can
+read the base. Write access to the base alone isn't enough (403), and a token has to reach both
+repositories. A caller limited to some paths may bring in only base changes inside them. The fork can't be readable by more people than the base (422), since the update puts the base's
+commits in it.
+
+422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
+conflict, and when the pull request is closed; 409 when the branch moved meanwhile.
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/pulls/:number/auto-merge`
 
@@ -721,9 +728,9 @@ on the head: author and committer the applier, a `Co-authored-by:` trailer per s
 default message is "Apply suggestion(s) from code review". A branch pull request's head branch
 moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `refs/for` pull
 request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
-a branch pull request, anyone who may push the head branch; for a `refs/for` one, its author while
+a branch pull request, anyone who may push the head branch, in the fork when it's in one; for a `refs/for` one, its author while
 they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, isn't on a line, or is on the
-LEFT side, or when the head branch is in a fork (apply it there and push); 409 if the commented lines changed since (the suggestion is outdated) or the head
+LEFT side; 409 if the commented lines changed since (the suggestion is outdated) or the head
 moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/comments` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`

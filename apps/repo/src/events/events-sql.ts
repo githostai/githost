@@ -201,7 +201,7 @@ function selectNewest(sql: SqlStorage, limit: number): Events.Val[] {
 
 /**
  * The payer the newest row was written under: the one before a transfer. Undefined when the row
- * doesn't say (tenant 0: written before the log kept it).
+ * doesn't say (tenant 0, as appendEvent writes one with no payer).
  */
 function selectLastPayer(sql: SqlStorage): Payer | undefined {
   const last = sql

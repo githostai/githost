@@ -123,8 +123,6 @@ const CAUSE_TABLE = {
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
   unanswered: { ...waits, messageWakes: true, needsNews: true },
-  /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
-  "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
@@ -138,6 +136,11 @@ const CAUSE_TABLE = {
    * isn't woken to ask again. Nothing it did failed: a message starts a turn, whose end asks.
    */
   "goal-unasked": { ...waits, messageWakes: true },
+  /**
+   * A command it left running after its turn was stopped, having had as long as one may, and again after githost
+   * woke it to say so (COMMAND_STOPPED). It was waiting for that command to end, so nothing else would wake it.
+   */
+  "command-stopped": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -187,6 +190,8 @@ const HELD_ON_PERSON = {
     `is in ${on}, where nobody is signed in to Claude: it reads this once its person signs in there`,
   "codespace-runner": (on: string) =>
     `is in ${on}, where agents can't run until its person allows it: it reads this then`,
+  "codespace-limit": (on: string) =>
+    `is in ${on}, which can't start until a limit on its person's cloud machines lifts: it reads this after that`,
   "computer-offline": (on: string) =>
     `is on ${on}, which is offline: it reads this once that's back`,
   "computer-claude-missing": (on: string) =>
@@ -262,6 +267,14 @@ function waitWords(cause: string, on?: string): string | undefined {
 const GOAL_UNASKED =
   "githost couldn't be asked about its goal as its last turn ended";
 
+/**
+ * How a runner's queue says a session slept with a command it had left running, which was stopped with it for having
+ * had as long as one may (githost/program#474). githostd reads these words, and tells the agent which command it was
+ * (crates/githostd/src/runner.rs COMMAND_STOPPED).
+ */
+const COMMAND_STOPPED =
+  "a command it left running was stopped, having had as long as one may";
+
 /** Why an agent isn't reading what's addressed to it, as `send` says it: a cause, and what follows its name. */
 interface AgentWaits {
   readonly why: "stopped" | "retired" | "revoked";
@@ -299,6 +312,7 @@ export type {
 };
 export {
   CAUSES,
+  COMMAND_STOPPED,
   GOAL_UNASKED,
   agentWaits,
   QUESTION_OPEN,

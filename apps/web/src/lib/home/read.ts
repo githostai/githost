@@ -152,9 +152,12 @@ export async function readHome(
   viewer: string | null,
   admin: boolean,
   back: Back,
+  /** Somebody opened it: false where the open page asks for itself again, which is nobody looking. */
+  opened: boolean,
 ): Promise<Home> {
   const teams = readsOf(s);
-  const visit = orUnread(visitSince(s));
+  // A page left open all night asks again for itself, and still "since you last looked" is since they did (githost#746).
+  const visit = opened ? orUnread(visitSince(s)) : Promise.resolve(undefined);
   const [ready, seen, saying, totals, version] = await Promise.all([
     orUnread(readReady(s, viewer)),
     visit,

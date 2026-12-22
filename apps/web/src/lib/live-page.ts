@@ -7,7 +7,8 @@
 // one: an element whose `data-live-key` differs is replaced whole, so a click on "Cancel run" can't
 // land on a "Re-run" that took its place. A list's rows are found by their `data-live-key` wherever
 // they've moved to. An element marked `data-live-keep` (a box somebody writes in) is never touched,
-// but for a part of its own inside it; and a part whose form the reader is filling in waits.
+// but for a part of its own inside it; and a part whose form the reader is filling in, or that holds a box
+// marked `data-live-hold`, waits.
 
 /** What the document hears each time a page that keeps up by itself has been written afresh. */
 export const WRITTEN = "githost:written";
@@ -139,8 +140,12 @@ function children(a: Element, news: readonly Node[]): void {
   }
 }
 
-/** Whether the reader is filling in a form in `part`: something typed or ticked, or a field with focus. */
+/**
+ * Whether the reader is filling in a form in `part`: something typed or ticked, a field with focus, or a box they
+ * opened that the page as read again wouldn't have (`data-live-hold`).
+ */
 export function filling(part: Element): boolean {
+  if (part.querySelector("[data-live-hold]") !== null) return true;
   const fields = part.querySelectorAll<
     HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
   >("input:not([type=hidden]), textarea, select");

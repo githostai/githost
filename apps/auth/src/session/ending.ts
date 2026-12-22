@@ -78,8 +78,6 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [NO_MODEL, "no-model"],
   // githostd's sentence (cause.rs): its session never began, and trying again didn't help.
   [/hasn't answered since it was last started/i, "unanswered"],
-  // githostd's sentence (cause.rs): every command its session ran failed in Claude Code's sandbox.
-  [/sandbox can't run/i, "sandbox-failed"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -221,8 +219,6 @@ function sentence(
       return "Claude refused its last turn";
     case "unanswered":
       return "didn't answer after its last start";
-    case "sandbox-failed":
-      return "every command failed, since Claude Code's sandbox can't run on its computer";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "no-key":
@@ -231,6 +227,10 @@ function sentence(
       return "its model provider wasn't answering";
     case "goal-unasked":
       return "couldn't reach githost as its turn ended, several times in a row";
+    case "command-stopped":
+      return waking
+        ? "a command it left running reached the two-hour limit and was stopped; waking it to say so"
+        : "a command it left running reached the two-hour limit and was stopped";
     case "harness-failed":
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
@@ -356,11 +356,6 @@ const TOLD: Readonly<Record<Cause, Told>> = {
       "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
     act: "start",
   },
-  "sandbox-failed": {
-    words:
-      "stopped: every command failed, since Claude Code's sandbox can't run on its computer. The guide says which computers agents work on; or start it on githost's own",
-    act: "start",
-  },
   "no-model": {
     words: "stopped: its model wasn't found. Start it again on another",
     act: "start",
@@ -378,6 +373,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words:
       "stopped short of its goal: it couldn't reach githost as its turn ended, several times in a row. Write to it and it goes on",
     act: "start",
+  },
+  "command-stopped": {
+    words:
+      "is waiting for you: a command it left running reached the two-hour limit and was stopped. Write to it and it goes on",
+    act: "look",
   },
   "harness-failed": {
     words: "stopped: Claude Code kept crashing in the middle of its turn",
@@ -538,8 +538,6 @@ function refusalInWords(text: string): Cause {
       return "no-key";
     case "unanswered":
       return "unanswered";
-    case "sandbox-failed":
-      return "sandbox-failed";
     default:
       return "turn-refused";
   }

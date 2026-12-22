@@ -49,10 +49,13 @@ interface Props {
   acted: GoalActed | null;
   /** Where Cancel leads, beside a change; no Cancel where there's none. */
   cancel?: string | undefined;
+  /** What the goal is of where it's shown: on the page of a program somebody started, the program is what's done, and its
+   * buttons are full-sized, Done… the one that stands out. */
+  of?: "goal" | "program" | undefined;
   /** "change": the change (or next goal) form open from the start, as a page's own ?goal=1 asks. */
   open?: "change" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal" } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
@@ -63,30 +66,48 @@ const next = g.state === "done";
 const changing = open === "change" || called === "changed" || called === "no-sentence" || called === "too-long" || (called === "refused" && acted?.typed !== undefined);
 const brief = !next && typeof g.body === "string";
 const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "waiting" ? `${shown} is waiting for a place to run in, and reads this once it starts.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
+const words = of === "program" ? {
+  each: "Done finishes the program. Not yet sends your lead back with what you say is missing.",
+  done: "What shows it's done? Your lead reads this, and the program is finished.",
+  notYet: "What's still missing? Your lead reads this and goes on.",
+  finish: "Finish the program",
+  kept: "it's kept with the program",
+  refused: "That answer didn't go through: something may have changed since, or it isn't yours to answer now.",
+  whose: "your program",
+} : {
+  each: `Done marks the goal met, and ${shown} stops working toward it. Not yet sends it back to the goal with what you say is missing.`,
+  done: `What shows it's done? ${shown} reads this, and the goal is met.`,
+  notYet: `What's still missing? ${shown} reads this and goes on with its goal.`,
+  finish: "Mark the goal met",
+  kept: "it's kept with the goal",
+  refused: "That answer didn't go through: the goal may have changed, or it isn't yours to answer now.",
+  whose: `${shown}'s goal`,
+};
+const size = of === "program" ? "btn" : "btn btn-sm";
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
 ---
-{called === "refused" && !changing && <p class="gf-note" role="status" tabindex="-1" data-focus-on-load>That answer didn't go through: the goal may have changed, or it isn't yours to answer now.</p>}
+{called === "refused" && !changing && <p class="gf-note" role="status" tabindex="-1" data-focus-on-load>{words.refused}</p>}
 {asks ? (
   <div class="gf-acts">
     {!mine && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
     {/* What each answer does, said before it's opened: a reader choosing between two closed buttons can't see the forms' labels. */}
-    <p class="gf-other">Done marks the goal met, and {shown} stops working toward it. Not yet sends it back to the goal with what you say is missing.</p>
+    <p class="gf-other">{words.each}</p>
     {(["done", "not_yet"] as const).map((verdict) => {
       const field = id(verdict === "done" ? "done" : "why");
       const missing = called === "no-reason" && acted?.verdict === verdict;
       return (
         <details class="gf-open" open={missing}>
-          <summary class="btn btn-sm">{verdict === "done" ? "Done…" : "Not yet…"}<span class="sr-only"> ({shown}'s goal)</span></summary>
+          <summary class:list={[size, { "btn-primary": of === "program" && verdict === "done" }]}>{verdict === "done" ? "Done…" : "Not yet…"}<span class="sr-only"> ({words.whose})</span></summary>
           <form class="gf-form" method="post" action={action} data-awaits>
             <input type="hidden" name="action" value="goal-call" />
             <input type="hidden" name="agent" value={agentId} />
             <input type="hidden" name="login" value={login} />
             <input type="hidden" name="verdict" value={verdict} />
             {g.version !== null && <input type="hidden" name="version" value={g.version} />}
-            <label for={field}>{verdict === "done" ? `What shows it's done? ${shown} reads this, and the goal is met.` : `What's still missing? ${shown} reads this and goes on with its goal.`}</label>
+            <label for={field}>{verdict === "done" ? words.done : words.notYet}</label>
             <textarea id={field} name="reason" rows="2" required aria-describedby={missing ? `${field}-e` : undefined} data-focus-on-load={missing ? "" : undefined}></textarea>
-            {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? "Say what shows it, in a few words: it's kept with the goal." : "Say what's missing, so it knows what to do next."}</p>}
-            <button class:list={["btn btn-sm", { "btn-primary": mine }]} type="submit">{verdict === "done" ? "Mark the goal met" : "Send it back"}</button>
+            {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? `Say what shows it, in a few words: ${words.kept}.` : "Say what's missing, so it knows what to do next."}</p>}
+            <button class:list={[size, { "btn-primary": mine }]} type="submit">{verdict === "done" ? words.finish : "Send it back"}</button>
           </form>
         </details>
       );

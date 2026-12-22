@@ -1696,7 +1696,9 @@ async function canAs(
     (outside !== null || lacks !== null) &&
     repo.visibility === "public" &&
     action.endsWith(":read")
-  )
+  ) {
+    // A stopped agent reads nothing, what's public included, whichever repositories its token names.
+    if (f.stopped != null) checkStopped(f, f.stopped, action, params);
     // As the visitor, not as the caller with the role "read": the caller's account, role and
     // standing here aren't this credential's to use. No call: a visitor's facts are the row's.
     return {
@@ -1709,6 +1711,7 @@ async function canAs(
       )),
       visitor: true,
     };
+  }
   if (outside !== null) {
     // 403, not a visitor's 401: the credential is good, and git would ask for another.
     if (repo.visibility === "public")

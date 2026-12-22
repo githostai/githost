@@ -1074,12 +1074,14 @@ describe("merge: the one door for ref writes", () => {
     });
     // Every write that moves a ref sends the repository's facts to its Tenant (one delivery);
     // HEAD's branch moving marks code search's index
-    // build and commit search's walk (search/commits-ops.ts noteTip). There's no other branch to measure
+    // build and commit search's walk (search/commits-ops.ts noteTip), and its front page to work out
+    // (code/code-front.ts noteTip). There's no other branch to measure
     // against it (overlaps/moved), and the merge-queue ref arms nothing more.
     expect(out).toEqual([
       "replication/fanout",
       "packs/index",
       "packs/commits",
+      "code/front",
       "merge/base",
     ]);
   });

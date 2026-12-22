@@ -86,10 +86,6 @@ void test("what stopped several agents is said of them all", () => {
     causeOfMany("unanswered"),
     "didn't answer after their last start",
   );
-  assert.equal(
-    causeOfMany("sandbox-failed"),
-    "every command failed, since Claude Code's sandbox can't run on their computer",
-  );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
 });
 
@@ -354,6 +350,13 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     heldAsk(held("computer", "signing-in"), 8)?.head,
     "Waiting for garden",
   );
+  // A limit keeps it asleep, so that's said and not what it would need of them once it's up (githost#163).
+  assert.deepEqual(heldAsk(held("codespace", "limit"), 7), {
+    head: "Waiting for garden",
+    line: "Waiting for garden, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.",
+    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
+  });
+  assert.equal(heldAsk(held("codespace", "limit"), 8)?.head, "Waiting");
   assert.equal(
     heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",
@@ -366,7 +369,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes. After that, start it again.",
     at: { href: "/settings/runners", place: "garden" },
   });
   // Words it said aren't a held start.
@@ -397,7 +400,7 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
   });
   assert.deepEqual(heldAsk(held("computer", "offline", "laptop"), 8), {
     head: "Waiting for laptop",
-    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes.",
+    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes. After that, start it again.",
     at: null,
   });
   assert.deepEqual(heldAsk(held("computer", null, null), 8, "mara"), {
@@ -408,7 +411,7 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
   // For room: named to the person whose machine it is, said to anyone, and nobody's to answer.
   assert.deepEqual(heldAsk(held("computer", "full", "laptop"), 7), {
     head: "Waiting for room on laptop",
-    line: "Waiting for room on laptop. It starts by itself when one finishes or goes to sleep.",
+    line: "Waiting for room on laptop. It starts by itself when another agent there finishes or goes to sleep.",
     at: null,
   });
   assert.deepEqual(heldAsk(held("codespace", "full", null), 8, "mara"), {

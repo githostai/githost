@@ -289,6 +289,8 @@ export const WEBHOOK_EVENTS = {
   repository: [
     "created",
     "deleted",
+    // Ours (v3.md): GitHub says nothing when a deleted repository comes back.
+    "restored",
     "transferred",
     "edited",
     "renamed",
@@ -417,7 +419,7 @@ function repositoryEdited(p: EventFacts["payload"]): Listed[] {
 
 const REPOSITORY = named<"repository">(
   (action) => ({ event: "repository", action }),
-  ["created", "deleted", "transferred"],
+  ["created", "deleted", "restored", "transferred"],
 );
 
 const RELEASE = named<"release">(

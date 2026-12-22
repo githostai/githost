@@ -207,15 +207,28 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
 **When part of githost doesn't answer,** the rest still works: now and then the storage under one repository or account is
 silent for a few minutes. A page being opened gives each call a few seconds to begin its answer, and code longer (`lib/unanswered.ts`,
 through `lib/services/timed.ts`) and then says what isn't answering, and opens by itself once it can
-(`pages/-/unanswered.astro`). You needn't do anything for that. Two things are yours:
+(`pages/-/unanswered.astro`). You needn't do anything for that. Three things are yours:
 
 - **A part the page can do without** is read so that its failure leaves the rest, with `CouldntRead` in its place. Home and
   Notifications do this.
 - **Never say that something isn't answering to somebody who may not know it's there.** A private repository's address
   reads "Not found" on any other day, so it does then too, unless the directory or its owner's Tenant says this reader may
-  read it (`lib/unanswered-reader.ts`).
+  read it (`lib/unanswered-reader.ts`). When the Tenant is silent too, somebody signed in reads that the page isn't answering,
+  with no name.
 
-A form's post is never cut short, because what it asked for may have been done.
+- **A part that can be slow on its own** needn't hold up the page. A README is nearly always a few tenths of a second, and now
+  and then several seconds, so the Overview and Code give it one (`lib/repo/front.ts`), then go out saying it's being read, and an
+  island puts it in its place (`LateFront.astro`). Signed out they wait, since an island answers nobody signed out.
+  Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
+  then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
+  is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
+
+A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
+often it's sent:** a comment, a review and a new issue carry an id of their own (`<SendId />` in the form, `sendIdOf(form)` to the
+write, `sendOnce` around it), and the Repo posts one id once. When nothing answers one of those, its sender reads that nobody can
+tell yet whether it was posted, and the page sends it again by itself (`pages/-/unsure.astro`, `lib/sent.ts`). They can also stop
+it: the Repo says what the id posted, or that it posted nothing and never will (`pages/-/sent.astro`). A new form that posts something
+people would mind seeing twice should carry one too. A comment held for a pending review doesn't yet: the Repo takes no id for it.
 
 ### Saves
 

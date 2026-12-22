@@ -7,7 +7,7 @@
  *
  * @example <LedAgents agents={led} goals={orders.length === 0} me={me} who={home.who} />
  */
-import { leadWords, type LedAgent } from "../../lib/home/led";
+import { leadWords, waitsSince, type LedAgent } from "../../lib/home/led";
 import { heldAsk, isQuestion, questionLine } from "../../lib/account/spoke-words";
 import { askedHref } from "../../lib/account/asked-in";
 import { askShown, askWords, onOf, type AskedThere } from "../../lib/account/ask-words";
@@ -38,6 +38,8 @@ const issueHref = (i: Issue) => issuePath(i.repo, i.number);
 const names = (text: string, i: Issue) =>
   statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
 
+/** What it waits for the reader for: an answer, or their Done or Not yet on its goal. */
+const waits = (a: LedAgent) => (waitsSince(a) === null ? null : a.asksYou !== null ? "answer" : "done");
 const rows = agents.flatMap((a) => {
   const u = who(a.agentId);
   if (u.type !== "Bot") return [];
@@ -55,23 +57,29 @@ const rows = agents.flatMap((a) => {
 ---
 <ul class="sheet">
   {rows.map((r) => (
-    <li class="item-row roomy hl-agent">
+    <li class="item-row roomy hl-agent" data-live-key={r.login}>
       <span class="hl-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
       <div class="item-main">
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
-          {r.asksYou !== null && r.stopped === null && <span class="hl-asks"><a href={`${accountPath(r.login, "agent")}#write-text`}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: answer {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={r.asksYou} format="lasting" />}</span>}
+          {waitsSince(r) !== null && <span class="hl-asks"><a href={`${accountPath(r.login, "agent")}${r.asksYou === null ? "#goal" : "#write-text"}`}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: answer {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={waitsSince(r)!} format="lasting" />}</span>}
         </p>
         {goals && r.goal !== null && (
-          <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+          <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && waits(r) !== "done" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
         {r.asked !== null && (
-          <div class="hl-asked">
+          <div class="hl-asked" data-live-key="asked">
             <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.question !== null ? <>{r.asked.question}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{askShown(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
-            {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" href={r.asked.held.at.href}>Open {r.asked.held.at.place}<span class="sr-only"> for {r.shown}</span></a>
-              : r.asked.at !== null ? <a class="btn btn-sm" href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
-              : <a class="btn btn-sm" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "" : "#write-text"}`}>{r.asked.message || r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
+            {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" data-live-key="open" href={r.asked.held.at.href}>Open {r.asked.held.at.place}<span class="sr-only"> for {r.shown}</span></a>
+              : r.asked.at !== null ? <a class="btn btn-sm" data-live-key={r.asked.at} href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
+              : <a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "" : "#write-text"}`}>{r.asked.message || r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
+          </div>
+        )}
+        {waits(r) === "done" && (
+          <div class="hl-asked" data-live-key="done">
+            <p>{goals || r.goal === null ? "It says it's done" : <>It says its goal is done: “{r.goal.sentence}”</>}, and waits for your Done or Not yet.</p>
+            <a class="btn btn-sm" data-live-key="done" href={`${accountPath(r.login, "agent")}#goal`}>Answer<span class="sr-only"> whether {r.shown}'s goal is done</span></a>
           </div>
         )}
         {r.wroteBack !== null && r.stopped === null && <p class="hl-back">{r.wroteBack.id === self ? "You" : "Somebody"} wrote back <Time at={r.wroteBack.at} format="words" />.</p>}

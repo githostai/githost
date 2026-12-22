@@ -218,7 +218,10 @@ If you deploy less often than you'd like those files gone, run the same step on 
 CLOUDFLARE_ACCOUNT_ID=<the account's id> node scripts/selfhost/remove-disks.ts --bucket <prefix>-folders --delete
 ```
 
-Without `--delete` it says what it would remove. It removes only the disks githost has let go of.
+Without `--delete` it says what it would remove. It removes only the disks githost has let go of, and names each with its
+codespace and why it was let go of: its person deleted the codespace, it went unused for as long as it's kept, its
+person's access to the repository ended, or a newer save took the disk's place. A disk whose entry doesn't say why is left and named, so you can look into it: a deleted disk
+can't be brought back, and one that's left goes by itself after those 30 days.
 
 ## A trial instance
 

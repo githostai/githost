@@ -1362,6 +1362,27 @@ function adoptReach(
 }
 
 /**
+ * Said as an error, before its swap, when a rewrite of `pick` made the same pack again: every object
+ * it held, listed as it was. Nothing it was picked for has changed, so the next scan would pick it
+ * again, and scans and rewrites follow each other without end (githost#802).
+ */
+function noteSame(
+  sql: SqlStorage,
+  repoId: number,
+  pick: string,
+  value: RewriteResult,
+): void {
+  const was = PacksSql.select(sql).find((p) => p.key === pick);
+  if (was === undefined) return;
+  const as = was.hidden ? (value.kept?.objects ?? 0) : value.objects;
+  if (as !== was.objects) return;
+  const { key, why } = verdictOf(sql, repoId);
+  console.error(
+    `packs: r${String(repoId)}'s rewrite of ${pick} made the same pack again (${String(as)} objects), picked because ${key === pick ? why : "of an earlier scan"}`,
+  );
+}
+
+/**
  * A rewrite's swap. Its pack left the list (a repack merged it): what it stored goes. A root moved
  * while it ran: collected again, at once. Else the output replaces the pack in place, the extras
  * are listed after the rest (holding only what the old pack alone held, so none overlaps), and the
@@ -1454,6 +1475,7 @@ function swapRewrite(
     );
     return false;
   }
+  noteSame(sql, repoId, pick, value);
   if (value.objects > 0)
     PacksSql.replaceInPlace(sql, pick, value, kept !== null);
   else {

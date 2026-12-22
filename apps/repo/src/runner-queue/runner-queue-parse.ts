@@ -515,6 +515,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
     )
       return contract("kept.notes must be at most 20 strings");
     const repository = optStr(k, "repository", MAX_REPO);
+    const download = Inbound.leftDownloadOf(k.download);
     return {
       repo: k.repo,
       ...(repository !== undefined && isRepositoryName(repository)
@@ -528,6 +529,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
         notes === undefined
           ? undefined
           : notes.slice(0, MAX_NOTES).map((n: string) => n.slice(0, MAX_NOTE)),
+      ...(download === undefined ? {} : { download }),
     };
   });
 }
@@ -620,6 +622,7 @@ function parseState(body: Json): StateBody {
           (body.cut === "machine-stopped" ||
             body.cut === "harness-failed" ||
             body.cut === "goal-unasked" ||
+            body.cut === "command-stopped" ||
             body.cut === "credential")
             ? body.cut
             : undefined,
@@ -710,6 +713,8 @@ function parseReport(body: Json): Report {
         ? undefined
         : (machineUnpushedOf(body.unpushed) ?? null),
     agent_folders: agentFoldersOf(body.agent_folders),
+    added_by:
+      isInt(body.added_by) && body.added_by > 0 ? body.added_by : undefined,
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

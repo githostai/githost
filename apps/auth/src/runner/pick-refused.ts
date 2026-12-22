@@ -1,0 +1,140 @@
+// Why there's nowhere for an agent's start to go, in words: said by the start itself, and by the making of an
+// agent that's to start there, before anything is made (POST /agents `start`).
+import { HttpError } from "@githost/lib/http-error";
+import * as SecretNames from "@githost/lib/secret-names";
+import type * as Place from "../place/place.ts";
+import * as Runner from "./runner.ts";
+
+/** Where a person chose an agent runs, after "runs". */
+function placeWords(place: Place.Place, computer: string | null): string {
+  const on = "on " + (computer ?? "its owner's computers");
+  if (place === "githost") return "on githost";
+  if (place === "codespaces") return "in its person's codespaces";
+  return place === "computer"
+    ? on
+    : `${on}, or on githost when that's off, full or can't start agents`;
+}
+
+/** Places by the names their person sees, each with its id where two share one. */
+function placesSaid(
+  places: readonly { readonly id: string; readonly name: string }[],
+): string {
+  const key = (name: string): string => name.trim().toLowerCase();
+  const shared = new Map<string, number>();
+  for (const { name } of places)
+    shared.set(key(name), (shared.get(key(name)) ?? 0) + 1);
+  return places
+    .map(({ id, name }) =>
+      (shared.get(key(name)) ?? 0) > 1 ? `${name} (${id})` : name,
+    )
+    .join(", ");
+}
+
+/** A pick that found nowhere, for `login`, started by `by`, who named `runner`: the 422 it's refused with. */
+function refused(
+  pick: Runner.Refused,
+  login: string,
+  by: string,
+  runner: string | null,
+): HttpError {
+  const { type, message } = wordsOf(pick, login, by, runner);
+  return new HttpError({ status: 422, type, message });
+}
+
+function wordsOf(
+  pick: Runner.Refused,
+  login: string,
+  by: string,
+  runner: string | null,
+): { readonly type: string; readonly message: string } {
+  switch (pick.why) {
+    case "not-there":
+      return {
+        type: "not-there",
+        message:
+          pick.chosen && pick.place !== null
+            ? `${login} runs ${placeWords(pick.place, pick.name)}: a person chose that, and an agent ` +
+              "can't start it anywhere else. Leave the runner out, and it starts there"
+            : `Nobody has chosen ${runner === Runner.CODESPACES_RUNNER ? "codespaces" : "githost"} for ${login}. Ask whoever it answers to to choose it on its page` +
+              (pick.place === null
+                ? ""
+                : ", or leave the runner out, and it starts on its owner's computers"),
+      };
+    case "no-computer":
+      return {
+        type: "no-computer",
+        message:
+          (pick.chosen
+            ? `${login} runs on a computer that isn't there now`
+            : "The computer it ran on was removed") + ". Choose where it runs",
+      };
+    case "renews-outside":
+      return {
+        type: "not-there",
+        message: `${login} runs in its person's codespaces now, and a renewed session stays where it is. Stop it, then start it, and it starts in one`,
+      };
+    case "no-codespace":
+      return {
+        type: "no-codespace",
+        message:
+          pick.name === null
+            ? `There's no codespace where agents may work for ${login} to start in. Its person can make one, or let agents work in one they have`
+            : `Agents may work in none of your codespaces now. Press Let agents work here on ${pick.name}'s page, and start ${login} again`,
+      };
+    case "not-allowed": {
+      // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
+      const { name, owner } = pick;
+      return {
+        type: "not-allowed",
+        message:
+          `${name} is ${owner === null ? "a computer whose" : owner + "'s computer, whose"} list doesn't have ` +
+          `${by} on it. Ask ${owner ?? "whoever registered it"} to add ${by} on ${name}'s page`,
+      };
+    }
+    case "no-container":
+      return { type: "no-container", message: noContainerWords(pick) };
+    case "ambiguous":
+      return {
+        type: "ambiguous-runner",
+        message: `More than one of this agent's owner's computers is named ${pick.name}: name one by its id (${pick.ids.join(", ")})`,
+      };
+    case "unknown":
+      return {
+        type: "no-runner",
+        message:
+          "There's no runner of this agent's owner by that id or name" +
+          (pick.runners.length === 0
+            ? `, and none ${by} may start agents on`
+            : `. Those ${by} may start agents on: ` + placesSaid(pick.runners)),
+      };
+    case "none":
+    case "full":
+    case "offline":
+      return {
+        type: "no-runner",
+        message:
+          runner !== null
+            ? "There's no runner of this agent's owner by that id or name"
+            : "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
+      };
+  }
+}
+
+function noContainerWords(
+  pick: Extract<Runner.Refused, { readonly why: "no-container" }>,
+): string {
+  if (pick.because === "off")
+    return "This githost doesn't run agents in its own containers. Start it on a computer instead";
+  if (pick.because === "not-chosen")
+    return SecretNames.notForAgent(pick.secret);
+  return (
+    "There's no Claude credential for this agent to run on in githost's containers: " +
+    (pick.ownerType === "Organization"
+      ? "an owner of " + pick.owner
+      : pick.owner) +
+    " can set ANTHROPIC_API_KEY as a Codespaces secret of " +
+    pick.owner
+  );
+}
+
+export { refused };

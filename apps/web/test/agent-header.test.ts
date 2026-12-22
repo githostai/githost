@@ -304,7 +304,7 @@ void test("a start queued on its person's own computer that's off waits for them
   assert.equal(back?.elsewhere, "githost");
   assert.equal(
     back.words.line,
-    "Waiting for room on laptop, where its conversation is: 2 of 2 are running. It starts by itself when one finishes or goes to sleep.",
+    "Waiting for room on laptop, where its conversation is: 2 of 2 are running. It starts by itself when another agent there finishes or goes to sleep.",
   );
   // On, with room, but no agent can start there: its person's to put right.
   const cannot = heldOf(
@@ -357,7 +357,7 @@ void test("a start held on its person's codespace says what to do to them, and o
     endedAt: null,
     endedWhy: null,
   };
-  const held = (reason: "sign-in" | "runner" | "stopped") => ({
+  const held = (reason: "sign-in" | "runner" | "stopped" | "limit") => ({
     person: 1,
     on: "codespace" as const,
     reason,
@@ -386,6 +386,10 @@ void test("a start held on its person's codespace says what to do to them, and o
       .head,
     "Waiting for you to let it go on in studio",
   );
+  // A limit keeps it asleep: the page asks which only for her, whose it is.
+  assert.equal(hers.limited, undefined);
+  assert.equal(askedOf(starting, held("limit"), 1, "ada")?.limited, true);
+  assert.equal(askedOf(starting, held("limit"), 2, "ada")?.limited, undefined);
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(
     starting,

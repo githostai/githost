@@ -215,8 +215,13 @@ const verifyRunner = {
   caller: { kind: "raw", as: "person", token: "runner" },
   body: null,
   status: 200,
-  answer: { seal: "", runner: "r1", ownerId: ACCOUNTS.person },
-  match: ["runner", "ownerId"],
+  answer: {
+    seal: "",
+    runner: "r1",
+    ownerId: ACCOUNTS.person,
+    createdBy: ACCOUNTS.person,
+  },
+  match: ["runner", "ownerId", "createdBy"],
 } satisfies Fixture<null, Runner.Verified>;
 
 const verifyOrgRunner = {
@@ -228,8 +233,13 @@ const verifyOrgRunner = {
   caller: { kind: "raw", as: "org", token: "runner" },
   body: null,
   status: 200,
-  answer: { seal: "", runner: "r1", ownerId: ACCOUNTS.org },
-  match: ["runner", "ownerId"],
+  answer: {
+    seal: "",
+    runner: "r1",
+    ownerId: ACCOUNTS.org,
+    createdBy: ACCOUNTS.person,
+  },
+  match: ["runner", "ownerId", "createdBy"],
 } satisfies Fixture<null, Runner.Verified>;
 
 const verifyRemoved = {

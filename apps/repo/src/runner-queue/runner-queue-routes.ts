@@ -50,7 +50,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal, runner, service(["auth"], "runner-removed")],
     subrequests: 1,
     summary:
-      "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands. Idempotent.",
+      "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands, with why when what's gone is a codespace (`deleted`): its disk is listed for removal with that, and nobody else's word counts for it. Idempotent.",
     // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): every open job
     // (MAX_OPEN_JOBS) and live session (MAX_LIVE_SESSIONS) ended, once for the computer, and each start
     // told it waits for room no longer held (githost#763).
@@ -175,6 +175,37 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
       "A person's codespace stop for a container runner's asleep agent (program#394), auth having decided they may: its ContainerDomain asks githostd to save and exit (1).",
     // No SQL of its own: the runner is the object's entity, held in memory (a cold object reads its row).
     rows: { read: 2, written: 0 },
+  },
+  {
+    aspect: "left",
+    method: "GET",
+    path: "/left/:name",
+    accepts: [service(["auth"], "left")],
+    subrequests: 1,
+    summary:
+      "A download of what a retired agent's own machine couldn't save (githost#780), auth having decided who may have it: its bytes from its ContainerDomain (1), or 404.",
+    // No SQL of its own: the runner is the object's entity, held in memory.
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "left",
+    method: "DELETE",
+    path: "/left/:name",
+    accepts: [service(["auth"], "left")],
+    subrequests: 1,
+    summary:
+      "Delete one such download (1, its ContainerDomain): 204, there or not.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "left",
+    method: "DELETE",
+    path: "/left",
+    accepts: [service(["auth"], "left")],
+    subrequests: 0,
+    summary:
+      "Nothing is left of a retired agent's work for anyone to have: its saved folder goes too, by boot/forget. 202.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "channel",

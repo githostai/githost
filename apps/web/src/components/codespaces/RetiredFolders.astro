@@ -14,7 +14,7 @@ import Follow from "../Follow.astro";
 import FolderRow from "../FolderRow.astro";
 import Time from "../Time.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
-import { folderLines, moreFolders, notLooked, shortAgent } from "../../lib/folder-words";
+import { folderLines, mayLoseWork, moreFolders, notLooked, shortAgent } from "../../lib/folder-words";
 import { bytesWords } from "../../lib/sessions";
 
 interface Props {
@@ -57,12 +57,12 @@ const askAt = (f: AgentFolder) => `${here}?${new URLSearchParams({ folder: f.age
       )}
       <div class="set-sheet">
         <div class="set-row">
-          <div class="set-row-main"><p class="set-row-d">What each left on this disk stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that.` : `${c.displayName} is starting.`}</>}</p></div>
+          <div class="set-row-main"><p class="set-row-d">What each left here stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that.` : `${c.displayName} is starting.`}</>}</p></div>
           {!up && still && c.locked === null && <form method="post" action={here}><Button type="submit" name="action" value="start">Start {c.displayName}</Button></form>}
         </div>
         <ul class="set-rows" aria-labelledby="rf-h">
           {folders.map((f) => (
-            <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired only={folderLines(f, on)}>
+            <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired only={folderLines(f, on)} warn={mayLoseWork(f)}>
               {up && !f.session && f.agent !== ask?.agent && <Button size="sm" variant="outline-danger" href={askAt(f)} aria-label={`Delete ${f.agent}'s folder…`}>Delete…</Button>}
             </FolderRow>
           ))}

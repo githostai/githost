@@ -23,6 +23,7 @@ import type * as Issues from "@githost/repo/issues";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import Oid from "../Oid.astro";
+import SendId from "../SendId.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
@@ -92,7 +93,8 @@ const repeats = blockers.some((b) => norm(b.hint) === norm(can.why));
 // "gate must be run by githost" / "builder-7 reported it; …". Waiting, not failing: amber.
 const reportedOnly = required.filter((x) => x.state === "reported");
 // Who can bring the branch up to date: its author, wherever it lives, or whoever may push to it here.
-const pushes = canUpdate || (Astro.locals.me !== null && pull.user.login.toLowerCase() === Astro.locals.me.name.toLowerCase());
+const isAuthor = Astro.locals.me !== null && pull.user.login.toLowerCase() === Astro.locals.me.name.toLowerCase();
+const pushes = canUpdate || isAuthor;
 /** A blocker as the merge box lists it. */
 type Row = { cls: string; icon: IconName; lead: string; names: string[]; tail: string };
 const sourceRow = (): Row => {
@@ -200,10 +202,11 @@ const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : fr
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
 const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
 const branch = headBranch(pull);
-// "Update branch", on the row that says it's behind: a branch of this repository that merges cleanly.
-// A fork's head is updated in the fork, and one from refs/for has no branch. A conflict has its own
-// row, and an update would only be refused for it.
-const updates = canUpdate && branch !== undefined && pull.head.fork !== true && clean;
+// "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
+// repository, to whoever may push it; one in a fork, to the author, whose branch it is (the fork
+// decides). One from refs/for has no branch. A conflict has its own row, and an update would only be
+// refused for it.
+const updates = (pull.head.fork === true ? isAuthor && pull.head.gone !== true : canUpdate) && branch !== undefined && clean;
 const title = `Merge pull request #${pull.number}${branch !== undefined ? ` from ${branch}` : ""}`;
 // A merge queue base (docs/api/pulls.md "Merge queue"): merging is "Merge when ready", and once queued
 // the box says where it stands in line and how its merge group's checks are doing.
@@ -433,6 +436,7 @@ const landed = note?.kind === "ok" && note.text.startsWith("Merged into ");
       ) : (
         <form method="post" class="mb-form" data-live-key="ask-rebase">
           <input type="hidden" name="action" value="comment" />
+          <SendId />
           <input type="hidden" name="at" value="merge" />
           <input type="hidden" name="body" value={askNote} />
           <button type="submit" class="btn" title={askNote}>Ask {sentenceName(pull.user, naming)} to rebase</button>

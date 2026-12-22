@@ -67,6 +67,8 @@ const tenantOf = (w: World): Tenant.Port => ({
       refs: [],
       paths: [],
       countsAs: null,
+      named: false,
+      blocked: false,
       cappedBy: null,
       version: null,
       ended: false,
@@ -334,6 +336,18 @@ describe("a private repository's forks", () => {
     expect(heardBy(w, ines).at(-1)).toContain(
       `${ines.login}/harbor is back, with ${host.login}/host`,
     );
+    // Neither names whoever did it to the parent: its webhooks say who from this (deliveryBody's `sender`).
+    const byWhom = await within(w, fork, (_i, st) =>
+      st.storage.sql
+        .exec(
+          "SELECT type, actor_id FROM repo_events WHERE type IN ('repo.deleted', 'repo.restored') ORDER BY seq",
+        )
+        .toArray(),
+    );
+    expect(byWhom).toEqual([
+      { type: "repo.deleted", actor_id: null },
+      { type: "repo.restored", actor_id: null },
+    ]);
     // Deleted by its own owner since, it's theirs to restore.
     await send(w, fork, "DELETE", "/", ines);
     await settle(w, fork);
@@ -352,6 +366,7 @@ describe("a private repository's forks", () => {
       count: 1,
       more: false,
       first: [fork],
+      visibility: "private",
     });
     expect((await send(w, parent, "POST", "/purge", host)).status).toBe(202);
     await settle(w, parent, fork);

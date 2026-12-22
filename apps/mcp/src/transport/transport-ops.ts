@@ -10,6 +10,8 @@
 // Subrequests: the limiter, auth (≤), the session (≤), the tool's bound, on grant-stale one
 // verify and one retried call, and on an error one read of the repository it's about (routes.ts
 // MCP_FIXED_CALLS).
+import { isUnanswered } from "@githost/lib/domain-fetch";
+import { byRepo, silentTo, silentWords } from "@githost/rest/silent";
 import { reads } from "@githost/directory/read";
 import { sealExpiry } from "@githost/lib/claims";
 import { statusOf } from "@githost/lib/domain-fetch";
@@ -460,11 +462,18 @@ function sayingLeftOut(
 /**
  * The answer instead of a tool's error when the caller can't read the repository the call is about
  * (`ctx.about`), or when the Repo can't say now: an error's words may rest on what the directory
- * knows of it. Undefined to let the error stand. At most one subrequest.
+ * knows of it. Undefined to let the error stand. At most two subrequests; one where `silent` says
+ * the Repo has just been asked and didn't answer.
  */
-async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
+async function unreadable(
+  call: McpCall,
+  ctx: ToolContext,
+  tool: Tool,
+  silent: boolean,
+): Promise<ToolResult | undefined> {
   const { repo } = ctx.about;
   if (repo === undefined) return undefined;
+  if (silent) return await silentRepo(call, repo, tool);
   try {
     return (await readsRepo(ctx, repo.id))
       ? undefined
@@ -473,14 +482,27 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
     // A no that trying again won't change, as an agent whose person has no role there gets: its own words.
     if (error instanceof HttpError && error.status === 403)
       return failed(error.status, error.type, error.message, repo.full);
-    // Not "no repository": someone who reads it would believe it gone.
-    return failed(
-      503,
-      "unavailable",
-      "couldn't check that repository just now: try again",
-      repo.full,
-    );
+    return await silentRepo(call, repo, tool);
   }
+}
+
+/** A repository that can't say who reads it now: by name to a reader, as missing to who isn't one (githost#787). */
+async function silentRepo(
+  call: McpCall,
+  repo: NonNullable<ToolContext["about"]["repo"]>,
+  tool: Tool,
+): Promise<ToolResult> {
+  const may = await silentTo(
+    { TenantDomain: call.env.TenantDomain, token: call.caller.seal },
+    repo,
+  );
+  if (may === "hidden") return noRepository(repo.full);
+  return failed(
+    503,
+    "unavailable",
+    silentWords(may === "reader" ? repo.full : undefined, tool.write),
+    tool.name,
+  );
 }
 
 /**
@@ -510,7 +532,7 @@ async function callTool(call: McpCall): Promise<Response> {
   try {
     const result = await tool.handler(args, ctx);
     if (result.isError === true) {
-      const instead = await unreadable(ctx);
+      const instead = await unreadable(call, ctx, tool, false);
       if (instead !== undefined) return ok(call, { ...instead });
     }
     const said = sayingInData(
@@ -544,7 +566,14 @@ async function callTool(call: McpCall): Promise<Response> {
     const refusal = refusalOf(error);
     // One that may have been posted says how to find out: asking a silent repository would lose that.
     const instead =
-      refusal?.type === MAYBE_POSTED ? undefined : await unreadable(ctx);
+      refusal?.type === MAYBE_POSTED
+        ? undefined
+        : await unreadable(
+            call,
+            ctx,
+            tool,
+            isUnanswered(error) && byRepo(error),
+          );
     if (instead !== undefined) return ok(call, { ...instead });
     if (refusal !== undefined)
       return ok(call, {

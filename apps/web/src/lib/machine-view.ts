@@ -2,7 +2,8 @@
 // shows: shared by the page (pages/agents/[...name]/codespace.astro) and its island (islands/Machine.tsx),
 // so nothing here touches the server. lib/machine.ts says what each call answers.
 
-import type * as Codespace from "@githost/auth/codespace";
+import type * as Session from "@githost/auth/session";
+import { cannotStartOf } from "@githost/lib/cannot-start";
 
 /**
  * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
@@ -46,6 +47,9 @@ export const readmeOf = (
     (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
   )?.name;
 
+/** The rest of a repository's history: on its way to the codespace, or it couldn't be brought. */
+export type History = "coming" | "missing";
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
@@ -54,6 +58,8 @@ export interface MachineListing {
   readonly names?: string | undefined;
   /** One's own codespace while its repository is on its way: this is one's home, until it's there. */
   readonly cloning?: boolean | undefined;
+  /** One's own codespace with its repository there at its newest commit alone: how the rest of its history is. */
+  readonly history?: History | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */
@@ -64,44 +70,55 @@ export interface MachineChange {
   readonly mtime: number;
 }
 
-/**
- * The person's codespace an agent's start waits in, and why (auth's Codespace.Held): nobody is signed in to
- * Claude there, its person hasn't let agents work there, or it's full. `held` null: nothing holds it, so it's only
- * starting.
- */
-export interface HeldIn {
-  /** Its address, for a link to its page. */
+/** A machine by its address and by what it's called: a codespace's address is its page's. */
+export interface MachineNamed {
   readonly name: string;
   readonly displayName: string;
-  readonly held: Codespace.HeldWhy | null;
 }
 
-const HELD_WHYS: readonly Codespace.HeldWhy[] = [
-  "sign-in",
-  "not-standing-by",
-  "full",
-];
-
-/** The `codespace` a 409 `starting` carries, checked; undefined when it carries none, or not as auth writes it. */
-export function heldInOf(body: unknown): HeldIn | undefined {
+/** `body[key]` as a machine's names, checked; undefined where it has none, or not as auth writes them. */
+export function namedOf(body: unknown, key: string): MachineNamed | undefined {
   if (typeof body !== "object" || body === null) return undefined;
-  const c: unknown = Reflect.get(body, "codespace");
-  if (typeof c !== "object" || c === null) return undefined;
-  const name: unknown = Reflect.get(c, "name");
-  const displayName: unknown = Reflect.get(c, "displayName");
-  const held: unknown = Reflect.get(c, "held");
+  const m: unknown = Reflect.get(body, key);
+  if (typeof m !== "object" || m === null) return undefined;
+  const name: unknown = Reflect.get(m, "name");
+  const displayName: unknown = Reflect.get(m, "displayName");
   if (
     typeof name !== "string" ||
     name === "" ||
     typeof displayName !== "string"
   )
     return undefined;
-  const why = HELD_WHYS.find((w) => w === held);
-  if (held !== null && why === undefined) return undefined;
+  return { name, displayName: displayName === "" ? name : displayName };
+}
+
+const CODESPACE_WAITS = ["runner", "sign-in", "stopped", "full"] as const;
+const COMPUTER_WAITS = ["offline", "full"] as const;
+
+/** The `held` a 409 `starting` carries, checked; undefined when nothing holds the start, or it isn't as auth writes it. */
+export function heldStartOf(body: unknown): Session.MachineHeld | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const held: unknown = Reflect.get(body, "held");
+  if (typeof held !== "object" || held === null) return undefined;
+  const on: unknown = Reflect.get(held, "on");
+  const why: unknown = Reflect.get(held, "reason");
+  const reason =
+    on === "codespace"
+      ? CODESPACE_WAITS.find((r) => r === why)
+      : on === "computer"
+        ? (COMPUTER_WAITS.find((r) => r === why) ?? cannotStartOf(why))
+        : undefined;
+  if (
+    (on !== "codespace" && on !== "computer") ||
+    reason === undefined ||
+    reason === null
+  )
+    return undefined;
   return {
-    name,
-    displayName: displayName === "" ? name : displayName,
-    held: why ?? null,
+    on,
+    reason,
+    mine: Reflect.get(held, "mine") === true,
+    machine: namedOf(held, "machine") ?? null,
   };
 }
 
@@ -133,10 +150,13 @@ export function computerOf(body: unknown): Computer | undefined {
 export type MachineRefusal =
   | { readonly kind: "asleep" }
   /**
-   * Starting, or held until it may stand by: its machine opens once it runs, and isn't to be woken. `in`:
-   * the person's codespace it waits in, when it's one.
+   * Starting: its machine opens once it runs, and isn't to be woken. `held`: what holds the start, where
+   * something does.
    */
-  | { readonly kind: "starting"; readonly in: HeldIn | undefined }
+  | {
+      readonly kind: "starting";
+      readonly held: Session.MachineHeld | undefined;
+    }
   /** `line` is auth's own sentence: "Runs on c9r's Claude login, so only c9r can open its machine". */
   | { readonly kind: "login"; readonly line: string }
   | { readonly kind: "person-only" }
@@ -147,7 +167,7 @@ export type MachineRefusal =
   /** It runs in Claude Code on its person's computer through githost's plugin: nothing here to open. */
   | { readonly kind: "in-claude-code" }
   /** It works in a codespace of the viewer's own, which opens as theirs and not through the agent. */
-  | { readonly kind: "in-codespace"; readonly in: HeldIn }
+  | { readonly kind: "in-codespace"; readonly in: MachineNamed }
   /**
    * A month's limit is reached, its machine time's or its CI minutes', so githost starts no machine of its
    * own for it. `line` is the server's sentence, which says which, and until when.
@@ -170,7 +190,7 @@ export type MachineRefusal =
 
 /**
  * A refusal's answer as the page reads it: its status, the JSON `{message, type}` it carries, and the rest of
- * that body, where a `starting` names the codespace it waits in and an `offline` the computer.
+ * that body, where a `starting` says what holds it and an `offline` the computer.
  */
 export function refusalOf(
   status: number,
@@ -183,7 +203,7 @@ export function refusalOf(
   if (type === "locked") return { kind: "locked" };
   if (type === "in-claude-code") return { kind: "in-claude-code" };
   if (type === "in-codespace") {
-    const codespace = heldInOf(body);
+    const codespace = namedOf(body, "codespace");
     return codespace === undefined
       ? { kind: "not-yours" }
       : { kind: "in-codespace", in: codespace };
@@ -196,7 +216,7 @@ export function refusalOf(
     };
   }
   if (type === "not-running") return { kind: "asleep" };
-  if (type === "starting") return { kind: "starting", in: heldInOf(body) };
+  if (type === "starting") return { kind: "starting", held: heldStartOf(body) };
   if (type === "offline")
     return { kind: "offline", computer: computerOf(body) };
   if (type === "machine-login-person-only")

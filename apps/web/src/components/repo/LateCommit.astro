@@ -1,0 +1,36 @@
+---
+/**
+ * A commit still being read when its page went out (githost#796): the page's last part, so the rest of
+ * the response waits for it, and it takes the place of the line that says it's coming. Nothing follows
+ * it on the page, so it needs no script and works signed out.
+ *
+ * @example <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} />
+ */
+import CouldntRead from "../CouldntRead.astro";
+import CommitWhole from "./CommitWhole.astro";
+import { failedStatus } from "../../lib/page";
+import type { DiffChoice } from "../../lib/diff-view";
+import type { CommitRead } from "../../lib/repo/commit-read";
+
+interface Props {
+  name: string;
+  oid: string;
+  from: number | undefined;
+  dv: DiffChoice;
+  reading: Promise<CommitRead>;
+}
+const { name, oid, from, dv, reading } = Astro.props;
+// The page's status has gone: what fails now is said here.
+const read = await reading.catch((error: unknown) => {
+  if (failedStatus(error) === 404) return "missing" as const;
+  console.error(`LateCommit: ${name} ${oid}:`, error);
+  return "failed" as const;
+});
+---
+<div class="commit-come">
+  {read === "missing" ? <p class="empty">There's no commit {oid} here.</p> : read === "failed" ? <CouldntRead what="this commit" /> : <CommitWhole name={name} from={from} dv={dv} read={read} />}
+</div>
+<style is:global>
+  /* What's said meanwhile goes as what takes its place comes: the page's own line, then what the commit says of itself (CommitSaid.astro). */
+  .commit-coming:has(~ :is(.cs, .commit-come)), .cs:has(~ .commit-come) { display: none; }
+</style>

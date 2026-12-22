@@ -4,7 +4,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as ForgottenDisks from "../src/forgotten-disks.ts";
-import { LISTED_AT_ONCE, SAVE_GAP_MS, SavedDisk } from "../src/saved-disk.ts";
+import {
+  LISTED_AT_ONCE,
+  SAVE_GAP_MS,
+  SavedDisk,
+  type Owed,
+} from "../src/saved-disk.ts";
 
 const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 1));
 
@@ -16,7 +21,12 @@ class Platform {
   disk = "";
   from: string | null = null;
   /** The instance's list of disks to remove. */
-  readonly listed: string[] = [];
+  readonly entries: Owed[] = [];
+
+  get listed(): readonly string[] {
+    return this.entries.map(({ id }) => id);
+  }
+
   away = false;
   busy = false;
   failNext = false;
@@ -39,10 +49,10 @@ class Platform {
         delete: (key: string) => stored.delete(key),
       },
       now: () => this.clock,
-      list: (ids) => {
+      list: (disks) => {
         if (this.away) return Promise.reject(new Error("not now"));
-        assert.ok(ids.length <= LISTED_AT_ONCE);
-        this.listed.push(...ids);
+        assert.ok(disks.length <= LISTED_AT_ONCE);
+        this.entries.push(...disks);
         return Promise.resolve();
       },
       listSoon: () => undefined,
@@ -188,12 +198,16 @@ void describe("a codespace's saved disk", () => {
       p.disk = "signed in " + String(start);
       await disk.save();
     }
-    disk.forget();
+    disk.forget("person");
     await assert.rejects(disk.startFrom(), /deleted/);
     await assert.rejects(p.open().startFrom(), /deleted/);
     assert.equal(disk.newest(), undefined);
     assert.equal(p.stored.get("disk"), undefined);
     await p.listAll(p.open());
+    assert.deepEqual(
+      new Set(p.entries.map(({ why }) => why)),
+      new Set(["person"]),
+    );
     p.removeListed();
     assert.equal(p.kept.size, 0);
   });
@@ -203,11 +217,50 @@ void describe("a codespace's saved disk", () => {
     const disk = p.open();
     p.disk = "signed in";
     const saving = disk.save();
-    disk.forget();
+    disk.forget("person");
     await assert.rejects(saving, /deleted/);
     await assert.rejects(disk.startFrom(), /deleted/);
     await p.listAll(disk);
-    assert.deepEqual(p.listed, ["s1"]);
+    assert.deepEqual(p.entries, [{ id: "s1", why: "person", at: 1_000 }]);
+  });
+
+  void it("says a newer save took its place, and doesn't fill in a deletion nobody gave a reason for", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    await disk.save();
+    await disk.save();
+    const newer = disk.newest()?.at;
+    disk.forget(undefined);
+    await p.listAll(disk);
+    assert.deepEqual(
+      p.entries.map(({ id, why }) => ({ id, why })),
+      [
+        { id: "s1", why: "replaced" },
+        { id: "s2", why: undefined },
+      ],
+    );
+    assert.equal(p.entries[0]?.at, newer);
+  });
+
+  void it("lists what was owed, or deleted, before the reason was kept, and says there's none", async () => {
+    const owed = new Platform();
+    owed.stored.set("disk-owed", ["s8", "s9"]);
+    await owed.listAll(owed.open());
+    const none = { why: undefined, at: 1_000 };
+    assert.deepEqual(owed.entries, [
+      { id: "s8", ...none },
+      { id: "s9", ...none },
+    ]);
+
+    const deleted = new Platform();
+    const disk = deleted.open();
+    const saving = disk.save();
+    deleted.stored.set("disk-forgotten", true);
+    await assert.rejects(saving, /deleted/);
+    await deleted.listAll(disk);
+    assert.deepEqual(deleted.entries, [
+      { id: "s1", why: undefined, at: 1_001 },
+    ]);
   });
 
   void it("owes the list what it couldn't be told, a few at a time", async () => {
@@ -218,7 +271,7 @@ void describe("a codespace's saved disk", () => {
       await p.restart(disk);
       await disk.save();
     }
-    disk.forget();
+    disk.forget("person");
     p.away = true;
     await assert.rejects(disk.listNext());
     p.away = false;
@@ -238,16 +291,36 @@ void describe("a codespace's saved disk", () => {
     assert.ok((p.waited[0] ?? 0) > 0 && (p.waited[0] ?? 0) <= SAVE_GAP_MS);
   });
 
-  void it("lists each by its id alone, and nothing that isn't one", async () => {
-    const keys: string[] = [];
+  void it("lists each by its id, with whose it was and why, and nothing that isn't one", async () => {
+    const put: [string, string, Record<string, string>][] = [];
     const folders = {
-      put: (key: string) => {
-        keys.push(key);
+      put: (
+        key: string,
+        value: string,
+        { customMetadata }: { customMetadata: Record<string, string> },
+      ) => {
+        put.push([key, value, customMetadata]);
         return Promise.resolve(null);
       },
     };
     const id = "148b8771-3a9a-46b1-a253-46961c0ad477";
-    await ForgottenDisks.add(folders, [id, "../runner-a/manifest", ""]);
-    assert.deepEqual(keys, ["forgotten-disks/" + id]);
+    const at = Date.parse("2026-12-22T10:00:00.000Z");
+    const said = { at: "2026-12-22T10:00:00.000Z" };
+    await ForgottenDisks.add(folders, { codespace: "cs-1", owner: 7 }, [
+      { id, why: "unused", at },
+      { id: "../runner-a/manifest", why: "person", at },
+      { id: "", why: "person", at },
+    ]);
+    // One whose object knows neither says neither, rather than anything made up.
+    await ForgottenDisks.add(
+      folders,
+      { codespace: undefined, owner: undefined },
+      [{ id, why: undefined, at }],
+    );
+    const key = "forgotten-disks/" + id;
+    assert.deepEqual(put, [
+      [key, "", { codespace: "cs-1", owner: "7", why: "unused", ...said }],
+      [key, "", said],
+    ]);
   });
 });

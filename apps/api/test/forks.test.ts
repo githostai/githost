@@ -1,5 +1,6 @@
 // REST v3's forks through api: the create's 202 on S(api, create), and the list's page.
 import { describe, expect, it } from "vitest";
+import type * as Forks from "@githost/repo/forks";
 import type * as Reads from "@githost/repo/reads";
 import { fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
@@ -153,6 +154,67 @@ describe("forks", () => {
         })
       ).status,
     ).toBe(422);
+  });
+
+  it("tells a private repository's owner of the forks they can't open, as they are now, and says they can't", async () => {
+    const f = (repoId: number, visibility: "public" | "private") => ({
+      repoId,
+      ownerId: 1,
+      name: "as-made",
+      visibility,
+      createdAt: 1_797_235_200_000,
+    });
+    const w = fakeWorld({
+      // One moved to mona and renamed, and one whose owner doesn't answer; the third (509) is deleted, so
+      // has no name.
+      repos: [
+        { id: 507, owner_id: 101, name: "moved" },
+        { id: 508, owner_id: 1, name: "unasked" },
+      ],
+      repo: (s) =>
+        s.method === "GET" && s.path.startsWith("/forks?")
+          ? {
+              status: 200,
+              body: {
+                forks: [
+                  f(507, "private"),
+                  f(508, "private"),
+                  f(509, "private"),
+                ],
+                every: true,
+                next: null,
+              } satisfies Forks.List,
+            }
+          : undefined,
+      service: (s) =>
+        s.path === "/reads/readable"
+          ? {
+              status: 200,
+              body: {
+                asOf: 0,
+                unread: { names: [], ids: [508] },
+                found: [],
+              } satisfies Reads.ReadableAnswer,
+            }
+          : undefined,
+    });
+    const r = await call(w, "GET", "/api/v3/repos/acceptance/pin/forks", {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject([
+      {
+        id: 507,
+        full_name: "mona/moved",
+        private: true,
+        fork: true,
+        permissions: { admin: false, push: false, pull: false },
+      },
+      { id: 508, full_name: "acceptance/unasked", private: true, fork: true },
+    ]);
+    expect((r.body as unknown[]).length).toBe(2);
+    // It may be one they can open, so it isn't said that they can't.
+    expect((r.body as unknown[])[1]).not.toHaveProperty("permissions");
   });
 
   it("syncs a fork's branch, answering GitHub's merge-upstream", async () => {

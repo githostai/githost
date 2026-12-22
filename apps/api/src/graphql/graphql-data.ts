@@ -2065,7 +2065,7 @@ class GraphqlData {
     );
   }
 
-  /** `updatePullRequestBranch`: the Repo's PUT /pulls/:n/update-branch (1). */
+  /** `updatePullRequestBranch`: the Repo's PUT /pulls/:n/update-branch (1), and a fork's POST /forks/update-branch (1). */
   async updateBranch(
     r: GraphqlRepo,
     number: number,

@@ -56,11 +56,13 @@ if (Astro.request.method === "POST") {
   }
 }
 if (!owners.includes(into)) into = me.name;
+// Whoever owns a private repository sees every fork of it (repo's forks-ops.ts seesEveryFork).
+const told = found.detail.visibility !== "public" && parentOwner !== null && parentOwner.toLowerCase() !== me.name.toLowerCase();
 const branch = found.detail.defaultBranch === null ? null : refName(found.detail.defaultBranch);
 ---
 <Layout title={`Fork · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
   <PageHeader title="Create a new fork">
-    <Fragment slot="description">A fork is a copy of {name} under an account of yours, to change and offer back with a pull request. It's {found.detail.visibility === "public" ? "public" : "private"}, as {name} is.</Fragment>
+    <Fragment slot="description">A fork is a copy of {name} under an account of yours, to change and offer back with a pull request. It's {found.detail.visibility === "public" ? "public" : "private"}, as {name} is.{told && <> {parentOwner}{found.detail.ownerIsOrg ? "'s owners" : ""} will see that you have this fork, and not what's in it.</>}</Fragment>
   </PageHeader>
   <form method="post" action={forkPath(name)} class="fk-sheet">
     {formError && <Flash variant="danger" title="Couldn't fork it." focus>{formError}</Flash>}

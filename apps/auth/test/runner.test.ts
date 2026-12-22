@@ -40,6 +40,7 @@ function load(
     },
     live,
     placed,
+    shown: "runner " + id,
   };
 }
 
@@ -252,24 +253,12 @@ void describe("the runner credential", () => {
 });
 
 void describe("where an agent last ran, between objects", () => {
-  void it("is read from what this release sends", () => {
+  void it("is read as it was sent", () => {
     for (const onGithost of [true, false, null])
-      assert.deepEqual(Runner.ranFrom(Runner.sentRan("r1", onGithost)), {
+      assert.deepEqual(Runner.ranFrom({ runner: "r1", onGithost }), {
         runner: "r1",
         onGithost,
       });
-  });
-
-  void it("is read from what release 49 sends, whose codespace was githost's own container", () => {
-    const from49 = (place: string | null) =>
-      Runner.ranFrom({ runner: "r1", place })?.onGithost;
-    assert.equal(from49("codespace"), true);
-    assert.equal(from49("computer"), false);
-    assert.equal(from49(null), null);
-  });
-
-  void it("sends what release 49 takes: a place it knows, or null, which it works out", () => {
-    assert.equal(Runner.sentRan("r1", true).place, null);
   });
 
   void it("is nothing it can't read", () => {

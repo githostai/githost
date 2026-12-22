@@ -13,12 +13,17 @@
 // - runner/adder-gone-org: one of those organizations that couldn't be told, told again by itself.
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import * as RunnerOps from "./runner-ops.ts";
 
-/** Revoke the RunnerQueue of the removed runner `runnerId`; `attempt`: failures before it. */
+/**
+ * Revoke the RunnerQueue of the removed runner `runnerId`; `attempt`: failures before it. `deleted`: a
+ * codespace's, and why.
+ */
 interface RunnerRemovedMessage {
   readonly type: "runner/removed";
   readonly runnerId: string;
+  readonly deleted?: DeletedWhy | undefined;
   readonly attempt?: number | undefined;
 }
 

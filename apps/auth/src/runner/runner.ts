@@ -283,6 +283,8 @@ type RunnerPlacement = {
 /** A runner with its load, as pick weighs it. */
 interface RunnerLoad {
   readonly runner: RunnerVal;
+  /** The name its person sees: a computer's own, and a codespace's display name. */
+  readonly shown: string;
   /** The owner's agents running, starting or waking on it, which take its places. Those asleep take none. */
   readonly live: number;
   /** All of its owner's agents there, asleep ones included. */
@@ -341,6 +343,8 @@ interface RunnerVerified {
   readonly seal: string;
   readonly runner: string;
   readonly ownerId: number;
+  /** The person who added the computer, or whose codespace it is: an organization's is a person's too. */
+  readonly createdBy: number;
 }
 
 /** One account on a computer's list: who may start agents there besides whoever registered it. */
@@ -431,16 +435,7 @@ interface LastRan {
   readonly onGithost: boolean | null;
 }
 
-/**
- * LastRan as one object sends it to another. The release before (49) reads `place` alone, with "codespace" for
- * githost's container, and works it out where that's null. It goes once none of that release can be running.
- */
-const sentRan = (
-  runner: string,
-  onGithost: boolean | null,
-): LastRan & { readonly place: null } => ({ runner, onGithost, place: null });
-
-/** LastRan as an object sent it, of this release or the one before; undefined for neither. */
+/** LastRan as another object sent it; undefined for anything else. */
 function ranFrom(value: unknown): LastRan | undefined {
   if (typeof value !== "object" || value === null || !("runner" in value))
     return undefined;
@@ -448,9 +443,6 @@ function ranFrom(value: unknown): LastRan | undefined {
   if (typeof runner !== "string") return undefined;
   if ("onGithost" in value && typeof value.onGithost === "boolean")
     return { runner, onGithost: value.onGithost };
-  const place = "place" in value ? value.place : null;
-  if (place === "codespace") return { runner, onGithost: true };
-  if (place === "computer") return { runner, onGithost: false };
   return { runner, onGithost: null };
 }
 
@@ -498,6 +490,8 @@ type RunnerPick =
       readonly waits?: InCodespaces.Waits | "stopped";
       /** It runs in its person's codespaces, and this one isn't up: the start wakes it. */
       readonly wakes?: boolean;
+      /** A codespace whose machine isn't up, whatever else a start there waits for. */
+      readonly asleep?: true;
       /**
        * The codespace its conversation is in (`resumes`), by the name its person gave it, when they had stopped
        * it as this start came: one that names another place leaves it (githost/program#474).
@@ -529,14 +523,14 @@ type RunnerPick =
       /** The runner named is none of the owner's, by id or by name. */
       readonly picked: false;
       readonly why: "unknown";
-      /** The owner's computers the starter may start on, by name, to choose from. */
+      /** The owner's computers and codespaces the starter may start on, by the names their person sees. */
       readonly runners: readonly {
         readonly id: string;
         readonly name: string;
       }[];
     }
   | {
-      /** Two or more of the owner's computers that `by` may start on have the name asked for. */
+      /** Two or more of the owner's computers and codespaces that `by` may start on have the name asked for. */
       readonly picked: false;
       readonly why: "ambiguous";
       readonly name: string;
@@ -575,6 +569,12 @@ type RunnerPick =
       readonly owner: string | null;
     };
 
+/** Where a start would go, apart from whether the session it leaves may be left (`live`). */
+type RunnerPlaced = Exclude<RunnerPick, { readonly why: "live" }>;
+
+/** A pick that found nowhere for the start. */
+type RunnerRefused = Extract<RunnerPlaced, { readonly picked: false }>;
+
 /** Another place a start could go: a computer, or a person's own codespace (told to them alone). */
 interface RunnerOther {
   readonly id: string;
@@ -592,12 +592,12 @@ function pickedOf(
   load: RunnerLoad,
   now: number,
   container: RunnerContainer | null = null,
-): RunnerPick {
+): RunnerPlaced {
   const seenAt = load.runner.lastUsedAt;
   return {
     picked: true,
     id: load.runner.id,
-    name: load.runner.name,
+    name: load.shown,
     kind: load.runner.kind,
     capacity: load.runner.capacity,
     live: load.live,
@@ -614,7 +614,7 @@ function pickedOf(
  * or not, because its queue holds the start until it has a place. Ties go to the lower id. Only an
  * owner with no runner gets none.
  */
-function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
+function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPlaced {
   const online = (l: RunnerLoad): boolean => isOnline(l.runner, now);
   const roomy = (l: RunnerLoad): boolean =>
     online(l) &&
@@ -658,6 +658,8 @@ export type {
   LastRan,
   RunnerOther as Other,
   RunnerPick as Pick,
+  RunnerPlaced as Placed,
+  RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
   RunnerAllowedChange as AllowedChange,
@@ -684,7 +686,6 @@ export {
   fromRunnerRow as fromRow,
   pickedOf,
   ranFrom,
-  sentRan,
   isRunnerKind as isKind,
   isOnline,
   viewOfRunner as viewOf,

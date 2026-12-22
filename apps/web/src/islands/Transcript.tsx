@@ -10,7 +10,8 @@
 // this reads the rest a chunk at a time, then, while the session is live, asks again from where it
 // got to every few seconds, as a job's log tails a running job. Each poll is one request. It holds
 // HOLD_BYTES from where the page starts (`?offset=`, or `?latest=1` for the newest words), then stops
-// and links what comes after, so a page never grows with its session.
+// and links what comes after, so a page never grows with its session. `?before=` is the part that ends
+// where another starts, opened at its end: reading back, a page takes up where the last one began.
 import { LIVE_MS, notLive, paceMs, refusedMs } from "../lib/live-page";
 import {
   createContext,
@@ -26,6 +27,7 @@ import { ICONS } from "../components/icons";
 import { lookOf } from "../components/states";
 import { agentWord } from "../lib/account/agent-state";
 import type { SessionTick } from "../lib/account/sessions";
+import type { SubagentSaid } from "../pages/-/read/subagent";
 import type { TranscriptRows } from "../lib/account/transcript-view";
 import { critter } from "../lib/critters";
 import {
@@ -45,6 +47,7 @@ import { sessionActs } from "../lib/acts";
 import {
   agentNamed,
   agentPath,
+  between,
   moment,
   profilePath,
   timeOfDay,
@@ -65,6 +68,8 @@ interface Props {
   api: string;
   /** Where its pictures are, each at this and its name: `/-/read/picture?agent=…&session=…&picture=`. */
   pictures: string;
+  /** Where what its subagents did is, each at this and its call: `/-/read/subagent?agent=…&session=…&call=`. */
+  subagents: string;
   /** When the session started and ended. */
   start: number;
   end: number | null;
@@ -80,6 +85,8 @@ interface Props {
   first: TranscriptRows;
   /** It starts past the conversation's start. */
   part: boolean;
+  /** The byte it ends before, opened at its end (`?before=`); null: it reads on. */
+  until: number | null;
   /** When the last row of the page before this one was, where this one goes on from it. */
   since: number | null;
   acts: ActRow[];
@@ -93,6 +100,8 @@ interface Props {
 const PAUSE_AFTER = 6;
 /** The session's state is asked for beside its words at most this often. */
 const STATE_MS = 12_000;
+/** The end of a part read back to, as the link to it names it. */
+const END = "tx-end";
 /** Most of a tool's answer shown; the rest is counted. */
 const RESULT_CHARS = 4000;
 
@@ -476,6 +485,9 @@ function breakable(text: string): React.ReactNode {
 
 // ---- what it did between its words ----
 
+/** What starts a subagent: Claude Code's name for it, and its earlier one. */
+const SUBAGENT_TOOLS = ["Agent", "Task"];
+
 /** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. */
 function stepsWords(steps: readonly Step[]): string {
   const tools = steps.filter((s): s is Tool => s.kind === "tool");
@@ -484,6 +496,8 @@ function stepsWords(steps: readonly Step[]): string {
   const n = (k: number, one: string, many: string) =>
     `${k} ${k === 1 ? one : many}`;
   const said: string[] = [];
+  const started = count(SUBAGENT_TOOLS);
+  if (started > 0) said.push(`started ${n(started, "subagent", "subagents")}`);
   const ran = count(["Bash"]);
   if (ran > 0) said.push(`ran ${n(ran, "command", "commands")}`);
   // Files read, said so the rows beneath can be counted against it: "read 3 files", or where one was
@@ -505,6 +519,7 @@ function stepsWords(steps: readonly Step[]): string {
   if (sent > 0)
     said.push(sent === 1 ? "sent a message" : `sent ${sent} messages`);
   const known = new Set([
+    ...SUBAGENT_TOOLS,
     "send",
     "Bash",
     "Read",
@@ -608,7 +623,150 @@ function PictureView({
   );
 }
 
+/** Where what its subagents did is read (Props `subagents`). */
+const SubagentsAt = createContext("");
+/** Within what a subagent did: its lines are another file's, so none is an address on the page. */
+const Within = createContext(false);
+
+/** What a subagent did, asked for each time its call is opened until it's here. */
+function useSubagent(
+  call: string,
+  open: boolean,
+): SubagentSaid | "reading" | "failed" {
+  const at = useContext(SubagentsAt);
+  const [said, setSaid] = useState<SubagentSaid | "reading" | "failed">(
+    "reading",
+  );
+  useEffect(() => {
+    if (!open || (typeof said === "object" && "rows" in said)) return;
+    let left = false;
+    setSaid("reading");
+    fetch(at + encodeURIComponent(call), {
+      headers: { accept: "application/json" },
+    })
+      .then(async (a) => {
+        if (!a.ok) throw new Error(String(a.status));
+        return (await a.json()) as SubagentSaid;
+      })
+      .then(
+        (got) => {
+          if (!left) setSaid(got);
+        },
+        () => {
+          if (!left) setSaid("failed");
+        },
+      );
+    return () => {
+      left = true;
+    };
+  }, [open]);
+  return said;
+}
+
+/** Under the call that started it, what a subagent did: what it was asked, its words, and its steps between. */
+function SubagentView({ said }: { said: ReturnType<typeof useSubagent> }) {
+  const line =
+    said === "reading"
+      ? "Reading what it did."
+      : said === "failed"
+        ? "What it did couldn't be loaded. Close this and open it again."
+        : "none" in said
+          ? said.none === "not-yet"
+            ? "It's still working. What it did shows here once it has finished."
+            : "What it did isn't kept."
+          : null;
+  if (typeof said === "string" || "none" in said)
+    return (
+      <p className="tx-sub-end" role="status">
+        {line}
+      </p>
+    );
+  const out: React.ReactNode[] = [];
+  let run: Step[] = [];
+  const flush = () => {
+    if (run.length > 0)
+      out.push(<Steps key={`s${run[0]!.n}`} steps={run} live={false} />);
+    run = [];
+  };
+  for (const [i, r] of said.rows.entries()) {
+    if (r.kind === "tool" || r.kind === "thought") {
+      run.push(r);
+      continue;
+    }
+    flush();
+    if (r.kind === "note") out.push(<Note key={i} r={r} />);
+    else if ("text" in r)
+      out.push(
+        <li key={i}>
+          {r.kind !== "said" && (
+            <p className="tx-label">{i === 0 ? "Asked to" : "Then told"}</p>
+          )}
+          <Words text={r.text} html={r.html} fold={r.kind !== "said"} />
+        </li>,
+      );
+  }
+  flush();
+  return (
+    <Within.Provider value={true}>
+      {out.length > 0 && (
+        <ol className="tx-sub" aria-label="What it did">
+          {out}
+        </ol>
+      )}
+      {said.cutOff && (
+        <p className="tx-sub-end">Its session stopped before it finished.</p>
+      )}
+    </Within.Provider>
+  );
+}
+
+/** A step: what the agent used, opening onto what it gave it and what came back. */
 function StepView({ r, live }: { r: Step; live: boolean }) {
+  if (r.kind === "tool" && SUBAGENT_TOOLS.includes(r.name))
+    return <SubagentStep r={r} live={live} />;
+  return (
+    <PlainStep r={r} live={live}>
+      {r.kind === "tool" && r.name === "Workflow" && (
+        <p className="tx-sub-end">What its agents did isn't kept.</p>
+      )}
+    </PlainStep>
+  );
+}
+
+/** A call that started a subagent: what that did, in place of the call's own words once it's here, which say the same. */
+function SubagentStep({ r, live }: { r: Tool; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const said = useSubagent(r.id, open);
+  return (
+    <PlainStep
+      r={r}
+      live={live}
+      onOpen={setOpen}
+      whole={typeof said === "object" && "rows" in said}
+    >
+      {/* A call that failed started none, and its error says so. */}
+      {open && !(r.error && typeof said === "object" && "none" in said) && (
+        <SubagentView said={said} />
+      )}
+    </PlainStep>
+  );
+}
+
+function PlainStep({
+  r,
+  live,
+  onOpen,
+  whole = false,
+  children,
+}: {
+  r: Step;
+  live: boolean;
+  onOpen?: (open: boolean) => void;
+  /** What's in it says all its call and answer do. */
+  whole?: boolean;
+  children?: React.ReactNode;
+}) {
+  const within = useContext(Within);
   if (r.kind === "thought")
     return (
       <li className="tx-step">
@@ -624,8 +782,16 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
     );
   const res = r.result !== null ? cut(r.result) : null;
   return (
-    <li id={`L${r.n}`} className={`tx-step${r.error ? " tx-failed" : ""}`}>
-      <details>
+    <li
+      id={within ? undefined : `L${r.n}`}
+      className={`tx-step${r.error ? " tx-failed" : ""}`}
+    >
+      <details
+        onToggle={(e) => {
+          // One inside it says so too, as it's heard here.
+          if (e.target === e.currentTarget) onOpen?.(e.currentTarget.open);
+        }}
+      >
         <summary>
           <span className="tx-step-name">{r.name}</span>{" "}
           <span className="tx-step-what">{breakable(r.what)}</span>
@@ -635,8 +801,13 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
           )}
         </summary>
         <div className="tx-step-detail">
-          <p className="tx-label">Input</p>
-          <pre className="tx-pre">{r.input}</pre>
+          {children}
+          {!whole && (
+            <>
+              <p className="tx-label">Input</p>
+              <pre className="tx-pre">{r.input}</pre>
+            </>
+          )}
           {r.pictures.length > 0 && (
             <div className="tx-pics">
               {r.pictures.map((of, i) => (
@@ -649,19 +820,21 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
               ))}
             </div>
           )}
-          {res !== null && (res.shown !== "" || r.pictures.length === 0) && (
-            <>
-              <p className="tx-label">{r.error ? "Error" : "Answer"}</p>
-              <pre className="tx-pre">
-                {res.shown === "" ? "(empty)" : res.shown}
-              </pre>
-              {res.more > 0 && (
-                <p className="tx-more">
-                  {res.more} more lines, in the raw transcript.
-                </p>
-              )}
-            </>
-          )}
+          {!whole &&
+            res !== null &&
+            (res.shown !== "" || r.pictures.length === 0) && (
+              <>
+                <p className="tx-label">{r.error ? "Error" : "Answer"}</p>
+                <pre className="tx-pre">
+                  {res.shown === "" ? "(empty)" : res.shown}
+                </pre>
+                {res.more > 0 && (
+                  <p className="tx-more">
+                    {res.more} more lines, in the raw transcript.
+                  </p>
+                )}
+              </>
+            )}
         </div>
       </details>
     </li>
@@ -747,8 +920,9 @@ function ActView({ a, agent }: { a: ActRow; agent: string }) {
 }
 
 function Note({ r }: { r: Extract<Row, { kind: "note" }> }) {
+  const within = useContext(Within);
   return (
-    <li id={`L${r.n}`} className="tx-note">
+    <li id={within ? undefined : `L${r.n}`} className="tx-note">
       <span>{r.text}</span> <When at={r.at} />
     </li>
   );
@@ -813,8 +987,20 @@ export default function Transcript(p: Props) {
   /** Refused for the hour's pages until then; null while it's live. */
   const [notLiveUntil, setNotLiveUntil] = useState<number | null>(null);
   /** The byte it stopped at, holding all it may, with more after it; null while it reads on. */
-  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
-  const stopped = useRef(false);
+  const { until } = p;
+  const [stoppedAt, setStoppedAt] = useState<number | null>(
+    until !== null && p.first.next !== null && p.first.next >= until
+      ? p.first.next
+      : null,
+  );
+  const stopped = useRef(stoppedAt !== null);
+  // Reading back, the link to it names its end (END), so the browser goes there, and keeps the reader's
+  // place on Back and on a reload. Only where that end isn't in the page yet does this go to it.
+  const landing = useRef(until !== null && stoppedAt === null);
+  const foot = useRef<HTMLParagraphElement>(null);
+  /** Whether what starts at byte `at` is this page's to show. */
+  const mine = (at: number): boolean =>
+    until === null ? holds(p.first.from, at) : at < until;
   const line = useRef(p.first.line);
   const next = useRef<number | null>(p.first.next);
   const bytes = useRef(p.first.end);
@@ -828,7 +1014,8 @@ export default function Transcript(p: Props) {
   // Where the reader came for (#L12, or #c-<commit> from the commit's page): go there once it's loaded.
   useEffect(() => {
     setHydrated(true);
-    target.current = location.hash.slice(1);
+    const named = location.hash.slice(1);
+    target.current = named === END ? "" : named;
     // A live session opened at its start is read from the top; the tail follows once they reach the
     // end. Opened for its latest words, it goes to them.
     following.current = p.latest === true;
@@ -860,6 +1047,17 @@ export default function Transcript(p: Props) {
       }
       return;
     }
+    if (landing.current && foot.current !== null) {
+      landing.current = false;
+      const opened = performance.getEntriesByType("navigation")[0];
+      if (
+        opened instanceof PerformanceNavigationTiming &&
+        opened.type === "navigate"
+      )
+        foot.current.scrollIntoView({ behavior: "instant" });
+      setAway(!atBottom());
+      return;
+    }
     if ((live ? following.current : toEnd.current) && rows.length > 0)
       window.scrollTo({
         top: document.documentElement.scrollHeight,
@@ -867,7 +1065,7 @@ export default function Transcript(p: Props) {
       });
     // It opens at its first words: the way to the last is offered before they scroll.
     else setAway(!atBottom());
-  }, [rows.length, acts.length, hydrated, live]);
+  }, [rows.length, acts.length, hydrated, live, stoppedAt]);
 
   useEffect(() => {
     let stop = false;
@@ -903,10 +1101,13 @@ export default function Transcript(p: Props) {
         location.assign(`${p.page}?latest=1`);
     };
     const read = async (offset: number) => {
-      const res = await fetch(`${p.api}&from=${offset}&line=${line.current}`, {
-        credentials: "same-origin",
-        headers: { accept: "application/json" },
-      });
+      const res = await fetch(
+        `${p.api}&from=${offset}&line=${line.current}${until === null ? "" : `&to=${until}`}`,
+        {
+          credentials: "same-origin",
+          headers: { accept: "application/json" },
+        },
+      );
       if (!res.ok) {
         if (!refused(res)) failed = true;
         return false;
@@ -914,7 +1115,7 @@ export default function Transcript(p: Props) {
       const pg = (await res.json()) as TranscriptRows;
       // Full, and there is more: it's the next page's.
       if (
-        !holds(p.first.from, offset) &&
+        !mine(offset) &&
         (pg.rows.length > 0 || pg.answers.length > 0 || pg.next !== null)
       ) {
         stopAt(offset);
@@ -947,7 +1148,7 @@ export default function Transcript(p: Props) {
       try {
         // Catch up a chunk at a time, then ask from the end for what's new.
         while (!stop && !stopped.current && next.current !== null) {
-          if (!holds(p.first.from, next.current)) stopAt(next.current);
+          if (!mine(next.current)) stopAt(next.current);
           else if ((await read(next.current)) === false) break;
         }
         let ended = !live;
@@ -1071,6 +1272,7 @@ export default function Transcript(p: Props) {
   // Where the page after this one starts, and when this one's last row was: an act between the two
   // pages' rows shows on that one.
   const lastAt = rows.findLast((r) => r.at !== null)?.at ?? null;
+  const firstAt = rows.find((r) => r.at !== null)?.at ?? null;
   const after = (at: number): string =>
     `${p.page}?offset=${at}${lastAt === null ? "" : `&since=${lastAt}`}`;
   // What they came for (#c-<commit>, from the commit's page) is past what this page holds.
@@ -1196,75 +1398,97 @@ export default function Transcript(p: Props) {
   const startingEmpty = rows.length === 0 && state === "starting";
   return (
     <PicturesAt.Provider value={p.pictures}>
-      <Naming.Provider value={p.naming}>
-        <div className="tx" ref={root}>
-          {p.part && (
-            <p className="tx-more-page">
-              <a href={p.page}>From the start of the conversation</a>
-            </p>
-          )}
-          {/* Waiting for a place, the page above says so: no box saying it again. */}
-          {rows.length === 0 && state === "queued" ? null : rows.length ===
-            0 ? (
-            <p className="empty">
-              {startingEmpty
-                ? STATE_WORDS.starting
-                : p.part
-                  ? next.current !== null
-                    ? "Still reading."
-                    : live
-                      ? "Nothing after this yet."
-                      : "That's the end of the conversation."
-                  : p.reported
-                    ? "It worked, and no transcript was received."
-                    : live
-                      ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                      : "This session left no transcript."}
-            </p>
-          ) : (
-            <ol className="tx-list" aria-label="Conversation">
-              {heardRuns(out).map((e) =>
-                "node" in e ? (
-                  e.node
-                ) : (
-                  <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
-                ),
-              )}
-            </ol>
-          )}
-          {next.current !== null && !hydrated && (
-            <p className="tx-more-page">
-              <a href={after(next.current)}>More of the conversation</a> ·{" "}
-              <a href={`${p.page}?latest=1`}>Its latest words</a>
-            </p>
-          )}
-          {stoppedAt !== null && (
-            <p className="tx-more-page">
-              This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
-              <a href={after(stoppedAt)}>What comes next</a> ·{" "}
-              <a href={`${p.page}?latest=1`}>Its latest words</a>
-            </p>
-          )}
-          <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>
-            {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
-            {status !== "" && paused === null && notLiveUntil === null && (
-              <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
-                <Svg name={look.icon} size={12} />
-              </span>
+      <SubagentsAt.Provider value={p.subagents}>
+        <Naming.Provider value={p.naming}>
+          <div className="tx" ref={root}>
+            {p.part && (
+              <p className="tx-more-page">
+                {firstAt !== null && lastAt !== null && (
+                  <>{between(firstAt, lastAt)} · </>
+                )}
+                {p.first.before !== null && (
+                  <>
+                    <a href={`${p.page}?before=${p.first.before}#${END}`}>
+                      What came before this
+                    </a>{" "}
+                    ·{" "}
+                  </>
+                )}
+                <a href={p.page}>From the start of the conversation</a>
+              </p>
             )}
-            <span role="status" aria-live="polite">
-              {status}
-            </span>
-          </p>
-          {hydrated && away && rows.length > 0 && (
-            <div className="jump-latest">
-              <button type="button" className="btn btn-sm" onClick={jump}>
-                {live ? "Jump to latest" : "Jump to the end"}
-              </button>
-            </div>
-          )}
-        </div>
-      </Naming.Provider>
+            {/* Waiting for a place, the page above says so: no box saying it again. */}
+            {rows.length === 0 && state === "queued" ? null : rows.length ===
+              0 ? (
+              <p className="empty">
+                {startingEmpty
+                  ? STATE_WORDS.starting
+                  : until !== null && stoppedAt !== null
+                    ? "Nothing to show in this part."
+                    : p.part
+                      ? next.current !== null
+                        ? "Still reading."
+                        : live
+                          ? "Nothing after this yet."
+                          : "That's the end of the conversation."
+                      : p.reported
+                        ? "It worked, and no transcript was received."
+                        : live
+                          ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                          : "This session left no transcript."}
+              </p>
+            ) : (
+              <ol className="tx-list" aria-label="Conversation">
+                {heardRuns(out).map((e) =>
+                  "node" in e ? (
+                    e.node
+                  ) : (
+                    <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
+                  ),
+                )}
+              </ol>
+            )}
+            {next.current !== null && !hydrated && stoppedAt === null && (
+              <p className="tx-more-page">
+                <a href={after(next.current)}>More of the conversation</a> ·{" "}
+                <a href={`${p.page}?latest=1`}>Its latest words</a>
+              </p>
+            )}
+            {stoppedAt !== null && (
+              <p className="tx-more-page tx-end" id={END} ref={foot}>
+                {until === null && (
+                  <>
+                    This page holds {HOLD_BYTES >> 20} MB of the
+                    conversation.{" "}
+                  </>
+                )}
+                <a href={after(stoppedAt)}>What comes next</a> ·{" "}
+                <a href={`${p.page}?latest=1`}>Its latest words</a>
+              </p>
+            )}
+            <p
+              className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}
+            >
+              {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
+              {status !== "" && paused === null && notLiveUntil === null && (
+                <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
+                  <Svg name={look.icon} size={12} />
+                </span>
+              )}
+              <span role="status" aria-live="polite">
+                {status}
+              </span>
+            </p>
+            {hydrated && away && rows.length > 0 && (
+              <div className="jump-latest">
+                <button type="button" className="btn btn-sm" onClick={jump}>
+                  {live ? "Jump to latest" : "Jump to the end"}
+                </button>
+              </div>
+            )}
+          </div>
+        </Naming.Provider>
+      </SubagentsAt.Provider>
     </PicturesAt.Provider>
   );
 }

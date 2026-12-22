@@ -48,6 +48,8 @@ export interface LedAgent extends AgentSaid {
   readonly goal: LedGoal | null;
   /** Since when it has said it can't go on without the viewer's answer (`send`'s asks); null where it hasn't. */
   readonly asksYou: number | null;
+  /** Since when it has said its goal is done, where the viewer may answer Done or Not yet and hasn't: it waits for that too. */
+  readonly saysDone: number | null;
   /** Its session is asleep. */
   readonly asleep: boolean;
   /**
@@ -69,6 +71,49 @@ export interface LedAgent extends AgentSaid {
     /** When githost starts it again by itself, as when its Claude usage is back; null where nothing says. */
     readonly until: number | null;
   } | null;
+}
+
+/** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
+export const waitsSince = (
+  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
+): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
+
+/** What an agent waits on the viewer for, by how it stands. */
+export interface Wait {
+  readonly kind: "question" | "done" | "stopped";
+  /** Since when; null where a stop doesn't say. */
+  readonly since: number | null;
+  /** What a line says of it, after its name. */
+  readonly says: string;
+}
+
+/**
+ * What an agent waits on the viewer for, or null where it doesn't. One somebody stopped was a choice, and one that
+ * goes on by itself needs nobody.
+ */
+export function waitOf(
+  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped" | "goal">,
+): Wait | null {
+  if (a.stopped !== null)
+    return a.stopped.chosen || a.stopped.until !== null
+      ? null
+      : {
+          kind: "stopped",
+          since: a.stopped.since,
+          says: `stopped: ${a.stopped.why}`,
+        };
+  const since = waitsSince(a);
+  if (since === null) return null;
+  if (a.asksYou !== null)
+    return { kind: "question", since, says: "asked you something" };
+  return {
+    kind: "done",
+    since,
+    says:
+      a.goal === null
+        ? "says it's done"
+        : `says its goal is done: “${a.goal.sentence}”`,
+  };
 }
 
 /** What its session is on isn't one: its words name that issue already. */
@@ -96,11 +141,12 @@ function stoppedOf(
       };
 }
 
-/** Each owner's, as one list: whoever spoke last first, at most LED_SHOWN, and whether there are more. */
+/** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
 export function ledOf(
   pages: readonly Listing.Led[],
   viewer: string | null,
   viewerId: number | null = null,
+  shown = LED_SHOWN,
 ): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
@@ -124,6 +170,10 @@ export function ledOf(
           a.asks?.account === viewerId &&
           !isForRoom(a.asks)
             ? a.asks.at
+            : null,
+        saysDone:
+          a.held?.state === "says_done" && a.mayCall
+            ? (a.held.claim?.at ?? a.held.setAt)
             : null,
         ask:
           a.asks !== null &&
@@ -152,8 +202,8 @@ export function ledOf(
     // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
     // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
-      a.asksYou !== null || b.asksYou !== null
-        ? (a.asksYou ?? Infinity) - (b.asksYou ?? Infinity)
+      waitsSince(a) !== null || waitsSince(b) !== null
+        ? (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
         : a.working !== b.working
           ? Number(b.working) - Number(a.working)
           : a.saidAt === b.saidAt
@@ -161,8 +211,8 @@ export function ledOf(
             : b.saidAt - a.saidAt,
     );
   return {
-    agents: all.slice(0, LED_SHOWN),
-    more: all.length > LED_SHOWN || pages.some((p) => p.more),
+    agents: all.slice(0, shown),
+    more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
   };
 }

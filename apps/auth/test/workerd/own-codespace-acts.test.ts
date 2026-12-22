@@ -187,6 +187,12 @@ const lastPut = async (id: string): Promise<unknown> =>
     (s) => s.method === "PUT",
   )?.body;
 
+/** What one's queue was told of why it was deleted. */
+const whyDeleted = async (id: string): Promise<unknown> =>
+  (await sentTo(env.RunnerQueueDomain, "r" + id)).findLast(
+    (s) => s.path === "/revoke",
+  )?.body;
+
 const type = (answer: Answer): unknown =>
   Reflect.get(Object(answer.body), "type");
 
@@ -262,6 +268,21 @@ describe("making codespaces", () => {
         { what: "computer", before: null, after: { kind: "codespace" } },
       ]);
     }
+  });
+
+  it("calls one exactly what its person typed, twice if they type it twice", async () => {
+    await world();
+    for (let i = 0; i < 2; i++) {
+      const c = await makeOne({
+        ...ON_REPO,
+        displayName: "low tide",
+        numbered: false,
+      });
+      expect(c.displayName).toBe("low tide");
+      expect(c.name).toMatch(/^low-tide-/);
+    }
+    const two = { ...ON_REPO, numbered: false, count: 2 };
+    expect((await send("POST", "/codespaces", two)).status).toBe(422);
   });
 
   it("runs the image its devcontainer.json names at the chosen ref, as GitHub's do", async () => {
@@ -1080,6 +1101,38 @@ describe("starting and stopping", () => {
     expect(await heard(other.id)).toEqual(["POST /machine/down"]);
   });
 
+  it("lets agents work there, or not, as the page says at once", async () => {
+    await world();
+    await send("POST", "/codespaces", { ...PLAIN, count: 20 });
+    await settle(80);
+    const all = (await send("GET", "/codespaces?limit=100", undefined)).body;
+    const { codespaces } = all as Codespace.Page;
+    const [c] = codespaces;
+    if (c === undefined) throw new Error("none made");
+    const names = codespaces.map((o) => o.name);
+    const count = await countRowsAt("person");
+    await send("POST", "/codespaces/standing", { names, on: true });
+    const rows = count();
+    expect((await read(c.id))?.standingBy).toBe(true);
+    await settle(80);
+    expect(await lastPut(c.id)).toMatchObject({ press: true, start: false });
+    expect((await read(c.id))?.standingBy).toBe(true);
+    await send("POST", "/codespaces/standing", { names: [c.name], on: false });
+    expect((await read(c.id))?.standingBy).toBe(false);
+    // Pressed again before its queue heard: what it ends on is the last.
+    await send("POST", "/codespaces/standing", { names: [c.name], on: true });
+    await send("POST", "/codespaces/standing", { names: [c.name], on: false });
+    await settle(80);
+    expect(await lastPut(c.id)).toMatchObject({ press: false });
+    expect((await read(c.id))?.standingBy).toBe(false);
+    console.info("standing by, 20 codespaces", rows.read, rows.written);
+    const route = ACCOUNT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/codespaces/standing",
+    );
+    expect(rows.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
+    expect(rows.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
+  });
+
   it("starts none past a limit for the month, and leaves one asleep that meets it on the way", async () => {
     await world();
     const c = await makeOne({ ...PLAIN, standingBy: true });
@@ -1632,25 +1685,45 @@ describe("what its machine says of it", () => {
         "folders",
       );
     expect(await own()).toBeUndefined();
-    const folders = {
-      folders: [
-        {
-          agent: "mona/scout",
-          path: "/work/mona/scout",
-          bytes: 4096,
-          last_used_at: 5,
-          looked_at: 7,
-          session: false,
-          retired: true,
-          loose: { files: 1, named: ["notes.txt"], whole: true },
-          unpushed: null,
-        },
-      ],
-      more: 1,
+    const first = {
+      agent: "mona/scout",
+      path: "/work/mona/scout",
+      bytes: 4096,
+      last_used_at: 5,
+      looked_at: 7,
+      session: false,
+      retired: true,
+      loose: { files: 1, named: ["notes.txt"], whole: true },
+      unpushed: null,
     };
+    const folders = { folders: [first], more: 1 };
     await machineSays(c.id, { folders, at: at + 5 });
     await machineSays(c.id, { state: "Shutdown", at: at + 6 });
     expect(await own()).toEqual(folders);
+    // One retired while it sleeps: its machine hasn't heard, and the answer says so.
+    const login = await sql(
+      (s) => s.exec<{ login: string }>("SELECT login FROM Account").one().login,
+    );
+    const asleep = [`${login}/kite`, `${login}/wren`].map((agent) => ({
+      ...first,
+      agent,
+      session: true,
+      retired: false,
+    }));
+    await sql((s) => {
+      s.exec(
+        "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, retiredAt) " +
+          "VALUES (990001, 'kite', 'kite', 'kite', 1, 1, 1, 9), (990002, 'wren', 'wren', 'wren', 1, 1, 1, NULL)",
+      );
+    });
+    await machineSays(c.id, {
+      folders: { folders: asleep, more: 0 },
+      at: at + 7,
+    });
+    expect(await own()).toEqual({
+      folders: asleep.map((f, i) => ({ ...f, retired: i === 0 })),
+      more: 0,
+    });
     const listed = await send("GET", "/codespaces", undefined);
     expect(listed.status).toBe(200);
     expect(JSON.stringify(listed.body)).toContain(c.name);
@@ -1761,6 +1834,7 @@ describe("deleting one", () => {
     expect(await read(c.id)).toBeUndefined();
     await settle();
     expect(await heard(c.id)).toEqual(["POST /revoke"]);
+    expect(await whyDeleted(c.id)).toEqual({ deleted: "person" });
     expect(await logged(c.id)).toMatchObject([
       { after: { kind: "codespace" } },
       {
@@ -1790,6 +1864,7 @@ describe("deleting one", () => {
     });
     await settle();
     expect(await read(old.id)).toBeUndefined();
+    expect(await whyDeleted(old.id)).toEqual({ deleted: "unused" });
     expect((await read(young.id))?.expiresAt).toBe(now + 60 * 60_000);
     expect((await logged(old.id)).at(-1)).toMatchObject({
       by: null,
@@ -1805,6 +1880,25 @@ describe("deleting one", () => {
         .toArray(),
     );
     expect(next).toEqual([{ scheduled: now + 61 * 60_000 }]);
+  });
+
+  it("tells its queue when it's because its person's access ended, and not that it went unused", async () => {
+    await world();
+    const c = await makeOne(ON_REPO);
+    await settle();
+    await longAgo();
+    await machineSays(c.id, { state: "Shutdown", at: Date.now() });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = 5, expiresAt = 1 WHERE id = ?",
+        c.id,
+      );
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await read(c.id)).toBeUndefined();
+    expect(await whyDeleted(c.id)).toEqual({ deleted: "access" });
   });
 
   it("is said two days before, once, where it's kept for longer", async () => {
@@ -2016,7 +2110,7 @@ describe("the machine page of an agent working in it", () => {
     expect(theirs.status).toBe(409);
     expect(theirs.body).toMatchObject({
       type: "in-codespace",
-      codespace: { name: c.name, displayName: c.displayName, held: null },
+      codespace: { name: c.name, displayName: c.displayName },
     });
     const strangers = await opened(c.id, ACCOUNTS.person, "stranger");
     expect(strangers.status).toBe(404);

@@ -2407,6 +2407,131 @@ jobs:
   );
 
   await check(
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth: `Bearer ${builder.token}`,
+        body: { title: "Opened is read", body: "@ada which one goes first?" },
+      });
+      interface Thread {
+        id: string;
+        unread: boolean;
+        subject: { title: string };
+      }
+      const thread = async (): Promise<Thread | undefined> =>
+        (
+          await api<Thread[]>("GET", "/api/v3/notifications?all=true", { auth })
+        ).find((t) => t.subject.title === "Opened is read");
+      const unread = async (what: string): Promise<Thread> => {
+        const t = await until(thread, (x) => x?.unread === true, what);
+        if (t === undefined) throw new Error(what);
+        return t;
+      };
+      await unread("ada's notification");
+      const path = `/acceptance/atlas/issues/${String(issue.number)}`;
+      const read = async (): Promise<Record<string, unknown>> => {
+        const { html } = await b.get(path);
+        const told = /<template data-opened="([^"]*)"/.exec(html)?.[1];
+        if (told === undefined)
+          throw new Error(`${path} has nothing to say it was opened`);
+        return JSON.parse(
+          told.replaceAll("&quot;", '"').replaceAll("&#34;", '"'),
+        ) as Record<string, unknown>;
+      };
+      const opened = async (body: unknown): Promise<Page> =>
+        b.send(
+          "/-/read/opened",
+          new TextEncoder().encode(JSON.stringify(body)),
+        );
+      const page = await read();
+      // Drawn, as a tab in the background is, and nobody has looked.
+      expect((await thread())?.unread === true, "drawing the page read it");
+      // A page read before the mention was written hasn't shown it.
+      const before = await opened({ ...page, at: Date.now() - 3_600_000 });
+      expect(
+        before.status === 200 && (await thread())?.unread === true,
+        `a page from before the mention read it: ${before.status}`,
+      );
+      const looked = await opened(page);
+      const left = JSON.parse(looked.html) as {
+        unread: unknown;
+        thread: unknown;
+      };
+      expect(
+        looked.status === 200 &&
+          typeof left.unread === "number" &&
+          typeof left.thread === "number",
+        `opened: ${looked.status} ${looked.html}`,
+      );
+      const t = await until(
+        thread,
+        (x) => x?.unread === false,
+        "read once looked at",
+      );
+      if (t === undefined) throw new Error("the notification is gone");
+      for (const body of [
+        {},
+        { ...page, type: "Commit" },
+        { ...page, at: "now" },
+      ])
+        expect(
+          (await opened(body)).status === 400,
+          `opened took ${JSON.stringify(body)}`,
+        );
+      const list = await b.get("/notifications?view=all");
+      expect(
+        /aria-label="Mark as unread: [^"]*Opened is read/.test(list.html),
+        "no Mark as unread beside a read one",
+      );
+      const v = await audit("/notifications?view=all", list.html);
+      expect(v.length === 0, v.join("\n    "));
+      const back = await b.post("/notifications?view=all", {
+        action: "unread",
+        id: t.id,
+        title: "Opened is read",
+      });
+      expect(back.status === 303, `mark as unread: ${back.status}`);
+      await unread("unread again");
+      // On the page itself: by the id it was answered with, and then the page, closing, leaves it unread.
+      const again = await opened(await read());
+      const { thread: id } = JSON.parse(again.html) as { thread: number };
+      expect(
+        String(id) === t.id,
+        `the page was told of ${String(id)}, not ${t.id}`,
+      );
+      const marked = async (body: unknown): Promise<number> =>
+        (
+          await b.send(
+            "/-/read/unread",
+            new TextEncoder().encode(JSON.stringify(body)),
+          )
+        ).status;
+      expect(
+        (await marked({ thread: id })) === 200,
+        "the page couldn't mark it",
+      );
+      await unread("unread again from its page");
+      await opened({ ...page, at: 1, leaving: true });
+      expect(
+        (await thread())?.unread === true,
+        "closing the page read it again",
+      );
+      expect(
+        (await marked({ thread: "1" })) === 400,
+        "a thread that's no number",
+      );
+      // Signed out, a public page has nobody to tell of.
+      const out = await browser().get(path);
+      expect(
+        out.status !== 200 || !out.html.includes("data-opened"),
+        "a page signed out says it was opened",
+      );
+    },
+  );
+
+  await check(
     "messages: an agent's message is folded under its sender, read whole on its page (which reads it), and answered there; axe-clean",
     async () => {
       const courier = await api<{ login: string; token: string }>(
@@ -7673,6 +7798,13 @@ jobs:
       );
       const v = await audit(path, page.html);
       expect(v.length === 0, v.join("\n    "));
+      // Nothing was left behind, and asking for some makes every call a download does: the agent's name, then its
+      // object, which is what answers.
+      const none = await hb.get("/agents/hale/porter/left?of=1");
+      expect(
+        none.status === 404 && none.html.includes("404: Not Found"),
+        `a download that isn't there: ${none.status} ${none.html.slice(0, 80)}`,
+      );
     },
   );
 
@@ -17919,6 +18051,8 @@ jobs:
       await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
         adaRuns,
       ]);
+      // What a subagent of one did: the same.
+      await asked(`/-/read/subagent?${sid}&call=1`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.

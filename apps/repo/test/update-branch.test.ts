@@ -147,6 +147,8 @@ const run = (g: Given = {}) =>
                       },
                     ],
               countsAs: null,
+              named: false,
+              blocked: false,
               cappedBy: null,
               version: 1,
               ended: false,
@@ -329,9 +331,9 @@ describe("update-branch", () => {
     expect(r.out).toEqual({ oid: D, method: "rebase" });
     expect(r).toMatchObject({ feature: D, pushed: [[OWNER, B, D, true]] });
     expect(r.calls.find((c) => c.action === "merge")?.params).toMatchObject({
-      ours: A,
-      theirs: B,
-      method: "rebase",
+      ours: B,
+      theirs: A,
+      method: "rebase-onto",
     });
     expect(r.origins.get(D)?.origin).toBe(B);
   });
@@ -363,13 +365,37 @@ describe("update-branch", () => {
       },
       /no new commits on the base/,
     );
-    await refused({ head: 2002 }, /another repository/);
     await refused(
       {
         before: (a) => a.context.sql.exec("UPDATE issues SET state = 'closed'"),
       },
       /closed/,
     );
+  });
+
+  it("answers what to ask a fork for when the head is there, to whoever reads the pull, and changes nothing", async () => {
+    const r = await run({
+      claims: person(OTHER, "reader"),
+      head: 2002,
+      req: { method: "rebase", expected: B },
+    });
+    expect(r.out).toEqual({
+      elsewhere: {
+        repoId: 2002,
+        update: {
+          branch: "feature",
+          base: { repoId: 1001, branch: "main" },
+          method: "rebase",
+          expected: B,
+        },
+      },
+    });
+    expect(r).toMatchObject({ ...untouched, calls: [], reserved: 0 });
+    const closed = await run({
+      head: 2002,
+      before: (a) => a.context.sql.exec("UPDATE issues SET state = 'closed'"),
+    });
+    expect(closed.out).toMatchObject({ status: 422 });
   });
 
   it("is refused to whoever couldn't push to the head branch, before the engine", async () => {

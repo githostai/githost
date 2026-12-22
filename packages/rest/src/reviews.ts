@@ -65,7 +65,7 @@ export const BOUNDS = {
   deleteCommentReaction: 2,
   listThreads: 3,
   setResolution: 5,
-  applySuggestions: 2,
+  applySuggestions: 3,
   // The repository, the change, then the pull as pullNow reads it.
   setAutoMerge: 7,
   clearAutoMerge: 2,
@@ -392,7 +392,8 @@ export async function setResolution(
 
 /**
  * `POST /repos/:owner/:repo/pulls/:number/suggestions {comments, commit_message?}` (ours; GitHub
- * applies them only in its UI): those comments' suggestions as one commit on the head. 2 calls.
+ * applies them only in its UI): those comments' suggestions as one commit on the head. 2
+ * calls, and 1 more to the fork a head is in.
  */
 export async function applySuggestions(
   deps: Deps,

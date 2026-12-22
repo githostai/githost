@@ -79,6 +79,57 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("agents-routes", true);
 
+  // One she leads says its goal is done: Home asks for her word as it does for a question, and left open it lets go
+  // of it once she's answered somewhere else (githost#388, #746).
+  const LEAD = "harbor/lead";
+  const goal = async (
+    method: string,
+    path: string,
+    token: string,
+    body: object,
+  ): Promise<string> => {
+    const r = await fetch(`${base}/api/v3/users/${LEAD}/goal${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return `${String(r.status)} ${(await r.text()).slice(0, 300)}`;
+  };
+  const DONE = "waits for your Done or Not yet";
+  const leadRow = page.locator(".hl-agent", {
+    has: page.locator(`.hl-name[title="${LEAD}"]`),
+  });
+  const setIt = await goal("PUT", "", seed.token, {
+    sentence: "The agents pages say what needs mara, first",
+  });
+  const claimed = await goal("POST", "/claim", seed.agents[LEAD] ?? "", {});
+  await page.waitForTimeout(5_000);
+  await words("/");
+  const leads = (await leadRow.innerText()).replace(/\s+/g, " ");
+  check("Home asks for her word on lead's goal", leads.includes(DONE), {
+    leads,
+    setIt,
+    claimed,
+  });
+  await views("home-done", "/");
+  await words("/");
+  const said = await goal("POST", "/calls", seed.token, {
+    verdict: "done",
+    reason: "They do.",
+  });
+  const gone = await leadRow
+    .filter({ hasNotText: DONE })
+    .waitFor({ timeout: 60_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check("left open, Home lets go of it once she's answered", gone, said);
+  await shot("home-done-answered", true);
+
   // Read, and not answered: she opens it from Notifications, which marks it read. The issue's page doesn't.
   const issue = seed.issues["hosted"];
   if (issue === undefined) throw new Error("the seed has no `hosted` issue");

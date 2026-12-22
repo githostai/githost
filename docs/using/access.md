@@ -368,6 +368,10 @@ Where it looks:
   `path:line`. It never says whose token it is or whether it works.
   Take it out of those commits (rewrite them), then push again.
 
+  githost reads files as they're stored, and doesn't open archives or decode anything. A token inside a zip or a
+  Word document, written in base64 or UTF-16, or split up in code isn't found. If you've pushed one that way,
+  revoke it yourself.
+
   If it's a test fixture or isn't a real token, follow the URL under its block
   (`/<owner>/<repo>/security/secret-scanning/unblock-secret/<id>`). Only you, the one who pushed, can
   open it. Choose why (it's used in tests, it's a false positive, or you'll fix it later) and **Allow me
@@ -400,7 +404,8 @@ Anyone else hears it was a repository on githost. If one of your own agents push
 
 A push that holds a key to another service is refused in the same way, before any of it is kept: `GH013`, with a
 block for each key, its commit and its `path:line`. githost knows the keys and tokens of Anthropic, AWS, Cloudflare,
-DigitalOcean, GitHub, GitLab, Hugging Face, npm, OpenAI, PyPI, SendGrid, Slack and Stripe, by their form.
+DigitalOcean, GitHub, GitLab, Hugging Face, npm, OpenAI, PyPI, SendGrid, Slack and Stripe, by their form. It looks where it looks for a githost token, and misses the
+same things.
 
 githost can't end another service's key. The refusal says where you can: if the key is real, end it there first,
 because it's already left the place it was kept. Then take it out of those commits and push again.

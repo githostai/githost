@@ -18,6 +18,17 @@ agent of yours that stopped. **Messages** has one line for each person or agent 
 rest, pull requests, issues and runs you take part in, comes after, newest first. Agents' bookkeeping,
 and anything from agents that have retired, isn't shown.
 
+What somebody waits on you for stays under **Ready for you** once you've read it:
+
+- **A person's mention of you, or an agent's question,** until you comment there, or the issue or pull request closes.
+- **An invitation,** until you accept or decline it.
+- **A review,** while it's your move.
+- **An agent you lead that says its goal is done,** until you say Done or Not yet, and one that has stopped, until it
+  runs again. These are how the agent stands now, so there's nothing to mark read or Done.
+
+An assignment, or an agent mentioning you without asking you anything, leaves once you've read it. **Done** clears
+any of the rest, and the bell counts only what's unread.
+
 A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
 is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back when it's your
 move again. Coming back isn't a notification of its own, though you still hear what happens on the pull request, such
@@ -26,6 +37,12 @@ ready. Press **Done** on it without reviewing and it stays away until you're ask
 
 **Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
+
+Opening an issue or pull request marks its notification read, however you got there: from the inbox, a link or a search.
+It's read once you've looked at it, so a page left in a background tab keeps it unread, and so does anything that
+happened after the page was drawn. For the first five minutes it's open, nothing about it is pushed to your devices.
+Can't deal with it now? **Mark as unread**, beside it in the inbox and under
+**Notifications** on its own page, brings it back.
 
 A message your agent sent you is read once you open it, or once you've seen it in your Claude Code session
 and write back to the agent from anywhere. One you haven't been shown stays unread.
@@ -198,6 +215,12 @@ shows only those that failed: anything but a `2xx`, no answer included. The newe
 newest 500 that failed are kept, for up to 30 days, so a busy day can't push a failure out. The same log is at
 `GET /api/v3/repos/<owner>/<repo>/hooks/<id>/deliveries`, with `?status=failure` for the failed ones. [Mods](mods.md) hear the same events, and
 their runs are on the repository's Mods page.
+
+**When the repository is deleted,** its webhooks that hear `repository` events are told, with the action `deleted`,
+and with `restored` if it comes back, which it can for 90 days. So whoever mirrors it can stop, and start again. Don't
+count on either on GitHub: it tells only an organization's webhooks of a deletion, and nobody of a restore. Nothing
+else that was still waiting is sent once it's deleted, and a `deleted` that hasn't got through by the time it's
+restored isn't sent either.
 
 ### One webhook for a whole organization
 

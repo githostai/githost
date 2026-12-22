@@ -4,7 +4,7 @@
 //
 // Who may reach it: the handle is kept in this container's own object and nowhere else. Never in an answer,
 // a log, an export or a page: whoever has it could start the disk. A deleted codespace's is dropped here
-// first (`forget`), so nothing in githost can start it. Its id then goes on the instance's list of disks to
+// first (`forget`), so nothing in githost can start it. Its id then goes, with why it was let go of, on the instance's list of disks to
 // remove (forgotten-disks.ts), as a Worker can't remove one: whoever runs the instance does, from that list.
 // Forgetting it and noting that the list is owed it are one write, so none is lost between them.
 //
@@ -20,6 +20,7 @@
 // - Anything in the codespace may ask for a save (agent-egress.ts), so one starts no sooner than SAVE_GAP_MS
 //   after the one before it started: asked in a loop, it's a save a minute at most, never one always under way.
 import type { SyncKvStorage } from "@cloudflare/workers-types";
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 
 /** A saved disk. `id` is what starts it: it stays in this object. */
 interface Saved {
@@ -41,6 +42,21 @@ interface DiskRecord {
   readonly under: readonly string[];
 }
 
+/**
+ * Why a disk was let go of. `replaced`: a newer save took its place, and its codespace may well be there
+ * still. Anything else is its codespace's deletion, which `why` is undefined for when nobody said why.
+ */
+interface LetGo {
+  readonly why: "replaced" | DeletedWhy | undefined;
+  /** When, ms: the newer save's, or the deletion's. */
+  readonly at: number;
+}
+
+/** A disk nothing starts any more, for the list. */
+interface Owed extends LetGo {
+  readonly id: string;
+}
+
 interface DiskPorts {
   readonly container: {
     snapshotContainer(options?: {
@@ -50,7 +66,7 @@ interface DiskPorts {
   readonly kv: Pick<SyncKvStorage, "get" | "put" | "delete">;
   readonly now: () => number;
   /** Put these on the instance's list of disks to remove (LISTED_AT_ONCE at most). */
-  readonly list: (ids: readonly string[]) => Promise<void>;
+  readonly list: (disks: readonly Owed[]) => Promise<void>;
   /** The list is owed some: have `listNext` called soon. */
   readonly listSoon: () => void;
   /** Wait this long before the next save starts. */
@@ -60,6 +76,7 @@ interface DiskPorts {
 const DISK = "disk";
 /** Disks nothing starts any more, which the list hasn't been told of. */
 const OWED = "disk-owed";
+/** Set once the codespace is deleted: its LetGo, which a save still under way is let go of by. */
 const FORGOTTEN = "disk-forgotten";
 /** How many ids one step puts on the list: a write each. */
 const LISTED_AT_ONCE = 20;
@@ -107,8 +124,9 @@ class SavedDisk {
     const at = now();
     this.#started = at;
     const { id, size } = await container.snapshotContainer();
-    if (kv.get(FORGOTTEN) === true) {
-      this.#owe([id]);
+    const forgotten = this.#forgotten();
+    if (forgotten !== undefined) {
+      this.#owe([id], forgotten);
       throw new Error("the codespace was deleted while its disk was saved");
     }
     const before = kv.get<DiskRecord>(DISK);
@@ -116,7 +134,7 @@ class SavedDisk {
     kv.put(DISK, { newest: { id, size, at }, under } satisfies DiskRecord);
     // One nothing was started from has nothing standing on it, and nobody needs it any more.
     if (before !== undefined && !under.includes(before.newest.id))
-      this.#owe([before.newest.id]);
+      this.#owe([before.newest.id], { why: "replaced", at });
     return { size, at };
   }
 
@@ -139,7 +157,8 @@ class SavedDisk {
   > {
     await (this.#next ?? this.#saving)?.catch(() => undefined);
     const { kv } = this.#ports;
-    if (kv.get(FORGOTTEN) === true) throw new Error("the codespace is deleted");
+    if (kv.get(FORGOTTEN) !== undefined)
+      throw new Error("the codespace is deleted");
     const disk = kv.get<DiskRecord>(DISK);
     if (disk === undefined) return undefined;
     const { id } = disk.newest;
@@ -151,20 +170,43 @@ class SavedDisk {
     return { containerSnapshot: { id } };
   }
 
-  /** The codespace is deleted: nothing starts its disk from here on. */
-  forget(): void {
-    const { kv } = this.#ports;
+  /** The codespace is deleted, and why where that was said: nothing starts its disk from here on. */
+  forget(why: DeletedWhy | undefined): void {
+    const { kv, now } = this.#ports;
     const disk = kv.get<DiskRecord>(DISK);
-    kv.put(FORGOTTEN, true);
+    const letGo: LetGo = { why, at: now() };
+    // Asked again a page at a time (container-domain.ts forgetPage): the first says when.
+    if (kv.get(FORGOTTEN) === undefined) kv.put(FORGOTTEN, letGo);
     kv.delete(DISK);
     if (disk === undefined) return;
     const { newest, under } = disk;
-    this.#owe([...under, ...(under.includes(newest.id) ? [] : [newest.id])]);
+    this.#owe(
+      [...under, ...(under.includes(newest.id) ? [] : [newest.id])],
+      letGo,
+    );
   }
 
-  #owe(ids: readonly string[]): void {
+  /** How the codespace was deleted, once it is. One deleted before this was kept has `true`, and so no reason. */
+  #forgotten(): LetGo | undefined {
+    const { kv, now } = this.#ports;
+    const at = kv.get<LetGo | true>(FORGOTTEN);
+    return at === true ? { why: undefined, at: now() } : at;
+  }
+
+  /** What the list is owed. A disk owed before the reason was kept is its id alone, and so has none. */
+  #owed(): readonly Owed[] {
+    const { kv, now } = this.#ports;
+    return (kv.get<(Owed | string)[]>(OWED) ?? []).map((one) =>
+      typeof one === "string" ? { id: one, why: undefined, at: now() } : one,
+    );
+  }
+
+  #owe(ids: readonly string[], { why, at }: LetGo): void {
     const { kv, listSoon } = this.#ports;
-    kv.put(OWED, [...(kv.get<string[]>(OWED) ?? []), ...ids]);
+    kv.put(OWED, [
+      ...this.#owed(),
+      ...ids.map((id): Owed => ({ id, why, at })),
+    ]);
     listSoon();
   }
 
@@ -176,11 +218,11 @@ class SavedDisk {
   /** Put the next few on the list, and whether there are more. Throws when it couldn't: they stay owed. */
   async listNext(): Promise<boolean> {
     const { kv, list } = this.#ports;
-    const next = (kv.get<string[]>(OWED) ?? []).slice(0, LISTED_AT_ONCE);
+    const next = this.#owed().slice(0, LISTED_AT_ONCE);
     if (next.length === 0) return false;
     await list(next);
     // Read afresh: more may be owed since.
-    const left = (kv.get<string[]>(OWED) ?? []).slice(next.length);
+    const left = this.#owed().slice(next.length);
     if (left.length > 0) {
       kv.put(OWED, left);
       return true;
@@ -190,4 +232,4 @@ class SavedDisk {
   }
 }
 
-export { LISTED_AT_ONCE, SAVE_GAP_MS, SavedDisk, type SavedAt };
+export { LISTED_AT_ONCE, SAVE_GAP_MS, SavedDisk, type Owed, type SavedAt };

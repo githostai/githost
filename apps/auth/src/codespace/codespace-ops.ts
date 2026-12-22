@@ -6,6 +6,7 @@
 //   who opens one: it's a computer of theirs, so it opens whatever becomes of their access to a repository.
 // - What may its person do in its repository now? (askRepo) Asked when one is made and each time it wants a
 //   credential for the repository, of the repository's own object, as that person.
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import { CLAIMS_MS, type Principal } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { HttpError } from "@githost/lib/http-error";
@@ -14,6 +15,7 @@ import * as RepoClient from "@githost/repo/repo-client";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
+import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
@@ -180,7 +182,12 @@ async function verifyMachine(
     rid: access.rid,
     now,
   });
-  return { seal, runner: codespace.id, ownerId: person.accountId };
+  return {
+    seal,
+    runner: codespace.id,
+    ownerId: person.accountId,
+    createdBy: person.accountId,
+  };
 }
 
 /** Whose codespace `id` is, on the engine's claim for its machine; the one 401 for anything else. */
@@ -263,9 +270,34 @@ function held(access: Account.ContextAccess, id: string): Codespace.Held {
   );
 }
 
+/**
+ * What its agents' folders hold, as its machine last said, with who was retired since: one that sleeps hasn't heard.
+ * A few rows for each folder that a report names, which is 20 at most.
+ */
+function folders(
+  context: Account.Context,
+  id: string,
+): AgentFolders | undefined {
+  const { entity, sql } = context;
+  const said = CodespaceSql.selectFolders(sql, id);
+  if (said === undefined) return undefined;
+  const own = entity.login.toLowerCase() + "/";
+  return {
+    ...said,
+    folders: said.folders.map((f) =>
+      !f.retired &&
+      f.agent.toLowerCase().startsWith(own) &&
+      AgentsSql.retiredNameHeld(sql, f.agent.slice(own.length))
+        ? { ...f, retired: true }
+        : f,
+    ),
+  };
+}
+
 export {
   seesCodespaces,
   askRepo,
+  folders,
   held,
   list,
   personSeal,

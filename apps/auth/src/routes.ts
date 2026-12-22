@@ -875,12 +875,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/agents",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 12 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
+    subrequests: 13 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
-      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token.",
+      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token. `start: {runner}`, for one started next: 422 in the start's own words where it would have nowhere to go, making nothing (the owner's keys object, 1, when that could be githost's container).",
     // A person's own on their token, which is read twice, taking a new block of ids, which one in 1,024 does: 31 R,
-    // 16 W with the request's own 10 R (org-agents.test.ts), and a few to spare.
-    rows: { read: 25, written: 19 },
+    // 16 W with the request's own 10 R (org-agents.test.ts), and a few to spare. One that's to start reads what
+    // POST /runners/pick does: its maker's chain up to the owner, and who's on the owner's computers.
+    rows: { read: 55, written: 19 },
   },
   {
     aspect: "agents",
@@ -1237,7 +1238,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/:name",
     accepts: [principal],
     subrequests: 0,
-    rows: { read: 10, written: 0 },
+    rows: { read: 50, written: 0 },
     summary:
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. ?internal=1 adds its tunnel tokens (tunnel-token.ts, signed, not stored), for gh's `connection`, while it's theirs to be in. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
@@ -1464,6 +1465,56 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 40, written: 25 },
     summary:
       "An organization's owner stops the one codespace the claim names (its Tenant's POST /codespaces/list/:id/stop): it saves its disk and shuts, by its queue after, and is in the person's audit log. {state, stateAt}, as it then is. 404 unless it's this person's and on a repository of that organization.",
+  },
+  {
+    aspect: "left",
+    method: "GET",
+    path: "/left",
+    accepts: [principal],
+    subrequests: 3,
+    rows: { read: 130, written: 0 },
+    summary:
+      "What a retired agent's own machine at githost couldn't save (githost#780): {left, more}, at most 8, each with why, its size, when it goes, and whether the caller may have it; nothing to anyone but the agent's people and its owner. A repository they can't read is `hidden`, unnamed. The directory's account of its owner (1), whether its people are still in the organization (1), and which repositories the caller may read, asked of their own object (1).",
+  },
+  {
+    aspect: "left",
+    method: "GET",
+    path: "/left/:id",
+    accepts: [principal],
+    subrequests: 4,
+    rows: { read: 40, written: 0 },
+    summary:
+      "One of those as a ZIP, its bytes passed through: a repository's for who retired the agent or the person it answers to while they may read it, and where neither could, for its owner if the agent is that account's own; anything else for the person it answers to, or its organization's owners once they've left. 404 for anyone else; an agent and a fine-grained token, 403. Who may, as GET /left (3), and the agent's RunnerQueue (1).",
+  },
+  {
+    aspect: "left",
+    method: "DELETE",
+    path: "/left/:id",
+    accepts: [principal],
+    subrequests: 5,
+    rows: { read: 170, written: 5 },
+    summary:
+      "Delete one for good: whoever may download it, and nobody else. As GET /left/:id, then its RunnerQueue (2: the download, and the agent's saved folder once it was the last).",
+  },
+  {
+    aspect: "left",
+    method: "POST",
+    path: "/left/reads",
+    accepts: [service(["auth"], "left")],
+    subrequests: 16,
+    rows: { read: 10, written: 0 },
+    summary:
+      "At a person's object: what they have of each of {repositories} (names, at most 8), `reads`, `none` or `gone`: the directory (1) and the repository, asked as them (1), for each.",
+  },
+  {
+    aspect: "left",
+    method: "POST",
+    path: "/left/notices",
+    accepts: [service(["auth"], "left")],
+    subrequests: 0,
+    rows: { read: 20, written: 9 },
+    summary:
+      "At a retired agent's organization: work of its couldn't be saved, and only the organization's owners can open it. {agent, repository, at}. A notice, delivered to the account's people by its queue.",
   },
   {
     aspect: "place",
@@ -2456,6 +2507,31 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
     summary:
       "A picture the session's agent looked at, streamed from R2 (1), to whoever may read its transcript, checked the same way (1). 404 where it isn't kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/subagents/:call",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    // One that isn't there counts the session's, MAX_SUBAGENTS at most, to say whether it may still come.
+    rows: { read: 215, written: 0 },
+    summary:
+      "What the subagent a call started did: its conversation as JSON lines, streamed from R2 (1), with how it ended in `x-githost-subagent-state` (finished, cut-off), to whoever may read the session's transcript, checked the same way (1). 404 where it isn't kept, `subagent-not-yet` while its session runs and may still send it.",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/subagents/:call",
+    accepts: [runner],
+    // The put, and up to MAX_REVOKE_NOW (4) other accounts' credentials found in it ended, as an append's are,
+    // with the agent's version delivered once (1).
+    subrequests: 6,
+    // It counts the session's MAX_SUBAGENTS before the put and after, from the code. Its row and its
+    // transcript's, and the object it replaces let go: 6 written (transcript-subagents.test.ts).
+    rows: { read: 430, written: 12 },
+    summary:
+      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
   },
   {
     aspect: "transcript",

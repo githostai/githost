@@ -337,6 +337,8 @@ interface KeptWork {
   readonly sha?: string | undefined;
   readonly result?: "nothing" | "skipped" | "failed" | undefined;
   readonly notes?: readonly string[] | undefined;
+  /** A retire's, on githost's own machine: the download made of what couldn't be saved. */
+  readonly download?: Inbound.LeftDownload | undefined;
 }
 
 /**
@@ -587,6 +589,8 @@ type CutCause =
   | "harness-failed"
   /** Its turn ended while its plugin couldn't ask githost about its goal: woken, the plugin asks (githost#777). */
   | "goal-unasked"
+  /** It was waiting for a command it had left running, which was stopped for having had as long as one may. */
+  | "command-stopped"
   /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
   | "credential";
 
@@ -683,9 +687,14 @@ interface Report {
   readonly unpushed?: MachineUnpushed | null | undefined;
   /**
    * What the folders agents have there hold, those that ended included (githost#778). Absent: nobody looked since it
-   * last said, or it can't be read, and what it said last stands. Only a codespace's is kept.
+   * last said, or it can't be read, and what it said last stands.
    */
   readonly agent_folders?: AgentFolders | undefined;
+  /**
+   * Who added the computer, the only one its `agent_folders` are shown to. api says it, from auth's answer to the
+   * runner's credential, and drops anything the runner says here. Absent: the folders aren't kept.
+   */
+  readonly added_by?: number | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.
@@ -772,6 +781,11 @@ interface ViewAnswer {
   /** `held`: its next turn waits, since its codespace's person stopped it, until they let it go on. */
   readonly sessions: readonly (QueueSession & { readonly held: boolean })[];
   readonly folders: readonly Folder[];
+  /**
+   * What a person's computer last said its agents' folders hold (githost#778). Absent for anyone but the person who
+   * added it, acting as themselves, an organization's other owners included; and where it hasn't said.
+   */
+  readonly agentFolders?: AgentFolders | undefined;
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */
   readonly openJobs: number;

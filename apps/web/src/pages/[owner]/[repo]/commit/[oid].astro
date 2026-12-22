@@ -1,21 +1,14 @@
 ---
-import ChecksSummary from "../../../../components/ChecksSummary.astro";
-import Diff from "../../../../components/Diff.astro";
-import DiffOptions from "../../../../components/DiffOptions.astro";
-import Oid from "../../../../components/Oid.astro";
-import Time from "../../../../components/Time.astro";
-import Session from "../../../../components/Session.astro";
-import Who from "../../../../components/Who.astro";
-import Icon from "../../../../components/Icon.astro";
 import Layout from "../../../../layouts/Layout.astro";
-import { bodyOf, commitPath, pullCommitPath, comparePath, pullPath, short, subject, treePath, repoParam } from "../../../../lib/format";
+import { commitPath, short, subject, repoParam } from "../../../../lib/format";
 import { load } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
-import { shownOwner } from "../../../../lib/collab";
-import { commitChecks } from "../../../../lib/ci/read";
-import { commitPulls } from "../../../../lib/repo/read";
-import { withParam } from "../../../../lib/paging";
-import { diffView, withView } from "../../../../lib/diff-view";
+import { readCommit } from "../../../../lib/repo/commit-read";
+import { LATE, orLate } from "../../../../lib/repo/front";
+import CommitWhole from "../../../../components/repo/CommitWhole.astro";
+import CommitSaid from "../../../../components/repo/CommitSaid.astro";
+import LateCommit from "../../../../components/repo/LateCommit.astro";
+import { diffView } from "../../../../lib/diff-view";
 
 const name = repoParam(Astro.params);
 const oid = Astro.params.oid!;
@@ -35,7 +28,7 @@ const from = /^[1-9]\d{0,8}$/.test(pullParam) ? Number(pullParam) : undefined;
 // combined status, then the people they name, 3); the last two may fail alone: no checks, or no
 // link, shown then. Past 100 check runs, the checks are a window: the first page and the slice
 // Load more asked for (checks_after, repo's cursor), with repo's roll-up of them all: at most two
-// more calls, whatever the count. Eight at most.
+// more calls, whatever the count. Eight at most, and one more for a commit that's late (its message).
 const checksAfter = Astro.url.searchParams.get("checks_after") ?? undefined;
 const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to
@@ -47,104 +40,35 @@ if (!/^[0-9a-f]{40}$/.test(oid)) {
   if (whole instanceof Response) return whole;
   if (whole !== undefined && whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
-const loaded = await load(Astro, () =>
-  Promise.all([
-    code.commit(name, oid, { hl: 1, pull: from, w: dv.hidden }),
-    commitPulls(s, name, oid),
-    commitChecks(s, found.repoId, oid, checksAfter).catch(() => null),
-  ]),
-  step("its page"),
-);
-if (loaded instanceof Response) return loaded;
-const [c, pulls, checksWin] = loaded;
-const body = bodyOf(c.message);
-// The pull request this commit landed as (merge, squash or rebase), linked by the title.
-const mergedIn = pulls.find((p) => p.merged)?.number;
-// Two lines carry who: what the commit claims (its author, its dates) and
-// what the host recorded (who pushed it, for whom, when, and the session behind it). Only the push
-// is verified. The commit is the subject here, so its dates are written out.
-const p = c.provenance;
-const pusher = p?.pushed_by?.login ?? c.pushedBy?.agent ?? null;
-const pusherKind = p?.pushed_by ? (p.pushed_by.kind === "agent" ? "agent" : "user") : undefined;
-const owner = shownOwner(p?.on_behalf_of?.login);
-const pushedAt = c.pushedBy?.at ?? null;
-// The committed part only where it says something the authored one doesn't.
-const committerOther = c.committer.name !== c.author.name || c.committer.email !== c.author.email;
-const committedApart = committerOther || Math.abs(c.committer.at - c.author.at) >= 60_000;
-// The ref that carried it in, short ("main", "v1.2"), where repo knows it; else no "to".
-const pushedRef = c.pushedBy?.ref ?? null;
-const pushedTo: string | null =
-  pushedRef === null ? null : pushedRef.replace(/^refs\/(heads|tags)\//, "");
-const sessionUrl = p?.sessions.at(-1)?.url ?? null;
-const linked = Astro.locals.me !== null;
-// A file the diff budget left out loads alone on compare's fragment URL, parent to commit.
-const parent = c.parents[0];
-// Compare reads this repository alone, so a commit read from a pull request leaves such a file out.
-const loadDiff = parent === undefined || from !== undefined ? undefined : (path: string) => withView(`${comparePath(name, parent, c.oid)}&${new URLSearchParams({ file: path })}#files-h`, dv);
+const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter });
+// Nearly always it's here in under a second. One that takes longer (a large one, or a repository whose
+// engine has to start) comes after the rest of the page, in the same response (LateCommit.astro).
+const read = await load(Astro, () => orLate(reading), step("its page"));
+if (read instanceof Response) return read;
+// Late, it may yet turn out not to be there, under a 200, so nobody keeps such a page. And it goes out
+// uncompressed (no-transform): compressing held its first part back until the whole was ready.
+if (read === LATE) Astro.response.headers.set("cache-control", "private, no-store, no-transform");
+// What it says of itself comes from the log, which doesn't work out what it changed: one call more, only
+// here, and not waited for once the commit is there. A pull request's fork isn't in this repository's log.
+const said = read !== LATE || from !== undefined ? null : Promise.race([
+  code.commits(name, { ref: oid, limit: 1 }).then((l) => l[0] ?? null, () => null),
+  reading.then(() => null, () => null),
+]);
+const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.message)} · ${short(read.commit.oid)}`;
 ---
-<Layout title={`${subject(c.message)} · ${short(c.oid)}`} repo={{ name, tab: "code", code: "commits", detail: found.detail, openPulls: found.openPulls }}>
-  <div class="stack-lg">
-    <header class="ch">
-      <h1 class="ch-title">{subject(c.message) || "(no message)"}</h1>
-      {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
-      <div class="ch-card">
-        <div class="ch-who">
-          {/* What the commit itself claims: who wrote it and when, and when it was committed (into
-             this history) where that differs. */}
-          <p class="ch-line"><span class="ch-note">As the commit claims:</span> authored by <Who name={c.author.name} kind={pusher === c.author.name ? pusherKind : undefined} link={linked && pusher === c.author.name} size={16} /> on <span class="ch-when"><Time at={c.author.at} format="moment" /></span>{committedApart && <> · committed{committerOther && <> by {c.committer.name}</>} on <span class="ch-when"><Time at={c.committer.at} format="moment" /></span></>}<span class="ch-mail"> · {c.author.email}</span></p>
-          {/* What the host recorded: the push that brought it here. This is what's verified. */}
-          {pusher !== null ? (
-            <p class="ch-line"><span class="ch-note">As the host recorded:</span> pushed by <Who name={pusher} kind={pusherKind} link={linked} forWhom={owner} size={16} />{pushedTo !== null && <> to {pushedTo}</>}{pushedAt !== null && <> on <span class="ch-when"><Time at={pushedAt} format="moment" /></span></>} · <span class="ch-verified" title="Recorded by the host as the push happened"><Icon name="shield-check" size={12} inline />verified</span>{sessionUrl && <> · <Session url={sessionUrl} commit={c.oid} /></>}</p>
-          ) : (
-            <p class="ch-line" title="This commit arrived in the same push as a newer one; the repository's Activity names who pushed it."><span class="ch-note">As the host recorded:</span> pushed within a push</p>
-          )}
-        </div>
-        <dl class="ch-ids">
-          <div><dt>Commit</dt><dd class="mono">{c.oid}</dd></div>
-          <div><dt>{c.parents.length > 1 ? "Parents" : "Parent"}</dt><dd>{c.parents.length === 0 ? "none (root commit)" : c.parents.map((p, i) => <>{i > 0 && ", "}<Oid oid={p} href={pullCommitPath(name, { number: from ?? 0, head: { fork: from !== undefined } }, p)} quiet /></>)}</dd></div>
-          {from === undefined ? <div><dt>Files</dt><dd><a class="link" href={treePath(name, c.oid)}>Browse the tree</a></dd></div> : <div><dt>From</dt><dd><a class="link" href={pullPath(name, from)}>#{from}</a></dd></div>}
-        </dl>
+<Layout title={title} repo={{ name, tab: "code", code: "commits", detail: found.detail, openPulls: found.openPulls }}>
+  {read === LATE ? (
+    <>
+      <div class="commit-coming" role="status">
+        <h1 class="cc-title">Commit <span class="mono">{short(oid)}</span></h1>
+        <p class="muted">Reading what it changed…</p>
       </div>
-      {body && <pre class="message" tabindex="0" aria-label="Commit message body">{body}</pre>}
-    </header>
-    <ChecksSummary repo={name} checks={checksWin?.head ?? []} chunk={checksWin?.chunk ?? []} more={checksWin?.more ? { n: checksWin.more.n, href: withParam(Astro.url, "checks_after", checksWin.more.after, "checks-chunk"), load: true } : null} rollup={checksWin?.rollup ?? null} statuses={checksWin?.statuses ?? []} />
-    <section aria-labelledby="changes-h" class="stack">
-      <h2 id="changes-h" class="changes-h">Changes{c.parents.length > 1 ? " against the first parent" : ""}</h2>
-      {c.files.length > 0 && <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />}
-      {/* Beside a file tree, as Files changed and compare show theirs: one summary, in the tree's card,
-          rather than a loose line and list of its own. */}
-      {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} files={c.files} tree total={c.totalFiles} load={loadDiff} />}
-    </section>
-  </div>
+      {said !== null && <CommitSaid oid={oid} said={said} />}
+      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} />
+    </>
+  ) : <CommitWhole name={name} from={from} dv={dv} read={read} />}
 </Layout>
 <style>
-  /* Over the files' sheets, the head is on their inset (section-head.css). */
-  .changes-h:has(~ :not(.empty)) { padding-inline: var(--head-inset); }
-  /* The commit: its subject as the title, then one card: who pushed it (what githost saw, with whom
-     they act for and the session behind it) on the left, and its ids on the right; the claims
-     (author, committer) under the pusher, quieter. The body reads as the author wrote it. */
-  .ch { display: flex; flex-direction: column; gap: var(--gap-rows); }
-  .ch-merged { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); font-size: var(--text-sm); }
-  .ch-merged > :global(svg) { color: var(--fg-done); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
-  .ch-title { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; }
-  .ch-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap-rows) var(--gap-section); padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .ch-who { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
-  .ch-line { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); line-height: 1.6; overflow-wrap: anywhere; }
-  .ch-line :global(.who) { vertical-align: baseline; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Who on the line's baseline) */
-  .ch-when { color: var(--fg-default); }
-  .ch-mail { color: var(--fg-subtle); }
-  .ch-note { color: var(--fg-subtle); }
-  .ch-verified { display: inline-flex; align-items: baseline; gap: 2px; color: var(--fg-success); font-weight: var(--fw-normal); } /* spacing: parts of one drawn control */
-  .ch-ids dd a:hover { color: var(--fg-accent); text-decoration: underline; }
-  .ch-ids { margin: 0; display: grid; grid-template-columns: auto auto; gap: var(--space-pair) var(--space-parts); font-size: var(--text-meta); align-content: start; }
-  .ch-ids > div { display: contents; }
-  .ch-ids dt { color: var(--fg-muted); }
-  .ch-ids dd { margin: 0; }
-  /* The full id wraps on a phone rather than running past the card. */
-  .ch-ids dd.mono { font-size: var(--text-xs); overflow-wrap: anywhere; min-width: 0; }
-  pre.message { margin: 0; padding: var(--pad-row); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; color: var(--fg-default); background: var(--bg-subtle); border: 1px solid var(--border-surface); border-radius: var(--radius-container); white-space: pre-wrap; overflow-wrap: anywhere; }
-  /* On a phone the full id doesn't fit beside its label (40 mono characters, about 290px): it takes
-     the line under it, whole, rather than breaking mid-hash. */
-  @media (max-width: 33.99rem) { .ch-ids { grid-template-columns: max-content minmax(0, 1fr); } .ch-ids dd.mono { grid-column: 1 / -1; margin-block-end: var(--space-pair); } }
-  @media (max-width: 47.99rem) { .ch-card { grid-template-columns: minmax(0, 1fr); } .ch-title { font-size: var(--text-xl); } }
+  .commit-coming { min-block-size: 50vh; }
+  .cc-title { margin: 0 0 var(--space-inline); font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; }
 </style>

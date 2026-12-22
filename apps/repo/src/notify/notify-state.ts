@@ -5,8 +5,10 @@
 // its own account's alone, so nobody else hears of it. An event with no facets of its own is news by
 // itself, under its reason. Reads are the transaction's own DO SQL, bounded by the item.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { isBuiltinBot } from "@githost/directory/read";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
+import { actorRef } from "../inbox/actor-ref.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import { APPROVAL, wroteKey, type Facets } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -78,6 +80,33 @@ function wroteFacet(sql: SqlStorage, event: Events.Val): NotifyChange {
     quoted(w, event.at),
   );
 }
+
+/**
+ * Whether whoever `event` mentions keeps somebody waiting until they answer it (inbox slots/asks.ts, githost#793):
+ * a person, who has no way to say which of their mentions is a question, or an agent that said so (`asks`). Its
+ * value is where it was asked: the words' own facet, so they're quoted until then, or the event.
+ */
+function awaits(event: Events.Val, id: string): NotifyChange {
+  const by = event.actor;
+  if (by === null || isBuiltinBot(by.accountId)) return UNCHANGED;
+  const isPerson = actorRef(by.accountId, by.ownerId).kind === "User";
+  if (!isPerson && event.payload.asks !== true) return UNCHANGED;
+  const what = wroteWhat(event);
+  return facet(
+    "answer",
+    "",
+    what === undefined ? id : wroteKey(what, Number(event.subject.id)),
+  );
+}
+
+/** What someone writes on an issue or pull request answers whoever waited on them there. */
+const ANSWERED: NotifyChange = facet("answer", "", "");
+
+/** Whether `event` is somebody's own words there: a comment, a line's, or a review. */
+const isWriting = (type: Events.Type): boolean =>
+  type === "issues.comment_created" ||
+  type === "pulls.review_comment_created" ||
+  type === "pulls.review_submitted";
 
 const quoted = (w: Words.Written, at: number): string =>
   JSON.stringify({
@@ -359,7 +388,10 @@ function stateFor(
 ): Inbox.SlotState {
   const mention: NotifyChange =
     reason === "mention" || reason === "team_mention"
-      ? facet("mention", "", id)
+      ? both(
+          facet("mention", "", id),
+          reason === "mention" ? awaits(event, id) : UNCHANGED,
+        )
       : UNCHANGED;
   const now = { ...subject?.now, ...own.now, ...mention.now };
   const was = { ...subject?.was, ...own.was, ...mention.was };
@@ -370,12 +402,14 @@ function stateFor(
 
 export type { NotifyChange as Change };
 export {
+  ANSWERED,
   UNCHANGED,
   approvalChange,
   approvalsOver,
   both,
   facet,
   flag,
+  isWriting,
   namedChange,
   payloadOf,
   referencedKey,

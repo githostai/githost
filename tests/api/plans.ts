@@ -250,13 +250,17 @@ async function main(system: System): Promise<void> {
       `/api/admin/accounts/${encodeURIComponent(login)}/plan`,
       { plan: name, reason: "test" },
     );
+  /** What `who` heard about their plan's limits: not what an administrator did for them, which they hear too (#766). */
   const notices = async (who: Account, want: number) =>
-    (
-      await until(
-        async () => arr(await ok(who, "GET", "/user/notices?all=true")),
-        (l) => l.length >= want,
-      )
-    ).map((n) => obj(n));
+    await until(
+      async () =>
+        arr(await ok(who, "GET", "/user/notices?all=true"))
+          .map((n) => obj(n))
+          .filter(
+            (n) => !str(obj(n.subject).title).includes("a site administrator"),
+          ),
+      (l) => l.length >= want,
+    );
   const push = (dir: string, url: string, ref = "HEAD:refs/heads/main") =>
     sh(["push", "-q", url, ref], dir);
   let n = 0;

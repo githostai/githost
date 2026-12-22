@@ -498,7 +498,7 @@ async function routePulls(
     case "POST /pulls/:number(\\d+)/reviews": {
       const posting = await readBody(request);
       const asked = PullsParse.parseReview(posting);
-      const sending = await SendsOps.sending(posting, [
+      const sending = await SendsOps.sending(access, posting, [
         asked.event,
         asked.body ?? "",
         (asked.comments ?? []).map((c) => c.body),
@@ -626,14 +626,17 @@ async function routePulls(
       const pull =
         PullsSql.selectRow(sql, number()) ??
         notFound("pull request " + String(number()) + " not found");
-      // Who may: whoever may push to the head branch; for a proposal (refs/for), which has none,
+      // Who may: whoever may push to the head branch, which a fork says of its own (the answer is what to
+      // ask it for, so reading the pull is enough here); for a proposal (refs/for), which has none,
       // its author or whoever may review into its base.
       const answer =
-        pull.topic === null
-          ? await can(access, "contents:write", {
-              ref: "refs/heads/" + pull.headRef,
-            })
-          : await proposalApplier(access, pull);
+        pull.topic !== null
+          ? await proposalApplier(access, pull)
+          : pull.headRepoId === access.context.entity.repoId
+            ? await can(access, "contents:write", {
+                ref: "refs/heads/" + pull.headRef,
+              })
+            : await can(access, "pulls:read");
       return json(
         await PullsSuggest.applySuggestions(access, answer, number(), {
           ids: asked,
@@ -770,7 +773,7 @@ async function routePulls(
     case "POST /pulls/:number(\\d+)/comments": {
       const posting = await readBody(request);
       const asked = PullsParse.parseLineComment(posting);
-      const sending = await SendsOps.sending(posting, asked.body);
+      const sending = await SendsOps.sending(access, posting, asked.body);
       const acting = await writerOrJob(access, "pulls:write");
       const teamMentions = await NotifyTeams.expand(
         access.context,

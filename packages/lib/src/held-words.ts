@@ -38,6 +38,8 @@ export type Held =
       readonly full: boolean;
       /** They stopped it, and what this agent had under way waits until they let it go on. */
       readonly stopped?: boolean | undefined;
+      /** It's asleep, and a limit for the month on its person's cloud machines keeps it so: said before the rest. */
+      readonly limited?: boolean | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -104,18 +106,23 @@ export function heldWords(h: Held): HeldWords {
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
-      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
+      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes. After that, start it again.`,
     };
   if (h.on === "computer")
     return h.waits === "offline"
       ? {
           head: `Waiting for ${n}`,
-          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
+          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes. After that, start it again.`,
         }
       : {
           head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes or goes to sleep.`,
+          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when another agent there finishes or goes to sleep.`,
         };
+  if (h.limited === true)
+    return {
+      head: `Waiting for ${n}`,
+      line: `Waiting for ${n}, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.`,
+    };
   if (h.stopped === true)
     return {
       head: `Waiting for you to let it go on in ${n}`,
@@ -140,7 +147,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.full)
     return {
       head: `Waiting for room in ${n}`,
-      line: `Waiting for room in ${n}. It starts by itself when an agent there finishes or goes to sleep.`,
+      line: `Waiting for room in ${n}. It starts by itself when another agent there finishes or goes to sleep.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }
@@ -156,6 +163,7 @@ export function heldOnWords(h: {
   readonly reason:
     | "runner"
     | "sign-in"
+    | "limit"
     | "offline"
     | "stopped"
     | "full"
@@ -191,6 +199,7 @@ export function heldOnWords(h: {
         signedIn: h.reason !== "sign-in",
         full: h.reason === "full",
         stopped: h.reason === "stopped",
+        limited: h.reason === "limit",
       });
 }
 

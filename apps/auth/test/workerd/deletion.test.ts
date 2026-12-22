@@ -127,6 +127,29 @@ async function deletionEvents(): Promise<unknown[]> {
     );
 }
 
+/** What the organization's Tenant was told of each agent's standing, in order. */
+async function standingsSent(): Promise<(id: number) => readonly string[]> {
+  const sent = await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.org));
+  const events = sent
+    .filter((s) => s.path === "/replication/deliver")
+    .flatMap((s): unknown[] => {
+      const list: unknown = Reflect.get(Object(s.body), "events");
+      return Array.isArray(list) ? list : [];
+    })
+    .map(Object)
+    .filter((e) => Reflect.get(e, "type") === "account/standing");
+  return (id) =>
+    events
+      .filter((e) => Reflect.get(e, "accountId") === id)
+      .map((e) =>
+        Reflect.get(e, "state") === "ended"
+          ? "ended"
+          : Reflect.get(e, "stopped") === null
+            ? "live"
+            : "stopped",
+      );
+}
+
 const org = ACCOUNTS.org;
 const agentBody = {
   name: "deployer",
@@ -593,6 +616,14 @@ describe("its agents", () => {
       if (context !== undefined)
         for (let i = 0; i < 3; i++) await DeletionOps.step(context);
     });
+    // Its home hears of an agent the deletion took that it's stopped, never that it ended: an end forgets what
+    // the agent made and the keys it was given there, which no restore could give back.
+    const said = await standingsSent();
+    expect(said(first.id)).toContain("ended");
+    for (const a of rest) {
+      expect(said(a.id)).toContain("stopped");
+      expect(said(a.id)).not.toContain("ended");
+    }
     expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
     await drain(org);
     expect((await standing(first.id)).revoked).toBe(true);

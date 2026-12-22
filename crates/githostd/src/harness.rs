@@ -104,17 +104,18 @@ impl Row {
     }
 
     /// Whether the session, its transcript quiet for `quiet` seconds, may be put to sleep after
-    /// `after` of them. Never in a turn: even on a long tool call the harness says `busy` or
-    /// `working`.
+    /// `after` of them. Never in a turn (`in_turn`): even on a long tool call the harness says `busy`
+    /// or `working`. It also says `busy` after a turn, for as long as a command runs in the background.
     ///
     /// `status` is the harness's own fact. `state` is a model's reading of the last thing the
     /// session said, and `working` there can mean it's waiting on something it started (a build, a
     /// timer), which sleep would end, or that the reading failed. So that holds sleep off for
     /// `WAITING_SECS` and no longer: a session nobody can wake from outside would keep its
     /// container, and its cost, for good. An open question holds it off for `asked`.
-    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64) -> bool {
+    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64, in_turn: bool) -> bool {
         match (self.status.as_deref(), self.state.as_deref()) {
-            (Some("busy"), _) => false,
+            _ if in_turn => false,
+            (Some("busy"), _) => quiet >= after.max(WAITING_SECS),
             (Some("waiting"), _) => quiet >= after.max(asked),
             (Some("idle"), Some("working")) => quiet >= after.max(WAITING_SECS),
             (_, Some("working")) => false,
@@ -125,6 +126,11 @@ impl Row {
 
 /// How long a session that isn't in a turn, but is read as still waiting on something, is left up.
 pub const WAITING_SECS: i64 = 30 * 60;
+
+/// How long a command left running in the background holds sleep off where nothing it runs is listening: a build or
+/// a test run, whose end wakes the agent that waits for it. Sleep would end the command, and nobody would wake the
+/// agent. Not for good: one that never ends would keep its machine up, and its cost.
+pub const COMMAND_SECS: i64 = 2 * 60 * 60;
 
 /// How long an open question is left for its person on their own computer. Nobody pays for the time there, and
 /// an answer from a phone that evening still counts.
@@ -921,6 +927,85 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
     Some(TurnEnd { cause, text, until })
 }
 
+/// A command an agent left running in the background when its turn ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LeftRunning {
+    /// As it was run.
+    pub command: Option<String>,
+    /// When it was put in the background, in seconds since the epoch.
+    pub since: i64,
+}
+
+/// The commands left running in the background since `launched`, as the conversation has them: those Claude Code
+/// put there, less those it said had ended and those the agent stopped. One from before `launched` ended with the
+/// process that ran it. Read whole, a line at a time: one can have been started long before the last word.
+pub(crate) fn left_running(conversation: &Path, launched: i64) -> Vec<LeftRunning> {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(conversation) else {
+        return Vec::new();
+    };
+    let mut asked = std::collections::HashMap::<String, String>::new();
+    let mut going = Vec::<(String, LeftRunning)>::new();
+    for line in std::io::BufReader::new(file).split(b'\n') {
+        let Ok(line) = line else { break };
+        let line = String::from_utf8_lossy(&line);
+        // Most lines are none of these, and some are megabytes.
+        if ![
+            "\"Bash\"",
+            "backgroundTaskId",
+            "task-notification",
+            "\"TaskStop\"",
+        ]
+        .iter()
+        .any(|w| line.contains(w))
+        {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        if v["isSidechain"] == json!(true) || !is_said(&v) {
+            continue;
+        }
+        let content = &v["message"]["content"];
+        let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
+        for b in blocks.iter().filter(|b| b["type"] == "tool_use") {
+            let (id, input) = (b["id"].as_str(), &b["input"]);
+            if b["name"] == "Bash"
+                && let (Some(id), Some(command)) = (id, input["command"].as_str())
+            {
+                asked.insert(id.into(), command.into());
+            }
+            if b["name"] == "TaskStop"
+                && let Some(task) = input["task_id"].as_str()
+            {
+                going.retain(|(t, _)| t != task);
+            }
+        }
+        if let Some(task) = v["toolUseResult"]["backgroundTaskId"].as_str() {
+            let since = (v["timestamp"].as_str())
+                .and_then(crate::util::parse_time)
+                .unwrap_or(launched);
+            let command = (blocks.iter())
+                .find_map(|b| b["tool_use_id"].as_str())
+                .and_then(|id| asked.remove(id));
+            if since >= launched {
+                going.push((task.into(), LeftRunning { command, since }));
+            }
+        }
+        // One without a status says how it's going, not that it ended.
+        let said = content
+            .as_str()
+            .or_else(|| blocks.first().and_then(|b| b["text"].as_str()))
+            .unwrap_or_default();
+        if v["type"] == "user" && said.contains("<task-notification>") && said.contains("<status>")
+        {
+            going.retain(|(t, _)| !said.contains(&format!("<task-id>{t}</task-id>")));
+        }
+    }
+    going.into_iter().map(|(_, c)| c).collect()
+}
+
 /// Whether the conversation's last turn was under way when its process went: its last record said is
 /// a prompt or a tool's result the model hadn't answered, or the model asking for a tool. Read only
 /// where nothing ran it to its end, as when the machine stopped under it. One that ended, with an
@@ -1205,22 +1290,75 @@ mod tests {
         serde_json::from_value(serde_json::json!({ "status": status, "state": state })).unwrap()
     }
 
+    /// As Claude Code 2.1.354 writes them.
+    #[test]
+    fn knows_the_commands_left_running_in_the_background() {
+        let d = crate::util::TestDir::new("left-running");
+        let file = d.join("n1.jsonl");
+        let at = |min: u32| format!("2026-12-22T10:{min:02}:00.500Z");
+        let secs = |min: u32| crate::util::parse_time(&at(min)).unwrap();
+        let uses = |min, id: &str, name: &str, input: serde_json::Value| {
+            json!({ "type": "assistant", "timestamp": at(min), "message": {
+                "content": [{ "type": "tool_use", "id": id, "name": name, "input": input }]
+            } })
+        };
+        let put_back = |min, id: &str, task: &str| {
+            json!({ "type": "user", "timestamp": at(min), "message": {
+                "content": [{ "type": "tool_result", "tool_use_id": id, "content": "Command running" }]
+            }, "toolUseResult": { "stdout": "", "backgroundTaskId": task } })
+        };
+        let notes = |min, task: &str, more: &str| {
+            json!({ "type": "user", "timestamp": at(min), "message": { "content": format!(
+                "<task-notification>\n<task-id>{task}</task-id>\n{more}</task-notification>"
+            ) } })
+        };
+        let bash = |command: &str| json!({ "command": command, "run_in_background": true });
+        let lines = [
+            uses(1, "u1", "Bash", bash("before the launch")),
+            put_back(1, "u1", "b1"),
+            uses(3, "u2", "Bash", bash("cargo build")),
+            put_back(3, "u2", "b2"),
+            uses(4, "u3", "Bash", bash("sleep 5")),
+            put_back(4, "u3", "b3"),
+            uses(5, "u4", "Bash", bash("tsc --watch")),
+            put_back(5, "u4", "b4"),
+            notes(6, "b3", "<status>completed</status>\n"),
+            notes(6, "b2", "<summary>Still going</summary>\n"),
+            uses(7, "u5", "TaskStop", json!({ "task_id": "b4" })),
+            put_back(8, "gone", "b5"),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&file, text + "{\"type\":\"assistant\",\"Bash\"").unwrap();
+        let left = |command: Option<&str>, min| LeftRunning {
+            command: command.map(Into::into),
+            since: secs(min),
+        };
+        assert_eq!(
+            left_running(&file, secs(2)),
+            [left(Some("cargo build"), 3), left(None, 8)]
+        );
+        assert_eq!(left_running(&d.join("none.jsonl"), 0), []);
+    }
+
     #[test]
     fn sleeps_when_quiet_and_never_in_a_turn() {
-        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0));
-        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0));
-        assert!(row(None, Some("done")).may_sleep(120, 120, 0));
-        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0));
-        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0));
-        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0));
+        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0, false));
+        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0, false));
+        assert!(row(None, Some("done")).may_sleep(120, 120, 0, false));
+        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0, true));
+        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0, true));
+        // Out of one, with a command left running.
+        assert!(!row(Some("busy"), Some("done")).may_sleep(WAITING_SECS - 1, 120, 0, false));
+        assert!(row(Some("busy"), Some("done")).may_sleep(WAITING_SECS, 120, 0, false));
+        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0, false));
         // Out of a turn, but read as still working: left for a while, not for good.
-        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120, 0));
-        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0));
+        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120, 0, false));
+        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0, false));
         // With a question open: as long as it's left for its person, or the idle time where that's longer.
         let asks = row(Some("waiting"), Some("blocked"));
-        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS));
-        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS));
-        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS));
+        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS, false));
+        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS, false));
+        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS, false));
     }
 
     #[test]

@@ -19,8 +19,8 @@ const FORKS_FIXTURES = {
     caller: { kind: "seal", as: "stranger" },
     body: null,
     status: 200,
-    answer: { forks: [], next: null },
-    match: ["forks", "next"],
+    answer: { forks: [], every: false, next: null },
+    match: ["forks", "every", "next"],
   } satisfies Fixture<null, Forks.List>,
   aReaderAsksHowARepositoryThatIsNoForkStands: {
     name: "a reader asks how far behind its parent a repository that isn't a fork is",

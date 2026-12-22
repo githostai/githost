@@ -71,6 +71,9 @@ export const EMPTY_KEY: KeyTyped = {
   requests: "",
 };
 
+/** Before a repository's name where the form that gives a key offers agents and repositories together. */
+export const IN = "in:";
+
 const MAX_KEY = 8 * 1024;
 
 const howOf = (headers: readonly KeyPlace.Header[]): KeyHow => {

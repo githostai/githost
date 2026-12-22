@@ -333,13 +333,68 @@ void test("a start that would be refused now says why, and only on the mod it's 
       [],
       null,
       true,
-    ).mods.map((m) => m.wontStart);
-  assert.deepEqual(of(null), ["acme/a has no budget", null, null]);
+    ).mods.map((m) => m.wontStart?.why ?? null);
+  assert.deepEqual(of(null), ["the agent has no budget", null, null]);
   assert.deepEqual(of("landed with a connector"), [
     "landed with a connector",
     "landed with a connector",
     null,
   ]);
+});
+
+void test("a start refused last time and now gives one reason, and a run that failed keeps its own", () => {
+  const of = (over: Partial<Run>, problem: string | null) =>
+    modsOf(
+      listing(
+        {
+          runs: [
+            run(1, "a", {
+              startRefused: true,
+              refusal: { agent: "acme/a", why: "acme/a has no budget" },
+              message: "didn't start acme/a",
+              ...over,
+            }),
+          ],
+          landed: {
+            by: "ana",
+            pull: null,
+            startProblem: null,
+            starts: [{ hook: "a", agent: "acme/a", checked: true, problem }],
+          },
+        },
+        [hook("a", { event: "issues", start: "acme/a" })],
+      ),
+      [],
+      null,
+      true,
+    ).mods[0];
+  // The reason that holds now, once, and the row still says last time went wrong.
+  const both = of({}, "acme/a is stopped");
+  assert.deepEqual(both?.wontStart, {
+    why: "the agent is stopped",
+    lastToo: true,
+  });
+  assert.equal(both.last?.why, null);
+  assert.equal(both.last.trouble, true);
+  // It could start now: last time's reason stands by itself.
+  const past = of({}, null);
+  assert.equal(past?.wontStart, null);
+  assert.equal(past.last?.why, "didn't start acme/a: acme/a has no budget");
+  // Last time failed in its own way, which isn't the agent's.
+  const failed = of(
+    {
+      outcome: "threw",
+      startRefused: false,
+      refusal: null,
+      message: "threw: no station",
+    },
+    "acme/a's budget is spent",
+  );
+  assert.deepEqual(failed?.wontStart, {
+    why: "the agent's budget is spent",
+    lastToo: false,
+  });
+  assert.equal(failed.last?.why, "no station");
 });
 
 void test("what a repository's mods can do names only what they do, and never more than register.ts allows", () => {

@@ -189,6 +189,19 @@ export const FILE_TRANSFERS: ReadonlySet<string> = new Set([
 export const sendsFile = (method: string, route: string): boolean =>
   (method === "POST" || method === "PUT") && FILE_TRANSFERS.has(route);
 
+/** Where an open page says, by itself, that its reader has looked: it sends a mark up, and nobody wrote anything. */
+const LOOKED: ReadonlySet<string> = new Set([
+  "/-/read/changelog",
+  "/-/read/opened",
+]);
+
+/**
+ * The method a request is metered as: its own, but a page saying its reader has looked is metered as what an open
+ * page asks for by itself. As writes, opening issues would use up what somebody needs to answer them.
+ */
+export const meteredAs = (method: string, route: string): string =>
+  method === "POST" && LOOKED.has(route) ? "GET" : method;
+
 /**
  * The meter a page's verify charges: a page on the `web` bucket for a GET or HEAD; any other method is a
  * form's write, charged as an API client's write is (one unit of `core`, and the secondary write

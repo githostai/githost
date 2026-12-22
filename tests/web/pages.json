@@ -29,6 +29,9 @@
   "-/read/events.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/opened.ts": [
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
+  ],
   "-/read/pick.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -49,6 +52,9 @@
   ],
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "-/read/unread.ts": [
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
   ],
   "-/read/where.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
@@ -274,6 +280,7 @@
     "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
     "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel",
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
@@ -734,6 +741,7 @@
   "notifications/index.astro": [
     "messages: an agent's message is folded under its sender, read whole on its page (which reads it), and answered there; axe-clean",
     "notifications: a mention is ready for you, quoted, and opens on its comment; axe-clean; done removes it",
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "the shell: header search, notifications, create and avatar menus; repo header with registered tabs only"
   ],

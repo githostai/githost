@@ -296,7 +296,7 @@ function parentAt(
     if ((req.expect ?? null) !== null || !empty)
       fail(
         404,
-        "not-found",
+        "no-branch",
         "no branch " +
           req.branch +
           ": start it with from (a branch or commit to start at)",

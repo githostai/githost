@@ -288,7 +288,17 @@ void describe("delivery bodies", () => {
       assert.deepEqual(of(type, "issue"), [], type);
     assert.deepEqual(of("issues.reaction_created", "issue-comment"), []);
     assert.deepEqual(of("issues.comment_restored", "issue-comment"), []);
-    assert.deepEqual(of("repo.restored", "repo"), []);
+  });
+
+  void it("says a deleted repository is back, which GitHub doesn't", () => {
+    assert.deepEqual(
+      webhookEvents({
+        type: "repo.restored",
+        subject: { kind: "repo", id: "1" },
+        payload: {},
+      }),
+      [{ event: "repository", action: "restored" }],
+    );
   });
 
   void it("says what a release's publishing or edit was, as GitHub's actions do", () => {

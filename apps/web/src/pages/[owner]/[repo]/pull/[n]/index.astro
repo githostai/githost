@@ -1,4 +1,5 @@
 ---
+import Opened from "../../../../../components/collab/Opened.astro";
 import { blockFrom } from "../../../../../lib/account/block-links";
 import { deletableIn } from "../../../../../lib/repo/deletable-images";
 import { deletedSaid } from "../../../../../lib/comment-images";
@@ -67,6 +68,8 @@ if (num === 0) return Astro.rewrite("/404");
 const { me } = Astro.locals;
 const s = Astro.locals.services;
 const here = pullPath(name, n);
+/** Before the page's first read, so what comes after it stays unread (Opened). */
+const readAt = Date.now();
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
@@ -390,6 +393,7 @@ const reviewerChoices = [...new Map([...people.items, ...pull.requested_reviewer
 const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENTED" && r.user.login !== pull.user.login && !latest.has(r.user.login)).map((r) => [r.user.login, r.user])).values()].filter((u) => !requested.some((q) => q.login === u.login));
 ---
 <Layout title={`${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
+  <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
     <PullHeader live={editing ? undefined : "head"} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />

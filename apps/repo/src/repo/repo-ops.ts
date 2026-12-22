@@ -7,7 +7,6 @@
 // - await can() (view, edit, remove, transfer): one Tenant call; requests and the alarm may run
 //   meanwhile. After: the transaction re-reads the row and refuses a deleting repository.
 // - await tenant.reserve (transfer): the same; the transaction re-checks owner and generation.
-import { actsAsPerson } from "@githost/lib/claims";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -20,6 +19,7 @@ import * as CiReviewsSql from "../ci/ci-reviews-sql.ts";
 import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
+import * as CodeFront from "../code/code-front.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as TemplatesOps from "../templates/templates-ops.ts";
@@ -48,6 +48,7 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Acting from "./acting.ts";
 import * as Can from "./can.ts";
 import { can } from "./can.ts";
+import { personOwner } from "./person-owner.ts";
 import type * as Repo from "./repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as RepoSql from "./repo-sql.ts";
@@ -199,8 +200,16 @@ function constructRepo(
 async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const answer = await can(access, "metadata:read");
   const { sql, entity } = access.context;
-  const usage =
-    answer.role === "admin" ? await usageOf(access, entity.tenantId) : null;
+  const [usage, everyFork] =
+    answer.role === "admin"
+      ? await Promise.all([
+          usageOf(access, entity.tenantId),
+          ForksOps.seesEveryFork(access).catch((error: unknown) => {
+            console.warn("repo view: whether its owner reads it", error);
+            return false;
+          }),
+        ])
+      : [null, false];
   const viewer = Can.subjectOf(access).accountId;
   const starting = TemplatesOps.startingOf(sql, answer.role);
   return {
@@ -211,10 +220,15 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
     openIssues: IssuesListSql.selectStateCounts(sql, "issues").open,
-    // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
+    // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index), or
+    // for a private repository's owner every private one (≤ 100).
     forksCount:
       ForksSql.selectForkCount(sql) +
-      (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
+      (everyFork
+        ? ForksSql.selectPrivateForkCount(sql)
+        : viewer === null
+          ? 0
+          : ForksSql.selectOwnForkCount(sql, viewer)),
     subscribersCount: SubscriptionsSql.count(sql),
     inside: answer.inside,
     ...(viewer !== null && SubscriptionsSql.selectAt(sql, viewer) !== undefined
@@ -342,6 +356,8 @@ async function editRepo(
     const current = liveRow(context);
     if (hooks !== null) PushHooksWrite.commitSwitch(access, hooks, act, now);
     const after = RepoSql.update(context.sql, current, edit, now);
+    // Another default branch: another front page.
+    if (hooks !== null) CodeFront.noteTip(context.sql, now);
     RecordEvent.event(
       context,
       {
@@ -755,17 +771,15 @@ function beginPurge(
  * fine-grained token's, however wide. 403 otherwise.
  */
 async function requirePersonOwner(access: Repo.ContextAccess): Promise<void> {
-  const c = Can.decidingClaims(access.claims);
-  if (c?.kind !== "user" || !actsAsPerson(c))
+  const who = await personOwner(access);
+  if (who === "not-a-person")
     throw new HttpError({
       status: 403,
       type: "sign-in-required",
       message:
         "Deleting a repository for good can't be undone, so its owner does it themselves: signed in, on a full-access token or in an app they connected, never an agent or a fine-grained token",
     });
-  const { entity, ports } = access.context;
-  if (c.id === entity.ownerId || c.id === entity.tenantId) return;
-  if (!(await ports.tenant.owns(entity.tenantId, c.id)))
+  if (who === "other")
     throw new HttpError({
       status: 403,
       type: "forbidden",

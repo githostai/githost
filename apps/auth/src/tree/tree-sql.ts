@@ -5,6 +5,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0011 from "../../migrations/tree/0011-tables.sql";
 import migration0012 from "../../migrations/tree/0012-no-narrow.sql";
 import migration0013 from "../../migrations/tree/0013-cascade-cause.sql";
+import migration0014 from "../../migrations/tree/0014-revoked-with-org.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
@@ -16,6 +17,7 @@ const treeMigrations: readonly Migration[] = [
   { aspect: "tree", version: 11, name: "tables", sql: migration0011 },
   { aspect: "tree", version: 12, name: "no-narrow", sql: migration0012 },
   { aspect: "tree", version: 13, name: "cascade-cause", sql: migration0013 },
+  { aspect: "tree", version: 14, name: "revoked-with-org", sql: migration0014 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
   { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
   { aspect: "hand-back", version: 3, name: "retirer", sql: handBack0003 },
@@ -24,7 +26,7 @@ const treeMigrations: readonly Migration[] = [
 const STATE_COLUMNS =
   "listedDirty, markAt, cascadeAt, after, gen, reached, queued, attempt, " +
   "retirePhase, retireAfter, retireGen, reposCursor, moved, handed, revokedByAdmin, rechainAfter, rechainGen, " +
-  "workPending, workAfter, workHanded, cascadeCause";
+  "workPending, workAfter, workHanded, cascadeCause, revokedWithOrg";
 
 /** Where a retirement's hand-back stands. */
 type RetirePhase = "children" | "repos";
@@ -52,6 +54,7 @@ type StateRow = {
   workAfter: string | null;
   workHanded: number;
   cascadeCause: string | null;
+  revokedWithOrg: number;
 };
 
 /** What a revocation still owes, here. */
@@ -89,6 +92,8 @@ interface TreeState {
   readonly workHanded: number;
   /** The act whose revoke is going down to its children; null when none is, or it isn't known. */
   readonly cascadeCause: Audit.Cause | null;
+  /** Its organization's deletion revoked it, and nothing else has since: a restore of the organization gives it back. */
+  readonly revokedWithOrg: boolean;
 }
 
 /** A cause as written here (JSON); null when there's none, or it can't be read. */
@@ -124,6 +129,7 @@ function fromRow(row: StateRow): TreeState {
     workAfter: row.workAfter,
     workHanded: row.workHanded,
     cascadeCause: causeOf(row.cascadeCause),
+    revokedWithOrg: row.revokedWithOrg === 1,
   };
 }
 
@@ -166,6 +172,16 @@ function setRevokedByAdmin(sql: SqlStorage, admin: boolean): void {
     .exec(
       "UPDATE TreeState SET revokedByAdmin = ? WHERE id = 1 RETURNING id",
       admin ? 1 : 0,
+    )
+    .toArray();
+}
+
+/** Revoked by its organization's deletion, or not (any other revoke clears it, and a restore). */
+function setRevokedWithOrg(sql: SqlStorage, withOrg: boolean): void {
+  sql
+    .exec(
+      "UPDATE TreeState SET revokedWithOrg = ? WHERE id = 1 RETURNING id",
+      withOrg ? 1 : 0,
     )
     .toArray();
 }
@@ -621,6 +637,7 @@ export {
   setQueued,
   setRetiredBy,
   setRevokedByAdmin,
+  setRevokedWithOrg,
   dropMove,
   finishMove,
   hasChild,

@@ -46,6 +46,7 @@ const WAITS: Readonly<Record<Waits, true>> = {
   offline: true,
   full: true,
   "sign-in": true,
+  limit: true,
   "not-standing-by": true,
   stopped: true,
   "claude-missing": true,
@@ -68,6 +69,7 @@ function waitsWords(on: On, waits: Waits): string {
       signedIn: waits !== "sign-in",
       full: waits === "full",
       stopped: waits === "stopped",
+      limited: waits === "limit",
     }).line;
   return heldWords({
     on: "computer",

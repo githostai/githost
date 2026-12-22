@@ -10,6 +10,7 @@
  *
  * @example <FolderRow agent="ada/scout" bytes={42e6} at={1766000000000} retired only={["3 files found that aren't saved anywhere else: notes.md, plan.md and 1 more."]}><Button size="sm">Delete…</Button></FolderRow>
  */
+import Icon from "./Icon.astro";
 import Label from "./Label.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
@@ -28,8 +29,10 @@ interface Props {
   retired?: boolean | undefined;
   /** What's only there, or that githost couldn't look: a sentence each. */
   only?: readonly string[] | undefined;
+  /** Deleting the folder could lose work, so `only` has the warning mark. */
+  warn?: boolean | undefined;
 }
-const { agent, bytes, at, when = "last used", retired = false, only = [] } = Astro.props;
+const { agent, bytes, at, when = "last used", retired = false, only = [], warn = false } = Astro.props;
 const end = await filled(Astro.slots);
 ---
 <li class="fr" id={`folder-${agent}`}>
@@ -38,7 +41,12 @@ const end = await filled(Astro.slots);
     <span class="fr-size">{bytesWords(bytes)}</span>
     {at !== null && <span class="fr-at">{when} <Time at={at} /></span>}
   </div>
-  {only.map((line) => <p class="fr-only">{line}</p>)}
+  {only.length > 0 && (
+    <div class:list={["fr-only", warn && "fr-warn"]}>
+      {warn && <span class="fr-mark"><Icon name="alert" /></span>}
+      <div>{only.map((line) => <p>{line}</p>)}</div>
+    </div>
+  )}
   {end !== "" && <div class="fr-end" set:html={end} />}
 </li>
 <style>
@@ -48,6 +56,10 @@ const end = await filled(Astro.slots);
   .fr-size { margin-left: auto; font-variant-numeric: tabular-nums; }
   .fr-at { min-width: 9rem; text-align: right; font-size: var(--text-meta); }
   @media (max-width: 33.99rem) { .fr-at { min-width: 0; } }
-  .fr-only { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .fr-only { font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .fr-only > div { display: grid; gap: var(--space-pair); }
+  .fr-only p { margin: 0; }
+  .fr-warn { display: grid; grid-template-columns: auto 1fr; gap: var(--space-inline); }
+  .fr-mark { display: flex; align-items: center; height: 1lh; color: var(--fg-attention); }
   .fr-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
 </style>

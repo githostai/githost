@@ -6,6 +6,7 @@
 // The caller's transaction. Synchronous, with no subrequest.
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
+import * as HeldOps from "../held/held-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as RunnerQueue from "../runner-queue.ts";
@@ -51,6 +52,7 @@ function stopped(
 /** The limit is lifted: what waited on it is asked for again. */
 function lifted(context: Ctx.Context, now: number): void {
   BootActor.dropPages(context);
+  HeldOps.lifted(context);
   if (JobsSql.anyQueued(context.sql, now)) BootActor.queueAsk(context, now);
 }
 

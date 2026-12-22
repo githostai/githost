@@ -84,9 +84,12 @@ export async function beaconSays(res: {
 
 /**
  * The cache-control a cached render answers with: a 200 HTML page that sets no cookie is kept for
- * STRANGER_TTL_S; anything else (a 404, a redirect, a cookie) never.
+ * STRANGER_TTL_S, unless it says no-store (a commit still being read); anything else (a 404, a redirect, a
+ * cookie) never.
  */
 export function keptControl(res: Response): string {
+  const said = res.headers.get("cache-control") ?? "";
+  if (said.includes("no-store")) return said;
   return res.status === 200 &&
     !res.headers.has("set-cookie") &&
     (res.headers.get("content-type") ?? "").startsWith("text/html")

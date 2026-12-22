@@ -4,6 +4,7 @@
 // on that sign-in with nothing more typed. It rests, a message wakes it, and Ctrl-C puts it to sleep. Its machine is
 // killed just after a message was answered, and it has that message once: kept, or given again (#742). Then rhea
 // stops the codespace in the middle of the agent's turn: opening it starts nothing, and writing to the agent does.
+// Last, the agent is retired while the codespace sleeps, and the next start saves what it never pushed (githost#780).
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:main . &&
 //     node tests/system/walk-codespace-of-ones-own.ts
@@ -300,7 +301,7 @@ try {
   // An agent put there before anyone signed in, or said agents may work there, waits.
   const started = await tool(token, "start_agent", {
     agent: AGENT,
-    new: { repositories: [`${PERSON}/${REPO}`], role: "read" },
+    new: { repositories: [`${PERSON}/${REPO}`], role: "write" },
     message: "RUN echo hello from $(hostname) > hello.txt; ls -la",
     runner: name,
   });
@@ -476,20 +477,18 @@ try {
   );
   check("the sign-in is as it was after a wake", same(), same());
   await shoot("standing-by");
-  // Its turn is over at githost before the codespace is stopped: a message answered as its machine stops is
-  // given again with the next one, and the made-up model does only the first thing it's told.
-  await until("the turn over at githost", async () => {
-    const usage = field(
-      await api("GET", sessions, token),
-      "sessions",
-      0,
-      "reported_usage",
-    );
-    return field(usage, "activity") === "idle" &&
-      Date.parse(String(field(usage, "activity_since"))) >= sent - 1000
-      ? true
-      : undefined;
-  });
+  /** The agent's turn over at githost, one that ended after `since`. A message sent sooner joins the turn, or is given
+   * again with the next one, and the made-up model does only the first thing it's told. */
+  const rested = async (since: number): Promise<void> => {
+    await until("the turn over at githost", async () => {
+      const usage = field(await first(), "reported_usage");
+      return field(usage, "activity") === "idle" &&
+        Date.parse(String(field(usage, "activity_since"))) >= since - 1000
+        ? true
+        : undefined;
+    });
+  };
+  await rested(sent);
 
   // The codespace itself goes to sleep, and a message to its agent wakes it: a new container from its saved
   // disk, standing by again by itself, the agent going on there.
@@ -706,6 +705,8 @@ try {
       : "still in the conversation",
   );
 
+  await rested(at0);
+
   // Its person stops it in the middle of the agent's turn, with a commit of their own never pushed.
   await tool(token, "send", {
     to: [agent],
@@ -796,6 +797,83 @@ try {
     ) === null,
     field(await first(), "state"),
   );
+
+  // Retired while its codespace sleeps, with a file it never pushed. That wakes nothing: the next start saves it.
+  await rested(letGo);
+  // An agent clones for itself, which the made-up model didn't: a clone as it would have, beside its hello.txt.
+  const work = inside(
+    `cd "$(find / -xdev -type d -path '*/agents/*/${AGENT}' 2>/dev/null | head -1)" && git clone -q '${clone}' ${REPO} && git -C ${REPO} remote set-url origin "$(git -C '${clone}' config remote.origin.url)" && cd ${REPO} && pwd`,
+    "agent",
+  );
+  note("the agent's own clone", work);
+  inside(`echo 'from ${AGENT}' > '${work}/unsaved.txt'`, "agent");
+  const asleep = async (): Promise<true | undefined> =>
+    field(await api("GET", at, token), "state") === "Shutdown"
+      ? true
+      : undefined;
+  await api("POST", `${at}/stop`, token);
+  await until("the codespace asleep before the retire", asleep, 300);
+  await api("POST", `/api/v3/users/${encodeURIComponent(agent)}/retire`, token);
+  await new Promise((r) => setTimeout(r, 20_000));
+  const endedRef = async (): Promise<string | undefined> => {
+    const ref = field(
+      await api(
+        "GET",
+        `/api/v3/repos/${PERSON}/${REPO}/git/matching-refs/heads/ended/${agent}/`,
+        token,
+      ),
+      0,
+      "ref",
+    );
+    return typeof ref === "string" ? ref : undefined;
+  };
+  check(
+    "20 s after its agent was retired, the codespace still sleeps and nothing is saved yet",
+    (await asleep()) === true && (await endedRef()) === undefined,
+    [await asleep(), await endedRef(), await first()],
+  );
+  await api("POST", `${at}/start`, token);
+  const started2 = Date.now();
+  container = await until(
+    "a container for the start after the retire",
+    () => Promise.resolve(ours().find((id) => !made.includes(id))),
+    300,
+  );
+  made.push(container);
+  const ref = await until(
+    "the retired agent's ended branch",
+    endedRef,
+    120,
+  ).catch(async (e: unknown) => {
+    const v = await first();
+    note("its session's kept", field(v, "kept"));
+    note("its session's retired_work", field(v, "retired_work"));
+    console.log(inside("tail -c 3000 ~/.githost-runner/records.jsonl"));
+    throw e;
+  });
+  const file = await api(
+    "GET",
+    `/api/v3/repos/${PERSON}/${REPO}/contents/unsaved.txt?ref=${encodeURIComponent(ref.replace("refs/heads/", ""))}`,
+    token,
+  );
+  check(
+    `the next start saved the retired agent's work, ${String(Date.now() - started2)} ms on, on ${ref}`,
+    Buffer.from(String(field(file, "content")), "base64")
+      .toString()
+      .trim() === `from ${AGENT}`,
+    field(file, "content"),
+  );
+  await until(
+    "its session naming the branch",
+    async () =>
+      JSON.stringify(field(await first(), "kept") ?? null).includes(
+        ref.replace("refs/heads/", ""),
+      )
+        ? true
+        : undefined,
+    120,
+  );
+  note("the retired agent's session", await first());
 } catch (e) {
   failed = true;
   console.log(`FAIL ${String(e)}`);

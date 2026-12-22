@@ -2,16 +2,13 @@
 // Saving a key for a repository: its name, what it's for, the key, and where it may go. A refusal shows
 // the form again with everything but the key, which githost doesn't keep until it's saved.
 import { HttpError } from "@githost/lib/http-error";
-import Button from "../../../../../components/Button.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
-import KeyFields from "../../../../../components/keys/KeyFields.astro";
-import KeyPaste from "../../../../../components/keys/KeyPaste.astro";
+import KeyNew from "../../../../../components/keys/KeyNew.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
-import KeyWhy from "../../../../../components/keys/KeyWhy.astro";
 import { formText } from "../../../../../lib/form";
 import { viewerCan } from "../../../../../lib/can";
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
-import { EMPTY_KEY, PASTE_AGAIN, firstProblem, nameProblem, readKey, readTyped, readWhere, refusal, type KeyProblems } from "../../../../../lib/keys-form";
+import { EMPTY_KEY, PASTE_AGAIN, nameProblem, readKey, readTyped, readWhere, refusal, type KeyProblems } from "../../../../../lib/keys-form";
 import { keyNumbered, saveKey } from "../../../../../lib/repo/keys";
 import { repoPage } from "../../../../../lib/repo/page";
 
@@ -22,7 +19,6 @@ const repo = found.detail.name;
 const shut = !viewerCan(found.detail, "secrets:write");
 if (shut) Astro.response.status = 403;
 const list = repoSettingsPath(repo, "keys");
-const here = `${list}/new`;
 
 let typed = EMPTY_KEY;
 let problems: KeyProblems = {};
@@ -60,36 +56,15 @@ if (Astro.request.method === "POST" && !shut) {
   problems.key ??= PASTE_AGAIN;
   Astro.response.status = 422;
 }
-const focus = firstProblem(problems);
 ---
 <KeysFrame title="Save a key" found={found} shut={shut}>
   <PageHeader title="Save a key" description="For a service your agents need. They can use it without being given the key." />
-  <form method="post" action={here} class="set-sheet key-form">
-    {forAgent !== "" && <input type="hidden" name="for" value={forAgent} />}
-    <div class="set-body">
-      <div class="field">
-        <label for="key-name">Name</label>
-        <input id="key-name" name="name" type="text" class="mono" required maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="EXAMPLE_API_KEY" value={typed.name} aria-describedby={problems.name === undefined ? "key-name-hint" : "key-name-why key-name-hint"} aria-invalid={problems.name === undefined ? undefined : "true"} {...(focus === "name" ? { "data-focus-on-load": "" } : {})} />
-        <KeyWhy id="key-name-why" why={problems.name} link={taken === undefined ? undefined : { href: `${list}/${String(taken)}`, text: "Open it" }} />
-        <span class="hint" id="key-name-hint">What programs look for.</span>
-      </div>
-      <div class="field">
-        <label for="key-about">What it's for</label>
-        <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={typed.about} aria-describedby="key-about-hint" />
-        <span class="hint" id="key-about-hint">So whoever finds it here later knows.</span>
-      </div>
-      <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint="Once it's saved, nobody can read it back here, you included." />
-      <KeyFields typed={typed} problems={problems} focus={focus} />
-      <fieldset class="key-choice">
-        <legend>Who may use it?</legend>
-        <label class="key-opt"><input type="checkbox" name="workflows" value="1" checked={workflows} /><span><b>Workflows in this repository</b><span>Any workflow that runs in {repo}, from any branch pushed here.</span><span>A fork's pull request can't use it. The default branch's pull_request_target workflows can, and they run for anyone's pull request.</span></span></label>
-        <p class="hint">{forAgent === "" ? "You let agents use it on the key's page, once it's saved." : `Once it's saved, its page asks whether ${forAgent} may use it.`}</p>
-      </fieldset>
-      <KeyWhy id="key-form-why" why={problems.form} />
-    </div>
-    <div class="set-foot">
-      <Button href={list}>Cancel</Button>
-      <Button type="submit" variant="primary">Save</Button>
-    </div>
-  </form>
+  <KeyNew list={list} typed={typed} problems={problems} taken={taken}>
+    {forAgent !== "" && <input slot="hidden" type="hidden" name="for" value={forAgent} />}
+    <fieldset class="key-choice">
+      <legend>Who may use it?</legend>
+      <label class="key-opt"><input type="checkbox" name="workflows" value="1" checked={workflows} /><span><b>Workflows in this repository</b><span>Any workflow that runs in {repo}, from any branch pushed here.</span><span>A fork's pull request can't use it. The default branch's pull_request_target workflows can, and they run for anyone's pull request.</span></span></label>
+      <p class="hint">{forAgent === "" ? "You let agents use it on the key's page, once it's saved." : `Once it's saved, its page asks whether ${forAgent} may use it.`}</p>
+    </fieldset>
+  </KeyNew>
 </KeysFrame>

@@ -3113,6 +3113,13 @@ const topOf = (sql: SqlStorage, accountId: number): number | undefined =>
     (id) => !isAgentId(id),
   );
 
+/** Whether an agent homed here has retired and not ended yet: its last session keeps its roles to save its work. */
+function savingHere(sql: SqlStorage, accountId: number): boolean {
+  if (DirectorySql.selectRetiredAt(sql, accountId) === null) return false;
+  const standing = ReachSql.selectStanding(sql, accountId);
+  return standing !== undefined && standing.state !== "ended";
+}
+
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
  * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
@@ -3165,7 +3172,9 @@ function agentHere(
     ? undefined
     : AccessSetOps.makerOf(sql, repoId, accountId);
   const broughtBy = trimmed || row === undefined ? null : row.broughtBy;
+  const saving = !trimmed && savingHere(sql, accountId);
   return {
+    ...(saving ? { saving } : {}),
     ...(maker === undefined ? {} : { maker }),
     ...(broughtBy === null ? {} : { broughtBy }),
     ...(above === undefined
@@ -3199,6 +3208,17 @@ function peopleHere(
     people.push(p);
   }
   return { people, shutOut };
+}
+
+/** Where the reader's own role comes from, as its row on the whole list would say; undefined with no row. */
+function ownSources(
+  access: Tenant.ContextAccess,
+  r: PeopleReader,
+): readonly Source[] | undefined {
+  const { id } = TenantAuth.principalOf(access);
+  const isOwner = r.owners.some((o) => o.accountId === id);
+  const own = personHere(access.context, r, id, isOwner);
+  return own === null || "shutOut" in own ? undefined : own.sources;
 }
 
 /**
@@ -3294,7 +3314,14 @@ async function people(
         : cursorOf(through);
   const { people: out, shutOut } = peopleHere(context, r, page);
   const people = await actingAsHere(context, r, out);
-  return { people, shutOut, next, trimmed: r.trimmed };
+  const you = q.affiliation === "direct" ? ownSources(access, r) : undefined;
+  return {
+    people,
+    shutOut,
+    next,
+    trimmed: r.trimmed,
+    ...(you === undefined ? {} : { you }),
+  };
 }
 
 /** People one Members read looks at, at most, in its order: people, then agents, each by login. */
@@ -3436,7 +3463,12 @@ async function ownersOf(
 }
 
 /** Whom an agent acts for here: the person whose role holds it, none for an organization's own that no person started. */
-type ActedFor = { readonly ownerId: number; readonly person?: number };
+type ActedFor = {
+  readonly ownerId: number;
+  readonly person?: number;
+  /** Neither this Tenant nor the directory says what its owner is: `person` is that owner, who may be an organization. */
+  readonly guessed?: true;
+};
 
 /**
  * Whom agents act for whose chain this Tenant doesn't keep, since they came by an invitation or an administrator's
@@ -3471,7 +3503,9 @@ async function actedForHere(
       if (ownerId !== null)
         held.set(
           id,
-          kind === undefined ? { ownerId, person: ownerId } : { ownerId },
+          kind === undefined
+            ? { ownerId, person: ownerId, guessed: true }
+            : { ownerId },
         );
       asked.push(id);
     }
@@ -3487,6 +3521,28 @@ async function actedForHere(
         : { ownerId: f.ownerId, ...(person === undefined ? {} : { person }) };
     if (acted !== undefined) out.set(id, acted);
   }
+  return out;
+}
+
+/**
+ * The person each of `agents` acts for here, whose role holds it. Left out: one no person started, and one whose
+ * person is only guessed, since holding it to an organization would say it has no role. At most one call.
+ */
+async function personsOf(
+  context: Tenant.Context,
+  agents: readonly number[],
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  for (const id of agents) {
+    const person = topOf(context.sql, id);
+    if (person !== undefined) out.set(id, person);
+  }
+  const others = await actedForHere(
+    context,
+    agents.filter((id) => !out.has(id)),
+  );
+  for (const [id, { person, guessed }] of others)
+    if (person !== undefined && guessed === undefined) out.set(id, person);
   return out;
 }
 
@@ -4324,6 +4380,7 @@ export {
   nameOwner,
   people,
   peopleByRole,
+  personsOf,
   users,
   putAccess,
   putBase,

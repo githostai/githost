@@ -1,0 +1,56 @@
+---
+/**
+ * The key itself, on its own page: who saved it and when (nobody can read it back), replacing it (`open`) and
+ * removing it (`removing`). The default slot says in the question who loses it, before what's always true.
+ *
+ * @example <KeyItself here={here} held={key} open={false} removing problems={problems}>Nobody has it.</KeyItself>
+ */
+import type { KeyAct } from "../../lib/keys-held";
+import type { KeyPage } from "../../lib/repo/keys";
+import type { KeyProblems } from "../../lib/keys-form";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Time from "../Time.astro";
+import KeyPaste from "./KeyPaste.astro";
+import KeyWhy from "./KeyWhy.astro";
+
+interface Props {
+  /** The key's page. */
+  here: string;
+  held: Pick<KeyPage, "name" | "version" | "where" | "saved" | "changed" | "restored">;
+  open: boolean;
+  removing: boolean;
+  problems: KeyProblems;
+}
+const { here, held: key, open, removing, problems } = Astro.props;
+const who = (a: KeyAct) => (a.byViewer ? "You" : (a.by ?? "Someone who's gone"));
+const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.where.hosts);
+---
+<section class="set-sec" aria-labelledby="key-h" id="key">
+  <h2 id="key-h">The key itself</h2>
+  {open ? (
+    <form method="post" action={here} class="set-sheet key-form">
+      <input type="hidden" name="was" value={key.name} /><input type="hidden" name="version" value={String(key.version)} />
+      <div class="set-body">
+        <KeyPaste label="The new key" why={problems.key} focus hint="It goes to the same places, and the same agents may use it." />
+        <KeyWhy id="key-form-why" why={problems.form} />
+      </div>
+      <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="key">Replace it</Button></div>
+    </form>
+  ) : (
+    <div class="set-sheet">
+      <div class="set-body">
+        <p class="key-plain">{who(key.saved)} saved it on <Time at={key.saved.at} format="long" />. Nobody can read it back here, you included.{key.changed.at > key.saved.at && <> {who(key.changed)} last changed where it may go on <Time at={key.changed.at} format="long" />.</>}</p>
+        {key.restored && <p class="key-plain">It came back with this repository from a backup, still sealed. It works only on the githost it was saved on: if its uses are refused here, replace it with the key itself.</p>}
+        {!removing && <div class="key-acts"><Button href={`${here}?edit=key#key`}>Replace it</Button><Button href={`${here}?confirm=remove#remove`}>Remove it…</Button></div>}
+        {!removing && <p class="key-meta">Remove it, and the next use fails.</p>}
+      </div>
+      {removing && (
+        <Confirm id="remove" title={`Remove ${key.name}?`} action={here} value="remove" confirm={`Remove ${key.name}`} cancel={`${here}#key`}>
+          <slot /> githost forgets the key. It still works at {hosts} until you end it there.
+          <input slot="fields" type="hidden" name="was" value={key.name} />
+        </Confirm>
+      )}
+    </div>
+  )}
+</section>

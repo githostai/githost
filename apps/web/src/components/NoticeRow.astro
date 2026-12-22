@@ -16,7 +16,7 @@ import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
 import { askOf, isPeopleNews } from "../lib/inbox/subject";
-import { READY_WORDS, readyAct, readyKindOf } from "../lib/ready";
+import { READY_WORDS, readyAct, readyKindOf, standing } from "../lib/ready";
 
 interface Props {
   thread: Inbox.Thread;
@@ -94,8 +94,12 @@ const HAPPENED: Record<string, string> = {
 const changed = t.reason === "hook" ? t.summary : t.changed;
 // A notice about the account or an agent says itself in its title: no "Following" beside it.
 const notice = t.repository === null && hidden === undefined && t.subject.type !== "Message";
+/** What still waits on the reader, where the newest news is something else (lib/ready.ts standing). */
+const stands = notice ? undefined : standing(t);
 const said =
-  notice
+  stands !== undefined
+    ? stands
+    : notice
     ? (t.summary ?? null)
     : t.tier === "ready_for_you"
     ? (ASKS[t.reason] ?? t.summary ?? null)
@@ -162,11 +166,11 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
  * button (lib/ready.ts), so the two lists read alike. A run's own line says what waits in its title ("Deploy
  * to production: Fix sign-in"), so it goes first.
  */
-const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
+const kind = stands === undefined && t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
+const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>
@@ -188,7 +192,7 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
     <p class="facts-line n-meta">
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
       {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
-      {kind === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
+      {kind === undefined && stands === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {template !== undefined && t.actor && <span>Filed by <Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired{typeof t.retired_mention.at === "string" && <>, written <Time at={Date.parse(t.retired_mention.at)} /></>}</span>}
       {place !== null && <span class="n-where">{place}</span>}
@@ -198,14 +202,12 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
   </div>
   <div class="n-actions">
     {ask !== undefined && <Button href={href} size="sm" class="n-ask" aria-label={`${ask}: ${label}`}>{ask}</Button>}
-    {t.unread && (
-      <form method="post" action={back}>
-        <input type="hidden" name="action" value="read" />
-        <input type="hidden" name="id" value={t.id} />
-        <input type="hidden" name="title" value={label} />
-        <Button type="submit" size="sm" variant="invisible" icon="eye" aria-label={`Mark as read: “${label}”`}><span class="n-act-words">Mark as read</span></Button>
-      </form>
-    )}
+    <form method="post" action={back}>
+      <input type="hidden" name="action" value={t.unread ? "read" : "unread"} />
+      <input type="hidden" name="id" value={t.id} />
+      <input type="hidden" name="title" value={label} />
+      <Button type="submit" size="sm" variant="invisible" icon={t.unread ? "eye" : "eye-closed"} aria-label={`${t.unread ? "Mark as read" : "Mark as unread"}: “${label}”`}><span class="n-act-words">{t.unread ? "Mark as read" : "Mark as unread"}</span></Button>
+    </form>
     <form method="post" action={back}>
       <input type="hidden" name="action" value="done" />
       <input type="hidden" name="id" value={ids} />

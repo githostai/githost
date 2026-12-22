@@ -4,6 +4,7 @@
 // web's Runners pages as the owner (stopSessions, offerWorkflows, withdrawWorkflows); auth's actor queue after a runner's row is revoked (revoke); repo's ci dispatch and CI pump (enqueueWorkflow), Account's sessions and the wake consumer (enqueue); api's
 // runner routes, forwarding the runner's seal (take, ack, state, agent, report).
 
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { pathSegment as seg } from "../client-url.ts";
 import {
   fetchDomain,
@@ -74,12 +75,13 @@ async function placementOf(
   ).json<RunnerQueue.Placement>();
 }
 
-/** `POST /revoke` (the owner, or auth's `runner-removed` seal acting for the owner). Idempotent. */
+/** `POST /revoke` (the owner, or auth's `runner-removed` seal acting for the owner, with why a codespace was deleted). Idempotent. */
 async function revokeRunnerQueue(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
+  body?: { readonly deleted: DeletedWhy },
 ): Promise<void> {
-  await callRunnerQueue(access, ref, "POST", "/revoke");
+  await callRunnerQueue(access, ref, "POST", "/revoke", body);
 }
 
 /**
@@ -351,6 +353,26 @@ async function runnerRan(
   await callRunnerQueue(access, ref, "POST", "/ran", { ran });
 }
 
+/** `GET /left/:name` or `DELETE`, or `DELETE /left` for all of it (auth, for the retired agent). One call. */
+async function leftCall(
+  access: {
+    readonly RunnerQueueDomain: {
+      getByName(name: string): {
+        fetch(input: string, init?: RequestInit): Promise<Response>;
+      };
+    };
+    readonly token: string;
+  },
+  ref: RunnerQueue.Ref,
+  method: "GET" | "DELETE",
+  name: string | null,
+): Promise<Response> {
+  return await access.RunnerQueueDomain.getByName(objectName(ref)).fetch(
+    "https://runner-queue.local/left" + (name === null ? "" : "/" + seg(name)),
+    { method, headers: formatAuthorization(access.token) },
+  );
+}
+
 /**
  * `GET /machine/:op` or `PUT /machine/:op` (auth, for the runner's agent): a person's call into a container
  * runner's agent's machine (program#394), carried as it came. The answer is returned as it is, a refusal
@@ -408,6 +430,7 @@ export {
   offerWorkflows,
   withdrawWorkflows,
   workflowsOf,
+  leftCall as left,
   machineCall as machine,
   putRunnerCodespace as putCodespace,
   keepRunnerCodespace as keepCodespace,

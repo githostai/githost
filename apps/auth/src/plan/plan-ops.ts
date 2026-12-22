@@ -97,8 +97,8 @@ function currentPlan(
 /**
  * Record the plan the payer was given on its stream (`account/plan`; null: none, so the default), in
  * the stretch that constructs it or changes its plan. Its Tenant works its limits out from that and
- * PLANS. The limits go too, for a Tenant still on code that reads them, in the minutes a deploy takes
- * to reach every object. Nothing when plans are off or the account is an agent (its owner pays).
+ * PLANS. The limits go too, unread but for release 50's Tenant, until 51 is everywhere (githost#369).
+ * Nothing when plans are off or the account is an agent (its owner pays).
  * Answers the fact's seq, or null.
  */
 function recordLimits(context: Account.Context, now: number): number | null {

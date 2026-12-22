@@ -14,7 +14,7 @@ import type {
   Fetcher,
 } from "@cloudflare/workers-types";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   CodeAction,
   CodeActions,
@@ -36,6 +36,7 @@ import type { EnginePort } from "../src/packs/engine-port.ts";
 import type { CodeBytes, SurfaceAccess } from "../src/packs/packs.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
+import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -480,24 +481,30 @@ describe("RepoService /code", () => {
       ok: true,
       value: {
         commit: MAIN,
-        path: "",
+        path: "docs",
         entries: [],
         truncated: false,
         total: 0,
       },
     }));
+    // A folder: the root's files are the front page's, kept in the repository (code-front.test.ts).
     const read = (claim: string) =>
       codeClient.read(access(claim, serviceEngine([])), {
         repo: { owner: "acme", name: "cached" },
         action: "tree",
-        params: {},
+        params: { path: "docs" },
       });
-    const first = await read(owner);
-    expect(await read(owner)).toEqual(first);
-    expect(calls).toHaveLength(1);
     const kept = async () =>
       (await env.reads.list({ prefix: "code/3120/" })).keys.map((k) => k.name);
-    expect(await kept()).toHaveLength(1);
+    // Kept after the answer has gone, which doesn't wait for it.
+    const isKept = (n: number) =>
+      vi.waitFor(async () => {
+        expect(await kept()).toHaveLength(n);
+      });
+    const first = await read(owner);
+    await isKept(1);
+    expect(await read(owner)).toEqual(first);
+    expect(calls).toHaveLength(1);
     // A swap dropped packs: what only they held may be gone, so the engine is asked again.
     await runInDurableObject(
       stub(3120),
@@ -507,7 +514,7 @@ describe("RepoService /code", () => {
     );
     expect(await read(owner)).toEqual(first);
     expect(calls).toHaveLength(2);
-    expect(await kept()).toHaveLength(2);
+    await isKept(2);
     // The gate comes first: a stranger is refused before the cache or the engine.
     expect(await read(stranger)).toMatchObject({ refused: "auth" });
     expect(calls).toHaveLength(2);
@@ -683,6 +690,109 @@ describe("RepoService /code", () => {
         },
       ],
     });
+  });
+
+  it("says how each change came: its pusher's own, only pushed, or made by githost from others' (githost#773)", async () => {
+    const SCOUT = 2 ** 40 + 1;
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    const mail = (id: number, login: string): string =>
+      `${String(id)}+${login}@noreply.127.0.0.1`;
+    const its = mail(SCOUT, "acme.scout");
+    const made = (n: number, email: string, message = "m") => ({
+      ...engineCommit(oid(n), []),
+      author: { name: "acme/scout", email, at: 1 },
+      message,
+    });
+    const with_ = (email: string) => `The page\n\nCo-authored-by: X <${email}>`;
+    await repository(3179, "whose", "public", REFS, () => ({
+      ok: true,
+      value: {
+        commits: [
+          made(1, its),
+          made(2, its, with_("noreply@anthropic.com")),
+          // Somebody else wrote it, whatever address they gave.
+          made(3, "bo@example.com"),
+          made(4, mail(12, "bo")),
+          made(5, its, with_(mail(12, "bo"))),
+          // Squashed as pull request 7, rebased, never recorded, and from a fork: a pull request's head, and one below it.
+          made(6, its),
+          made(7, its),
+          made(8, its),
+          made(9, its),
+          made(10, its),
+          { ...made(11, its), parents: [oid(1), oid(9)] },
+        ],
+        next: null,
+        scanned: 11,
+      },
+    }));
+    await runInDurableObject(stub(3179), (_o, state) => {
+      const sql = state.storage.sql;
+      const write = {
+        act: actOf(SCOUT, 11, { login: "acme/scout" }),
+        reason: "push",
+        session: null,
+      } as const;
+      ProvenanceSql.recordCommits(
+        sql,
+        [1, 2, 3, 4, 5, 6, 9, 10, 11].map(oid),
+        write,
+        7,
+        5_000,
+      );
+      ProvenanceSql.markSquashed(sql, oid(6));
+      ProvenanceSql.recordRewrites(sql, [[oid(99), oid(7)]], write, 7, 5_000);
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (7, 'pull', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (7, 1, 't', 12, 'none', 'closed', 1, 1)",
+      );
+      sql.exec(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, act) VALUES (7, 'fix', ?, 99, 'main', ?, ?, 1, ?)",
+        oid(9),
+        MAIN,
+        oid(6),
+        ActsSql.put(sql, actOf(12, null, { login: "bo" })),
+      );
+      sql.exec(
+        "INSERT INTO pull_revisions (number, revision, head_oid, base_oid, act, at) VALUES (7, 1, ?, ?, 0, 1)",
+        oid(9),
+        MAIN,
+      );
+      sql.exec("INSERT INTO pull_commits (oid, number) VALUES (?, 7)", oid(10));
+    });
+    const read = async (params: { path: string; whose?: boolean }) => {
+      const out = await codeClient.read(access(stranger, serviceEngine([])), {
+        repo: { owner: "acme", name: "whose" },
+        action: "history",
+        params,
+      });
+      if (!("ok" in out) || !out.ok) throw new Error("history failed");
+      return out.value.commits;
+    };
+    const came = (await read({ path: "a.html", whose: true })).map((c) => [
+      Number.parseInt(c.oid, 16),
+      c.came,
+    ]);
+    const own = { kind: "own" };
+    const pushed = { kind: "pushed" };
+    const pull = { number: 7, by: "bo" };
+    expect(came).toEqual([
+      [1, own],
+      [2, own],
+      [3, pushed],
+      [4, pushed],
+      [5, { kind: "made", pull: null }],
+      [6, { kind: "made", pull }],
+      [7, { kind: "made", pull: null }],
+      [8, undefined],
+      [9, pushed],
+      [10, pushed],
+      [11, { kind: "made", pull: null }],
+    ]);
+    // Only who asks hears it.
+    expect((await read({ path: "a.html" }))[0]).not.toHaveProperty("came");
   });
 
   it("names the pull request that merged as each commit's landing", async () => {

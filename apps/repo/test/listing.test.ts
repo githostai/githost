@@ -1897,6 +1897,31 @@ describe("the owner's listing row", () => {
     const after = (await ask()).led.agents.map((a) => a.accountId);
     expect(after[0]).toBe(id(7));
     expect(after).not.toContain(id(3));
+    // One that says its goal is done waits for the person's word however long ago it said so, and comes first (githost#388).
+    const goal = (seq: number, state: "says_done" | "done") =>
+      deliver(id(6), [
+        {
+          type: "account/goal",
+          seq,
+          at: seq,
+          accountId: id(6),
+          state,
+          sentence: "Keep main green",
+          setBy: A.person,
+          setAt: 3,
+          claim: state === "done" ? null : { at: seq, evidence: [] },
+          lastCall: null,
+          version: 1,
+        },
+      ]);
+    await goal(3, "says_done");
+    const waits = (await ask()).led;
+    expect(waits.agents[0]?.accountId).toBe(id(6));
+    expect(waits.quiet).toBe(0);
+    await goal(4, "done");
+    const answered = (await ask()).led;
+    expect(answered.agents.map((a) => a.accountId)).not.toContain(id(6));
+    expect(answered.quiet).toBe(1);
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     const most = declared(TENANT_ROUTES, "GET", "/agents/said");

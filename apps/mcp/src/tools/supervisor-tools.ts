@@ -261,6 +261,9 @@ interface Report {
 }
 
 /** A report just made: which of the repositories named it wasn't given (githost#648), nearly never any. */
+/** Most saved keys one start_agent passes on: a call each. */
+const MAX_KEYS = 5;
+
 interface MadeReport extends Report {
   readonly notGiven: readonly string[];
 }
@@ -594,6 +597,52 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
   };
 }
 
+/** start_agent's `keys`: names of saved keys the caller has, once each, or the message why it isn't right. */
+function keysIn(a: ToolArgs, ctx: ToolContext): readonly string[] | string {
+  const { keys } = a;
+  if (keys === undefined) return [];
+  if (!isNames(keys) || keys.length > MAX_KEYS)
+    return (
+      "keys is a list of your saved keys' names, at most " + String(MAX_KEYS)
+    );
+  if (keys.length > 0 && ctx.principal.kind !== "agent")
+    return "keys are those an agent has and passes on; a person gives an agent a key on their Keys page";
+  return [...new Set(keys.map((k) => k.toUpperCase()))];
+}
+
+/** The caller lets `report` use each key it has by these names, at its own home (1 each). A refusal throws. */
+async function passKeys(
+  ctx: ToolContext,
+  report: Report,
+  keys: readonly string[],
+): Promise<void> {
+  const { owner } = ctx.principal;
+  if (owner === null) return;
+  // One at a time: at the first refusal the rest aren't given, and it isn't started without them.
+  for (const name of keys)
+    try {
+      await ctx.call(
+        "repo",
+        (token) =>
+          TenantClient.accountKeys.pass(
+            { TenantDomain: ctx.bindings.TenantDomain, token },
+            { tenantId: owner },
+            name,
+            report.id,
+            { ownerId: report.owner, until: null, scope: null },
+          ),
+        "keys",
+      );
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status >= 500) throw error;
+      throw new HttpError({
+        status: error.status,
+        type: error.type,
+        message: "it can't have your key " + name + ": " + error.message,
+      });
+    }
+}
+
 /** Which of these repositories the caller reads: repo, on their claim (1 call). */
 const readableBy =
   (ctx: ToolContext): Readable =>
@@ -615,6 +664,7 @@ const readableBy =
 async function makeAgent(
   ctx: ToolContext,
   making: Making,
+  runner: string | null,
 ): Promise<MadeReport> {
   const p = ctx.principal;
   const owner = p.kind === "agent" ? p.owner : p.id;
@@ -643,6 +693,8 @@ async function makeAgent(
               effort,
               mayStart: making.mayStart,
               secrets: making.secrets,
+              // Refused before it's made where its start would have nowhere to go.
+              start: { runner },
             },
           ),
         "agents",
@@ -1101,6 +1153,14 @@ function heldWords(
       (yours ? "write" : "writes") +
       " to it."
     );
+  if (held.reason === "limit")
+    return (
+      "It hasn't started: " +
+      (held.machine === null ? "the codespace it goes to" : where) +
+      " can't start, since " +
+      (yours ? "your" : who + "'s") +
+      " cloud machines have reached a limit for the month. It can once that's raised or the month turns."
+    );
   const need =
     held.reason === "sign-in"
       ? (yours ? "You haven't" : who + " hasn't") +
@@ -1345,7 +1405,7 @@ const startAgent: Tool = {
       runner: {
         type: "string",
         description:
-          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
+          "A runner's id, or a computer's or codespace's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two with the name are refused, with both ids; one that isn't theirs is refused with those you may start on, and nothing is made.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1374,6 +1434,13 @@ const startAgent: Tool = {
         description:
           "true runs its sessions under Remote Control from this start on, so a person can talk to it live from the Claude app; false stops that. Only the person whose Claude login it runs on turns it on; any person who may start the agent turns it off. While it's on, the agent works on a machine signed in to Claude as that person, so it's for an agent they'd trust with that login. Left out, it keeps what it has (off for a new agent). Such a session runs on that Claude login rather than through githost, so its spend is counted from its usage reports, after the fact: a turn can go past its budget before it's stopped.",
       },
+      keys: {
+        type: "array",
+        items: { type: "string" },
+        maxItems: MAX_KEYS,
+        description:
+          "Saved keys you have that it may use too, by name. It never sees one, as you don't. It has them for as long as you do, until you take them back, from this start on; whoever gave you one can say you may not pass it on.",
+      },
       model: MODEL,
       effort: EFFORT,
     },
@@ -1381,9 +1448,10 @@ const startAgent: Tool = {
   ),
   annotations: { title: "Start an agent", ...WRITE_ONCE },
   purpose: "session",
-  otherPurposes: ["agents", "reads"],
-  // Making it (its repositories' read, its creation) or the directory read, the start, and keeping where it runs.
-  bound: 4,
+  otherPurposes: ["agents", "reads", "keys"],
+  // Making it (its repositories' read, its creation) or the directory read, its keys (MAX_KEYS), the start, and
+  // keeping where it runs.
+  bound: 4 + MAX_KEYS,
   write: true,
   async handler(a, ctx) {
     const goal = goalOf(a);
@@ -1410,7 +1478,10 @@ const startAgent: Tool = {
     if (typeof runsOn === "string") return badArguments(runsOn);
     const making = makingOf(a, ctx);
     if (typeof making === "string") return badArguments(making);
-    const newOne = making === null ? null : await makeAgent(ctx, making);
+    const keys = keysIn(a, ctx);
+    if (typeof keys === "string") return badArguments(keys);
+    const newOne =
+      making === null ? null : await makeAgent(ctx, making, runner);
     const report = newOne ?? (await reportOf(ctx, a));
     if (!isReport(report)) return report;
     const made = newOne !== null;
@@ -1423,6 +1494,8 @@ const startAgent: Tool = {
           ": an administrator there adds it.";
     let started: Session.Started;
     try {
+      // Before it starts, since a machine takes its keys as it does.
+      await passKeys(ctx, report, keys);
       started = await ctx.call("auth", (token) =>
         SessionClient.startSession(
           at(ctx, token),
@@ -1572,6 +1645,8 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
       return ", where Claude Code doesn't trust the agents' folder: the start waits until someone runs `githost-runner trust` there. `agent` says how it stands.";
     case "signing-in":
       return ", where a sign-in to Claude is open in the terminal: the start waits until it's finished. `agent` says how it stands.";
+    case "limit":
+      return ", its person's codespace, which is asleep and can't start: their cloud machines have reached a limit for the month. The start waits until that's raised or the month turns. `agent` says how it stands.";
     case "stopped":
       return ", its person's codespace, which they stopped: the start waits until they let it go on there. `agent` says how it stands.";
   }

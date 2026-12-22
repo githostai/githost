@@ -21,6 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-repo-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
+import type { KeyAct, KeyTaken } from "../keys-held";
 import type { FoundRepo } from "./page";
 
 type Access = Parameters<typeof KeysClient.list>[0];
@@ -144,13 +145,6 @@ export async function keyNumbered(
   return a.keys.find((k) => k.name === name.toUpperCase())?.number;
 }
 
-/** Who did something to a key, and when. */
-export interface KeyAct {
-  readonly by: string | undefined;
-  readonly byViewer: boolean;
-  readonly at: number;
-}
-
 /** The repository's workflows' use of a key: who gave it, until when, and when a job last used it. */
 export interface KeyWorkflows {
   readonly from: string | undefined;
@@ -167,22 +161,6 @@ export interface KeyMirror {
   readonly fromViewer: boolean;
   readonly givenAt: number;
   readonly lastUsedAt: number | null;
-}
-
-/** The last use of a key that ended: whose, who ended it, and when. */
-export interface KeyTaken {
-  readonly who: "agent" | "workflows" | "mirror";
-  /** The agent's `owner/name` and id; null for the repository's workflows or its mirror. */
-  readonly agent: {
-    readonly id: number;
-    readonly login: string | undefined;
-  } | null;
-  /** Who took it away; undefined for someone the directory has no more, or a transfer. */
-  readonly by: string | undefined;
-  readonly byViewer: boolean;
-  readonly at: number;
-  /** It ended when the repository changed hands, not because someone took it away. */
-  readonly transferred: boolean;
 }
 
 export interface KeyPage {
@@ -511,6 +489,7 @@ export async function giveKey(
     KeysClient.give(a, r.repoId, { number }, agent.id, {
       ownerId: agent.ownerId,
       until,
+      mayPassOn: true,
     }),
   );
   return agent.id;

@@ -117,6 +117,14 @@ void describe("strangers' pages", () => {
       new Response("{}", { headers: { "content-type": "application/json" } }),
     ])
       strictEqual(keptControl(res), "private, no-store");
+    // A page that isn't to be kept says so itself.
+    const said = "private, no-store, no-transform";
+    strictEqual(
+      keptControl(
+        new Response("", { headers: { ...html, "cache-control": said } }),
+      ),
+      said,
+    );
   });
 
   void it("finds the cached entrypoint in the Worker's exports, or none", async () => {

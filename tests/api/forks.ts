@@ -357,6 +357,124 @@ export async function run(t: Helpers) {
   );
 
   await check(
+    "forks: a pull request's branch in a private fork updated from its base, merged and rebased, and a suggestion applied there; the base's writer can't",
+    async () => {
+      const update = join(tmp, "fk-update");
+      await git(tmp, "clone", "-q", remote(repo, alice), update);
+      await git(update, "remote", "add", "fork", remote(fork, rita));
+      const pulls = `${V(repo)}/pulls`;
+      const open = async (branch: string) => {
+        await git(update, "switch", "-q", "-c", branch, "origin/main");
+        const head = await commit(
+          update,
+          `${branch}.txt`,
+          "one\ntwo\n",
+          branch,
+        );
+        await git(update, "push", "-q", "fork", branch);
+        const { number } = await ok<{ number: number }>("POST", pulls, {
+          auth: bearer(rita),
+          body: {
+            title: branch,
+            head: `${rita.name}:${branch}`,
+            head_repo: forkName,
+            base: "main",
+          },
+        });
+        return { number, head };
+      };
+      const merged = await open("up-merge");
+      const rebased = await open("up-rebase");
+      // The base moves on, with files the fork has never had.
+      await git(work, "fetch", "-q", remote(repo, alice), "main");
+      await git(work, "switch", "-q", "-C", "main", "FETCH_HEAD");
+      const tip = await commit(work, "base-new.txt", "new\n", "five (parent)");
+      await git(work, "push", "-q", remote(repo, alice), "main");
+      const ask = (who: typeof alice, n: number, body: object) =>
+        call<ApiErrors>("PUT", `${pulls}/${n}/update-branch`, {
+          auth: bearer(who),
+          body,
+        });
+      const refused = await ask(alice, merged.number, {});
+      eq(
+        refused.status,
+        403,
+        `the base's writer, who can't push to the fork: ${refused.text}`,
+      );
+      eq(
+        (
+          await ask(rita, merged.number, {
+            expected_head_sha: "1".repeat(40),
+          })
+        ).status,
+        422,
+        "a head that isn't there",
+      );
+      const m = await ask(rita, merged.number, {
+        expected_head_sha: merged.head,
+      });
+      eq(m.status, 202, `merge: ${m.text}`);
+      const r = await ask(rita, rebased.number, { update_method: "rebase" });
+      eq(r.status, 202, `rebase: ${r.text}`);
+      // The fork stores all of both: a fresh clone is whole.
+      const c = join(tmp, "fk-clone-updated");
+      await git(tmp, "clone", "-q", remote(fork, rita), c);
+      await fsck(c);
+      const parents = async (branch: string) =>
+        (await git(c, "log", "-1", "--format=%P", `origin/${branch}`)).split(
+          " ",
+        );
+      eq(await parents("up-merge"), [merged.head, tip], "a merge commit");
+      eq(await parents("up-rebase"), [tip], "replayed on the base");
+      const again = await ask(rita, rebased.number, {});
+      eq(again.status, 422, `nothing new: ${again.text}`);
+
+      // The pull request follows its head, and a suggestion on it is committed in the fork.
+      const now = await git(c, "rev-parse", "origin/up-merge");
+      await t.until(
+        () =>
+          ok<{ head: { sha: string } }>("GET", `${pulls}/${merged.number}`, {
+            auth: bearer(rita),
+          }),
+        (p) => p.head.sha === now,
+        "the pull request follows the update",
+      );
+      const said = await ok<{ id: number }>(
+        "POST",
+        `${pulls}/${merged.number}/comments`,
+        {
+          auth: bearer(alice),
+          body: {
+            path: "up-merge.txt",
+            line: 2,
+            side: "RIGHT",
+            body: "```suggestion\nTWO\n```",
+            commit_id: now,
+          },
+        },
+      );
+      const apply = (who: typeof alice) =>
+        call<{ sha: string }>("POST", `${pulls}/${merged.number}/suggestions`, {
+          auth: bearer(who),
+          body: { comments: [said.id] },
+        });
+      eq((await apply(alice)).status, 403, "the base's writer applies");
+      const applied = await apply(rita);
+      eq(applied.status, 201, `applied: ${applied.text}`);
+      await git(c, "fetch", "-q", "origin");
+      eq(
+        [
+          await git(c, "rev-parse", "origin/up-merge"),
+          await git(c, "show", "origin/up-merge:up-merge.txt"),
+        ],
+        [applied.json.sha, "one\nTWO"],
+        "the suggestion, in the fork",
+      );
+      await fsck(c);
+    },
+  );
+
+  await check(
     "forks: many pushes repack the fork (borrowed packs merged), clones stay whole",
     async () => {
       // merge-upstream moved the fork's main above (a merge commit): take it before pushing on.

@@ -39,6 +39,7 @@ COPY crates/wire crates/wire
 COPY crates/commit crates/commit
 COPY crates/source-hash.rs crates/source-hash.rs
 COPY vendor/russh vendor/russh
+COPY vendor/tiny_http vendor/tiny_http
 COPY plugins/githost plugins/githost
 RUN for c in crates/*/; do [ -d "$c/src" ] || { mkdir "$c/src" && : > "$c/src/lib.rs" && echo 'fn main() {}' > "$c/src/main.rs"; }; done
 RUN cargo build --release --locked -p githostd
@@ -96,6 +97,8 @@ RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /
 # Rust as the official image lays it out (rustup's minimal profile at RUSTUP_HOME and CARGO_HOME), with what a Rust workspace's checks use: clippy, rustfmt, and the
 # wasm32 target Workers' Rust compiles to. The agent owns both, so rustup and cargo install need no sudo.
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+# What the toolchains here need said, for shells and sessions githostd starts (runner.rs `image_env`).
+RUN printf 'RUSTUP_HOME=%s\0CARGO_HOME=%s\0' "$RUSTUP_HOME" "$CARGO_HOME" > /opt/githost/image-env
 COPY --from=rust --chown=agent:agent /usr/local/rustup /usr/local/rustup
 COPY --from=rust --chown=agent:agent /usr/local/cargo /usr/local/cargo
 USER agent
@@ -156,6 +159,9 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE} && npm cache clean -
 # for every base.
 FROM ${BASE} AS devcontainer
 USER root
+# The base's own ENV, such as where its Rust is, before any of ours: for the shells and sessions githostd starts, which
+# begin from nothing (runner.rs `image_env`).
+RUN mkdir -p /opt/githost && env -0 > /opt/githost/image-env
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-server socat sudo tini \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \

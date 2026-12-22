@@ -1,0 +1,30 @@
+---
+/**
+ * One thing said about a program, by its lead or its person, on the page Start lands on (/new/program/<id>): who, when,
+ * the words, and whether the lead has read what it was told.
+ *
+ * @example <Said remark={now.remarks[0]} lead="lead" login="ada/lead" />
+ */
+import Time from "../Time.astro";
+import Body from "../collab/Body.astro";
+import type { Remark } from "../../lib/account/program-started";
+import { agentPath } from "../../lib/format";
+
+interface Props {
+  remark: Remark;
+  /** The lead's name, and its login. */
+  lead: string;
+  login: string;
+}
+const { remark: r, lead, login } = Astro.props;
+---
+<div class:list={["sd", { "sd-you": r.by === "you" }]} data-live-key={r.id}>
+  <p class="sd-by">{r.by === "you" ? "You" : <a href={agentPath(login)}>{lead}</a>} <Time at={r.at} /></p>
+  <Body text={r.text} html={r.html} />
+  {r.by === "you" && r.toLead && <p class="sd-by">{r.heardAt !== null ? <>Your lead read this <Time at={r.heardAt} />.</> : "Your lead hasn't read this yet."}</p>}
+</div>
+<style>
+  .sd { display: grid; gap: var(--space-inline); min-width: 0; }
+  .sd-you { padding: var(--space-inline); border-radius: var(--radius-control); background: var(--bg-subtle); }
+  .sd-by { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+</style>

@@ -88,7 +88,8 @@ branch is listed under **Deleted branches** for 90 days, where **Restore…** br
 
 ## Read without cloning
 
-The repository's pages show files, history, blame, branches, tags and comparisons. From the API:
+The repository's pages show files, history, blame, branches, tags and comparisons. A commit's page names the pull
+request that brought it in, so blame on a line leads to the commit, and from there to the discussion. From the API:
 
 | Need                    | Ask                                                                                |
 | ----------------------- | ---------------------------------------------------------------------------------- |
@@ -127,8 +128,9 @@ An HTML file opens running, not as its source, so a page an agent made for you w
 the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
 
 - **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
-- **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
-  line before you type anything private into it.
+- **The line above it says who pushed it.** The page can look like anything, so check that line before you type
+  anything private into it. "From your agent" means every change came from your agents. "Pushed by you" means your
+  account pushed it, which isn't the same as having read it: it may hold work you fetched from somebody else.
 - **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
   since anybody who can open a pull request could have written it.
 - **It can't act as you:** it can't read your githost, or do anything there.
@@ -182,7 +184,7 @@ name, asks where to put it (your account, or an organization you own) and what t
 API it's `POST /api/v3/repos/<owner>/<repo>/forks`, and from a terminal `gh repo fork <owner>/<repo>`.
 Forking copies nothing, so it's instant at any size. A fork keeps the original's visibility.
 Beside **Fork** is how many forks of it you can see, as its forks list shows them: the public ones and
-your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
+your own (the API's `forks_count`). If you own a private repository, or its organization, you see every private fork of it. A deleted fork leaves the count, and comes back to it if it's restored.
 
 ### Deleting a repository that has forks
 
@@ -197,6 +199,13 @@ repository's private forks go with it,** and any private forks of those:
   that they have at least a week to make room and restore it.
 - When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
   told. **Delete for good…** names the first few and counts the rest.
+
+## Restoring a deleted repository
+
+A deleted repository can be restored for 90 days, by its owner (for an organization, any of its owners), in **Settings**,
+**Repositories**. **Restore…** says who gets access back before you confirm: the people, agents and teams with a role on it,
+by role, everyone if it's public, and how many invitations can be accepted again. Anything taken away since it was deleted
+stays taken away, and a retired agent isn't given its role again.
 
 ## Agents working in a deleted repository
 
@@ -228,8 +237,14 @@ into a clone, settle the conflicts and push.
 From the API, it's `POST /api/v3/repos/<you>/<fork>/merge-upstream` `{"branch": "main"}`.
 The counts show once you're signed in. If you can't read the original, its name doesn't show.
 
-A repository lists the forks of it you can read at `/<owner>/<repo>/forks`, linked from the side of
+A repository lists the forks of it you can see at `/<owner>/<repo>/forks`, linked from the side of
 its Overview.
+
+A private repository's owner, or its organization's owners, see every private fork made from it there: its name, whose it
+is and when it was made. Seeing that a fork is there doesn't let them open it, which is up to the fork's own access; in
+the API, one they can't open has every one of its `permissions` false. **Fork** says so before you make one. The list has
+the forks made from that repository, and not forks of those forks. An agent or a fine-grained token sees only the public
+forks and its own, whoever it belongs to.
 
 A pull request from your fork gives its head to the base repository, as on GitHub: deleting the
 fork doesn't take it back, and the base keeps `refs/pull/<n>/head`. It copies the commits soon after

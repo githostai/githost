@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   computerOf,
   folderOf,
-  heldInOf,
+  heldStartOf,
   isOwn,
   isWork,
   answeredBy,
@@ -83,36 +83,36 @@ void test("when the month's machine time runs out is read from an answer, and as
   assert.equal(limitLookMs(0, 5 * min), min / 2);
 });
 
-void test("a start held in a person's codespace says which, and why, as auth writes it", () => {
-  const body = (codespace: unknown) => ({
-    type: "starting",
-    message: "m",
-    codespace,
+void test("a held start says what holds it, as auth writes it", () => {
+  const body = (held: unknown) => ({ type: "starting", message: "m", held });
+  const wren = {
+    on: "codespace",
+    reason: "sign-in",
+    mine: true,
+    machine: { name: "wren-x1", displayName: "wren" },
+  };
+  assert.deepEqual(heldStartOf(body(wren)), wren);
+  const studio = {
+    on: "computer",
+    reason: "full",
+    mine: false,
+    machine: { name: "studio", displayName: "studio" },
+  };
+  assert.deepEqual(heldStartOf(body(studio)), studio);
+  for (const reason of ["offline", "claude-missing"])
+    assert.equal(heldStartOf(body({ ...studio, reason }))?.reason, reason);
+  // Someone else's machine isn't named.
+  assert.equal(heldStartOf(body({ ...wren, machine: null }))?.machine, null);
+  // Nothing holds it, or it isn't as auth writes it: only starting, with nothing guessed.
+  assert.equal(heldStartOf({ type: "starting" }), undefined);
+  assert.equal(heldStartOf(body({ ...wren, reason: "offline" })), undefined);
+  assert.equal(heldStartOf(body({ ...studio, reason: "sign-in" })), undefined);
+  assert.equal(heldStartOf(body({ ...studio, on: "moon" })), undefined);
+  assert.equal(heldStartOf(null), undefined);
+  assert.deepEqual(refusalOf(409, "starting", "m", body(studio)), {
+    kind: "starting",
+    held: studio,
   });
-  const wren = { name: "wren-x1", displayName: "wren", held: "sign-in" };
-  assert.deepEqual(heldInOf(body(wren)), wren);
-  assert.equal(
-    heldInOf(body({ ...wren, held: "not-standing-by" }))?.held,
-    "not-standing-by",
-  );
-  // A start no longer waits for Claude Code's sandbox: that's no reason auth gives.
-  assert.equal(heldInOf(body({ ...wren, held: "sandbox" })), undefined);
-  // Nothing holds it: only starting.
-  assert.equal(heldInOf(body({ ...wren, held: null }))?.held, null);
-  // No display name: its address stands in.
-  assert.equal(
-    heldInOf(body({ ...wren, displayName: "" }))?.displayName,
-    "wren-x1",
-  );
-  // None, or not as auth writes it: nothing is guessed.
-  assert.equal(heldInOf({ type: "starting" }), undefined);
-  assert.equal(heldInOf(body({ ...wren, held: "asleep" })), undefined);
-  assert.equal(heldInOf(body({ ...wren, name: "" })), undefined);
-  assert.equal(heldInOf(null), undefined);
-  const r = refusalOf(409, "starting", "m", body(wren));
-  assert.equal(r.kind === "starting" ? r.in?.displayName : "", "wren");
-  const plain = refusalOf(409, "starting", "m");
-  assert.equal(plain.kind === "starting" ? plain.in : "", undefined);
 });
 
 void test("a computer that's offline is named, for its person, as auth writes it", () => {
@@ -136,7 +136,7 @@ void test("a computer that's offline is named, for its person, as auth writes it
 });
 
 void test("an agent in a codespace of the viewer's own says which, and one that isn't named is only not theirs", () => {
-  const codespace = { name: "harbor-8-x", displayName: "harbor-8", held: null };
+  const codespace = { name: "harbor-8-x", displayName: "harbor-8" };
   assert.deepEqual(refusalOf(409, "in-codespace", "m", { codespace }), {
     kind: "in-codespace",
     in: codespace,

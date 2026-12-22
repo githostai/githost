@@ -3,7 +3,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
-import { LED_SHOWN, leadWords, ledOf } from "../src/lib/home/led.ts";
+import {
+  LED_SHOWN,
+  leadWords,
+  ledOf,
+  waitsSince,
+} from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
 
 const row = (
@@ -383,6 +388,50 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
     [
       [null, true],
       [null, false],
+    ],
+  );
+});
+
+void test("one that says its goal is done waits for whoever may say so, as one that asked does (githost#388)", () => {
+  const done = held("says_done");
+  const claimed: Partial<Listing.Listed> = {
+    held: { ...done.held!, claim: { at: 7, evidence: [] } },
+  };
+  assert.equal(one({ ...claimed, mayCall: true })?.saysDone, 7);
+  assert.equal(one(claimed)?.saysDone, null);
+  assert.equal(one({ ...held("done"), mayCall: true })?.saysDone, null);
+  // First, by how long each has waited, before one at work that spoke since.
+  const list = ledOf(
+    [
+      {
+        agents: [
+          row(1, 90),
+          row(2, 10, { ...claimed, mayCall: true }),
+          row(3, 20, {
+            asks: {
+              account: 1,
+              at: 5,
+              on: "message",
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
+          }),
+        ],
+        more: false,
+        quiet: 0,
+      },
+    ],
+    null,
+    1,
+  ).agents;
+  assert.deepEqual(
+    list.map((a) => [a.agentId, waitsSince(a)]),
+    [
+      [3, 5],
+      [2, 7],
+      [1, null],
     ],
   );
 });

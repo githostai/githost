@@ -217,6 +217,21 @@ function selectHeldStarts(sql: SqlStorage): {
     .toArray();
 }
 
+/** The wakes no runner has of agents cut off in the middle of a turn (cut-ops.ts), which go on by themselves. */
+function selectCutWakes(sql: SqlStorage): readonly {
+  readonly id: string;
+  readonly login: string;
+}[] {
+  return sql
+    .exec<{ id: string; login: string }>(
+      "SELECT job_id AS id, json_extract(spec, '$.agent.login') AS login FROM " +
+        OPEN +
+        " AND kind = 'wake' AND state = 'queued' AND held_at IS NULL " +
+        "AND json_extract(spec, '$.cut') IS NOT NULL ORDER BY seq",
+    )
+    .toArray();
+}
+
 function countOpen(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>("SELECT count(*) AS n FROM " + OPEN)
@@ -796,6 +811,7 @@ export {
   releaseHeld,
   selectDead,
   selectHeldStarts,
+  selectCutWakes,
   selectJob,
   selectNext,
   taken,

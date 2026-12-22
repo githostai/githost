@@ -9,6 +9,8 @@ import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Merge from "../merge/merge.ts";
+import { parseUpdateBranch } from "../merge/merge-http.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { isRefName } from "../refs/refs.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
@@ -17,6 +19,7 @@ import { MAX_READERS } from "./forks.ts";
 import { isLentPacks } from "../repo/repo-messages.ts";
 import * as ForksOps from "./forks-ops.ts";
 import * as ForksWithParent from "./forks-with-parent.ts";
+import * as ForksUpdate from "./forks-update.ts";
 import * as ForksUpstream from "./forks-upstream.ts";
 import { FORKS_ROUTES } from "./forks-routes.ts";
 
@@ -33,6 +36,30 @@ function actorOf(v: unknown): Repo.Actor | undefined {
   if (!isId(accountId) || (ownerId !== null && !isId(ownerId)))
     return undefined;
   return { accountId, ownerId };
+}
+
+/** POST /forks/update-branch's body, or 400. */
+function parseUpdateFromBase(
+  body: Record<string, unknown>,
+): Merge.UpdateFromBase {
+  const branch = body["branch"];
+  const repoId: unknown = Reflect.get(Object(body["base"]), "repoId");
+  const base: unknown = Reflect.get(Object(body["base"]), "branch");
+  if (
+    typeof branch !== "string" ||
+    branch === "" ||
+    !isId(repoId) ||
+    typeof base !== "string" ||
+    base === ""
+  )
+    return Parse.contract(
+      "update-branch takes {branch, base: {repoId, branch}, method?, expected?}",
+    );
+  return {
+    ...parseUpdateBranch(body),
+    branch,
+    base: { repoId, branch: base },
+  };
 }
 
 /** POST /forks/snapshot's body, or 400. */
@@ -179,6 +206,14 @@ async function routeForks(
         return Parse.contract("merge-upstream takes {branch}");
       return json(await ForksUpstream.mergeUpstream(access, branch, now));
     }
+    case "/forks/update-branch":
+      return json(
+        await ForksUpdate.updateFromBase(
+          access,
+          parseUpdateFromBase(await readObject(request)),
+          now,
+        ),
+      );
     case "/forks/head-gone": {
       const body = await readObject(request);
       const head = body["head"];

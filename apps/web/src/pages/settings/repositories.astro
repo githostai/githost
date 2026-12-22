@@ -7,7 +7,7 @@ import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { deletedKey, deletedOf, goingWith, restorePost } from "../../lib/account/deleted";
+import { deletedKey, deletedOf, goingWith, restorePost, returningWith } from "../../lib/account/deleted";
 import { repoPath, settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { keyAt, keyLinks } from "../../lib/paging";
@@ -27,6 +27,7 @@ const action: "restore" | "purge" | null = asking === "restore" || asking === "p
 const confirming = action !== null && Number.isSafeInteger(asked) ? { id: asked, action, typed: Astro.url.searchParams.get("typed") } : null;
 // Asked only of one listed here, and only by the question.
 const going = confirming?.action === "purge" && page.items.some((r) => r.id === confirming.id) ? await goingWith(services, confirming.id) : null;
+const returning = confirming?.action === "restore" && page.items.some((r) => r.id === confirming.id) ? await returningWith(services, { id: viewer, login: me.name }, confirming.id) : null;
 const restored = Astro.url.searchParams.get("restored");
 const purged = Astro.url.searchParams.get("purged");
 // The directory may list it a little longer, while its delete settles: it's gone, so it isn't shown.
@@ -42,7 +43,7 @@ const settling = Astro.url.searchParams.get("settling") === "1";
     {settling && <Flash variant="attention" focus>It's still being deleted. Try again in a minute.</Flash>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <Pagination label="Pages of deleted repositories" previous={links.previous} following={links.next}>
-      <DeletedRepos owner={me.name} rows={rows} here={here} confirming={confirming} going={going} />
+      <DeletedRepos owner={me.name} rows={rows} here={here} confirming={confirming} going={going} returning={returning} />
     </Pagination>
   </div>
 </SettingsLayout>

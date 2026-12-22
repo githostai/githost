@@ -83,6 +83,9 @@ async function wakeOne(
     await SessionClient.sessionHeard(access, ref, {
       at: message.at,
       ...(message.kind === "gone" ? { gone: true } : {}),
+      ...(message.kind === "took" && message.window === true
+        ? { window: true }
+        : {}),
       ...(message.kind === "gave-up" ? { gaveUp: true } : {}),
     });
     return { heard: true };

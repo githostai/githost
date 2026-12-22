@@ -1,0 +1,60 @@
+---
+/**
+ * Where a key may go, on its own page: the addresses, how it's sent and which requests, or the form that
+ * changes them (`open`). The form posts `action=where` to `here`, with the version it was filled from.
+ *
+ * @example <KeyWhere here={here} name={key.name} version={key.version} where={key.where} open={false} typed={typed} problems={problems} focus={focus} />
+ */
+import type * as KeyPlace from "@githost/lib/key-place";
+import { callText, headerText, type KeyProblems, type KeyTyped } from "../../lib/keys-form";
+import Button from "../Button.astro";
+import KeyFields from "./KeyFields.astro";
+import KeyPaste from "./KeyPaste.astro";
+import KeyWhy from "./KeyWhy.astro";
+
+interface Props {
+  /** The key's page. */
+  here: string;
+  name: string;
+  version: number;
+  where: KeyPlace.Place;
+  /** Whether it's being changed. */
+  open: boolean;
+  typed: KeyTyped;
+  problems: KeyProblems;
+  /** The field to focus: the first with a problem. */
+  focus: string | undefined;
+}
+const { here, name, version, where, open, typed, problems, focus } = Astro.props;
+/** Requests shown outright: what to check before letting an agent use the key. More are folded. */
+const FEW = 5;
+---
+<section class="set-sec" aria-labelledby="where-h" id="where">
+  <h2 id="where-h">Where it may go</h2>
+  {open ? (
+    <form method="post" action={here} class="set-sheet key-form">
+      <input type="hidden" name="was" value={name} /><input type="hidden" name="version" value={String(version)} />
+      <div class="set-body">
+        <KeyFields typed={typed} problems={problems} held={where} focus={focus} />
+        <KeyPaste label="The key, again" required={false} why={problems.key} focus={focus === "key"} hint="Changing the addresses or how it's sent always needs it, and so does allowing more requests, unless you saved it. If you're only taking requests away, leave this empty." />
+        <KeyWhy id="key-form-why" why={problems.form} />
+      </div>
+      <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="where">Save</Button></div>
+    </form>
+  ) : (
+    <div class="set-sheet"><div class="set-body">
+      <div>{where.hosts.map((h) => <p class="key-host">{h}</p>)}</div>
+      {where.calls === null
+        ? <p class="key-plain">Any request there. githost adds the key on the way, but whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself.</p>
+        : <p class="key-plain">Only for the requests below. githost adds the key on the way there, so the programs and agents using it never have it.</p>}
+      {where.calls !== null && (where.calls.length <= FEW
+        ? <ul class="key-requests">{where.calls.map((c) => <li><code>{callText(c)}</code></li>)}</ul>
+        : <details class="key-more"><summary>Exactly which {where.calls.length} requests</summary>
+            <ul class="key-requests">{where.calls.map((c) => <li><code>{callText(c)}</code></li>)}</ul>
+          </details>
+      )}
+      <p class="key-meta">Sent as {where.headers.map(headerText).join(" or ")}.</p>
+      <div class="key-acts"><Button href={`${here}?edit=where#where`} aria-label="Change where it may go">Change</Button></div>
+    </div></div>
+  )}
+</section>

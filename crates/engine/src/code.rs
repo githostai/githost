@@ -53,10 +53,18 @@ pub fn valid_repo(name: &str) -> bool {
     rest.is_none() && a.is_some_and(super::valid_repo) && b.is_none_or(super::valid_repo)
 }
 
+/// A code read this slow is a line in the log: a read whose packs were all here said nothing, however long it
+/// took (githost#796, a commit's page of 20 s).
+const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) -> Out {
     // Whether the view was the visible packs alone, with hidden ones left out (`lazy`).
     let narrowed = std::cell::Cell::new(false);
+    // For a slow read's line: whose it is, how long having its packs took, and how often it ran.
+    let (asked, slow_repo) = (std::time::Instant::now(), std::cell::RefCell::new(String::new()));
+    let (having, runs) = (std::cell::Cell::new(std::time::Duration::ZERO), std::cell::Cell::new(0));
     let run = |whole: bool| -> Res<Out> {
+        runs.set(runs.get() + 1);
         NO_BASE.set(false);
         let o: Value = serde_json::from_slice(body)?;
         let repo = o.get("repo").and_then(Value::as_str).unwrap_or("");
@@ -71,7 +79,13 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             None | Some(Value::Null) => vec![],
             Some(v) => serde_json::from_value(v.clone())?,
         };
-        let view_of = || view_for(cfg, repo, action, &o, &packs, &lazy, whole, &narrowed);
+        repo.clone_into(&mut slow_repo.borrow_mut());
+        let view_of = || {
+            let t = std::time::Instant::now();
+            let view = view_for(cfg, repo, action, &o, &packs, &lazy, whole, &narrowed);
+            having.set(having.get() + t.elapsed());
+            view
+        };
         // Markdown text → sanitized HTML (release notes). The repository is read only to resolve
         // `shas` (commit id prefixes the caller found in the text, for autolinks).
         if action == "markdown" {
@@ -277,6 +291,9 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // Over every pack it reads, a merge base still not known is a failure, tried again by the next
     // read: "no common ancestor" would be a wrong answer, and kept (code-cache.ts).
     let out = out.and_then(|o| if NO_BASE.replace(false) { Err("a commit the merge base's walk needs couldn't be read".into()) } else { Ok(o) });
+    if asked.elapsed() >= SLOW {
+        eprintln!("code {action} {}: slow, {:?} in all, {:?} of it having its packs, run {} times", slow_repo.borrow(), asked.elapsed(), having.get(), runs.get());
+    }
     match out {
         Ok(o) => o,
         Err(e) => {
@@ -305,6 +322,14 @@ pub(crate) fn or_missed<T, E: std::fmt::Display>(what: &str, r: Result<T, E>) ->
         MISSED.set(true);
     })
     .ok()
+}
+
+/// `read`'s answer, or None when it went on without something it couldn't read (`or_missed`).
+pub(crate) fn unmissed<T>(read: impl FnOnce() -> Res<T>) -> Res<Option<T>> {
+    let before = MISSED.replace(false);
+    let out = read();
+    let missed = MISSED.replace(before);
+    out.map(|out| (!missed).then_some(out))
 }
 
 /// The view a code read runs on. `lazy` are the listed packs set apart as hidden (repo's
@@ -1717,7 +1742,7 @@ fn object(g: &gix::Repository, o: &Value) -> Res<Out> {
 }
 
 /// Largest README source rendered; past it the rest is cut (and `truncated` set).
-const README_MAX: usize = 512 << 10;
+pub(crate) const README_MAX: usize = 512 << 10;
 
 /// The extensions GitHub renders as Markdown.
 const MARKDOWN_EXT: [&str; 5] = [".md", ".markdown", ".mdown", ".mkdn", ".mkd"];
@@ -1732,7 +1757,7 @@ const MARKDOWN_EXT: [&str; 5] = [".md", ".markdown", ".mdown", ".mkdn", ".mkd"];
 /// With `file: true`, `path` may also name a Markdown file (any extension in `MARKDOWN_EXT`), which
 /// is rendered the same way, its relative links resolved from its own directory; any other file is
 /// a 422. Same bounds: one blob, at most `README_MAX` of it.
-fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
+pub(crate) fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = api::oid(o, "commit")?;
     let mut dir = api::clean_path(o);
     let is_md = |lower: &str| MARKDOWN_EXT.iter().any(|x| lower.ends_with(x));
@@ -1781,7 +1806,7 @@ fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
     let path = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
     let template = |k: &str| o.get("links").and_then(|l| l.get(k)).and_then(Value::as_str).map(str::to_owned);
     let (blob_t, tree_t, raw_t) = (template("blob"), template("tree"), template("raw"));
-    let root = g.find_commit(commit)?.tree()?;
+    let root = g.find_commit(commit)?.tree_id()?.detach();
     let resolve = |url: &str, kind: markdown::Target| -> Option<String> {
         let target = markdown::join(&dir, url);
         let t = match kind {
@@ -1789,7 +1814,7 @@ fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
             markdown::Target::Link => {
                 let is_dir = target.is_empty()
                     || url.ends_with('/')
-                    || or_missed(&format!("readme link {target}"), root.clone().lookup_entry_by_path(&target)).flatten().is_some_and(|e| e.mode().is_tree());
+                    || or_missed(&format!("readme link {target}"), is_folder(g, root, &target)) == Some(true);
                 if is_dir { tree_t.as_ref()? } else { blob_t.as_ref()? }
             }
         };
@@ -1798,6 +1823,19 @@ fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
     let (markup, html) = if rank == 1 { ("markdown", markdown::render(&src, &resolve)) } else { ("text", markdown::plain(&src)) };
     Ok(Out::Json(200, json!({"path": path, "name": name, "oid": id.to_string(), "size": size,
         "markup": markup, "html": html, "truncated": truncated})))
+}
+
+/// Whether `path` under the tree `root` names a folder, said by the trees on the way alone: nothing is under a file, so
+/// one in the middle of a path isn't read (by_range.rs `readme` holds only the trees).
+fn is_folder(g: &gix::Repository, root: ObjectId, path: &str) -> Res<bool> {
+    let mut at = root;
+    for name in path.split('/').filter(|n| !n.is_empty()) {
+        match g.find_tree(at)?.lookup_entry_by_path(name)? {
+            Some(e) if e.mode().is_tree() => at = e.object_id(),
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 /// FNV-1a, for cache file names (the file records what it's for, and is checked on read).

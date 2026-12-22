@@ -185,7 +185,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     )}
     {steer !== undefined && !asksMe && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
     {steer !== undefined && box !== null && (
-      <div class="sr-box" data-row-box={a.login}>
+      <div class="sr-box" data-row-box={a.login} data-live-hold>
         <WriteBox to={issue !== null && "number" in issue ? { kind: "thread", repo: issue.repo, number: issue.number, public: steer.anyone } : null} title={null} login={a.login} short={shown} action={steer.action} tab={box.tab} draft={box.typed} chain={box.readers ?? a.withMe?.readers ?? null} viewer={steer.viewer} writerAgent={steer.writerAgent} waits={whenRead(a, viewer)} failed={box.failed} answers={held === null && asked !== null ? asked.id : null} inRow />
         {by !== null && mayAct && <p class="sr-start">Sending doesn't start it. <a href={sessionsPath(a.login, { start: "1" })}>Start it…</a></p>}
       </div>

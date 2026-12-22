@@ -430,6 +430,8 @@ export interface HeldShown {
   readonly didnt: boolean;
   /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
   readonly place?: { readonly name: string; readonly href: string } | undefined;
+  /** A limit for the month keeps the codespace asleep: the page asks which, and who can raise it. */
+  readonly limited?: true | undefined;
   /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
   readonly elsewhere?: "githost" | undefined;
 }
@@ -546,6 +548,7 @@ export function askedOf(
     // Room is nobody's to give.
     yours: mine && held.reason !== "full",
     didnt: false,
+    ...(held.reason === "limit" ? { limited: true } : {}),
     ...(held.on === "codespace" && held.reason !== "full"
       ? {
           place: {

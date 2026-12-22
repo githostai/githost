@@ -11,7 +11,8 @@
 .nt-row:not(:first-child) {
   border-top: 1px solid var(--border-muted);
 }
-/* Unread: the title at full weight and a clay icon; read ones are quieter. */
+/* Unread: the title in full ink, heavier, and an accent icon. A read one is quiet all through, so which of them
+   turned read by being opened shows at a glance. */
 .nt-row .n-kind {
   color: var(--fg-subtle);
   padding-top: 3px; /* spacing: sets it on the line beside it by eye */
@@ -28,13 +29,14 @@
 .nt-row .n-title {
   font-size: var(--text-body);
   font-weight: var(--fw-normal);
-  color: var(--fg-default);
+  color: var(--fg-muted);
   text-decoration: none;
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
 .nt-row:is(.unread, .nt-waiting) .n-title {
   font-weight: var(--fw-medium);
+  color: var(--fg-default);
 }
 /* Ready for you from someone: their name, what they did, the item, as one sentence (/agents'). */
 .nt-row .n-said-by {
@@ -46,8 +48,11 @@
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.nt-row .n-said-by :is(.who, .n-template) {
+.nt-row:is(.unread, .nt-waiting) .n-said-by :is(.who, .n-template) {
   color: var(--fg-default);
+}
+.nt-row:not(.unread, .nt-waiting) .n-said-by .who a {
+  color: inherit;
 }
 .nt-row .n-said-by .n-title,
 .nt-row .n-said-by .who a {

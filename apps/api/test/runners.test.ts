@@ -159,6 +159,8 @@ describe("REST v3 runners", () => {
       claude_code_version: "2.1.350",
       jobs: [],
     });
+    // Its queue left them out, as it does for anyone but who added it: the answer has no word of them.
+    expect(one.body).not.toHaveProperty("agent_folders");
     const n = w.sent.length;
     // How many it runs at once is set on the computer: there's nothing here to change it with.
     const sized = await call(w, "PATCH", "/api/v3/user/runners/" + ID, {
@@ -180,6 +182,23 @@ describe("REST v3 runners", () => {
       ["account", "DELETE", "/runners/" + ID],
       ["runner-queue", "POST", "/revoke"],
     ]);
+  });
+
+  it("says what its agents' folders hold where its queue does", async () => {
+    const holds = { folders: [], more: 2 };
+    const w = fakeWorld({
+      account,
+      runnerQueue: (s) => {
+        const a = queue(s);
+        return s.path === "/" && s.method === "GET" && a !== undefined
+          ? { ...a, body: { ...Object(a.body), agentFolders: holds } }
+          : a;
+      },
+    });
+    const one = await call(w, "GET", "/api/v3/user/runners/" + ID, {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect(one.body).toMatchObject({ agent_folders: holds });
   });
 
   it("says who may start agents on a computer, and adds and removes a person or an agent by login", async () => {

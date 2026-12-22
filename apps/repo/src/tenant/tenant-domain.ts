@@ -141,11 +141,16 @@ import { routeOrgHooks } from "./org-hooks/org-hooks-http.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as Keys from "../keys/keys.ts";
+import * as KeysParse from "../keys/keys-parse.ts";
+import * as AccountKeys from "./account-keys/account-keys.ts";
+import * as AccountKeysOps from "./account-keys/account-keys-ops.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
+import * as ReturningOps from "./reach/returning-ops.ts";
 import * as WaitingListOps from "./reach/waiting-list-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
@@ -243,6 +248,16 @@ function bulkGrantsOf(v: unknown): BulkAccessBody["grants"] | undefined {
   }
   return out;
 }
+
+/** Whose key: `r12` or `a5`, or null for whichever there is. */
+const scopeIn = (raw: unknown): string | null =>
+  raw === undefined || raw === null
+    ? null
+    : typeof raw === "string" && /^[ra][1-9]\d{0,15}$/.test(raw)
+      ? raw
+      : contract("scope must be a repository's or an account's: r12, a5");
+
+const isId = (v: unknown): v is number => isInt(v) && v > 0;
 
 const keyQueryOf = (url: URL): Reach.KeyQuery => ({
   repoId: requiredIntParam(url, "repoId"),
@@ -1030,6 +1045,8 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "org-codespaces":
         return this.orgCodespaces(access, key, params, url, request);
+      case "account-keys":
+        return this.accountKeys(access, key, params, url, request);
       case "projects":
         if (key === "POST /projects/standing")
           return json(
@@ -1397,6 +1414,64 @@ class TenantDomain extends DurableObject<Env> {
         return json(ReachOps.standingOf(context, param(params, "accountId")));
       case "GET /reach/key-standing":
         return json(await ReachKeysOps.keyStanding(context, keyQueryOf(url)));
+      case "GET /reach/account-key-standing":
+        return json(
+          await ReachKeysOps.accountKeyStanding(context, {
+            accountId: requiredIntParam(url, "accountId"),
+            homeId: requiredIntParam(url, "homeId"),
+            repoId: url.searchParams.has("repoId")
+              ? requiredIntParam(url, "repoId")
+              : null,
+          }),
+        );
+      case "POST /reach/account-keys-admit": {
+        const { accountId, agentIds } = await readObject(request);
+        if (
+          !isId(accountId) ||
+          !Array.isArray(agentIds) ||
+          agentIds.length > Keys.MAX_USERS ||
+          !agentIds.every(isId)
+        )
+          return contract("accountId, and agentIds: at most a key's");
+        return json(
+          ReachKeysOps.admitAccountKeys(context, { accountId, agentIds }),
+        );
+      }
+      case "PUT /reach/agent-key-names": {
+        const { scope, keys } = await readObject(request);
+        const named = scopeIn(scope);
+        if (named === null || !Array.isArray(keys) || keys.length > 100)
+          return contract("scope, and keys: at most 100");
+        ReachKeysOps.nameAgentKeys(context, {
+          scope: named,
+          keys: keys.map((k: unknown): Reach.AgentKeyName => {
+            const { agentId, number, name, until } = isObject(k) ? k : {};
+            return isId(agentId) &&
+              isId(number) &&
+              (name === null || typeof name === "string") &&
+              (until === null || isInt(until))
+              ? { agentId, number, name, until }
+              : contract("keys: [{agentId, number, name, until}]");
+          }),
+        });
+        return noContent();
+      }
+      case "POST /reach/key-names": {
+        const { asked } = await readObject(request);
+        if (!Array.isArray(asked) || asked.length > AccountKeys.MAX_NAMES)
+          return contract("asked: at most " + String(AccountKeys.MAX_NAMES));
+        return json(
+          AccountKeysOps.names(
+            context,
+            asked.map((a: unknown): AccountKeys.NamesAsk => {
+              const { agentId, name } = isObject(a) ? a : {};
+              return isId(agentId) && typeof name === "string"
+                ? { agentId, name }
+                : contract("asked: [{agentId, name}]");
+            }),
+          ),
+        );
+      }
       case "GET /reach/key-saver":
         return json(
           ReachKeysOps.keySaver(context, {
@@ -1404,10 +1479,10 @@ class TenantDomain extends DurableObject<Env> {
             above: requiredIntParam(url, "above"),
           }),
         );
-      case "GET /reach/key-grant": {
-        const q = keyQueryOf(url);
-        return json(ReachKeysOps.keyGrant(context, q.accountId));
-      }
+      case "GET /reach/key-grant":
+        return json(
+          ReachKeysOps.keyGrant(context, requiredIntParam(url, "accountId")),
+        );
       case "PUT /reach/agent-keys/:accountId": {
         const { repoId } = await readObject(request);
         ReachKeysOps.noteAgentKeys(
@@ -1790,6 +1865,10 @@ class TenantDomain extends DurableObject<Env> {
             limitParam(url, PAGE),
             deletedParam(url),
           ),
+        );
+      case "GET /reach/repos/:repoId/returning":
+        return json(
+          await ReturningOps.returning(access, param(params, "repoId")),
         );
       case "GET /reach/repos/:repoId/shut-out":
         return json(
@@ -2459,7 +2538,91 @@ class TenantDomain extends DurableObject<Env> {
     }
   }
 
-  /** Who may use codespaces here: the rule's answer to a service, and the setting to its owners. */
+  /** The keys a person or an organization keeps for their agents, and an agent's passing one on. */
+  private async accountKeys(
+    access: Tenant.ContextAccess,
+    key: string,
+    params: Readonly<Record<string, string>>,
+    url: URL,
+    request: Request,
+  ): Promise<Response> {
+    const named = params["key"] ?? "";
+    switch (key) {
+      case "GET /account-keys":
+        return json(await AccountKeysOps.list(access));
+      case "POST /account-keys":
+        return json(
+          await AccountKeysOps.save(
+            access,
+            KeysParse.readAccountSave(await readObject(request)),
+          ),
+          201,
+        );
+      case "GET /account-keys/:key":
+        return json(await AccountKeysOps.view(access, named));
+      case "GET /account-keys/:key/uses":
+        return json(
+          await AccountKeysOps.used(
+            access,
+            named,
+            url.searchParams.get("after"),
+          ),
+        );
+      case "PUT /account-keys/:key":
+        return json(
+          await AccountKeysOps.change(access, named, await readObject(request)),
+        );
+      case "DELETE /account-keys/:key":
+        await AccountKeysOps.remove(access, named);
+        return noContent();
+      case "PUT /account-keys/:key/agents/:agentId":
+        return json(
+          await AccountKeysOps.give(
+            access,
+            named,
+            param(params, "agentId"),
+            KeysParse.readGive(await readObject(request)),
+          ),
+        );
+      case "DELETE /account-keys/:key/agents/:agentId":
+        await AccountKeysOps.takeAway(access, named, param(params, "agentId"));
+        return noContent();
+      case "PUT /account-keys/:key/repositories/:repoId":
+        return json(
+          await AccountKeysOps.giveRepo(
+            access,
+            named,
+            param(params, "repoId"),
+            KeysParse.readGiveRepo(await readObject(request)),
+          ),
+        );
+      case "DELETE /account-keys/:key/repositories/:repoId":
+        await AccountKeysOps.takeRepo(access, named, param(params, "repoId"));
+        return noContent();
+      case "PUT /account-keys/passed/:name/agents/:agentId": {
+        const body = await readObject(request);
+        const { ownerId, until } = KeysParse.readGive(body);
+        await AccountKeysOps.pass(
+          access,
+          params["name"] ?? "",
+          param(params, "agentId"),
+          { scope: scopeIn(body["scope"]), ownerId, until },
+        );
+        return noContent();
+      }
+      case "DELETE /account-keys/passed/:name/agents/:agentId":
+        await AccountKeysOps.takeBack(
+          access,
+          params["name"] ?? "",
+          param(params, "agentId"),
+          scopeIn(url.searchParams.get("scope")),
+        );
+        return noContent();
+      default:
+        return notFound();
+    }
+  }
+
   private async orgCodespaces(
     access: Tenant.ContextAccess,
     key: string,
@@ -2649,19 +2812,7 @@ class TenantDomain extends DurableObject<Env> {
                 );
               const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
               // Every running machine asks here every few minutes, so 80% and the limit are seen here.
-              const due = MachineTimeOps.noticeDue(sql, rates, now);
-              if (due !== null)
-                QueueSql.enqueue(
-                  sql,
-                  {
-                    type: "usage/notice",
-                    metric: "machine",
-                    ...due,
-                    plan: "",
-                    at: now,
-                  },
-                  { priority: Queue.PRIORITY_BACKGROUND },
-                );
+              MachineTimeActor.queueNotice(sql, rates, now);
               return {
                 ...r.answer,
                 limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
@@ -2791,6 +2942,8 @@ class TenantDomain extends DurableObject<Env> {
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
             lapsed();
+            // Set at or below what's used, or near it, its people hear so now, whether or not a machine runs.
+            MachineTimeActor.queueNotice(sql, rates(), now);
             return whose === "site"
               ? MachineTimeOps.state(sql, rates(), now)
               : MachineTimeOps.most(sql, rates(), now);

@@ -1631,6 +1631,101 @@ describe("a key given to an agent an agent made", () => {
       ),
     ).toMatchObject({ may: true });
   });
+
+  it("isn't its to use while its organization is deleted, and is again once that's restored", async () => {
+    await made(MAKER, givenOn([R1]));
+    await made(CHILD, givenOn([R1]));
+    const ask = async (path: string): Promise<unknown> =>
+      await ok(
+        await service("repo", "authorize"),
+        "GET",
+        `/reach/${path}?repoId=${String(R1)}&accountId=${String(CHILD)}&homeId=${String(ORG)}`,
+      );
+    const mark = async (
+      seq: number,
+      deletion: { at: number; by: number; until: number } | null,
+    ): Promise<void> => {
+      await deliver({ kind: "account", id: ORG }, [
+        { type: "account/deletion", seq, at: 0, accountId: ORG, deletion },
+      ]);
+    };
+    expect(await ask("key-standing")).toMatchObject({ may: true });
+    await mark(2, { at: 1_000, by: PERSON, until: 2_000 });
+    // The agent itself hasn't been stopped yet: the mark alone is enough.
+    expect(await ask("key-standing")).toEqual({
+      may: false,
+      why: "repository",
+    });
+    // And at its home, which another owner's repository asks.
+    expect(await ask("key-grant")).toEqual({ may: false, why: "agent" });
+    await mark(3, null);
+    expect(await ask("key-standing")).toMatchObject({ may: true });
+    expect(await ask("key-grant")).toMatchObject({ may: true });
+  });
+
+  it("isn't an outside agent's to use while the organization is deleted: nothing stops that agent itself", async () => {
+    const IT = 2 ** 40 + 7031;
+    const home = env.TenantDomain.getByName("t" + String(PERSON));
+    await ok(await service("auth", "delete"), "DELETE", "/", null, home);
+    await ok(
+      await service("auth", "construct"),
+      "POST",
+      "/",
+      { tenantId: PERSON, kind: "User", firstOwner: null },
+      home,
+    );
+    await ok(
+      await service("auth", "replication"),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "account", id: IT },
+        events: [
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: IT,
+            login: "mona/it",
+            kind: "Bot",
+            ownerId: PERSON,
+            name: "an agent",
+          },
+          standing(IT, 2, "live"),
+          {
+            type: "account/chain",
+            seq: 3,
+            at: 0,
+            accountId: IT,
+            chain: [PERSON],
+          },
+        ],
+      },
+      home,
+    );
+    await put(
+      `INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (${String(IT)}, 'write', '${path(PERSON, IT)}', 1)`,
+    );
+    const ask = async (): Promise<unknown> =>
+      await ok(
+        await service("repo", "authorize"),
+        "GET",
+        `/reach/key-standing?repoId=${String(R1)}&accountId=${String(IT)}&homeId=${String(PERSON)}`,
+      );
+    const mark = async (
+      seq: number,
+      deletion: { at: number; by: number; until: number } | null,
+    ): Promise<void> => {
+      await deliver({ kind: "account", id: ORG }, [
+        { type: "account/deletion", seq, at: 0, accountId: ORG, deletion },
+      ]);
+    };
+    expect(await ask()).toMatchObject({ may: true });
+    await mark(2, { at: 1_000, by: PERSON, until: 2_000 });
+    expect(await ask()).toEqual({ may: false, why: "repository" });
+    await mark(3, null);
+    expect(await ask()).toMatchObject({ may: true });
+  });
 });
 
 it("a program's start gives its person's own new lead its role, and nobody else anything", async () => {

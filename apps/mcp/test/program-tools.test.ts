@@ -1,5 +1,9 @@
 // What a connected chat proposes (program-tools.ts): what's stored is what the chat says, whole, with the page's
 // own defaults, and nothing is said to be started until it is.
+import {
+  OBJECT_WITHIN_MS,
+  SERVICE_WITHIN_MS,
+} from "@githost/lib/answer-within";
 import type * as Proposal from "@githost/auth/proposal";
 import { AMOUNT, nameFrom } from "@githost/auth/proposal-defaults";
 import { filesIn } from "@githost/auth/proposal-words";
@@ -108,7 +112,10 @@ describe("propose_program", () => {
   beforeEach(() => {
     waits.length = 0;
     const real = globalThis.setTimeout;
+    // How long a read is given to answer isn't one of them.
+    const limits = [OBJECT_WITHIN_MS, SERVICE_WITHIN_MS];
     vi.stubGlobal("setTimeout", (f: () => void, ms = 0) => {
+      if (limits.includes(ms)) return real(f, ms);
       if (ms >= 3000) waits.push(ms);
       return real(f, ms >= 3000 ? 0 : ms);
     });

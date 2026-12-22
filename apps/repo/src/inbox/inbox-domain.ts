@@ -929,14 +929,15 @@ class InboxDomain extends DurableObject<Env> {
             );
             return json({ delivery: null, moved: true, ...withheldBy(scope) });
           }
-          if (!this.liveWindow(context, liveParam(url)))
+          const live = liveParam(url);
+          if (!this.liveWindow(context, live))
             return json({ delivery: null, moved: true, ...withheldBy(scope) });
           // A take is a listen, ended at once: what it leaves unacked is judged after the gap, as a
           // channel's close is (nothing waiting, nothing written). One beside a turn starting isn't:
           // the plugin's own take listens.
           if (!turn)
             context.storage.transactionSync(() => {
-              WakeOps.listen(context, now);
+              WakeOps.listen(context, now, live !== undefined);
               if (this.ctx.getWebSockets().length === 0)
                 WakeOps.stopListening(context, now);
             });
@@ -1351,8 +1352,17 @@ class InboxDomain extends DurableObject<Env> {
           if (viewingUntil !== undefined)
             PushOps.viewing(context, held, viewingUntil, now);
         });
-        const answer: Inbox.CountAnswer = {
+        const [key] = held;
+        const line =
+          key === undefined || keys.length > 1
+            ? undefined
+            : ThreadsSql.selectByKey(sql, key);
+        const answer: Inbox.SubjectsReadAnswer = {
           unread: ThreadsSql.countUnread(sql, access.scope),
+          thread:
+            line === undefined || line.unread !== 0 || line.done !== 0
+              ? null
+              : line.threadId,
           ...withheldBy(access.scope),
         };
         return json(answer);
@@ -1432,7 +1442,9 @@ class InboxDomain extends DurableObject<Env> {
       handed: Handed.toAttach(context),
       ...(live === undefined ? {} : { live }),
     });
-    context.storage.transactionSync(() => WakeOps.listen(context, now));
+    context.storage.transactionSync(() =>
+      WakeOps.listen(context, now, live !== undefined),
+    );
     const hello: Inbox.ChannelFrame = {
       kind: "hello",
       pending: SlotsOps.pending(context, now, scope),

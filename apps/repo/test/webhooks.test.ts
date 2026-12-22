@@ -27,6 +27,9 @@ import type { Principal, Sub } from "@githost/lib/claims";
 import * as RecordEvent from "../src/events/record.ts";
 import { RepoDomain } from "../src/repo/repo-domain.ts";
 import { REPO_ROUTES } from "../src/repo/repo-routes.ts";
+import * as RepoOps from "../src/repo/repo-ops.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as AuditActs from "../src/audit/audit-acts.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import type * as Webhooks from "../src/webhooks/webhooks.ts";
 import {
@@ -174,6 +177,8 @@ async function repository(): Promise<{
             refs: [],
             paths: [],
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: 0,
             ended: false,
@@ -989,6 +994,135 @@ describe("delivery", () => {
     );
     const ping: unknown = JSON.parse(str(sends.requests[0]?.init.body));
     expect(field(ping, "hook_id")).toBe(id);
+  });
+});
+
+describe("a repository deleted", () => {
+  /** A repository with a hook, then a push, then `end`, its deletion: what's waiting to go out. */
+  async function gone(
+    end = async (stub: Stub): Promise<void> => {
+      expect((await as(stub, OWNER, "DELETE", "/")).status).toBe(204);
+    },
+  ) {
+    const { stub, calls } = await repository();
+    const id = await hookId(stub, {
+      url: HOOK_URL,
+      events: ["push", "repository"],
+      secret: "s3cret",
+    });
+    calls.sent.length = 0;
+    await recordAndDrain(stub, PUSH);
+    await end(stub);
+    await inObject(stub, async (instance: RepoDomain) => {
+      for (let i = 0; i < 10; i++) await instance.alarm();
+    });
+    return { stub, id, sent: calls.sent };
+  }
+
+  it("tells its own webhook that it was, signed and logged, and nothing else it still had to say", async () => {
+    const { stub, id, sent } = await gone();
+    expect(sent.map((m) => m.event)).toEqual(["push", "repository"]);
+    const { ports, sends } = deliveryPorts(ok);
+    const { batch, outcome } = batchOf(sent);
+    await processBatch(env, batch, ports);
+    expect(outcome).toEqual(["ack", "ack"]);
+    expect(
+      sends.requests.map((r) => [
+        header(r.init, "x-github-event"),
+        header(r.init, "x-hub-signature-256") !== null,
+        field(JSON.parse(str(r.init.body)), "action"),
+      ]),
+    ).toEqual([["repository", true, "deleted"]]);
+    const logged = await inObject(stub, (_: RepoDomain, state) =>
+      state.storage.sql
+        .exec(
+          "SELECT event, status_code FROM webhook_deliveries WHERE webhook_id = ? AND event != 'ping'",
+          id,
+        )
+        .toArray(),
+    );
+    expect(logged).toEqual([{ event: "repository", status_code: 200 }]);
+    // Its log is still nobody's to read while it's deleted.
+    const read = await as(
+      stub,
+      OWNER,
+      "GET",
+      "/webhooks/" + String(id) + "/deliveries",
+    );
+    expect(read.status).toBe(404);
+  });
+
+  it("isn't said to have been once it's back, by a retry that comes late", async () => {
+    const { stub, sent } = await gone();
+    const last = sent.filter((m) => m.event === "repository");
+    const down = deliveryPorts(() =>
+      Promise.resolve(new Response("no", { status: 503 })),
+    );
+    const first = batchOf(last);
+    await processBatch(env, first.batch, down.ports);
+    expect(first.outcome[0]).toMatch(/^retry/);
+    expect(down.sends.requests).toHaveLength(1);
+    // Back, as a restore leaves it: a restore itself asks the directory, which isn't here.
+    await inObject(stub, (instance: RepoDomain) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("no repository");
+      AuditActs.byNobody(context, { now: Date.now() }, () => {
+        RepoSql.setState(context.sql, "live", Date.now());
+        RepoSql.deleteDeletion(context.sql);
+      });
+    });
+    expect((await as(stub, OWNER, "GET", "/webhooks")).status).toBe(200);
+    const { ports, sends } = deliveryPorts(ok);
+    const again = batchOf(last);
+    await processBatch(env, again.batch, ports);
+    expect(again.outcome).toEqual(["ack"]);
+    expect(sends.requests).toEqual([]);
+  });
+
+  it("names nobody when it went with the repository it was forked from", async () => {
+    const { sent } = await gone((stub) =>
+      inObject(stub, (instance: RepoDomain) => {
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no repository");
+        const now = Date.now();
+        AuditActs.byNobody(context, { now }, () => {
+          RepoOps.goWithParent(context, now + 90 * 86_400_000, now);
+        });
+      }),
+    );
+    const { ports, sends } = deliveryPorts(ok);
+    await processBatch(env, batchOf(sent).batch, ports);
+    const bodies = sends.requests.map((r): unknown =>
+      JSON.parse(str(r.init.body)),
+    );
+    expect(bodies.map((b) => field(b, "action"))).toEqual(["deleted"]);
+    expect(bodies[0]).not.toHaveProperty("sender");
+  });
+
+  it("says when it's back", async () => {
+    const { stub, calls } = await repository();
+    await hookId(stub, { url: HOOK_URL, events: ["repository"] });
+    calls.sent.length = 0;
+    // By someone, then by nobody, as a fork comes back with its parent.
+    for (const actor of [{ accountId: ADMIN, ownerId: null }, null])
+      await recordAndDrain(stub, {
+        type: "repo.restored",
+        actor,
+        subject: { kind: "repo", id: "1" },
+        payload: { name: "site" },
+      });
+    const { ports, sends } = deliveryPorts(ok);
+    await processBatch(env, batchOf(calls.sent).batch, ports);
+    const bodies = sends.requests.map((r): unknown =>
+      JSON.parse(str(r.init.body)),
+    );
+    expect(bodies.map((b) => field(b, "action"))).toEqual([
+      "restored",
+      "restored",
+    ]);
+    expect(bodies[0]).toHaveProperty("sender");
+    expect(bodies[1]).not.toHaveProperty("sender");
+    expect(bodies[0]).toHaveProperty("repository.full_name");
   });
 });
 

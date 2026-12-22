@@ -8,6 +8,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { REBASE_COMMITS } from "../merge/merge-routes.ts";
 import { MAX_TRACKING } from "../pulls/pulls-routes.ts";
 
 /** Most refs a snapshot or a copy step carries; `forks/copy-refs` pages the rest. */
@@ -128,6 +129,27 @@ const FORKS_ROUTES: readonly Route[] = [
   {
     aspect: "forks",
     method: "POST",
+    path: "/forks/update-branch",
+    movesRoots: true,
+    accepts: [principal, COLLAB],
+    subrequests: 30,
+    // merge-upstream's reads of the fork's pack list, and update-branch's landing. `each`: a pack the base
+    // lends that the fork doesn't list yet (merge-upstream's), or a commit a rebase replays (3 / 3).
+    rows: {
+      read: 800,
+      written: 100,
+      each: {
+        read: 7,
+        written: 6,
+        most: MAX_LENT_PACKS + REBASE_COMMITS,
+      },
+    },
+    summary:
+      "In a pull's head repository, a fork ({branch, base: {repoId, branch}, method?: merge|rebase, expected?} → {oid, method}): what the base's PUT /pulls/:n/update-branch answers a front to ask for here, as the same caller. The base's branch brought into this one, judged as the caller's push of it, as update-branch is; nothing the base said is taken as fact. can(contents:write on the branch, a rebase's as a force push) ≤2, the base's loan of its keys and its branch's tip 1 (only in the network, while the caller reads the base, and never to a repository more widely read), the ledger's borrow of packs not listed yet ≤1, a path-limited writer's second dry run ≤1 (what the base brings is held to their paths too), then update-branch's own ≤25. 403 someone who can't push here or can't read the base; 422 a head that isn't `expected`, nothing new on the base, a conflict, a base outside the network; 409 the branch moved, or this repository's visibility changed, meanwhile.",
+  },
+  {
+    aspect: "forks",
+    method: "POST",
     path: "/forks/synchronized",
     accepts: [FORK],
     subrequests: 0,
@@ -175,7 +197,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Of a deleted repository, for whoever may restore it: {count, more, first}, the private forks that go for good if it does, and the first 3 by id. can(members:admin) ≤2.",
+      "Of a deleted repository, for whoever may restore it: {count, more, first, visibility}, the private forks that go for good if it does, and the first 3 by id; and its own visibility. can(members:admin) ≤2.",
     // Its forks, a row each, at most 1,001.
     rows: { read: 1_030, written: 0 },
   },
@@ -184,9 +206,9 @@ const FORKS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/forks",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "The direct forks the caller may see (public, or its own), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
+      "The direct forks the caller may see (public, or its own; every one, with `every`, for a private repository's owner as themselves, whom its organization's Tenant names), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
     rows: { read: 10, written: 0 },
   },
 ];

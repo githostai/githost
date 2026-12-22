@@ -48,6 +48,7 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -587,11 +588,18 @@ async function deliverStanding(
  * again. Retired with a session still stopping, it's told that it's stopped instead (TreeOps.retire stops it):
  * all that allows is saving its work to ended/, which its runner does last. So is one whose last session had ended
  * on githost's own machine with its work unsaved, while that's saved (SessionOps.reclaimFolder).
+ *
+ * One its organization's deletion revoked is told as stopped too, which it is. It may do as little, and the
+ * home forgets what an ended agent made and was given, which a restore couldn't give back (githost#362).
  */
 function isEnded(context: Account.Context): boolean {
   const { entity, sql } = context;
-  if (entity.revokedAt !== null || entity.placeholder) return true;
-  if (entity.retiredAt === null) return false;
+  if (entity.placeholder) return true;
+  if (entity.retiredAt === null)
+    return (
+      entity.revokedAt !== null && !TreeSql.selectState(sql).revokedWithOrg
+    );
+  if (entity.revokedAt !== null) return true;
   return (
     StopOps.markOf(context) === undefined ||
     (SessionSql.selectOpen(sql, entity.accountId) === undefined &&
@@ -854,6 +862,7 @@ function parseAgentCreateBody(body: unknown): Agents.CreateBody {
   const firstToken = body["firstToken"] ?? true;
   if (typeof firstToken !== "boolean")
     throw invalid("firstToken: whether to make its first token");
+  const start = parseStart(body["start"]);
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -877,7 +886,22 @@ function parseAgentCreateBody(body: unknown): Agents.CreateBody {
     mayStart,
     secrets,
     ...(firstToken ? {} : { firstToken }),
+    ...(start === undefined ? {} : { start }),
   };
+}
+
+/** Where a new agent is to start, in POST /agents' body; undefined: it isn't started next. */
+function parseStart(start: unknown): Agents.CreateBody["start"] {
+  if (start === undefined) return undefined;
+  const runner = AccountOps.isRecord(start) ? start["runner"] : undefined;
+  if (
+    runner !== null &&
+    (typeof runner !== "string" ||
+      runner === "" ||
+      runner.length > RunnerOps.MAX_RUNNER_ID)
+  )
+    throw invalid("start: {runner}, null or a runner's id or name");
+  return { runner };
 }
 
 /**
@@ -991,6 +1015,21 @@ async function createAgent(
 ): Promise<Agents.Created | Agents.CreatedWithoutToken> {
   const creatorId = await requireCreator(access, body.given);
   const maker = creatorId >= AGENT_IDS;
+  const { login } = access.context.entity;
+  if (body.start !== undefined)
+    await RunnerOps.requireSomewhere(
+      access,
+      {
+        id: creatorId,
+        login: AccountOps.principalOf(access)?.login ?? login,
+      },
+      {
+        login: login + "/" + body.name,
+        runner: body.start.runner,
+        secrets: body.secrets.length > 0,
+      },
+      now,
+    );
   const named = maker
     ? null
     : await AgentsNamedOps.requireNamed(access, body.given);
@@ -1257,12 +1296,13 @@ async function requireNoKeys(
     { tenantId: agent.ownerId },
     agent.accountId,
   );
-  if (keys.repoIds.length === 0 && !keys.below) return;
+  const has = keys.repoIds.length + keys.accountIds.length > 0;
+  if (!has && !keys.below) return;
   throw new HttpError({
     status: 403,
     type: "agent-has-keys",
     message:
-      (keys.repoIds.length > 0
+      (has
         ? agent.login + " has been given a saved key"
         : "An agent under " + agent.login + " has been given a saved key") +
       ", so replacing its token takes an owner signed in to githost, not a limited token",

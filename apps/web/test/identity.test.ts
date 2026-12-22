@@ -14,6 +14,7 @@ import {
   addressKey,
   identify,
   FILE_TRANSFERS,
+  meteredAs,
   pageMeter,
   sendsFile,
   TOKEN_METER,
@@ -287,6 +288,10 @@ void test("what an open page asks for by itself isn't a page somebody opened", (
   for (const mode of ["same-origin", "cors", "no-cors"])
     assert.equal(byPage(mode), true, mode);
   assert.equal(byPage("cors", "POST"), undefined);
+  // A page saying its reader has looked at it asks, and writes nothing of theirs.
+  assert.equal(byPage("cors", meteredAs("POST", "/-/read/opened")), true);
+  assert.equal(meteredAs("POST", "/-/read/unread"), "POST");
+  assert.equal(meteredAs("POST", "/[owner]/[repo]/issues/new"), "POST");
 });
 
 void test("over the account's own limit: a 429 with verify's Retry-After", async () => {

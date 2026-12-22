@@ -6,9 +6,10 @@ import {
   fetchDomain,
   formatAuthorization,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { queryString as query, skipOf } from "../client-url.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
+import type * as Merge from "../merge/merge.ts";
 import type * as Forks from "./forks.ts";
 
 /**
@@ -78,6 +79,38 @@ async function mergeUpstream(
 }
 
 /**
+ * What a write asked of a pull request's head repository answers. One the caller can't see says no more than
+ * that they can't push there, in the same words whatever hides it.
+ */
+async function inHead<T>(asked: Promise<T>): Promise<T> {
+  try {
+    return await asked;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404)
+      throw new HttpError({
+        status: 403,
+        type: "forbidden",
+        message: "you can't push to this pull request's head branch",
+      });
+    throw e;
+  }
+}
+
+/**
+ * `POST /forks/update-branch` in fork `repoId`: its branch brought up to a base branch elsewhere in its
+ * network, as the caller's push of it.
+ */
+async function updateFromBase(
+  access: CollabAccess,
+  repoId: number,
+  update: Merge.UpdateFromBase,
+): Promise<Merge.UpdatedBranch> {
+  return (
+    await callRepo(access, repoId, "POST", "/forks/update-branch", update)
+  ).json<Merge.UpdatedBranch>();
+}
+
+/**
  * `GET /forks/upstream` in fork `repoId`: how far `branch` is ahead of and behind its parent's;
  * `counts` null where the caller can't read the parent, or there's nothing to compare. 422 not a fork.
  */
@@ -120,4 +153,13 @@ async function createFork(
 }
 
 export type { ForksServiceAccess };
-export { above, createFork, going, listForks, mergeUpstream, upstreamStanding };
+export {
+  above,
+  createFork,
+  going,
+  inHead,
+  listForks,
+  mergeUpstream,
+  updateFromBase,
+  upstreamStanding,
+};

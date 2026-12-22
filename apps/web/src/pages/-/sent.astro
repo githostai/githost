@@ -1,0 +1,55 @@
+---
+// What became of something sent when nobody could tell (pages/-/unsure.astro; lib/sent.ts). `stop`: was it
+// posted? If so, there; if not, it never will be, and its words are here to send anew. `update`: it was
+// posted before its words were changed, and they replace what's there (pages/-/kept.astro). Posts only.
+import * as IssuesClient from "@githost/repo/issues-client";
+import { failure } from "../../lib/collab-forms";
+import { formText } from "../../lib/form";
+import { wordsOf } from "../../lib/kept-words";
+import { load } from "../../lib/page";
+import { onRepo } from "../../lib/repo/collab";
+import { repoIssueWrites } from "../../lib/repo/collab-writes";
+import { repoPullWrites } from "../../lib/repo/pull-writes";
+import { readRepo } from "../../lib/repo/read";
+import { anew, ownPath, postedAt, postedOf, SENT_DO, SENT_MADE, SENT_TO, sendingOf, SENT_PAGE } from "../../lib/sent";
+
+const s = Astro.locals.services;
+if (Astro.request.method !== "POST" || s.viewerId === null) return Astro.rewrite("/404");
+const form = await Astro.request.formData();
+const to = ownPath(formText(form, SENT_TO));
+const [, owner = "", repo = ""] = to?.split("/").map((x) => decodeURIComponent(x)) ?? [];
+if (to === undefined || owner === "" || repo === "") return Astro.rewrite("/404");
+const found = await load(Astro, async () => {
+  const r = await readRepo(s, `${owner}/${repo}`);
+  return r.moved ? readRepo(s, r.fullName) : r;
+});
+if (found instanceof Response) return found;
+if (found.moved) return Astro.rewrite("/404");
+
+if (formText(form, SENT_DO) === "update") {
+  const posted = postedOf(formText(form, SENT_MADE), to);
+  if (posted === undefined) return Astro.rewrite("/404");
+  const place = { repoId: found.repoId, full: found.detail.full_name ?? `${owner}/${repo}` };
+  const body = formText(form, "body").trim();
+  const id = String(posted.made);
+  try {
+    if (posted.kind === "issue") await repoIssueWrites(s, place, posted.number).update({ title: formText(form, "title").trim(), body });
+    else if (posted.kind === "comment") await repoIssueWrites(s, place, posted.number).changeComment(id, body);
+    else if (posted.kind === "review") await repoPullWrites(s, place, posted.number).editReview(id, body);
+    else await repoPullWrites(s, place, posted.number).editLine(id, body);
+  } catch (e) {
+    return Astro.redirect(`${to}?${new URLSearchParams({ failed: failure(e) })}`, 303);
+  }
+  return Astro.redirect(postedAt(to, posted, "Updated with your new words."), 303);
+}
+
+const sending = sendingOf([...form.entries()], SENT_PAGE);
+if (sending === null) return Astro.rewrite("/404");
+const { sent } = await onRepo(s, "repo send settle", (a) => IssuesClient.settleSend(a, found.repoId, sending.id));
+if (sent !== null) return Astro.redirect(postedAt(to, sent, "This had already been posted."), 303);
+const words = wordsOf(form.entries());
+// Nothing written (an approval alone): back to where it was sent from, to send it or not.
+if (words === null) return Astro.redirect(`${to}?${new URLSearchParams({ done: "It wasn't posted, and won't be." })}`, 303);
+Astro.locals.kept = { stopped: true, action: to, fields: anew(words.fields), sendAs: String(s.viewerId), secret: false, why: "It wasn't posted, and it won't be.", back: to, status: 200, signedOut: false };
+return Astro.rewrite(new Request(new URL("/-/kept", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
+---

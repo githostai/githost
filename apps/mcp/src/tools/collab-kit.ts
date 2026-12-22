@@ -419,7 +419,7 @@ async function resolve(
   const noted = ctx.about.repo;
   if (noted !== undefined && noted.id !== repo.id)
     throw new Error("a call is about one repository: " + noted.full);
-  ctx.about.repo = { id: repo.id, full };
+  ctx.about.repo = { id: repo.id, ownerId: repo.ownerId, full };
   return { ...names, repo };
 }
 

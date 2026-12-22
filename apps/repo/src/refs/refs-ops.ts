@@ -22,6 +22,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { pusherOf } from "../repo/acting.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
+import * as CodeFront from "../code/code-front.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as MirrorOps from "../mirror/mirror-ops.ts";
@@ -234,6 +235,8 @@ function applyRefs(
     results.some((r) => r.ok && r.name === head)
   ) {
     SearchOps.noteTip(access.context.sql, now);
+    // And its front page's answers, once it's quiet.
+    CodeFront.noteTip(access.context.sql, now);
     if (access.context.entity.wikiOf !== null)
       WikiIndexNote.noteTip(access.context.sql, now);
   }

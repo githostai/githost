@@ -532,3 +532,58 @@ export async function markSeen(
   );
   return answer.previous;
 }
+
+/** How long a push about what the viewer has open is held (docs/api/push.md). */
+const HELD_MS = 5 * 60_000;
+
+/** An issue or a pull request the viewer has open, and when its page was read. */
+export interface OpenedSubject {
+  readonly repoId: number;
+  readonly type: "Issue" | "PullRequest";
+  readonly number: number;
+  readonly at: number;
+  /** Its page is being closed: a push held for it needn't wait any longer. */
+  readonly leaving: boolean;
+}
+
+/** What's left once a page was looked at: how many are unread, and the subject's own notification, now read. */
+export interface Left {
+  readonly unread: number | null;
+  readonly thread: number | null;
+}
+const UNSAID: Left = { unread: null, thread: null };
+
+/**
+ * The viewer has looked at `subject`: its notification is read, unless something about it happened after its page
+ * was read, and pushes about it wait HELD_MS. Answers how many notifications are left unread, and the id of the
+ * subject's own when it's now read, for Mark as unread; each null when the Inbox doesn't say (one still on the
+ * version before, in a deploy).
+ */
+export async function opened(
+  s: Services,
+  { at, leaving, ...subject }: OpenedSubject,
+): Promise<Left> {
+  const accountId = s.viewerId;
+  if (accountId === null) return UNSAID;
+  const now = Date.now();
+  return onInbox(s, "inbox opened", (a) =>
+    InboxClient.lookedAtSubjects(
+      a,
+      { accountId },
+      {
+        subjects: [subject],
+        asOf: at,
+        viewingUntil: leaving ? now : now + HELD_MS,
+      },
+    ),
+  ).then(
+    (left: Partial<Left>) => ({
+      unread: left.unread ?? null,
+      thread: left.thread ?? null,
+    }),
+    (e: unknown) => {
+      if (e instanceof SyntaxError) return UNSAID;
+      throw e;
+    },
+  );
+}
