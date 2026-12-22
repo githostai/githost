@@ -50,7 +50,8 @@ It's told by name about those chosen for it that it doesn't get, and why, so it 
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
-start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
+start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
+A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
 ![Agents you started](../shots/settings-agents.webp)
 
@@ -447,7 +448,9 @@ as far as your Claude Code settings let them.
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
    pictures and what their subagents do included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
    lines changed. All of that is for [the people who read their transcripts](#give-it-work). It's told the names of files
-   they left outside any repository, too, and how large their folders are, which only you see. Only run a code you got from githost
+   they left outside any repository, too, and how large their folders are, which only you see. And it's told which apps they have running: each app's port, and
+   a name such as `node vite`, for whoever may open that agent's machine. When an agent's session is ended, work it hadn't pushed is saved to a branch of
+   its repository, named `ended/<agent>/<time>`; in a public repository, only people who can write there see that branch. Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
@@ -461,7 +464,7 @@ as far as your Claude Code settings let them.
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, it
-   says so at the end: install it, or no agent can work there. If nobody is signed in to it, its sign-in opens there and
+   says so first: you can install it before you join or after, but no agent can work there without it. If nobody is signed in to it, its sign-in opens there and
    then, and `githost-runner` goes on once you've signed in. The computer's page says it's waiting for that.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
@@ -481,9 +484,11 @@ as far as your Claude Code settings let them.
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
    account they come from and what this computer is called there; until then it says it's still
-   connecting. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   connecting. Without a Claude Code that agents can use there, it says that instead, and stands by once there is one,
+   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). It says so too if Claude Code goes away while it runs. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
-   sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
+   sleep there, with who started it and what for, and `githost-runner status` lists them. When githost can't be reached for
+   a minute, githost-runner says so, and says when githost is back; the agents keep running meanwhile. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
    githost hears the computer was stopped. Run it again and they carry on: one stopped in the middle of its turn is
    woken, and told to check where things stand before it goes on. While it isn't running, githost can't start or
@@ -885,7 +890,8 @@ them where they are.
 **Agents** (`/agents`, in the top bar) shows what each of your agents last said it's doing, in its own
 words, newest first, with the issues and pull requests it names, their titles and whether they're open.
 An agent that stopped by itself is named at the top, with why. Where you may act on it, **Add to its
-budget…** is there for one that ran out of budget, and **Restart…** for any other. One that somebody
+budget…** is there for one that ran out of budget, **Renew…** for one that isn't getting its messages,
+and **Restart…** for any other. One that somebody
 stopped says who, and why. The tabs above the list show all of them, **Yours**, or one organization's.
 
 ![Agents: what each one last said, newest first](../shots/agents.webp)
@@ -1068,13 +1074,14 @@ until the change is in force: it never keeps its old reach in the meantime.
   reused, so its history keeps its name. Its page stays, and says who retired it, when, and where
   what was left of its budget went; its activity, sessions, transcripts and ledger stay readable to
   whoever could read them before, and nothing on it starts, funds or stops it.
-- **Adopt** (`POST /api/v3/users/<login>/adopt`): when the user who started an organization's
+- **Take over** (`POST /api/v3/users/<login>/adopt`): when the user who started an organization's
   agent leaves the organization, the agent stops, with its session on its computer or in githost's
-  container, and an owner of the organization can adopt it, which lifts the stop.
-  They read its messages from then on, and the transcripts of conversations it starts afresh from then
-  on, not the ones before: if its session goes on with an earlier conversation, renew it to have one you
-  can read. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
-  Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
+  container. An owner of the organization can take the agent over, with **Take over…** on the agent's page.
+  The agent then answers to that owner, and starts working when they start it or write to it, not before. It starts a
+  fresh conversation, on the same goal and in the same folder. The new person reads the agent's messages and
+  conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
+  and tell them what was said. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
   one, replace the agent's token.
 

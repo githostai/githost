@@ -951,15 +951,17 @@ const FACTS_BEHIND_MS = 5 * 60_000;
 
 /**
  * Whether somebody signed out may not know of `repo`: the facts don't say it's public (a private one has no
- * row). A name nothing has asks them too, so it takes the same steps. One made a moment ago is left to say
- * itself. One subrequest; throws where they don't answer.
+ * row). A name nothing has asks them too, so it takes the same steps. Undefined for one made a moment ago that
+ * the facts don't have: it's left to say itself. One subrequest; throws where they don't answer.
  */
 export async function hiddenToStrangers(
   facts: Reads,
   repo: NamedRepo | undefined,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   if (await publicRepo(facts, repo?.shownAs ?? 0)) return false;
-  return repo === undefined || Date.now() - repo.createdAt > FACTS_BEHIND_MS;
+  return repo === undefined || Date.now() - repo.createdAt > FACTS_BEHIND_MS
+    ? true
+    : undefined;
 }
 
 export function repoTenantQuery(repoId: number): Query<{ tenant: number }[]> {

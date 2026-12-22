@@ -82,6 +82,8 @@ pub struct State {
     pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// Whether every session's token is refused (`refuse_tokens`).
+    pub no_tokens: bool,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
     /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
     /// 200 whose report refuses it).
@@ -240,6 +242,15 @@ impl Fake {
                 login.into(),
                 names.iter().map(|n| format!("{n}.git")).collect(),
             );
+    }
+
+    /// Give no session a token from now on, as for an agent that was revoked.
+    pub fn refuse_tokens(&self) {
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .no_tokens = true;
     }
 
     /// Answer every push to `name` 413, after advertising its refs as usual.
@@ -680,6 +691,14 @@ fn handle(
         }
         if let Some(s) = rest.strip_prefix("sessions/") {
             if let Some(sid) = s.strip_suffix("/token") {
+                if g.no_tokens {
+                    drop(g);
+                    return json(
+                        rq,
+                        409,
+                        serde_json::json!({"error": "This session has ended"}),
+                    );
+                }
                 g.minted += 1;
                 let token = format!("tok-{sid}-{}", g.minted);
                 // The agent is whoever the test registered for this session's agent; accept the new token for it.

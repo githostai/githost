@@ -33,7 +33,7 @@ export interface StoppedRow {
   /** The goal it had, where the viewer may read its repository. */
   readonly on: Goal | null;
   /** How the viewer brings it back; null where they can't, or it goes on by itself. */
-  readonly act: "fund" | Again | null;
+  readonly act: "fund" | "take" | Again | null;
 }
 
 export interface StoppedPage {
@@ -104,19 +104,21 @@ function rowOf(
     until,
     on: shownGoal(a.goal, reads, !a.spendWithheld),
     act:
-      !steers || a.unavailable || a.creatorLeft || passes
+      !steers || a.unavailable || passes
         ? null
-        : c.state === "exhausted"
-          ? "fund"
-          : {
-              stopped: a.stop !== null,
-              by:
-                a.run.state === "none"
-                  ? a.run.last === null
-                    ? null
-                    : "start"
-                  : "wake",
-            },
+        : a.creatorLeft
+          ? "take"
+          : c.state === "exhausted"
+            ? "fund"
+            : {
+                stopped: a.stop !== null,
+                by:
+                  a.run.state === "none"
+                    ? a.run.last === null
+                      ? null
+                      : "start"
+                    : "wake",
+              },
   };
 }
 

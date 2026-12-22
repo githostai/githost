@@ -748,6 +748,7 @@ function accountAnswer(s: Sent): Answer {
         chosen: { model: null, effort: null },
         yourLogin: false,
         begun: true,
+        afresh: false,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -5733,6 +5734,7 @@ describe("the supervisor tools", () => {
                 chosen: { model: null, effort: null },
                 yourLogin: false,
                 begun: true,
+                afresh: false,
                 held: null,
                 lost: null,
               } satisfies Session.List,
@@ -5812,6 +5814,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   begun: true,
+                  afresh: false,
                   held: null,
                   lost: null,
                 } satisfies Session.List,
@@ -5879,6 +5882,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   begun: true,
+                  afresh: false,
                   held,
                   lost: null,
                 } satisfies Session.List,
@@ -5903,7 +5907,7 @@ describe("the supervisor tools", () => {
       since,
     });
     expect(yours.text).toContain(
-      "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
+      "It hasn't started: nobody is signed in to Claude in your codespace garden, or that sign-in has stopped working. It starts once you sign in there.",
     );
     expect(yours.text).toMatch(
       /terminal is on its page: \S+\/codespaces\/garden-x1/,
@@ -5957,7 +5961,7 @@ describe("the supervisor tools", () => {
     });
     expect(theirs.text).not.toContain("garden");
     expect(theirs.text).toMatch(
-      /It hasn't started: .+ hasn't signed in to Claude/,
+      /It hasn't started: nobody is signed in to Claude .+ signs in there/,
     );
   });
 

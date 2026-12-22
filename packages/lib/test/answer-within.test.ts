@@ -1,7 +1,12 @@
 // A read of a silent object is given up on; a write, a channel and what isn't an object's aren't (githost#787).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answeringAt, answeringWithin } from "../src/answer-within.ts";
+import {
+  answeringAt,
+  answeringWithin,
+  QUIET_MS,
+  strangersAnswer,
+} from "../src/answer-within.ts";
 
 /** Objects of which `silent` never answers, and what each was asked. */
 function world() {
@@ -82,5 +87,42 @@ void describe("answeringWithin", () => {
       true,
     );
     assert.equal(asked.length, 2);
+  });
+});
+
+void describe("strangersAnswer", () => {
+  /** What a signed-out reader gets, and after how long, where the facts say `hidden` at once. */
+  const answered = async (
+    asked: Promise<string>,
+    hidden: boolean | undefined,
+  ): Promise<{ readonly said: string; readonly after: number }> => {
+    const began = Date.now();
+    const said = await strangersAnswer(
+      asked,
+      began,
+      () => Promise.resolve(hidden),
+      (outcome) => !outcome.ok,
+      () => {
+        throw new Error("not found");
+      },
+    ).catch((e: unknown) => (e instanceof Error ? e.message : "?"));
+    return { said, after: Date.now() - began };
+  };
+  const refused = () => Promise.reject(new Error("not found"));
+
+  void it("gives every refusal the same time, whatever is known of the name", async () => {
+    for (const hidden of [true, undefined]) {
+      const { said, after } = await answered(refused(), hidden);
+      assert.equal(said, "not found");
+      assert.ok(after >= QUIET_MS - 5, String(hidden) + ": " + String(after));
+    }
+  });
+
+  void it("lets an answer out as it comes", async () => {
+    for (const hidden of [true, false, undefined]) {
+      const { said, after } = await answered(Promise.resolve("read"), hidden);
+      assert.equal(said, "read");
+      assert.ok(after < QUIET_MS / 2, String(hidden) + ": " + String(after));
+    }
   });
 });
