@@ -161,8 +161,8 @@ const moveTo = (repoId: number, oid: string): Promise<void> =>
     );
   });
 
-async function contextOf(domain: RepoDomain): Promise<Repo.Context> {
-  const context = await domain.initContext(reads(env.directory));
+function contextOf(domain: RepoDomain): Repo.Context {
+  const context = domain.initContext(reads(env.directory));
   if (context === undefined) throw new Error("no repository here");
   return context;
 }
@@ -171,7 +171,7 @@ async function contextOf(domain: RepoDomain): Promise<Repo.Context> {
 const refresh = (repoId: number): Promise<void> =>
   within(repoId, async (domain) => {
     await CodeActor.receive(
-      { context: await contextOf(domain) },
+      { context: contextOf(domain) },
       { type: "code/front" },
     );
   });
@@ -458,7 +458,7 @@ describe("the front page's kept answers", () => {
       });
       if (asked === undefined) throw new Error("not a front page's read");
       let tip = FIRST;
-      const { sql } = await contextOf(domain);
+      const { sql } = contextOf(domain);
       const answer = await CodeFront.fill(
         sql,
         asked,
