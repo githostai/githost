@@ -64,8 +64,9 @@ const SAY: usize = 4;
 /// A WebSocket message, at most.
 const MAX_MESSAGE: usize = 1 << 20;
 
-/// The runtime every tunnel runs on: githostd is threads, and russh and tonic need tokio.
-fn runtime() -> &'static tokio::runtime::Runtime {
+/// The runtime every tunnel runs on, and every view of an app (app_view.rs): githostd is threads, and russh and
+/// tonic need tokio.
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()

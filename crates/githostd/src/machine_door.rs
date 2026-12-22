@@ -89,6 +89,9 @@
 //!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
 //!   `Connection: close`. The page's own `Origin` comes as `x-githost-app-origin`, since a request with an
 //!   `Origin` is refused here.
+//! - `GET /view?port=&path=&width=&height=&scale=&dark=`: a WebSocket that shows an app here as pictures and takes
+//!   what a person does on them (app_view.rs). Opening one is an act when `asked=1` says somebody pressed for it.
+//!   After that only what's done in it is: neither a picture nor holding it is any use of the machine.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the machine's folder.
 //!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
@@ -779,6 +782,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/names"
             | "/watch" | "/follow",
         ) => {}
+        // A view opened again by its page, after a lost connection, is nobody either.
+        ("GET", "/view") if h.param("asked") != Some("1") => {}
         // Nothing searches by itself, whatever it says.
         ("GET", "/search") => door.note(Use::Act),
         _ if by_itself => {}
@@ -835,6 +840,10 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/tunnel") {
         return tunnel(door, &h, r, w);
+    }
+    #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/view") {
+        return view(door, &h, r, w);
     }
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
@@ -1925,6 +1934,36 @@ fn heard(
             _ => {}
         }
     }
+}
+
+/// Show a page an app that runs here, for as long as it stays (app_view.rs).
+#[cfg(unix)]
+fn view(
+    door: &Arc<Door>,
+    h: &Head,
+    r: BufReader<TcpStream>,
+    mut w: TcpStream,
+) -> std::io::Result<()> {
+    let Some(port) = h.param("port").and_then(|v| v.parse().ok()) else {
+        return w.write_all(&plain(400, "say which port the app is on"));
+    };
+    let number = |name: &str| h.param(name).and_then(|v| v.parse().ok());
+    let asked = crate::app_view::Asked {
+        port,
+        path: h.param("path").unwrap_or("/").to_string(),
+        size: crate::app_view::Size::new(
+            number("width").unwrap_or(1024.0),
+            number("height").unwrap_or(768.0),
+            number("scale").unwrap_or(1.0),
+        ),
+        dark: h.param("dark") == Some("1"),
+    };
+    let Some((r, _)) = news(h, r, w)? else {
+        return Ok(());
+    };
+    let read = r.buffer().to_vec();
+    crate::app_view::serve(door, r.into_inner(), read, asked);
+    Ok(())
 }
 
 /// Tell a page of what it has open, for as long as it stays (watch.rs).
