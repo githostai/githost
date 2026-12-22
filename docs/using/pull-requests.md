@@ -66,6 +66,7 @@ Under **Review**, you have three equal answers:
 
 On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
 to comment on the whole of it: that it belongs in another folder, say, or what's wrong with a picture.
+A changed picture is drawn as it was and as it is, side by side, there and wherever githost shows a diff.
 Later pushes to the file leave a comment on the whole of it in place. It's marked **outdated** once the pull
 request no longer changes that file.
 

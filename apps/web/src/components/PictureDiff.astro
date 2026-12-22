@@ -1,0 +1,59 @@
+---
+/**
+ * A changed picture in a diff: the one added or removed, or before beside after (one above the other
+ * where there's no room). Each opens whole, and says its size in pixels once it has loaded.
+ *
+ * @example <PictureDiff path={f.path} pictures={picturesOf(f, sides)} />
+ */
+import type { Pictures } from "../lib/picture-diff";
+
+interface Props {
+  path: string;
+  pictures: Pictures;
+}
+const { path, pictures } = Astro.props;
+const name = path.slice(path.lastIndexOf("/") + 1);
+const both = pictures.before !== undefined && pictures.after !== undefined;
+const shown = [
+  { src: pictures.before, says: both ? "Before" : "Deleted", kind: "del" },
+  { src: pictures.after, says: both ? "After" : "Added", kind: "add" },
+].filter((p): p is typeof p & { src: string } => p.src !== undefined);
+---
+<div class:list={["pd", { both }]}>
+  {shown.map((p) => (
+    <figure class={p.kind}>
+      <figcaption><span class="pd-says">{p.says}</span><span class="pd-size" data-size /></figcaption>
+      <a href={p.src} class="pd-view"><img src={p.src} alt={`${name}, ${p.says.toLowerCase()}`} loading="lazy" decoding="async" data-picture /></a>
+    </figure>
+  ))}
+</div>
+<script>
+  // What a picture measures is known once it's here; one that can't be drawn says so in its place.
+  const say = (img: HTMLImageElement): void => {
+    const figure = img.closest("figure");
+    const size = figure?.querySelector("[data-size]");
+    if (size === null || size === undefined) return;
+    if (img.naturalWidth > 0) size.textContent = `${String(img.naturalWidth)} × ${String(img.naturalHeight)}`;
+    else size.textContent = "can't be shown as a picture";
+  };
+  for (const img of document.querySelectorAll<HTMLImageElement>("img[data-picture]")) {
+    if (img.complete && img.currentSrc !== "") say(img);
+    else {
+      img.addEventListener("load", () => say(img), { once: true });
+      img.addEventListener("error", () => say(img), { once: true });
+    }
+  }
+</script>
+<style>
+  .pd { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); background: var(--bg-inset); }
+  figure { display: flex; flex-direction: column; gap: var(--space-inline); margin: 0; padding: var(--space-parts); min-width: 0; }
+  figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-inline); color: var(--fg-muted); font-size: var(--text-meta); }
+  .pd-says { font-weight: var(--fw-semibold); }
+  .del .pd-says { color: var(--fg-danger); }
+  .add .pd-says { color: var(--fg-success); }
+  /* Room is kept while it loads, so the files below don't jump far. A tall one is held to about a
+     screen, and opens whole. */
+  .pd-view { display: grid; place-items: center; flex: 1; min-height: 6rem; color: var(--fg-muted); font-size: var(--text-meta); }
+  .pd-view img { max-width: 100%; max-height: min(36rem, 80vh); height: auto; object-fit: contain; border: 1px solid var(--border-default); }
+  @media (min-width: 48rem) { .pd.both { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
