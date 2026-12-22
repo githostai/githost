@@ -132,6 +132,8 @@ export class ContainerEgress extends WorkerEntrypoint<
         of,
         boot,
         githost: githostOf(this.env),
+        holdsLoginOf: (person) =>
+          this.env.ContainerDomain.getByName(of.runnerId).holdsLoginOf(person),
         folders: this.env.folders,
         afterwards: (work) => {
           this.ctx.waitUntil(work);

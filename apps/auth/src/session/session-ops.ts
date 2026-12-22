@@ -4642,6 +4642,31 @@ function stopEnded(
 }
 
 /**
+ * The agent may answer to another person now, by its chain as it's just been written: Remote Control somebody else
+ * turned on goes off, since its sessions run on their Claude sign-in, and one running on it in githost's own machine
+ * is stopping (stopEnded), so nobody new tells it anything more. One asleep holds no sign-in, and wakes without it. The
+ * machine itself opens for nobody but them until its next start (the engine's SECRETS_OF). Whose sign-in it was;
+ * undefined when nothing changed. Call it in the transaction of the change.
+ */
+function endOthersLogin(
+  context: Account.Context,
+  /** Who adopted it, by login; undefined for one below the agent that was adopted. */
+  by: string | undefined,
+  now: number,
+): number | undefined {
+  const { sql, entity } = context;
+  const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
+  const person = loginPersonOf(context);
+  if (loginOf === undefined || loginOf === person) return undefined;
+  SessionSql.setRemoteControl(sql, entity.accountId, undefined);
+  const open = SessionSql.selectOpen(sql, entity.accountId);
+  if (open?.place === "githost" && open.state !== "asleep")
+    // By the new person, so a message starts it again as after any stop (goesOnAfter).
+    stopEnded(context, { id: person, login: by }, now);
+  return loginOf;
+}
+
+/**
  * The person at the top of this organization's agent's chain, `memberId`, left the organization (POST
  * /tokens/made-by, from its member-left walk): the organization stops it, as an owner's Stop would.
  * From its next request its tokens may only save its work, and in githost's container its
@@ -10472,6 +10497,7 @@ export {
   wakeIfAsleep,
   startSession,
   liftStop,
+  endOthersLogin,
   endSession,
   stopAgent,
   reclaimFolders,

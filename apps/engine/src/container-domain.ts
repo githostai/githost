@@ -144,9 +144,10 @@ const IDLE = "idle-minutes";
 /** The same for one whose boot was before it said any: auth's own default. */
 const IDLE_MINUTES = 30;
 /**
- * Whose user-level codespace secrets the running container holds (CodespaceSecrets.forStart's userOf), set at
- * every start and deleted when it holds none: a machine call by anyone else is refused. While it's up it only goes
- * from nobody's to somebody's (`bring`): what the agent saved or left running may have them still.
+ * Whose user-level codespace secrets, or Claude sign-in for Remote Control, the running container holds
+ * (CodespaceSecrets.forStart's userOf, holdsLoginOf), set at every start and deleted when it holds none: a machine
+ * call by anyone else is refused. While it's up it only goes from nobody's to somebody's (`bring`): what the agent
+ * saved or left running may have them still.
  */
 export const SECRETS_OF = "secrets-of";
 /** Who has been in an agent's own machine since it started (MachineDoor.Inside). */
@@ -557,6 +558,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return false;
     kv.put(SECRETS_OF, person);
     return true;
+  }
+
+  /**
+   * Whether `person`'s own Claude sign-in may be in this machine, for Remote Control (agent-login.ts): a file anybody
+   * inside could read. From then on it opens for them alone until its next start, whoever the agent answers to by then.
+   */
+  holdsLoginOf(person: number): boolean {
+    return this.bring(person);
   }
 
   /** Somebody has come into this machine, where they can leave something running (`bring`). */
@@ -1115,7 +1124,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         status: 403,
         type: "machine-secrets-person-only",
         message:
-          "It holds someone's own codespace secrets, so only they can open its codespace",
+          "It holds someone's own secrets or Claude sign-in, so only they can open its codespace",
       });
     if (container?.running !== true || key === undefined)
       throw new HttpError({
@@ -1183,7 +1192,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         status: 403,
         type: "machine-secrets-person-only",
         message:
-          "It holds someone's own codespace secrets, so only they can open its codespace",
+          "It holds someone's own secrets or Claude sign-in, so only they can open its codespace",
       });
     const { container } = this;
     const key = kv.get<string>(DOOR_KEY);
