@@ -23,6 +23,21 @@ export const SLOWEST_MS = 60_000;
 export const paceMs = (still: number): number =>
   Math.min(SLOWEST_MS, Math.max(LIVE_MS, still / 10));
 
+/**
+ * How long a page waits after an answer that isn't its own, by the answer's `Retry-After` in seconds: as long as
+ * it's told, which over the hour's pages is until they're counted afresh; REFUSED_MS where it isn't told.
+ */
+export const refusedMs = (retryAfter: string | null): number => {
+  const told = Number(retryAfter ?? "");
+  return Number.isFinite(told) ? Math.max(REFUSED_MS, told * 1000) : REFUSED_MS;
+};
+
+/** What a page says while it isn't kept up to date; `until` where it was told when it may ask again. */
+export const notLive = (until: string | undefined): string =>
+  until === undefined
+    ? "This page isn't live just now: githost didn't answer it. It tries again by itself."
+    : `This page isn't live just now: your account has opened as many pages as it may in an hour, and open pages count. It goes on by itself at ${until}.`;
+
 /** What a page says of how things stand, by which one that has moved is told from one that hasn't: never its times. */
 export const standing = (page: Element): string =>
   [

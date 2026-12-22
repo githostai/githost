@@ -514,68 +514,111 @@ try {
         await c.close();
       }
     });
-  await step("two windows on one terminal", async () => {
-    const [wide, narrow] = [
-      await context(1440, "light"),
-      await context(390, "light"),
-    ];
-    try {
-      // The columns each codespace's machine last said, on each window's page.
-      for (const c of [wide, narrow])
-        await c.addInitScript(() => {
-          const Real = window.WebSocket;
-          const said: Record<string, unknown> = {};
-          Object.defineProperty(window, "columns", { value: said });
-          window.WebSocket = class extends Real {
-            constructor(url: string | URL, protocols?: string | string[]) {
-              super(url, protocols);
-              const on = new URL(this.url).searchParams.get("codespace") ?? "";
-              this.addEventListener("message", (e: MessageEvent<unknown>) => {
-                if (typeof e.data !== "string") return;
-                const size: unknown = Reflect.get(
-                  Object(JSON.parse(e.data)),
-                  "size",
-                );
-                if (Array.isArray(size)) said[on] = size[0];
-              });
-            }
-          };
-        });
-      const cols = async (p: Page): Promise<number> =>
-        Number(
-          await p.evaluate(() => {
-            const all: unknown = Reflect.get(window, "columns");
-            const first = document.querySelector(".tt-tile")?.id ?? "";
-            return String(Reflect.get(Object(all), first) ?? 0);
-          }),
-        );
-      const until = async (
-        p: Page,
-        is: (n: number) => boolean,
-      ): Promise<number> => {
-        for (const end = Date.now() + 60_000; Date.now() < end;) {
-          if (is(await cols(p))) break;
-          await p.waitForTimeout(250);
+  if (CONTAINERS)
+    await step("the hour's pages used up", async () => {
+      for (const [w, scheme] of [
+        [1440, "light"],
+        [390, "dark"],
+      ] as const) {
+        const c = await context(w, scheme);
+        try {
+          const p = await open(c, TERMINALS);
+          let asked = 0;
+          await p.route("**" + TERMINALS, async (r) => {
+            asked++;
+            await r.fulfill({
+              status: 429,
+              headers: { "retry-after": "1200" },
+              body: "Too many requests",
+            });
+          });
+          const line = p.locator("[data-live-page] > .flash-attention");
+          await line.waitFor({ timeout: 20_000 });
+          const said = await line.innerText();
+          const once = asked;
+          await p.locator("h1").first().click();
+          await p.waitForTimeout(8000);
+          check(
+            `refused at ${String(w)}: it says it isn't live, and waits as long as it's told`,
+            once === 1 &&
+              asked === 1 &&
+              /isn't live just now.*by itself at \d/.test(said),
+            { said, asked },
+          );
+          if (OUT !== "" && (await p.locator(".tt-tile").count()) > 0)
+            writeFileSync(
+              join(OUT, `refused-${String(w)}-${scheme}.png`),
+              await frame(p, w, w < 500 ? 844 : 900),
+            );
+        } finally {
+          await c.close();
         }
-        return cols(p);
-      };
-      const w = await open(wide, TERMINALS);
-      const first = await until(w, (n) => n > 0);
-      const n = await open(narrow, TERMINALS);
-      const small = await until(n, (c) => c > 0 && c < first);
-      const drawn = await until(w, (c) => c === small);
-      await w.locator(".tt-tile .xterm-screen").first().click();
-      const back = await until(w, (c) => c === first);
-      check(
-        "a wide window drawn narrow by another takes its width back when it's pressed",
-        small < first && drawn === small && back === first,
-        { first, small, drawn, back },
-      );
-    } finally {
-      await wide.close();
-      await narrow.close();
-    }
-  });
+      }
+    });
+  if (CONTAINERS)
+    await step("two windows on one terminal", async () => {
+      const [wide, narrow] = [
+        await context(1440, "light"),
+        await context(390, "light"),
+      ];
+      try {
+        // The columns each codespace's machine last said, on each window's page.
+        for (const c of [wide, narrow])
+          await c.addInitScript(() => {
+            const Real = window.WebSocket;
+            const said: Record<string, unknown> = {};
+            Object.defineProperty(window, "columns", { value: said });
+            window.WebSocket = class extends Real {
+              constructor(url: string | URL, protocols?: string | string[]) {
+                super(url, protocols);
+                const on =
+                  new URL(this.url).searchParams.get("codespace") ?? "";
+                this.addEventListener("message", (e: MessageEvent<unknown>) => {
+                  if (typeof e.data !== "string") return;
+                  const size: unknown = Reflect.get(
+                    Object(JSON.parse(e.data)),
+                    "size",
+                  );
+                  if (Array.isArray(size)) said[on] = size[0];
+                });
+              }
+            };
+          });
+        const cols = async (p: Page): Promise<number> =>
+          Number(
+            await p.evaluate(() => {
+              const all: unknown = Reflect.get(window, "columns");
+              const first = document.querySelector(".tt-tile")?.id ?? "";
+              return String(Reflect.get(Object(all), first) ?? 0);
+            }),
+          );
+        const until = async (
+          p: Page,
+          is: (n: number) => boolean,
+        ): Promise<number> => {
+          for (const end = Date.now() + 60_000; Date.now() < end;) {
+            if (is(await cols(p))) break;
+            await p.waitForTimeout(250);
+          }
+          return cols(p);
+        };
+        const w = await open(wide, TERMINALS);
+        const first = await until(w, (n) => n > 0);
+        const n = await open(narrow, TERMINALS);
+        const small = await until(n, (c) => c > 0 && c < first);
+        const drawn = await until(w, (c) => c === small);
+        await w.locator(".tt-tile .xterm-screen").first().click();
+        const back = await until(w, (c) => c === first);
+        check(
+          "a wide window drawn narrow by another takes its width back when it's pressed",
+          small < first && drawn === small && back === first,
+          { first, small, drawn, back },
+        );
+      } finally {
+        await wide.close();
+        await narrow.close();
+      }
+    });
 
   // Signed in, a codespace folds to its line and the page leads with those still waiting. The sign-in is a
   // stand-in: a made-up login in the container, with Anthropic's hosts unreachable so it's never checked

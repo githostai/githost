@@ -5,6 +5,8 @@ import { test } from "node:test";
 import {
   LIVE_MS,
   paceMs,
+  REFUSED_MS,
+  refusedMs,
   SLOWEST_MS,
   standing,
   update,
@@ -155,4 +157,11 @@ void test("what moved is told by how things stand, not by how long ago they were
     );
   assert.equal(at("1 minute ago", "sign_in"), at("2 minutes ago", "sign_in"));
   assert.notEqual(at("1 minute ago", "sign_in"), at("1 minute ago", "working"));
+});
+
+void test("refused, a page waits as long as it's told", () => {
+  assert.equal(refusedMs("1800"), 1_800_000);
+  assert.equal(refusedMs("2"), REFUSED_MS);
+  assert.equal(refusedMs(null), REFUSED_MS);
+  assert.equal(refusedMs("Tue, 22 Dec 2026 01:47:00 GMT"), REFUSED_MS);
 });
