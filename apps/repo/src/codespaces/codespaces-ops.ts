@@ -35,7 +35,14 @@ import * as CodespacesClaudeOps from "./codespaces-claude-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
 
 interface Context {
-  readonly env: Pick<Env, "CLAUDE_API" | "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
+  readonly env: Pick<
+    Env,
+    | "CLAUDE_API"
+    | "DATA_KEYS"
+    | "KEYS_PUBLIC_KEYS"
+    | "OWN_HOSTS"
+    | "PUBLIC_ORIGIN"
+  >;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
   readonly scope: Codespaces.Scope;
@@ -303,6 +310,19 @@ async function putSecret(
   // A job gets the value itself, so a secret that says where it may go would be told something untrue.
   if (isActions(scope) && body.place !== undefined && body.place !== null)
     invalid("an Actions secret can't be held back: a job reads its value");
+  // An agent reaches githost as itself, and the engine never swaps a value in on the way there, so one held back for
+  // githost would be saved and never used (#772).
+  if (
+    body.place !== undefined &&
+    body.place !== null &&
+    KeysOps.toItself(env, body.place)
+  )
+    throw new HttpError({
+      status: 422,
+      type: "own-address",
+      message:
+        "githost's own address can't be one of these hosts: an agent already reaches githost as itself",
+    });
   // So no name starts one held back either: jobs would never get it, and nothing would say so.
   const starts = isActions(scope)
     ? undefined

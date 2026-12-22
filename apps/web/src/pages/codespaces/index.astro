@@ -6,6 +6,9 @@
 // `?select=1` puts a box beside each, for one act on several. What takes something away asks first, on this same
 // page (`?ask=`, `?name=`): deleting always, and stopping where agents are.
 //
+// After a press, and while one starts, stops or waits for its sign-in, the page asks for itself again
+// (lib/live-ask.ts) and each row moves on by itself.
+//
 // Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; a press 1 or
 // 2, then a redirect.
 import { HttpError } from "@githost/lib/http-error";
@@ -23,11 +26,13 @@ import Menu from "../../components/Menu.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
+import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
+import { NOBODY_HELD } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { keyAt, keyLinks } from "../../lib/paging";
 
@@ -56,8 +61,14 @@ if (Astro.request.method === "POST") {
     const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
-    if (act === "start" && form.get("up") === "1") return back({ done: `Agents you stopped in ${what} go on now.` });
-    return back({ done: SAID[act](what, done) });
+    const [first] = names;
+    const went = form.get("letGo") === "1" && names.length === 1 && first !== undefined ? { let: first } : {};
+    const pressed = { ...went, pressed: String(Date.now()) };
+    // A press that lets agents go on is answered with them, as it named them.
+    const goes = formText(form, "letGo") === "1" ? formText(form, "goes", "those you stopped there go on") : null;
+    if (goes === null) return back({ done: SAID[act](what, done), ...pressed });
+    if (act === "start" && form.get("up") === "1") return back({ done: `${what} is up, and ${goes} now.`, ...pressed });
+    return back({ done: `${SAID[act](what, done).slice(0, -1)}, and ${goes}.`, ...pressed });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     // The page says why at its top, and until when, in the reader's own time.
@@ -70,6 +81,21 @@ const [page, limit] = await Promise.all([ownCodespaces(services, { after: at.aft
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 const q = Astro.url.searchParams;
+/** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, so its row answers the press. */
+const letIn = note?.kind === "ok" ? q.get("let") : null;
+const wentOn = (c: OwnCodespace): boolean => c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting");
+const rows = page.rows.map((c) => (wentOn(c) ? { ...c, held: NOBODY_HELD } : c));
+/**
+ * How long the page follows after a press, whatever its rows say: what a press changes can be a moment coming, and
+ * one that's stopping may say it's awake again before it says it's asleep.
+ */
+const FOLLOW_MS = 2 * 60_000;
+const since = Date.now() - Number(q.get("pressed") ?? "0");
+const standingWord = (s: OwnCodespace["standing"]): string => BY_KIND.codespace[s]?.word ?? s;
+const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
+const moving = (since >= 0 && since < FOLLOW_MS) || rows.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
+/** How they all stand, for whoever hears the page and not sees it: said as it changes. */
+const stands = rows.length === 1 ? rows.map((c) => `${c.displayName}: ${standingWord(c.standing)}`).join("") : [...Map.groupBy(rows, (c) => c.standing)].map(([s, of]) => `${String(of.length)} ${standingWord(s).toLowerCase()}`).join(", ");
 const selecting = q.get("select") === "1";
 /** What's asked about first, and of which: only those this page shows. */
 const ask = q.get("ask");
@@ -78,7 +104,7 @@ const [only] = of;
 const busy = of.reduce((n, c) => n + c.agents, 0);
 const asking = (what: string, name: string): string => {
   const u = new URL(Astro.url);
-  for (const k of ["done", "failed", "select", "name", "limit"]) u.searchParams.delete(k);
+  for (const k of ["done", "failed", "select", "name", "limit", "let", "pressed"]) u.searchParams.delete(k);
   u.searchParams.set("ask", what);
   u.searchParams.set("name", name);
   return u.pathname + u.search;
@@ -96,6 +122,9 @@ const whole = page.next === null && at.after === null;
 const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page.rows.filter((c) => c.standing === "standing_by").length : 0;
 ---
 <Layout title="Your codespaces">
+  <div data-live-page data-live={moving ? "" : undefined}>
+  <span hidden data-live-part="stands" data-state={stands}></span>
+  <p class="sr-only" role="status" data-live-say></p>
   <PageHeader title="Your codespaces">
     {page.all.count > 0 && <Fragment slot="description">Computers of yours in the cloud, with Claude Code installed, where your agents can work. Only you can open them.</Fragment>}
     {page.all.count > 0 && (
@@ -126,12 +155,14 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
       </Blankslate>
     ) : (
       <>
+        <div class="cs-count" data-live-part="count">
         {waiting > 1 && (
           <Flash variant="attention" title={`${said(page.waiting)} are waiting for you to sign in to Claude.`} live={false}>
             Agents can start there once you have. <a href={terminalsPath()}>Open their terminals</a>
           </Flash>
         )}
         {idle > 0 && <p class="cs-next">{idle} standing by, with no agents there. <a href={agentsPath()}>Start an agent</a></p>}
+        </div>
         <section aria-labelledby="cs-h">
           <h2 id="cs-h" class="sr-only">Codespaces</h2>
           <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
@@ -146,15 +177,15 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
               </form>
             )}
             <ul class="set-sheet set-rows">
-              {page.rows.map((c) => (
+              {rows.map((c) => (
                   <li class="set-row cs-row">
-                    <div class="set-row-main cs-main">
+                    <div class="set-row-main cs-main" data-live-part={`about:${c.name}`} data-standing={c.standing}>
                       <p class="cs-title">{selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}{c.accessEnded === null ? <a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> : <span class="cs-name">{c.displayName}</span>} <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
-                      <CodespaceFactsLine c={c} />
+                      <CodespaceFactsLine c={c} wentOn={wentOn(c)} />
                     </div>
-                    {!selecting && <div class="cs-acts">
+                    {!selecting && <div class="cs-acts" data-live-part={`acts:${c.name}`}>
                       {c.accessEnded === null && c.locked === null && c.state === "Failed" && (
-                        <form method="post" action={here}>
+                        <form method="post" action={here} data-live-key="again">
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start again: ${c.displayName}`}>Start again</Button>
@@ -162,13 +193,13 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                       )}
                       <LetGo c={c} size="sm" />
                       {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && c.held.count === 0 && (
-                        <form method="post" action={here}>
+                        <form method="post" action={here} data-live-key="stand-by">
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work here, in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
-                      {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
+                      {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" data-live-key="open" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
                           {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && (
@@ -192,8 +223,11 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
       </>
     )}
   </div>
+  </div>
 </Layout>
 <script>
+  import { keepAsking } from "../../lib/live-ask";
+  keepAsking((stands) => stands);
   // One box for the page's, where there's a script to tick them.
   const all = document.querySelector<HTMLInputElement>("[data-cs-all]");
   all?.closest("label")?.removeAttribute("hidden");
@@ -206,6 +240,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   .cs-all { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); }
   .cs-all[hidden] { display: none; }
   .cs-pick { margin: 0; }
+  .cs-count:not(:has(> *)) { display: none; }
   .cs-next { margin: 0; color: var(--fg-muted); }
   .cs-row { align-items: center; }
   .cs-main { flex: 1; gap: var(--space-pair); }
