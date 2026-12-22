@@ -923,12 +923,14 @@ interface RetiredBody {
  * What's ready for the Inbox's owner on a subject (slots/asks.ts): something gone wrong (an account's
  * own notice: an agent stopped, a budget spent; a failed build), or something asked of them by name (a
  * review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason
- * wakes). Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
+ * wakes), or their own pull request with changes requested or approved. Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
  */
 type AskKind =
   | "failed"
   | "build"
   | "review"
+  | "changes"
+  | "approved"
   | "approval"
   | "key"
   | "transcripts"
@@ -942,6 +944,8 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "failed",
   "build",
   "review",
+  "changes",
+  "approved",
   "approval",
   "key",
   "transcripts",

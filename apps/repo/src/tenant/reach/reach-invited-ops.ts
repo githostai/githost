@@ -2,8 +2,11 @@
 // (its home, as views-ops homeOf reads it), with GitHub's `invitation` reason and a
 // RepositoryInvitation subject, or an OrganizationInvitation one with no repository (only a person is
 // invited to an organization). Queued in the invitation's transaction (`told/invited`, a lane of its
-// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again, or an invitation
-// renewed under the same id, is one notification.
+// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again is one notification.
+//
+// It's ready for them until it's answered, taken back or runs out (inbox slots/asks.ts, its `ask` facet):
+// `told/invite-over` says so, queued where it ends, and from the start for when it would run out, since
+// nothing sweeps one that did. Quiet: nobody is told of it.
 import { isAgentId } from "@githost/directory/read";
 import { invitationId } from "@githost/github-shapes/invitations";
 import { HttpError } from "@githost/lib/http-error";
@@ -25,8 +28,98 @@ interface InvitedMessage {
   readonly at: number;
 }
 
-/** Queue the Inbox notice for an invitation just written, in its transaction. */
-function queue(context: Tenant.Context, i: Reach.Invitation): void {
+/**
+ * `told/invite-over`: an invitation is nobody's to answer any more. It says all it needs, since its
+ * row, and maybe its repository's, has gone by then.
+ */
+interface InviteOverMessage {
+  readonly type: "told/invite-over";
+  readonly inviteId: number;
+  readonly to: number;
+  readonly repo: Inbox.RepoRef | null;
+  readonly url: string;
+  /** When it ended. */
+  readonly at: number;
+  /** Said as it was made, for when it runs out: nothing to say where it was answered or renewed. */
+  readonly ranOut: boolean;
+}
+
+/** An invitation, as what's told of its end needs it. */
+interface Ending {
+  readonly inviteId: number;
+  readonly inviteeId: number;
+  readonly repoId: number | null;
+}
+
+/** Queue that `i` ended, or will have at `at` (`ranOut`), in the caller's transaction. */
+function over(
+  context: Tenant.Context,
+  i: Ending,
+  at: number,
+  ranOut = false,
+): void {
+  const { sql } = context;
+  const to = hearerOf(context, i.inviteeId);
+  if (to === null) return;
+  const repo =
+    i.repoId === null ? null : DirectorySql.selectRepo(sql, i.repoId);
+  const url = urlOf(context, i.inviteId, i.repoId);
+  if (repo === undefined || url === null) return;
+  const message: InviteOverMessage = {
+    type: "told/invite-over",
+    inviteId: i.inviteId,
+    to,
+    repo:
+      repo === null
+        ? null
+        : {
+            repoId: repo.repoId,
+            tenantId: context.entity.tenantId,
+            visibility: repo.visibility,
+          },
+    url,
+    at,
+    ranOut,
+  };
+  QueueSql.enqueue(sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: at,
+  });
+}
+
+/** The invitation's address, which its line is known by; null where the organization's name isn't known here. */
+function urlOf(
+  context: Tenant.Context,
+  inviteId: number,
+  repoId: number | null,
+): string | null {
+  const { tenantId } = context.entity;
+  const api = context.env.PUBLIC_ORIGIN + "/api/v3/user/";
+  if (repoId !== null)
+    return (
+      api + "repository_invitations/" + String(invitationId(tenantId, inviteId))
+    );
+  const owner = DirectorySql.selectAccount(context.sql, tenantId)?.login;
+  return owner === undefined
+    ? null
+    : api + "memberships/orgs/" + encodeURIComponent(owner);
+}
+
+/**
+ * Queue the Inbox notice for an invitation just written, in its transaction. `replaced`: the one it
+ * takes the place of, whose line ends where it had another id. An organization's has one address, so one line.
+ */
+function queue(
+  context: Tenant.Context,
+  i: Reach.Invitation,
+  replaced: ReachSql.EndedInvitation | undefined,
+): void {
+  if (
+    replaced !== undefined &&
+    replaced.repoId !== null &&
+    replaced.inviteId !== i.inviteId
+  )
+    over(context, { ...replaced, inviteeId: i.inviteeId }, i.createdAt);
   const message: InvitedMessage = {
     type: "told/invited",
     inviteId: i.inviteId,
@@ -36,6 +129,7 @@ function queue(context: Tenant.Context, i: Reach.Invitation): void {
     priority: Queue.PRIORITY_IDLE,
     scheduled: i.createdAt,
   });
+  over(context, i, i.expiresAt, true);
 }
 
 /** Whose Inbox hears of an invitation to `inviteeId`: a person themself, an agent its home; null for none known. */
@@ -45,6 +139,9 @@ function hearerOf(context: Tenant.Context, inviteeId: number): number | null {
   if (a?.kind === "Bot" && a.ownerId !== null) return a.ownerId;
   return ReachSql.selectAgentHome(context.sql, inviteeId);
 }
+
+const eventOf = (context: Tenant.Context, inviteId: number): string =>
+  "invitation-" + String(invitationId(context.entity.tenantId, inviteId));
 
 /** Whose Inbox hears the invitation, and what: null once it, its repository or a hearer is gone. */
 function deliveryOf(
@@ -59,9 +156,11 @@ function deliveryOf(
   if (to === null) return null;
   const tenantId = context.entity.tenantId;
   const owner = DirectorySql.selectAccount(sql, tenantId)?.login ?? null;
-  const wireId = invitationId(tenantId, row.inviteId);
+  const url = urlOf(context, row.inviteId, row.repoId);
+  if (url === null) return null;
   const common: Omit<Inbox.Delivery, "repo" | "subject"> = {
-    event: "invitation-" + String(wireId),
+    // One for each time it's made or renewed: renewed while it stands, nothing of it changes, and nobody hears.
+    event: eventOf(context, row.inviteId) + ":" + String(message.at),
     reason: "invitation",
     involved: null,
     actor: {
@@ -71,7 +170,7 @@ function deliveryOf(
     },
     retiredMentionId: null,
     watch: null,
-    state: null,
+    state: { v: message.at, now: { ask: "1" }, was: { ask: "0" } },
     look: false,
     admin: false,
     at: message.at,
@@ -86,10 +185,7 @@ function deliveryOf(
         subject: {
           type: "OrganizationInvitation",
           title: "Invitation to join " + owner,
-          url:
-            context.env.PUBLIC_ORIGIN +
-            "/api/v3/user/memberships/orgs/" +
-            encodeURIComponent(owner),
+          url,
         },
       },
     };
@@ -114,10 +210,7 @@ function deliveryOf(
           invitee === null
             ? "Invitation to join " + where
             : "Invitation for " + invitee + " to join " + where,
-        url:
-          context.env.PUBLIC_ORIGIN +
-          "/api/v3/user/repository_invitations/" +
-          String(wireId),
+        url,
       },
     },
   };
@@ -132,7 +225,52 @@ async function tell(
   message: InvitedMessage,
 ): Promise<void> {
   const made = deliveryOf(context, message);
-  if (made === null) return;
+  if (made !== null) await send(context, made, message.inviteId);
+}
+
+/** `told/invite-over`: one call, on a line its hearer has; nothing where it was renewed since. */
+async function tellOver(
+  context: Tenant.Context,
+  message: InviteOverMessage,
+): Promise<void> {
+  const { inviteId, to, repo, url, at } = message;
+  // Answered before it ran out, that was said; renewed, its own word waits for its new end.
+  const row = ReachSql.selectInvitation(context.sql, inviteId);
+  if (message.ranOut && (row === undefined || row.expiresAt > at)) return;
+  await send(
+    context,
+    {
+      to,
+      delivery: {
+        event: eventOf(context, inviteId) + ".over:" + String(at),
+        reason: null,
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: { v: at, now: { ask: "0" }, was: {} },
+        look: false,
+        quiet: true,
+        admin: false,
+        at,
+        repo,
+        subject: {
+          type:
+            repo === null ? "OrganizationInvitation" : "RepositoryInvitation",
+          title: "",
+          url,
+        },
+      },
+    },
+    inviteId,
+  );
+}
+
+async function send(
+  context: Tenant.Context,
+  made: { readonly to: number; readonly delivery: Inbox.Delivery },
+  inviteId: number,
+): Promise<void> {
   const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "deliver", anonymous: true },
     rid: crypto.randomUUID(),
@@ -154,7 +292,7 @@ async function tell(
         "reach: no Inbox for a" +
           String(made.to) +
           " to hear invitation " +
-          String(message.inviteId),
+          String(inviteId),
       );
       return;
     }
@@ -162,5 +300,5 @@ async function tell(
   }
 }
 
-export type { InvitedMessage };
-export { deliveryOf, queue, tell };
+export type { InvitedMessage, InviteOverMessage };
+export { deliveryOf, over, queue, tell, tellOver };
