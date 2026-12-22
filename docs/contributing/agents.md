@@ -231,6 +231,8 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).
 - **A line that asks someone to act wakes them, and one that only informs doesn't.** The first has the reason `delegated` and the second `state_change`.
 
+**Saving a Claude secret again starts the agents that stopped for want of one** (githost#744). The account's keys object keeps an audit entry with each such change and sends it to the account's Tenant until it's taken, so that entry is the only word needed (`tenant/claude-saved`). The Tenant finds who waits by an index of the listing, a page at a time, and tells each agent's Account through `githost-session-moved`. The Account decides from its own rows: asleep since before the save, for want of a secret (`Session.waitsOnKey`), on githost's own machine, and not suspended. An agent in a codespace or on a computer uses the Claude signed in there, which no secret changes. Two cases are left to **Start** or a message: an agent whose start failed and left no session, and an organization's agent on a person's own Remote Control sign-in, which that person's Tenant doesn't list.
+
 `tests/system/walk-secret.ts` takes the Claude secret from a running agent and checks the whole path, from the refused call to the words its person reads.
 
 ## Who reads a transcript
@@ -251,6 +253,8 @@ Whoever adopts an agent reads what it does from then on. A session that goes on 
 ### Transcripts from a person's own computer
 
 githostd sends the transcript of every session it starts. An agent can also work in a person's own Claude Code window, through githost's plugin, and then the plugin begins the run and sends its transcript (`plugins/githost/hooks/register.ts`). It sends nothing for a session githostd started, so a transcript never has two writers.
+
+The plugin's `plugin.json` has no `version`, on purpose. Claude Code updates an installed plugin only when its version changes, so a fixed one kept everybody on the code they first installed. Without one, each commit is a version (tried with Claude Code 2.1.354).
 
 **Nothing leaves until the person has said yes on githost,** because a transcript can hold things never meant to leave their computer. They say so on their computer's page (`apps/web/src/pages/settings/runners/computers/[id].astro`), to which their Inbox's question links while it's unasked: auth asks it the first time one of their agents connects from that computer, and takes it back when they first answer or when the computer is dropped to make room for another (`machine/machine-actor.ts`, githost#481). A yes sends what's said from then on ([#479](https://githost.ai/githost/githost/issues/479)): someone who said no may have talked to their agent because of it. Sending what came before, including what was said under a no, is a choice of its own beside the yes, off at first (`earlier`, on the person's answer and on a choice for one agent). The page says both above its buttons.
 

@@ -300,7 +300,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                   </div>
                   {removing === c && (
                     <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
-                      {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
+                      {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike. What a public repository shows everyone stays.${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
                       <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                       <input slot="fields" type="hidden" name="login" value={c.login} />
                     </Confirm>

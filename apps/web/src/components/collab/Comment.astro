@@ -24,6 +24,7 @@ import { repoParam } from "../../lib/format";
 import Menu from "../Menu.astro";
 import Body from "./Body.astro";
 import Reactions from "./Reactions.astro";
+import { filled } from "../../lib/slots";
 interface Props {
   id: string;
   user: User;
@@ -87,7 +88,8 @@ const editedAt = edited !== null ? ms(edited) : NaN;
 // Who has heard it, and who hasn't yet (program#393, journeys 2 and 8), each agent named as Who names it here.
 const heardYet = heard.filter((m) => m.at !== null);
 const notYet = heard.filter((m) => m.at === null);
-const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !target;
+const below = await filled(Astro.slots);
+const bare = !body?.trim() && empty === "" && below === "" && !target;
 ---
 <div class:list={["comment-item", `comment-${variant}`, bare && "comment-bare"]}>
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
@@ -135,7 +137,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       </form>
     ) : !bare && <div class="comment-body">
       {!(!body?.trim() && empty === "") && <Body text={body} html={html} empty={empty} />}
-      <slot />
+      <Fragment set:html={below} />
       {target && <Reactions reactions={reactions} target={target} can={canReact} anchor={id} />}
     </div>}
     {heard.length > 0 && editing === undefined && (

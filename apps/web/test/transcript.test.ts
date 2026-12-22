@@ -568,6 +568,7 @@ const SHORTEST: Record<Row["kind"], readonly object[]> = {
     { type: "githost", late: "to" },
     { type: "githost", note: "a" },
   ],
+  back: [{ type: "githost", back: "" }],
 };
 
 /** A person's words, in both forms Claude Code writes them. */

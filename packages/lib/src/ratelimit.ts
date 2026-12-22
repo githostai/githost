@@ -47,6 +47,8 @@ interface RateState {
 interface RateCaps {
   readonly core: number | null;
   readonly graphql: number | null;
+  /** Pages of the web UI an hour (site administrators only). */
+  readonly web: number | null;
   /** Secondary: writes a minute and an hour (site administrators only). */
   readonly writesPerMinute: number | null;
   readonly writesPerHour: number | null;
@@ -75,6 +77,7 @@ type RateCapVal = {
   readonly accountId: number;
   readonly core: number | null;
   readonly graphql: number | null;
+  readonly web: number | null;
   readonly writesPerMinute: number | null;
   readonly writesPerHour: number | null;
 };
