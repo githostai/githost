@@ -134,7 +134,9 @@ interface CodespaceEgress {
   }>;
   /** Put it to sleep, without waiting for its disk to be saved (ContainerDomain's kept). */
   readonly sleep: () => Promise<void>;
-  /** Stand-ins for the held-back secrets of a session there, by name (ContainerDomain's hold). */
+  /** Hosts no saved key goes to (AgentKeys.answeredElsewhere). */
+  readonly elsewhere: ReadonlySet<string>;
+  /** Stand-ins for the saved keys and held-back secrets of a session there, by name (ContainerDomain's hold). */
   readonly hold: (
     session: string,
     held: readonly AgentKeys.HeldKey[],
@@ -162,6 +164,7 @@ async function agentSecrets(
       egress.of,
       session,
       egress.githost.keys.open,
+      egress.elsewhere,
       (held) => egress.hold(session, held),
     ),
     { headers: { "cache-control": "no-store" } },

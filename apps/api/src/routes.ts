@@ -6433,7 +6433,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     ],
     subrequests: 2,
     summary:
-      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
+      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's or one account's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then the keys object of the repository or the account (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
   },
   // A running job's, for that job alone on its report claims: api opens them itself, at no call, and
   // goes to repo. No caller step: the claims are the engine's, not a credential. What decides which
@@ -6656,9 +6656,18 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 32,
+    subrequests: 50,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. An agent's saved keys come with them (start-keys.ts, at most 17): its home for where it was given one, and up to 8 repositories' and 8 accounts' keys objects, as `keys`, with `repoId`, where it works; the directory (1) for whose each repository's is, in a codespace. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/session-keys/use",
+    accepts: [raw],
+    subrequests: 5,
+    summary:
+      "May an agent's session in a person's own codespace use a saved key for one request now: {session, repoId, use}, on the engine's claim for that codespace alone. Verify (1), the codespace's RunnerQueue for the agent (1), auth's POST /codespaces/agent-secrets (1), the directory for whose the key is, a repository's (1), and the key's object on api's claim for the agent (1): Keys.UseVerdict.",
   },
   {
     aspect: "runner",

@@ -455,11 +455,16 @@ function keyStanding(access: Account.ContextAccess): Stop.KeyStanding {
     caller.opened.claims.acting.kind === "for"
       ? caller.opened.claims.acting.id
       : undefined;
-  if (entity.type !== "Bot" || asked !== entity.accountId) throw notFound();
+  if (
+    entity.type !== "Bot" ||
+    asked !== entity.accountId ||
+    entity.ownerId === null
+  )
+    throw notFound();
   if (entity.revokedAt !== null || entity.retiredAt !== null)
     return { may: false, why: "agent" };
   return markOf(context) === undefined
-    ? { may: true }
+    ? { may: true, homeId: entity.ownerId }
     : { may: false, why: "stopped" };
 }
 

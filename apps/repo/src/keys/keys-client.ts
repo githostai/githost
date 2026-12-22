@@ -327,9 +327,11 @@ async function held(
     if (query.among.length > 0) params.set("among", query.among.join(","));
   }
   const asked = params.toString();
-  return (
+  const answer = await (
     await call(access, home, "GET", "/held" + (asked === "" ? "" : "?" + asked))
   ).json<Keys.HeldAnswer>();
+  // A repository's on the version before a deploy leaves none, and says nothing of it.
+  return Object.assign({ left: [] }, answer);
 }
 
 /** Let any agent that may write in `repoId`, an organization's own, use its key there. */

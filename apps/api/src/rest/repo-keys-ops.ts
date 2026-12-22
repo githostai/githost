@@ -74,6 +74,21 @@ function untilOf(body: unknown): number | null {
   });
 }
 
+/** Whether an agent given it may pass it to the agents below it: yes unless the body says not. */
+function mayPassOnOf(body: unknown): boolean {
+  const may =
+    typeof body === "object" && body !== null
+      ? (Reflect.get(body, "mayPassOn") as unknown)
+      : undefined;
+  if (may === undefined) return true;
+  if (typeof may === "boolean") return may;
+  throw new HttpError({
+    status: 422,
+    type: "validation",
+    message: "mayPassOn: true or false",
+  });
+}
+
 /**
  * @route /api/repos/:owner/:repo/keys/:name, and /agents/:login, /workflows and /mirror below it
  */
@@ -170,6 +185,7 @@ async function routeRepoKeys(
     await KeysClient.giveNamed(deps.collab, repoId, name, agent.id, {
       ownerId: agent.ownerId,
       until: untilOf(body),
+      mayPassOn: mayPassOnOf(body),
     }),
   );
 }
