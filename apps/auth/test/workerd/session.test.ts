@@ -5,6 +5,8 @@
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
 import { reads } from "@githost/directory/d1";
+import { putAgent } from "@githost/directory/accounts";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type {
   DurableObjectNamespace,
   Message,
@@ -6303,6 +6305,47 @@ describe("the wake check", () => {
     );
     expect(retold.status).toBe(204);
     expect(await waitsTold()).toEqual(["budget", "budget"]);
+  });
+
+  it("stopped and started again, says so in the directory, where a comment that mentions it reads it (githost#200)", async () => {
+    await world();
+    const writer = {
+      reads: reads(env.directory),
+      expected: DIRECTORY_MIGRATIONS,
+    };
+    await putAgent(
+      writer,
+      { id: AGENT, ownerId: ACCOUNTS.person, name: "scout" },
+      1,
+    );
+    const stopped = async (): Promise<unknown> => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (
+        await env.directory
+          .prepare("SELECT stopped FROM agents WHERE id = ?")
+          .bind(AGENT)
+          .first<{ stopped: number }>()
+      )?.stopped;
+    };
+    const press = async (method: "PUT" | "DELETE"): Promise<void> => {
+      const done = await call(
+        AGENT,
+        await seal("person"),
+        method,
+        "/stop",
+        null,
+      );
+      expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    };
+    await started();
+    expect(await stopped()).toBe(0);
+    await press("PUT");
+    expect(await stopped()).toBe(1);
+    // Let go on, it's still not running: a message waits until it's started.
+    await press("DELETE");
+    expect(await stopped()).toBe(1);
+    await started();
+    expect(await stopped()).toBe(0);
   });
 
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {

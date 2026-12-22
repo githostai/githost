@@ -140,6 +140,7 @@ export async function peopleStanding(
         owner: x.owner,
         ownerType: x.owner_type,
         placeholder: x.placeholder === 1,
+        stopped: x.stopped === 1,
       });
       if (x.revoked === 1) revoked.add(x.id);
     } else {
@@ -159,6 +160,8 @@ interface NamedAgent {
   readonly ownerType: "User" | "Organization";
   /** An imported identity (the directory's placeholder): its bylines read "imported". */
   readonly placeholder: boolean;
+  /** Someone stopped it: it reads nothing until it's started again. */
+  readonly stopped?: boolean | undefined;
 }
 /** Who a page's ids name, as userOf reads them. */
 export interface Names {
@@ -180,6 +183,7 @@ export function userOf(named: Names, id: number): User {
       type: "Bot",
       agent_owner: { login: g.owner, type: g.ownerType },
       ...(g.placeholder ? { imported: true as const } : {}),
+      ...(g.stopped === true ? { stopped: true as const } : {}),
     };
   // A CI job's token or githost's own checks: names with no row in the directory.
   const bot = builtinBot(id);
@@ -719,11 +723,15 @@ export function commentOf(
     ...(c.mentioned === undefined || c.mentioned.length === 0
       ? {}
       : {
-          mentioned: c.mentioned.map((m) => ({
-            agent: who(m.accountId).login,
-            at: m.heard === null ? null : iso(m.heard.at),
-            session: m.heard?.session ?? null,
-          })),
+          mentioned: c.mentioned.map((m) => {
+            const agent = who(m.accountId);
+            return {
+              agent: agent.login,
+              at: m.heard === null ? null : iso(m.heard.at),
+              session: m.heard?.session ?? null,
+              ...(agent.stopped === true ? { stopped: true as const } : {}),
+            };
+          }),
         }),
   };
 }

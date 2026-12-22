@@ -3665,6 +3665,28 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment and open_issue say that a stopped agent they mention won't read it yet, as send does (githost#200)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const text = "@mona/lookout and @mona/scout, look";
+    const words = "is stopped: it reads this when it's started again";
+    for (const [tool, args] of [
+      ["comment", { number: 7, markdown: text }],
+      ["open_issue", { title: "Look", markdown: text }],
+    ] as const) {
+      const r = await callTool(w, w.accounts.person.token, tool, {
+        repo: "mona/kiosk",
+        ...args,
+      });
+      // scout is running, so nothing is said of it.
+      expect(at(r.body, "result", "structuredContent", "waits"), tool).toEqual([
+        { to: "mona/lookout", why: "stopped", words },
+      ]);
+      expect(JSON.stringify(at(r.body, "result", "content")), tool).toContain(
+        ". mona/lookout " + words,
+      );
+    }
+  });
+
   it("comment says it asks whom it mentions, and only where it mentions someone", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const comment = (more: object) =>

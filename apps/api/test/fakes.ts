@@ -5044,6 +5044,7 @@ function agentRow(
     name: g.name,
     retired_at: "retired_at" in g ? g.retired_at : null,
     revoked: 0,
+    stopped: "stopped" in g ? 1 : 0,
     created_at: 1,
     placeholder: 0,
     owner_deleted_at: null,
