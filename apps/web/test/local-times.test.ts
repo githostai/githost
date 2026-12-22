@@ -22,7 +22,7 @@ function opened(kept: string | undefined, seen = true): unknown[] {
     },
   });
   globalThis.fetch = (url, init) => {
-    said.push([url, init?.method, JSON.parse(String(init?.body))]);
+    said.push([url, init?.method, init?.body]);
     return Promise.resolve(new Response(null, { status: 204 }));
   };
   keepZone();
@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 void test("a page opened in another zone than the account keeps says it, once", () => {
-  const says = [["/-/zone", "POST", { zone: HERE }]];
+  const says = [["/-/zone", "POST", JSON.stringify({ zone: HERE })]];
   assert.deepEqual(opened(ELSEWHERE), says);
   // No page had said.
   assert.deepEqual(opened(""), says);

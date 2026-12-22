@@ -54,7 +54,7 @@ export interface Viewer {
   /** Display only: whether instance links show. Never a permission. */
   admin: boolean;
   accountId: number;
-  /** A person's time zone as their account keeps it, "" when no page has said; undefined for an agent. */
+  /** The time zone a page compares its browser's with (auth's Credential.Viewer), "" for none yet; undefined: none. */
   zone: string | undefined;
 }
 
@@ -246,10 +246,7 @@ function viewerOf(v: Credential.Verified): Viewer {
     kind: v.principal.type === "Bot" ? "agent" : "user",
     admin: v.viewer?.siteAdmin ?? false,
     accountId: v.principal.accountId,
-    zone:
-      v.principal.type === "User" && v.viewer !== null
-        ? (v.viewer.zone ?? "")
-        : undefined,
+    zone: v.viewer?.zone ?? undefined,
   };
 }
 

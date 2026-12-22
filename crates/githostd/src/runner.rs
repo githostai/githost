@@ -12592,6 +12592,8 @@ mod tests {
         assert_eq!(tz(), is("Asia/Tokyo"));
         r.given.lock().unwrap().clear();
         assert_eq!(tz(), is("Asia/Kathmandu"));
+        // A secret taken away is set empty from then on where nothing else sets it, which isn't what's asked here.
+        r.had.lock().unwrap().clear();
         let own = d.join("work/.claude/settings.json");
         std::fs::write(&own, r#"{"env":{"TZ":"Asia/Tokyo"}}"#).unwrap();
         assert_ne!(tz(), is("Asia/Kathmandu"));

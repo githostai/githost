@@ -504,7 +504,11 @@ async function verify(
           {
             siteAdmin: entity.siteAdmin,
             openedBy: token.openedBy,
-            zone: entity.zone,
+            zone:
+              entity.type === "User" &&
+              (token.openedBy === null || entity.standIn)
+                ? (entity.zone ?? "")
+                : null,
           }
         : null,
   };

@@ -294,6 +294,7 @@ const ACCOUNT_FIXTURES = {
     body: { zone: "Asia/Kathmandu" },
     status: 204,
     answer: null,
+    match: [],
   } satisfies Fixture<{ readonly zone: string }, null>,
   nobodyElseSaysWhereTheyAre: {
     name: "nobody else says which time zone they're in",
