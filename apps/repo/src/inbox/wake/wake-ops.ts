@@ -10,6 +10,9 @@
 //   author or reason, or a line settled since (a second message from the same person, after a wake its
 //   runner refused, wakes it again, however many tries the first had).
 //
+// Its tries spent and nothing listening since, auth is told once ("gave-up", githost#280), so whoever
+// answers for the agent hears it.
+//
 // A line only others asked for (slots-ops.ts onlyOthers) is no cause until a budget is known to cover
 // the agent: auth is asked once (a "cover" message on the same queue), whether or not it listens, and
 // lets the lines in (letIn) when one does. Until then they wait for a turn something else starts.
@@ -130,6 +133,13 @@ const UNHEARD_AFTER_MS = 2 * 60 * 60_000;
 const REWAKE_MS = 60_000;
 /** The most wakes said for the same causes before a listen. */
 const WAKE_TRIES = 6;
+/**
+ * After the last of them, how long the agent has to listen before auth is told that nothing took what
+ * waits (githost#280): long enough to boot and begin. Said once for each time the tries are spent.
+ */
+const GAVE_UP_AFTER_MS = 5 * 60_000;
+/** Beside what a wake said: auth was told of giving up on it. Another wake takes it away. */
+const GAVE_UP = "gave-up";
 /** The most authors a wake names. */
 const WAKE_AUTHORS = 100;
 /** The most waiting lines one judgment reads for their causes. */
@@ -392,6 +402,12 @@ type Judgment =
     }
   | { readonly kind: "cover"; readonly message: Inbox.WakeMessage }
   | {
+      readonly kind: "gave-up";
+      readonly message: Inbox.WakeMessage;
+      readonly before: WakeSql.WakeRow;
+      readonly next: number | undefined;
+    }
+  | {
       readonly kind: "wake";
       readonly message: Inbox.WakeMessage;
       readonly before: WakeSql.WakeRow;
@@ -493,13 +509,25 @@ function checkWake(
         : lostAgainAt(row);
     const soonest = fresh ? row.sentAt + WAKE_AFTER_MS : Infinity;
     const due = Math.min(again, soonest);
+    // Its tries are spent, and none was lost by the queue: whoever answers for it is owed a word.
+    if (due === Infinity && !known.has(GAVE_UP)) {
+      const told = row.sentAt + GAVE_UP_AFTER_MS;
+      if (at < told) return { kind: "none", next: told };
+      WakeSql.setSaid(sql, [...said, GAVE_UP]);
+      return {
+        kind: "gave-up",
+        message: { kind: "gave-up", agentId, at },
+        before: row,
+        next: undefined,
+      };
+    }
     if (due === Infinity) return { kind: "none", next: undefined };
     if (at < due) return { kind: "none", next: due };
     lost = row.tries >= WAKE_TRIES && due < soonest;
   }
   const tries = row.tries + 1;
   // Only the newest line's time is kept: one key, however many lines have come.
-  const kept = said.filter((k) => !k.startsWith(NEWEST));
+  const kept = said.filter((k) => k !== GAVE_UP && !k.startsWith(NEWEST));
   const newest = Math.max(w.newest, newestSaid(said));
   WakeSql.sayWake(
     sql,
@@ -521,7 +549,9 @@ function checkWake(
       at,
     },
     before: row,
-    next: tries < WAKE_TRIES ? at + REWAKE_MS * 2 ** (tries - 1) : undefined,
+    next:
+      at +
+      (tries < WAKE_TRIES ? REWAKE_MS * 2 ** (tries - 1) : GAVE_UP_AFTER_MS),
   };
 }
 
@@ -581,6 +611,20 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
       } catch (error) {
         console.warn("inbox wake: the cover send failed", error);
         AsksSql.unask(sql);
+        next = at + SEND_RETRY_MS;
+      }
+      break;
+    case "gave-up":
+      try {
+        await context.ports.wake.send(j.message);
+        next = j.next;
+      } catch (error) {
+        console.warn("inbox wake: the gave-up send failed", error);
+        // Only that mark: another wake said since stands.
+        const { before } = j;
+        storage.transactionSync(() =>
+          WakeSql.unsayWake(sql, before.sentAt ?? at, before),
+        );
         next = at + SEND_RETRY_MS;
       }
       break;

@@ -166,7 +166,60 @@ async function getChanges(
   return AccountOps.json(await TranscriptOps.readChanges(access, session));
 }
 
+/** The path's picture: the SHA-256 of its bytes, in lowercase hex. */
+function pictureOf(sha256: string): string {
+  if (/^[0-9a-f]{64}$/.test(sha256)) return sha256;
+  throw new HttpError({
+    status: 404,
+    type: "no-picture",
+    message: "That picture isn't kept",
+  });
+}
+
+/** PUT /transcripts/:session/pictures/:sha256?yes=: the picture's bytes, at most MAX_PIECE. */
+async function putPicture(
+  access: Account.ContextAccess,
+  session: string,
+  sha256: string,
+  url: URL,
+  request: Request,
+): Promise<Response> {
+  const name = pictureOf(sha256);
+  const bytes = await readCapped(request, Transcript.MAX_PIECE);
+  return AccountOps.json(
+    await TranscriptOps.putPicture(
+      access,
+      session,
+      name,
+      bytes,
+      url.searchParams.get("yes") ?? undefined,
+      Date.now(),
+    ),
+  );
+}
+
+/** GET /transcripts/:session/pictures/:sha256: its bytes, streamed from R2 (1). */
+async function getPicture(
+  access: Account.ContextAccess,
+  session: string,
+  sha256: string,
+): Promise<Response> {
+  const { picture, body } = await TranscriptOps.readPicture(
+    access,
+    session,
+    pictureOf(sha256),
+  );
+  return new Response(body, {
+    headers: {
+      "content-type": picture.type,
+      "content-length": String(picture.bytes),
+    },
+  });
+}
+
 export {
+  getPicture,
+  putPicture,
   getChanges,
   putChanges,
   deleteTranscript,

@@ -15,7 +15,7 @@ import { agentsAction, listOwned, newAgentSecrets, type RefusedAgent, type Shown
 import { viewerRef } from "../../lib/account/read";
 import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
 import { myOrgs } from "../../lib/account/orgs";
-import { orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../lib/format";
+import { codespacesPath, orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../lib/format";
 import { repoTyped } from "../../lib/roles";
 import { flash } from "../../lib/page";
 
@@ -54,7 +54,7 @@ const checking = q.get("check") === "1";
 
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
+    {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere, except in your codespaces, which stay stopped until you put them back from <a href={codespacesPath()}>Your codespaces</a>. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
     <AgentsPanel
       agents={agents.items}
       total={exactly(agents.total)}

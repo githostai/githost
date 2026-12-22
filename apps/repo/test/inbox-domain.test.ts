@@ -5796,6 +5796,18 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
+    const gaveUp = (): readonly number[] =>
+      fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
+    expect(gaveUp()).toHaveLength(1);
+    expect((gaveUp()[0] ?? 0) - (at.at(-1) ?? 0)).toBeGreaterThanOrEqual(
+      5 * 60_000,
+    );
+    // Something new wakes it again, and that too is given up on, once.
+    await deliver(name, delivery(1, { event: "u2", at: 1_700_000_100_000 }));
+    await sleeps(30, 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(7);
+    expect(gaveUp()).toHaveLength(2);
   });
 
   it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {
@@ -9127,6 +9139,46 @@ describe("what's ready (GET /ready)", () => {
     ).toBe(400);
   });
 
+  it("asks an organization's invitation by name, not as something gone wrong", async () => {
+    const name = await fresh("person");
+    const own = (
+      event: string,
+      reason: Inbox.Delivery["reason"],
+      type: Inbox.Delivery["subject"]["type"],
+      at: number,
+    ) =>
+      deliver(name, {
+        ...delivery(0, { event }),
+        reason,
+        repo: null,
+        subject: { type, title: event, url: "https://githost.test/x" },
+        at,
+      });
+    await own("notice", "budget", "AccountNotice", 1_700_000_000_000);
+    await own(
+      "invited",
+      "invitation",
+      "OrganizationInvitation",
+      1_700_000_000_001,
+    );
+    await settle(name);
+    const said = async (query = "") =>
+      (await ready(name, query)).groups.map((g) => [
+        g.kind,
+        g.asks.map((x) => x.subject.title),
+        g.more,
+      ]);
+    expect(await said()).toEqual([
+      ["failed", ["notice"], false],
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?kinds=invitation")).toEqual([
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?limit=1")).toEqual([["failed", ["notice"], false]]);
+    expect((await ready(name, "?limit=1")).more).toBe(true);
+  });
+
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
     const name = await fresh("person");
     const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({
@@ -9165,6 +9217,90 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, asked(20, "0", true));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);
+  });
+
+  it("holds an invitation until it's answered, taken back or runs out, read or not (githost#388)", async () => {
+    const name = await fresh("person");
+    const said = (org: boolean, v: number, ask: string): Inbox.Delivery => ({
+      ...delivery(0, { event: "i" + String(org) + String(v) }),
+      repo: org
+        ? null
+        : { repoId: 7431, tenantId: A.stranger, visibility: "private" },
+      subject: org
+        ? {
+            type: "OrganizationInvitation",
+            title: "Invitation to join octo-org",
+            url: "https://githost.test/api/v3/user/memberships/orgs/octo-org",
+          }
+        : {
+            type: "RepositoryInvitation",
+            title: "Invitation to join mona/den",
+            url: "https://githost.test/api/v3/user/repository_invitations/1",
+          },
+      reason: ask === "1" ? "invitation" : null,
+      actor: null,
+      state: { v, now: { ask }, was: { ask: "0" } },
+      ...(ask === "1" ? {} : { quiet: true }),
+    });
+    for (const org of [true, false]) {
+      await deliver(name, said(org, 10, "1"));
+      await settle(name);
+      const there = kinds(await ready(name));
+      expect(there).toHaveLength(1);
+      expect(there[0]).toMatch(/^invitation:/);
+      expect(await unread(name, "person")).toBe(1);
+      const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+      expect(kinds(await ready(name))).toEqual(there);
+      await deliver(name, said(org, 20, "0"));
+      expect(kinds(await ready(name))).toEqual([]);
+      expect(await unread(name, "person")).toBe(0);
+      // Asked again after it ended, they hear of it again.
+      await deliver(name, said(org, 30, "1"));
+      await settle(name);
+      expect(kinds(await ready(name))).toEqual(there);
+      expect(await unread(name, "person")).toBe(1);
+      await deliver(name, said(org, 40, "0"));
+      const again = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(again) + "/read",
+        as("person"),
+      );
+    }
+  });
+
+  it("holds a person's own pull request while the move is theirs, and rings for none of it (githost#388)", async () => {
+    const name = await fresh("person");
+    const yours = (v: number, move: string): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, "author", { yours: move }),
+      reason: null,
+      actor: null,
+      quiet: true,
+    });
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "author", { changes: "r-1" }),
+    );
+    await deliver(name, yours(10, "changes"));
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    // Read, it's still theirs to do; answered, it isn't.
+    expect(kinds(await ready(name))).toEqual(["changes:1"]);
+    await deliver(name, yours(11, ""));
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(name, yours(12, "approved"));
+    expect(kinds(await ready(name))).toEqual(["approved:1"]);
+    await settle(name);
+    expect(await unread(name, "person")).toBe(0);
+    // Merged, there's nothing left to do.
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 13, "state_change", { state: "merged" }),
+    );
+    expect(kinds(await ready(name))).toEqual([]);
   });
 
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {

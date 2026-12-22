@@ -805,35 +805,32 @@ void describe("delivery, against githost's wire", () => {
   });
 
   void test("a person's own session takes nothing, says once why, and stops asking", async () => {
-    for (const how of ["own token", "signed in"] as const) {
-      const s = await stub();
-      s.settle(issue(1), "t1");
-      const session = new Session();
-      const logs: string[] = [];
-      const h = host(s, session, logs);
-      const asked: string[] = [];
-      const call = h.mcp.call.bind(h.mcp);
-      h.mcp.call = async (server, tool, args) => {
-        asked.push(tool);
-        if (how === "signed in")
-          throw new Error(`ProtocolError: unknown tool: ${tool}`);
-        if (tool === "session")
-          return {
-            content: [{ type: "text", text: "{}" }],
-            isError: false,
-            structuredContent: { agent: false, session: null },
-          };
-        return call(server, tool, args);
-      };
-      const c = new Courier(port(h));
-      for (let i = 0; i < 5; i++) await c.tick();
-      assert.equal(await c.beside(), undefined, how);
-      assert.deepEqual(asked, ["session"], how);
-      assert.deepEqual(logs, [PERSON_SAID], how);
-      assert.equal(session.submitted, 0, how);
-      assert.deepEqual(s.taken, [], how);
-      assert.deepEqual(s.acks, [], how);
-    }
+    // On a token of theirs, `session` is one of all the tools; signed in, one of four: the same answer.
+    const s = await stub();
+    s.settle(issue(1), "t1");
+    const session = new Session();
+    const logs: string[] = [];
+    const h = host(s, session, logs);
+    const asked: string[] = [];
+    const call = h.mcp.call.bind(h.mcp);
+    h.mcp.call = async (server, tool, args) => {
+      asked.push(tool);
+      if (tool === "session")
+        return {
+          content: [{ type: "text", text: "{}" }],
+          isError: false,
+          structuredContent: { agent: false, session: null },
+        };
+      return call(server, tool, args);
+    };
+    const c = new Courier(port(h));
+    for (let i = 0; i < 5; i++) await c.tick();
+    assert.equal(await c.beside(), undefined);
+    assert.deepEqual(asked, ["session"]);
+    assert.deepEqual(logs, [PERSON_SAID]);
+    assert.equal(session.submitted, 0);
+    assert.deepEqual(s.taken, []);
+    assert.deepEqual(s.acks, []);
   });
 
   void test("nothing is taken while githost hasn't said whose session it is", async () => {
@@ -1541,6 +1538,62 @@ void describe("delivery, against githost's wire", () => {
     assert.equal((await c.beside())?.text, CUT_OFF_TEXT);
     assert.ok(logs.some((l) => l.includes("githost can't be reached")));
     assert.ok(!logs.some((l) => /MCP tool|tried again/.test(l)));
+  });
+
+  void test("a runner hears that Claude Code gave up on githost's server: after a minute where it was connected, five where it never was, and when it's over (githost#775)", async () => {
+    const NOT_CONNECTED = 'no tool "take_delivery" on a server named "githost"';
+    const s = await stub();
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    let failing: string | undefined;
+    const begin = (): { c: Courier; told: (number | null)[] } => {
+      const c = new Courier(
+        {
+          ...port(host(s, new Session(), [])),
+          take: async () => {
+            if (failing !== undefined) throw new Error(failing);
+            return { delivery: null };
+          },
+        },
+        () => now,
+      );
+      const told: (number | null)[] = [];
+      c.onCutOff = ({ since }) => void told.push(since);
+      return { c, told };
+    };
+    const pass = async (c: Courier, secs: number): Promise<void> => {
+      for (let i = 0; i < secs; i++) {
+        now += 1000;
+        await c.tick();
+      }
+    };
+    const { c, told } = begin();
+    await pass(c, 5);
+    // Whatever a copy before a reload said is over with the first take that works.
+    assert.deepEqual(told.splice(0), [null]);
+    // githost answering badly, or refused while Claude Code still tries: nothing for a new process to mend.
+    failing = "Error POSTing to endpoint: 503";
+    await pass(c, 600);
+    assert.deepEqual(told, []);
+    failing = undefined;
+    await pass(c, 70);
+    failing = NOT_CONNECTED;
+    await pass(c, 50);
+    assert.deepEqual(told, []);
+    await pass(c, 90);
+    assert.equal(told.length, 1);
+    assert.equal(typeof told[0], "number");
+    await pass(c, 300);
+    assert.equal(told.length, 1);
+    failing = undefined;
+    await pass(c, 70);
+    assert.deepEqual(told.slice(1), [null]);
+    // Never connected: a slow machine has longer.
+    failing = NOT_CONNECTED;
+    const slow = begin();
+    await pass(slow.c, 240);
+    assert.deepEqual(slow.told, []);
+    await pass(slow.c, 130);
+    assert.equal(slow.told.length, 1);
   });
 
   const GAVE_UP = (tool: string): Error =>
@@ -2509,6 +2562,8 @@ void describe("metering", () => {
       "Error POSTing to endpoint: <html><body>502 Bad Gateway</body></html>",
       "ECONNRESET: The socket connection was closed unexpectedly",
       "Internal error",
+      // A tool that isn't there, in githost's words: they settle nothing.
+      "unknown tool: begin_session",
       "",
       refusal(503, "agents are unavailable"),
       refusal(429, "too many"),
@@ -2534,15 +2589,9 @@ void describe("metering", () => {
     });
     assert.ok(held instanceof Refused);
     assert.equal(held.status, 410);
-    // Arguments githost can't read, and a tool this connection hasn't got, are no however often asked.
-    for (const text of [
-      'bad arguments\n{"error":"native_id is missing"}',
-      "unknown tool: begin_session",
-    ])
-      assert.ok(
-        errorOf("begin_session", text, undefined) instanceof Refused,
-        text,
-      );
+    // Arguments githost can't read are no however often asked.
+    const text = 'bad arguments\n{"error":"native_id is missing"}';
+    assert.ok(errorOf("begin_session", text, undefined) instanceof Refused);
   });
 
   void test("turns githost will never take (410 too late, 404 a pruned session) are settled, and the log says what was lost", async () => {
@@ -3317,6 +3366,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__begin_session",
       "mcp__githost__come_back",
       "mcp__githost__append_transcript",
+      "mcp__githost__append_picture",
       "mcp__githost__end_session",
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",

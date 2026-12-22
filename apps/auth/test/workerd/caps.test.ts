@@ -131,5 +131,14 @@ describe("the organizations cap", () => {
     expect(JSON.stringify(second.body)).toContain(
       "ask a site administrator to raise the limit",
     );
+    // A deleted one gives its place back at once, though it can still be restored (githost#769).
+    await env.directory
+      .prepare(
+        "UPDATE accounts SET deleted_at = 1, deleted_by = ?, restorable_until = 2 WHERE login = 'first-org'",
+      )
+      .bind(ACCOUNTS.person)
+      .run();
+    expect((await create("second-org")).status).toBe(201);
+    expect((await create("third-org")).status).toBe(422);
   });
 });

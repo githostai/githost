@@ -238,11 +238,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/web-sessions",
     accepts: [principal],
     subrequests: 0,
-    // At most 100 they signed in to and a page of 10 that tokens opened, by TokenSignedIn and TokenOpened, each
-    // with its opener's row.
-    rows: { read: 300, written: 0 },
+    // At most 100 they signed in to, by TokenSignedIn; then 10 tokens, each with at most 201 of its browsers
+    // by TokenOpenedBy (an index entry and a row each), or 11 of one token's.
+    rows: { read: 4600, written: 0 },
     summary:
-      "The browsers signed in as this person (githost#762): `signedIn`, those they signed in to (the newest 100), and `opened`, a page of those their tokens opened, newest first (?after= the last answer's `next`). Each by its own id, with the user-agent and rough place of its sign-in, when it signed in and was last used, and the provider, link or token that let it in. `x-githost-session`, the asking browser's session by its hash, marks it `current`. The person alone, signed in, on a full-access token or in an app they connected; 403 anyone else, their agents and an administrator included.",
+      "The browsers signed in as this person (githost#762): `signedIn`, those they signed in to (the newest 100), and `opened`, the tokens with browsers open, 10 a page, each with how many (200 counted at most) and their last use; or with ?by=, a token's id, that token's browsers, 10 a page, newest first (?after= the last answer's `next`, either way). Each by its own id, with the user-agent and rough place of its sign-in, when it signed in and was last used, and the provider, link or token that let it in. `x-githost-session`, the asking browser's session by its hash, marks it `current`. The person alone, signed in, on a full-access token or in an app they connected; 403 anyone else, their agents and an administrator included.",
   },
   {
     aspect: "credential",
@@ -264,12 +264,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
     // Each connected app that ends (at most 100) has an audit entry too, about 13 rows each way.
     // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
-    // The codespaces those tokens made are locked, about 13 rows each way for each.
+    // Each codespace of theirs is locked, about 13 rows each way.
     rows: { read: 47700, written: 47700 },
     accepts: [principal],
     subrequests: 1,
     summary:
-      "End a person's every credential, the account staying live: personal tokens, web sessions and connected apps. The person themselves, or a site administrator (whose own Account says so, 1), on a full credential. Their agents keep working. An agent gets 422; its tokens end one by one.",
+      "End a person's every credential, the account staying live: personal tokens, web sessions and connected apps; and stop their codespaces, each until they start it. The person themselves, or a site administrator (whose own Account says so, 1), on a full credential. Their agents keep working. An agent gets 422; its tokens end one by one.",
   },
   {
     aspect: "credential",
@@ -387,7 +387,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
-      "auth, for this account, records {agentId} under the token that is about to issue that agent a token. A repeat changes nothing. 204.",
+      "auth, for this account, records {agentId} under the token that is about to issue that agent a token, and answers {endsAt}: when that token ends, as it stands now (null: never), which what it gives ends by. A repeat changes nothing. 401 once the token has ended.",
   },
   {
     aspect: "agents",
@@ -572,9 +572,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/deletion",
     accepts: [principal],
-    subrequests: 3,
+    subrequests: 5,
     summary:
-      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies. 404 for one that isn't deleted, or whose window has ended.",
+      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies, once its maker has a place for it (the directory's count 1, their cap 1). 422 `too_many_organizations` where they don't, 404 for one that isn't deleted, or whose window has ended.",
     rows: { read: 20, written: 12 },
   },
   {
@@ -889,9 +889,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/agents",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 11 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
+    subrequests: 12 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
-      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then a grant that fits inside the token is required), or one an agent of this owner makes (its own Account checks the grant, the chain and the budget, POST /tree/making, 1), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the child record at a creator who isn't the owner; D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); a half-made agent's GET /grant and, for a person, GET /budget when a retry finishes it (422 when they aren't what's asked for); and the repositories a person's grant names, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing; a public one that can't be given is answered in `takesPart` instead. `firstToken: false` makes no token.",
+      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then a grant that fits inside the token is required), or one an agent of this owner makes (its own Account checks the grant, the chain and the budget, POST /tree/making, 1), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); a half-made agent's GET /grant and, for a person, GET /budget when a retry finishes it (422 when they aren't what's asked for); and the repositories a person's grant names, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing; a public one that can't be given is answered in `takesPart` instead. `firstToken: false` makes no token.",
     rows: { read: 20, written: 19 },
   },
   {
@@ -1323,7 +1323,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, evenIfLocked and asBefore: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked or its person signed out everywhere, unless `evenIfLocked`, with which its person starts it; `asBefore`: one that was locked is as it was until then, asleep if it was, with their agents let in if they were. 401 for a seal from before that sign-out, or of a token since ended. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -2223,9 +2223,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/heard",
     accepts: [service(["auth"], "inbox/wake")],
-    subrequests: 0,
+    subrequests: 1,
     summary:
-      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it.",
+      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it. Or its Inbox gave up waking it for what waits (a gave-up one): it's said to have never answered, and whoever made it hears (1).",
     rows: { read: 60, written: 19 },
   },
   {
@@ -2444,6 +2444,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 4 },
     summary:
       "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
+  },
+  {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/pictures/:sha256",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "A picture the session's agent looked at, streamed from R2 (1), to whoever may read its transcript, checked the same way (1). 404 where it isn't kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/pictures/:sha256",
+    accepts: [runner, principal, service(FRONTS, "session")],
+    // The R2 put; before it, for a machine's session, its person still in the organization (1) and their
+    // answer (1).
+    subrequests: 3,
+    // Its row and its index, its transcript's row, and the oldest let go: 10 written at its most
+    // (transcript-pictures.test.ts). It reads the agent's MAX_PICTURES by that index, from the code.
+    rows: { read: 230, written: 12 },
+    summary:
+      "A picture the session's agent looked at, its bytes the body and their SHA-256 its name, put in R2 (1), at most 4 MiB: from the session's runner, or the agent itself for its own session on a person's machine, naming the `yes` it's sent under, while that yes covers pictures. The same one again puts nothing. Past the agent's last 200, its oldest goes. Refused as the transcript's other parts are, and `not-a-picture` where the first bytes are no PNG, JPEG, GIF or WebP.",
   },
   {
     aspect: "transcript",

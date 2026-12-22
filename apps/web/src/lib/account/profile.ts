@@ -348,18 +348,31 @@ export const pausedSince = (
 
 /**
  * An account's live tokens, for its profile's Credentials card, where auth lists them to the
- * viewer (the account itself, an administrator); null otherwise. One call.
+ * viewer (the account itself, an administrator); null otherwise. `theirs`, the viewer is one of those:
+ * any refusal or failure is then "unread", for the card to say, since they come here to end what
+ * somebody else got hold of, and nothing on the page is worth losing that for. One call.
  */
 export async function accountTokens(
   s: Services,
   accountId: number,
-): Promise<ShownCredential[] | null> {
-  const list = await unlessRefused(
-    onAccount(s, "auth tokens", (a) =>
-      CredentialClient.listTokens(a, { accountId }),
-    ),
-  );
-  return list === null ? null : liveTokens(list, Date.now());
+  theirs: boolean,
+): Promise<ShownCredential[] | "unread" | null> {
+  const list = await onAccount(s, "auth tokens", (a) =>
+    CredentialClient.listTokens(a, { accountId }),
+  ).catch((e: unknown) => {
+    if (!(e instanceof HttpError)) throw e;
+    if (theirs) {
+      console.error(
+        `profile: account ${String(accountId)}'s tokens couldn't be read: ${String(e.status)} ${e.type}`,
+      );
+      return "unread" as const;
+    }
+    if (e.status === 403 || e.status === 404) return null;
+    throw e;
+  });
+  return list === null || list === "unread"
+    ? list
+    : liveTokens(list, Date.now());
 }
 
 // ---- An agent ----
@@ -1699,8 +1712,8 @@ interface FeedRead {
 
 /**
  * Sign the person `accountId` out everywhere, as themselves or an administrator: their tokens, web
- * sessions (the one that asks too, when it's theirs) and connected apps end, and their agents keep
- * working. Each stops within a minute. One subrequest, at their Account.
+ * sessions (the one that asks too, when it's theirs) and connected apps end, their
+ * codespaces stop until they start them, and their agents elsewhere keep working. Each stops within a minute. One subrequest, at their Account.
  */
 export async function signOutEverywhere(
   s: Services,
@@ -1713,7 +1726,7 @@ export async function signOutEverywhere(
 
 /**
  * Sign the person `login` out everywhere, as an administrator: auth ends their
- * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
+ * tokens, web sessions and connected apps and stops their codespaces; their agents elsewhere keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
 export async function personCutOff(s: Services, login: string): Promise<void> {

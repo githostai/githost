@@ -186,6 +186,47 @@ interface ForkHeadGoneAnswer {
   readonly more: boolean;
 }
 
+/** A parent as a fork heard of it: deleted, restored since, or gone for good. */
+type ForkParentStands = "deleted" | "restored" | "purged";
+
+/** What becomes of a fork by its parent's deletion (migrations/forks/0011-with-parent.sql). */
+type ForkFate = "stays" | "with" | "own";
+
+/** What a fork last heard of its parent, and who had work open here as it went. */
+interface ForkParentHeard {
+  readonly seq: number;
+  readonly stands: ForkParentStands;
+  readonly fate: ForkFate;
+  readonly people: readonly Repo.AccountId[];
+}
+
+/** What a repository that isn't public tells each of its forks as it's deleted, restored or purged. */
+interface ForkParentTold {
+  readonly parentId: number;
+  /** Its owner and name, for the notices the fork's people get. */
+  readonly ownerId: Repo.AccountId;
+  readonly name: string;
+  readonly stands: ForkParentStands;
+  /** Its own event that did it: a fork that heard a later one ignores this. */
+  readonly seq: number;
+  /** When a deleted one's window ends: its forks' windows end then too. */
+  readonly until: number;
+}
+
+/** POST /forks/parent-told's answer: whether the fork goes for good if its parent does. */
+interface ForkParentToldAnswer {
+  readonly goes: boolean;
+}
+
+/** GET /forks/going: the forks that go for good with a deleted repository. */
+interface ForkGoing {
+  readonly count: number;
+  /** It has more forks than were looked through. */
+  readonly more: boolean;
+  /** The first few, by id. */
+  readonly first: readonly number[];
+}
+
 /** One of a repository's direct forks, as its list answers. */
 interface ForkVal {
   readonly repoId: number;
@@ -220,6 +261,12 @@ interface ForkCreated {
 
 export type {
   ForkBorrower as Borrower,
+  ForkFate as Fate,
+  ForkGoing as Going,
+  ForkParentHeard as ParentHeard,
+  ForkParentStands as ParentStands,
+  ForkParentTold as ParentTold,
+  ForkParentToldAnswer as ParentToldAnswer,
   ForkCreateBody as CreateBody,
   ForkCreated as Created,
   ForkInit as Init,

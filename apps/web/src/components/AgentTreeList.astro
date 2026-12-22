@@ -59,7 +59,7 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
   switch (s.state) {
     case "running": return { mark: "working", word: null, alarm: false };
     case "starting": return { mark: "working", word: "starting", alarm: false };
-    case "waiting": return { mark: "idle", word: "waiting for a place", alarm: false };
+    case "waiting": return { mark: "idle", word: (a.waits?.held ?? null) !== null ? "waiting" : "waiting for a place", alarm: false };
     case "asleep": return { mark: "idle", word: "idle", alarm: false };
     case "stopping": return { mark: "idle", word: "stopping", alarm: false };
     case "none": return { mark: s.why !== null ? "stopped" : "idle", word: s.why !== null ? "stopped" : "not running", alarm: s.why !== null };
@@ -120,6 +120,7 @@ const foldSpent = spentIn(folded);
           <div class="at-on">
             {why(a) === null && a.waits !== null && (() => {
               const w = a.waits;
+              if (w.held !== null) return <p class="at-wait">{w.held}</p>;
               const who = w.you ? <strong>you</strong> : w.who !== null ? <a href={accountPath(w.who, w.who.includes("/") ? "agent" : null)}>{agentShown(w.who, owner)}</a> : null;
               return (
                 <p class="at-wait">Waiting{w.message ? <> for an answer{who !== null && <> from {who}</>}</> : <>{who !== null && <> for {who}</>}{w.on !== null && <> on <a href={w.on.href}>{w.on.text}</a></>}</>}, <Time at={w.since} format="lasting" /></p>

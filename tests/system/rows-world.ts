@@ -679,6 +679,55 @@ export async function startWorld(): Promise<World> {
       rest,
       tool,
     });
+    // Two templates of the person's, one with 40 more branches: what a branch costs a copy.
+    const madeFrom = async (kit: string): Promise<void> => {
+      starts++;
+      const name = `from-${kit}-${String(starts)}`;
+      await rest("POST", `/api/v3/repos/${PERSON}/${kit}/generate`, person, {
+        name,
+        private: true,
+        include_all_branches: true,
+      });
+      // The copy is the action's too: its commit is there, or it isn't done.
+      for (let i = 0; i < 60; i++) {
+        const made = await fetch(
+          `${base}/api/v3/repos/${PERSON}/${name}/commits/main`,
+          { headers: { Authorization: "Bearer " + person } },
+        );
+        await made.arrayBuffer();
+        if (made.status === 200) return;
+        await sleep(500);
+      }
+      throw new Error(`${name}: its template's files didn't come`);
+    };
+    let starts = 0;
+    for (const [kit, more] of [
+      ["kit", 0],
+      ["kit-of-many", 40],
+    ] as const) {
+      await rest("POST", "/api/v3/user/repos", person, {
+        name: kit,
+        private: true,
+        auto_init: true,
+        gitignore_template: "Node",
+        is_template: true,
+      });
+      const tip = String(
+        field(
+          await rest(
+            "GET",
+            `/api/v3/repos/${PERSON}/${kit}/commits/main`,
+            person,
+          ),
+          "sha",
+        ),
+      );
+      for (let i = 0; i < more; i++)
+        await rest("POST", `/api/v3/repos/${PERSON}/${kit}/git/refs`, person, {
+          ref: `refs/heads/b${String(i)}`,
+          sha: tip,
+        });
+    }
     const mods = await modsActions({
       writer,
       reader,
@@ -866,6 +915,14 @@ export async function startWorld(): Promise<World> {
       {
         name: "REST issue search, the next page of 1 by its Link, a page deeper each run",
         act: () => searchPage(searchNext ?? searchPath),
+      },
+      {
+        name: "a repository from a template of one branch",
+        act: () => madeFrom("kit"),
+      },
+      {
+        name: "a repository from a template of 41 branches",
+        act: () => madeFrom("kit-of-many"),
       },
       {
         name: "status, what it's on",

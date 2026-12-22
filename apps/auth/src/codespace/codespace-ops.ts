@@ -70,6 +70,29 @@ function requireLivePerson(context: Account.Context): Account.Val {
   return person;
 }
 
+/**
+ * 401 where what the caller's seal was signed for has ended: its token was revoked, its app's connection ended, or its person has signed out
+ * everywhere since. A seal outlasts both by up to a minute. In the transaction of what it's asked for.
+ */
+function requireStillIn(access: Account.ContextAccess, now: number): void {
+  const { caller, context } = access;
+  const madeWithId = CredentialOps.madeWithIdOf(
+    AccountOps.principalOf(access)?.credential,
+  );
+  const signedOut = CodespaceSql.selectSignedOut(context.sql);
+  const ended =
+    (madeWithId !== null && CredentialOps.isEnded(context, madeWithId, now)) ||
+    (caller.kind === "claims" &&
+      signedOut !== undefined &&
+      caller.opened.signedAt < signedOut);
+  if (ended)
+    throw new HttpError({
+      status: 401,
+      type: "bad_credentials",
+      message: "Bad credentials",
+    });
+}
+
 /** One of this person's codespaces by its name; 404 for any other name. */
 function requireOwn(
   access: Account.ContextAccess,
@@ -251,5 +274,6 @@ export {
   requireMachineOf,
   requireOwn,
   requirePerson,
+  requireStillIn,
   verifyMachine,
 };

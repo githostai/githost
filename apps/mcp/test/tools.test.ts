@@ -186,6 +186,12 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     end_session: { session: "0123456789abcdef0123", how: "away" },
     append_transcript: { session: "0123456789abcdef0123", offset: 0, text: "" },
+    append_picture: {
+      session: "0123456789abcdef0123",
+      picture: "ab".repeat(32),
+      content_base64: "iVBORw0KGgo=",
+      yes: "ab12",
+    },
     status_since: {},
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
@@ -1620,6 +1626,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   archived: false,
   hasWiki: true,
   hasIssues: true,
+  isTemplate: false,
   role: "admin",
 };
 
@@ -7011,7 +7018,17 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               },
             }
           : s.method === "PUT"
-            ? { status: 200, body: { ok: true, earlier: false, yes: "ab12" } }
+            ? s.path.includes("/pictures/")
+              ? { status: 200, body: { kept: true } }
+              : {
+                  status: 200,
+                  body: {
+                    ok: true,
+                    earlier: false,
+                    pictures: true,
+                    yes: "ab12",
+                  },
+                }
             : s.path.startsWith("/transcripts/")
               ? { status: 200, body: { bytes: 16, final: false } }
               : { status: 204, body: null },
@@ -7051,7 +7068,18 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       bytes: 16,
       final: false,
       earlier: false,
+      pictures: true,
       yes: "ab12",
+    });
+    const picture = "ab".repeat(32);
+    const kept = await callTool(w, token, "append_picture", {
+      session: "0123456789abcdef0123",
+      picture,
+      content_base64: "iVBORw0KGgo=",
+      yes: "ab12",
+    });
+    expect(at(kept.body, "result", "structuredContent")).toEqual({
+      kept: true,
     });
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
@@ -7062,6 +7090,11 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       ["account", "POST", "/session/machine"],
       ["account", "POST", "/transcripts/0123456789abcdef0123?start=8&yes=ab12"],
       ["account", "PUT", "/transcripts/0123456789abcdef0123"],
+      [
+        "account",
+        "PUT",
+        "/transcripts/0123456789abcdef0123/pictures/" + picture + "?yes=ab12",
+      ],
       ["account", "POST", "/session/machine/end"],
     ]);
     expect(sent[0]?.body).toEqual({
@@ -8426,6 +8459,11 @@ describe("create_repository", () => {
       { name: ".." },
       { name: "x", visibility: "internal" },
       { name: "x", owner: "nobody-here" },
+      { name: "x", license: "wtfpl-9" },
+      { name: "x", gitignore: "node" },
+      { name: "x", template: "nobody-here/kit" },
+      { name: "x", template: "mona/kiosk", license: "mit" },
+      { name: "x", every_branch: true },
     ])
       expect(
         at(
@@ -8436,6 +8474,48 @@ describe("create_repository", () => {
         JSON.stringify(args),
       ).toBe(true);
     expect(sentRepos()).toHaveLength(3);
+    // A template's files, found by its name in the directory; the copy is repo's.
+    const kit = await made(w.accounts.person.token, {
+      name: "stand",
+      template: "mona/kiosk",
+      every_branch: true,
+    });
+    expect(
+      JSON.stringify(
+        at(kit.body, "result", "structuredContent", "first_steps"),
+      ),
+    ).toContain("on their way from mona/kiosk");
+    expect(sentRepos().at(-1)).toMatchObject({
+      name: "stand",
+      template: { name: "mona/kiosk", everyBranch: true },
+    });
+  });
+
+  it("gives it a first commit of what was asked for, as the caller", async () => {
+    const w = fakeWorld({
+      reads: answerFor,
+      repo: (c) =>
+        c.path === "/commits" ? { status: 200, body: {} } : repoAnswer(c),
+    });
+    const r = await callTool(w, w.accounts.person.token, "create_repository", {
+      name: "atlas",
+      readme: true,
+      license: "apache-2.0",
+      gitignore: "Rust",
+    });
+    expect(
+      JSON.stringify(at(r.body, "result", "structuredContent", "first_steps")),
+    ).toContain("It has its first commit");
+    const commits = w
+      .repoCalls()
+      .filter((c) => c.to === "repo" && c.path === "/commits");
+    expect(commits.map((c) => at(c.body, "edits"))).toEqual([
+      [
+        expect.objectContaining({ path: ".gitignore", base: null }),
+        expect.objectContaining({ path: "LICENSE", base: null }),
+        { path: "README.md", content: "# atlas\n", base: null },
+      ],
+    ]);
   });
 });
 

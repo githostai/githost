@@ -15,7 +15,7 @@
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
-import { atRest, NOT_STARTED, type AgentState } from "../../lib/account/agent-state";
+import { atRest, NOT_STARTED, type AgentState, goesAlong } from "../../lib/account/agent-state";
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
@@ -26,6 +26,8 @@ import StartedBy from "../sessions/StartedBy.astro";
 import { agentPath, orgPath, peoplePath, profilePath, repoPath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
+import LimitLine from "../codespaces/LimitLine.astro";
+import { limitWords, type LimitSeen } from "../../lib/limit-words";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
@@ -43,7 +45,7 @@ interface Props {
   name?: string | null | undefined;
   state: AgentState;
   viewer: string;
-  /** Who made it, by login: a person or an agent; "started by" where it has had no session. */
+  /** Who made it, by login: a person or an agent; "made by" where it has had no session. */
   creator: string | null;
   /** Its newest session: how that started is the line's "started by". */
   newest?: Started | undefined;
@@ -93,6 +95,8 @@ interface Props {
   answerAt?: string | null | undefined;
   /** Its start waits on its computer, or gave up waiting (agent-header.ts heldOf). */
   held?: HeldShown | null | undefined;
+  /** The limit for the month it waits on (`state.limited`), as this viewer may know it; undefined: not known. */
+  limit?: LimitSeen | undefined;
   /** Its goal says it's done and this viewer may call it, since `at` (null: not known when): it waits on them. */
   goalWaits?: { readonly at: number | null } | null | undefined;
   /** Its open pull requests that ask for this viewer's review, not drafts: a wait on them as much as a goal's is. */
@@ -106,8 +110,9 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, noRole = [], personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, noRole = [], personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
+const limitSaid = limit === undefined ? null : limitWords(limit, { as: "agent" });
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -160,7 +165,7 @@ const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer 
 // Done for now, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
-const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && live !== undefined && live.state === "asleep" && !closedThere(live);
+const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
@@ -230,10 +235,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {/* Its session ended and nothing else holds it: a message from whoever may write to it starts it again, going on
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {endedOnly && <p class="ah-need">{short} isn't running. Write to it and it starts again, going on with its conversation.</p>}
+      {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
+      {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
+        : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
-      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
+      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} />{steer && !halted && state.lost.movesAt === null && <> {goesAlong(state.lost.computer)}</>}</p>}
+      {/* Its person stopped that computer: what the press beside it takes along, before it's pressed. */}
+      {heldHere === null && steer && !halted && state.stoppedOn !== undefined && <p class="ah-need">You can start it elsewhere. {goesAlong(state.stoppedOn)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state)) && (
@@ -242,10 +252,10 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {state.state === "asking" && noRole.length > 0 && (
         <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {giveHere !== null ? <a href={giveHere}>Give it one</a> : ownOnly ? "You can give it one in each repository's Access settings." : noRole.length === 1 ? <>Whoever administers it can give it one: its <a href={peoplePath(noRole[0]!)}>People</a> page says who.</> : "Whoever administers each can give it one, as its People page says."}</p>
       )}
-      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />.</p>}
+      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
-        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
+        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
         {org !== null && !login.startsWith(`${org}/`) && <span>in <a href={orgPath(org)}>{org}</a></span>}
       </p>
@@ -291,7 +301,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
           {state.lost !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Move it now</Button>
-            : state.stoppedThere === true
+            : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>

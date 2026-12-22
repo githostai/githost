@@ -4,10 +4,15 @@
 // them only to the owner or an org's owners. Restoring, and deleting for good, are the repository's
 // own (RepoClient.restore and purge, with the viewer's seal), which check again who may.
 //
-// Bounds, in subrequests: deletedOf 1 (the directory); restoreRepository 1 and purgeRepository 1
+// Bounds, in subrequests: deletedOf 1 (the directory); goingWith 2 (the Repo object, the directory); restoreRepository 1 and purgeRepository 1
 // (the Repo object).
 
-import { deletedRepos, type DeletedCursor } from "@githost/directory/read";
+import {
+  deletedRepos,
+  restorableReposByIds,
+  type DeletedCursor,
+} from "@githost/directory/read";
+import * as ForksClient from "@githost/repo/forks-client";
 import { HttpError } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as RepoClient from "@githost/repo/repo-client";
@@ -60,6 +65,68 @@ export async function deletedOf(
     })),
     next: page.next === undefined ? null : keyOf(page.next),
   };
+}
+
+/** The private forks that go for good with a deleted repository. */
+export interface Going {
+  readonly count: number;
+  /** It has more forks than were looked through, so there may be more that go. */
+  readonly more: boolean;
+  /** The first few, `owner/name`. */
+  readonly names: readonly string[];
+}
+
+/**
+ * The private forks that go for good with the deleted repository `repoId`, for the question before it. Null
+ * where the Repo object won't say, as when it's gone already: the delete itself answers that.
+ */
+export async function goingWith(
+  s: Services,
+  repoId: number,
+): Promise<Going | null> {
+  const e = await s.env();
+  try {
+    const { count, more, first } = await s.withSeal((on) => {
+      s.budget.spend("repo forks going");
+      return ForksClient.going(
+        { RepoDomain: e.RepoDomain, token: on ?? undefined },
+        repoId,
+      );
+    });
+    if (first.length === 0) return { count, more, names: [] };
+    s.budget.spend("directory forks going");
+    const repos = await restorableReposByIds(await s.directory(), first);
+    return {
+      count,
+      more,
+      names: first.flatMap((id) => {
+        const r = repos.get(id);
+        return r === undefined ? [] : [`${r.owner}/${r.name}`];
+      }),
+    };
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return null;
+    throw error;
+  }
+}
+
+/** What the question says of them: "2 private forks go with it for good: ines/harbor and omar/harbor." */
+export function goingWords({ count, more, names }: Going): string {
+  if (count === 0) return "";
+  const forks =
+    count === 1 && !more
+      ? "1 private fork goes"
+      : `${more ? "At least " : ""}${String(count)} private fork${count === 1 ? "" : "s"} go`;
+  const rest = count - names.length;
+  const listed = [
+    ...names,
+    ...(rest > 0 && names.length > 0 ? [`${String(rest)} more`] : []),
+  ];
+  const which =
+    listed.length === 0
+      ? ""
+      : `: ${new Intl.ListFormat("en-US").format(listed)}`;
+  return `${forks} with it for good${which}.`;
 }
 
 /**
@@ -162,11 +229,14 @@ export async function restorePost(
     // Still settling is an expected state, not a failure: the page says it as attention. The
     // Directory lists a repository once it's marked, before its Repo has drained, so the list
     // can't tell a settling one apart.
-    if (e.status === 409) return to({ settling: "1" });
+    if (e.status === 409 && e.type !== "parent-deleted")
+      return to({ settling: "1" });
     const why =
       e.status === 404
         ? "githost couldn't find it to restore: its 90 days may be over. If it's still listed, nothing changed."
-        : `That didn't work: ${e.message}.`;
+        : e.type === "parent-deleted"
+          ? "It's a private fork, and the repository it was forked from is deleted. It can be restored once that one is, and comes back by itself if they were deleted together."
+          : `That didn't work: ${e.message}.`;
     return to({ failed: why });
   }
 }

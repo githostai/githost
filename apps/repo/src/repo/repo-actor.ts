@@ -16,6 +16,7 @@ import * as KeysTold from "../keys/keys-told.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ForksOps from "../forks/forks-ops.ts";
+import * as ForksSql from "../forks/forks-sql.ts";
 import * as ImportsOps from "../imports/imports-ops.ts";
 import * as ObjectPurgeOps from "../object-purge/object-purge-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -106,7 +107,7 @@ const ON_AUDIT: Waiting = (account) =>
 const ON_SECRETS: Waiting = (account) =>
   `githost is still saving its secrets' audit log to ${account}`;
 const ON_BASES: Waiting = () =>
-  "githost is still telling the repositories its pull requests are open in";
+  "githost is still telling its forks and the repositories its pull requests are open in";
 const ON_FAILURE: Waiting = () => "the last try failed. githost keeps trying";
 
 /** The purge's one line in a site administrator's notifications, as `title` says it now. */
@@ -326,6 +327,10 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
 function receiveRepoPurge(context: Repo.Context): Promise<void> {
   const job = RepoSql.selectDeletion(context.sql);
   if (job === undefined || job.purgedAt !== null) return Promise.resolve();
+  // One that went with its parent goes for good when its parent says it has: that word may be a restore,
+  // still on its way here as the window ends (forks/with-parent).
+  if (ForksSql.selectParentTold(context.sql)?.fate === "with")
+    return Promise.resolve();
   const now = Date.now();
   if (now < job.restorableUntil) {
     QueueSql.enqueue(

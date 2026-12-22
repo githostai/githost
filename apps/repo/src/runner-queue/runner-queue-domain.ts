@@ -169,11 +169,12 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
  * its agent's Account by held/send (held-ops.ts). And whether how many of its places are taken did, told to
  * its owner's by said/tell (said-actor.ts). A failure here is logged and never fails the request.
  */
-function noteAfter(context: Ctx.Context): void {
+function noteAfter(context: Ctx.Context, read = false): void {
   try {
     context.storage.transactionSync(() => {
       HeldOps.note(context, Date.now());
-      SaidActor.note(context, Date.now());
+      // A read takes no place, so it isn't made to count what something else wrote: the next write does.
+      if (!read) SaidActor.note(context, Date.now());
     });
   } catch (error) {
     console.error("runner-queue: noting what changed", error);
@@ -237,7 +238,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
-        noteAfter(this.context);
+        noteAfter(this.context, request.method === "GET");
         await this.schedule(this.context);
       }
     }
@@ -866,7 +867,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({ stopping: false });
       const answer = await this.carried(context, row.ownerId, op, request);
       // It goes on, so nothing there is held; their Account asks again.
-      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context, now);
+      if (op === "down") {
+        if (answer.ok) await CodespaceOps.stopHeard(context, answer);
+        else CodespaceOps.notStopped(context, now);
+      }
       return answer;
     }
     if (

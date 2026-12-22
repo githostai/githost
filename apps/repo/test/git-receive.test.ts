@@ -4594,8 +4594,8 @@ describe("push hooks on a push", () => {
     });
 
   /** A repository whose main registered HOOK, by an admin's push. */
-  async function registered() {
-    const r = await repository("private");
+  async function registered(visibility: "private" | "public" = "private") {
+    const r = await repository(visibility);
     r.tenant.role = "admin";
     const { leaf } = fakeLeaf({ register: { hooks: [HOOK] } });
     const { engine } = fakeEngine((h) => registering(h));
@@ -4760,6 +4760,180 @@ describe("push hooks on a push", () => {
     expect(after.runs.map((x) => [x.agent, x.hook, x.outcome])).toEqual([
       ["other", "no-secrets", "refuse"],
     ]);
+  });
+
+  /** An agent whose session is open: its computer pushes with this token, late or not. */
+  const agent: Principal = {
+    kind: "agent",
+    id: 2 ** 40 + 5,
+    login: "helper",
+    owner: OWNER_ID,
+    chain: [OWNER_ID],
+    token: null,
+    credential: { kind: "session" },
+    session: "sess-1",
+    grantVersion: 2,
+  };
+
+  it("takes a private repository's saved work whatever the hooks say, judges a push's other branches, and refuses a token in a save (#691)", async () => {
+    const r = await registered();
+    // A hook on every branch that refuses everything.
+    const { leaf, calls } = fakeLeaf({
+      push: (input) =>
+        input.refs.map((x) => ({
+          ref: x.ref,
+          verdict: { refuse: "nothing goes in", by: "no-secrets" },
+          runs: [],
+          logs: [],
+        })),
+    });
+    const fe = fakeEngine((h) =>
+      stored(h, {
+        hooks: {
+          refs: h.commands.map(({ ref }) => ({
+            ref,
+            changes: [{ path: "x.env", status: "A", new_oid: B, m: [0] }],
+          })),
+        },
+      }),
+    );
+    const send = async (who: Principal, refs: readonly string[]) =>
+      (
+        (await push(
+          await pushClaim(who),
+          r.name,
+          refs.map((ref) => ({ ref, old: ZERO_OID, new: B })),
+          fe.engine,
+          false,
+          [],
+          2048,
+          leaf,
+        )) as { report: { refs: unknown[] } }
+      ).report.refs;
+    // A stopped agent's last work.
+    const stopped = "refs/heads/ended/helper/20261221T000000Z";
+    expect(
+      await send({ ...agent, stopped: { at: 1_700_000_000_000, by: "mona" } }, [
+        stopped,
+      ]),
+    ).toEqual([{ ref: stopped, ok: true }]);
+    // What an agent's computer still held when it came back, pushed with its old session's token.
+    const late = "refs/heads/ended/helper/20261221T010000Z";
+    expect(await send(agent, [late])).toEqual([{ ref: late, ok: true }]);
+    // A codespace's, once its person's access ended.
+    const kept = "refs/heads/ended/mona/harbor-3/20261221T000000Z";
+    expect(
+      await send(
+        {
+          ...user(OTHER_ID, "mona"),
+          token: {
+            id: "keep:k-1",
+            scopes: { contents: "write" },
+            repos: [r.repoId],
+            refs: [kept, kept + "-*"],
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+          credential: { kind: "keep", codespace: "cs-1", repo: r.repoId },
+        },
+        [kept],
+      ),
+    ).toEqual([{ ref: kept, ok: true }]);
+    // The hooks weren't asked about any of them.
+    expect(calls).toEqual([]);
+    // Beside another branch, only that branch is judged.
+    const beside = "refs/heads/ended/helper/20261221T020000Z";
+    expect(await send(agent, [beside, "refs/heads/topic"])).toEqual([
+      { ref: beside, ok: true },
+      {
+        ref: "refs/heads/topic",
+        error: "refused by hook no-secrets: nothing goes in",
+      },
+    ]);
+    expect(
+      calls.map((c) =>
+        (c.body.input as { refs: { ref: string }[] }).refs.map((x) => x.ref),
+      ),
+    ).toEqual([["refs/heads/topic"]]);
+    // Push protection still reads a save: a githost token in one refuses it.
+    const spy = vi
+      .spyOn(env.CredentialLeakedQueue, "sendBatch")
+      .mockResolvedValue({
+        metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
+      });
+    onTestFinished(() => spy.mockRestore());
+    const holding = fakeEngine((h) =>
+      stored(h, {
+        error: "this write holds githost credentials (1 found)",
+        stored: false,
+        tokens: [{ account: 9401, hash: "1".repeat(64), object: B, commit: B }],
+      }),
+    );
+    const secret = "refs/heads/ended/helper/20261221T030000Z";
+    expect(
+      await push(
+        await pushClaim(agent),
+        r.name,
+        [{ ref: secret, old: ZERO_OID, new: B }],
+        holding.engine,
+        false,
+        [],
+        2048,
+        leaf,
+      ),
+    ).toMatchObject({
+      report: {
+        refs: [
+          {
+            ref: secret,
+            error: "push declined due to repository rule violations",
+          },
+        ],
+      },
+    });
+  });
+
+  it("judges a public repository's saved work as any branch, since anyone can read it (#691)", async () => {
+    const r = await registered("public");
+    const { leaf } = fakeLeaf({
+      push: (input) =>
+        input.refs.map((x) => ({
+          ref: x.ref,
+          verdict: { refuse: "names a home folder", by: "no-secrets" },
+          runs: [],
+          logs: [],
+        })),
+    });
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        hooks: {
+          refs: h.commands.map(({ ref }) => ({
+            ref,
+            changes: [{ path: "x.env", status: "A", new_oid: B, m: [0] }],
+          })),
+        },
+      }),
+    );
+    const ref = "refs/heads/ended/helper/20261221T000000Z";
+    expect(
+      await push(
+        await pushClaim(agent),
+        r.name,
+        [{ ref, old: ZERO_OID, new: B }],
+        engine,
+        false,
+        [],
+        2048,
+        leaf,
+      ),
+    ).toMatchObject({
+      report: {
+        refs: [
+          { ref, error: "refused by hook no-secrets: names a home folder" },
+        ],
+      },
+    });
   });
 
   it("refuses a push whose hooks time out, failing closed", async () => {

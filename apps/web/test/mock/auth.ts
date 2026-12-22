@@ -48,7 +48,8 @@ const json = (body: string, status = 200): Response =>
 /**
  * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
  * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
- * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
+ * looked in, near its deletion, on a repository she can't open any more, one with no repository, and two that signing
+ * out everywhere stopped.
  */
 function ownCodespaces(
   url: URL,
@@ -95,6 +96,7 @@ function ownCodespaces(
       signedIn: true,
       everSignedIn: true,
       agents: 0,
+      working: null,
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
@@ -102,6 +104,7 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      setup: { state: "done" },
       unpushed: null,
       crashes: [],
       held: null,
@@ -134,6 +137,8 @@ function ownCodespaces(
     unread: 0,
     cut: false,
   };
+  /** Signing out everywhere stopped it, where agents could work. */
+  const out = { at: now - HOUR, stood: true, wasUp: true, why: "signed-out" };
   const all = none
     ? []
     : [
@@ -143,6 +148,7 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          setup: { state: "cloning" },
         }),
         one(2, "harbor", {
           state: "Available",
@@ -150,6 +156,7 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
         }),
@@ -213,7 +220,13 @@ function ownCodespaces(
         one(9, "probe", {
           state: "Shutdown",
           used: 3,
-          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
+          locked: {
+            at: now - 2 * HOUR,
+            stood: true,
+            wasUp: true,
+            why: "token",
+            token: "laptop scripts",
+          },
         }),
         one(6, "scratch", {
           state: "Shutdown",
@@ -227,6 +240,17 @@ function ownCodespaces(
           used: 2,
           signedIn: false,
           everSignedIn: false,
+        }),
+        one(8, "atlas", {
+          state: "Shutdown",
+          used: 1,
+          agents: 2,
+          locked: out,
+        }),
+        one(10, "tern", {
+          state: "Shutdown",
+          used: 1,
+          locked: { ...out, stood: false, wasUp: false },
         }),
       ];
   if (path === "/codespaces") {
@@ -591,6 +615,7 @@ export class AccountDomain {
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
       builderEarlier = answer === "githost" && body["earlier"] === true;
+      builderPictures = answer === "githost" && body["pictures"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
@@ -649,6 +674,9 @@ export class AccountDomain {
         }),
       );
     }
+    // builder-1's: its owner's limit, ada's.
+    if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
+      return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
     if (
       request.method === "GET" &&
@@ -805,7 +833,13 @@ export class AccountDomain {
       );
     }
     if (request.method === "GET" && path === "/web-sessions")
-      return json(JSON.stringify(BROWSERS));
+      return json(
+        JSON.stringify(
+          new URL(request.url).searchParams.has("by")
+            ? { ...BROWSERS, opened: OPENED_BY }
+            : BROWSERS,
+        ),
+      );
     if (request.method === "DELETE" && path.startsWith("/web-sessions/"))
       return path.endsWith("/laptop")
         ? new Response(null, { status: 204 })
@@ -866,7 +900,26 @@ const BROWSERS = {
       openedBy: null,
     },
   ],
-  opened: [
+  opened: {
+    by: null,
+    tokens: [
+      {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+        browsers: 200,
+        more: true,
+        lastUsedAt: 1_781_000_000_000,
+        current: false,
+      },
+    ],
+    next: null,
+  },
+};
+
+/** One of ada's tokens, and a browser it opened. */
+const OPENED_BY = {
+  by: { id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c", name: "deploy <script>" },
+  browsers: [
     {
       id: "script",
       current: false,
@@ -877,7 +930,10 @@ const BROWSERS = {
       expiresAt: 1_900_000_000_000,
       provider: null,
       link: false,
-      openedBy: { id: "t1", name: "deploy <script>" },
+      openedBy: {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+      },
     },
   ],
   next: null,
@@ -1000,12 +1056,16 @@ function planRoutes(
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
 let builderEarlier = false;
+let builderPictures = false;
+/** Whether the wrong words were just typed for the computer that answered a code. */
+let joinEnded = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
   earlier: builderEarlier,
+  pictures: builderPictures,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -1027,11 +1087,22 @@ async function runnerRoutes(
     name: "Ada's laptop",
     answer: "unasked",
     earlier: false,
+    pictures: false,
     askedAt: 1,
     answeredAt: null,
   };
+  // And one she said yes for before the question named pictures (githost#764).
+  const desktop = {
+    machineId: "desktop-0001",
+    name: "Ada's desktop",
+    answer: "githost",
+    earlier: true,
+    pictures: false,
+    askedAt: 1,
+    answeredAt: 2,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop] }));
+    return json(JSON.stringify({ machines: [laptop, desktop] }));
   if (
     at.name === "a101" &&
     method === "PUT" &&
@@ -1276,10 +1347,12 @@ async function runnerRoutes(
       refusedBy: null,
     });
   if (method === "GET" && path === `/joins/${joinId}`)
-    return json(joinView("ready"));
+    return json(joinView(joinEnded ? "refused" : "ready"));
   if (method === "POST" && path === `/joins/${joinId}/add`) {
     const b = record(await request.json());
-    return b.words === "apple river stone"
+    // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
+    joinEnded = b.words !== "apple river stone";
+    return !joinEnded
       ? json(joinView("adding"))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
@@ -1998,6 +2071,15 @@ async function sessionRoutes(
     const one = byId[decodeURIComponent(path.slice("/session/".length))];
     return one === undefined ? notFound() : json(JSON.stringify(one));
   }
+  // A picture its conversation names: one kept, one whose conversation was deleted, and no other.
+  const picture = /^\/transcripts\/[^/]+\/pictures\/(.+)$/.exec(path)?.[1];
+  if (method === "GET" && picture === "a".repeat(64))
+    return new Response("a picture", {
+      headers: { "content-type": "image/png", "content-length": "9" },
+    });
+  if (method === "GET" && picture === "d".repeat(64))
+    return json(JSON.stringify({ message: "Deleted" }), 410);
+  if (method === "GET" && picture !== undefined) return notFound();
   if (method === "GET" && path.startsWith("/transcripts/")) {
     const id = decodeURIComponent(path.slice("/transcripts/".length));
     if (byId[id] === undefined) return notFound();

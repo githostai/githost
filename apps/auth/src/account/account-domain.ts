@@ -148,7 +148,7 @@ const MIGRATIONS: readonly Migration[] = [
  */
 const OWN_PRESS = {
   allow:
-    "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
+    "Letting someone else start agents on your computer takes you: do it from its page on githost.",
   place: "Choosing where an agent runs takes you: do it on the agent's page.",
 } as const;
 
@@ -911,6 +911,20 @@ class AccountDomain extends DurableObject<Env> {
         return await TranscriptDomain.putChanges(
           access,
           params["session"] ?? "",
+          request,
+        );
+      case "GET /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.getPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+        );
+      case "PUT /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.putPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+          url,
           request,
         );
       case "DELETE /transcripts/:session":
