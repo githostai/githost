@@ -406,6 +406,10 @@ export type GitEvent = EventBase &
         line: number | null;
         body: string | null;
       })
+    | (ConversationBase & {
+        /** An issue opened, closed or reopened. */
+        type: "issues";
+      })
     | (ConversationBase & { type: "issue_comment"; body: string | null })
   );
 export interface EventPage {
