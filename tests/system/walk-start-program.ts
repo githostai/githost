@@ -669,6 +669,14 @@ try {
     await stands(/Finished/);
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
+    for (const [what, kept] of [
+      ["Not yet", "Names since 1900 are missing."],
+      ["Done", "I found my grandmother's street."],
+    ] as const)
+      ok(
+        unescape(finished).includes(`<strong>${what}:</strong> ${kept}`),
+        `what they wrote with ${what} stays`,
+      );
     ok(
       finished.includes("Open what your lead made"),
       "what it made still opens",
