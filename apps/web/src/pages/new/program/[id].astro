@@ -109,7 +109,7 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   asks: ["Your lead needs your answer", null],
   told: ["Sent to your lead", "Your lead goes on once it has read what you said."],
   "says-done": ["Your lead says it's done", null],
-  finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. To start again, tell your lead what's next.`],
+  finished: ["Finished", `${goal?.calledByMe === true ? "You said it's done" : "Somebody with a say in it said it's done"}. ${now?.is === "working" ? "Your lead is wrapping up. " : ""}To start again, tell your lead what's next.`],
 };
 const standing = stands === null ? undefined : heading[stands];
 const asking =
@@ -268,6 +268,7 @@ const progress =
         {earlier.length > 0 && (
           <section class="set-sheet"><div class="set-body">
             <h2>Before that</h2>
+            {now.more && <p class="fm-by">Only some of what was said before is here. <a href={issuePath(full, now.issue)}>Your issue</a> has it all.</p>}
             {earlier.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
           </div></section>
         )}

@@ -654,6 +654,22 @@ async function start(call: RestCall, login: string): Promise<Response> {
   return await startedOut(call, r, s);
 }
 
+/** What `place` is called, and a codespace that was asleep, so is waking for this start (auth tells its person alone). */
+function onOut({ name, codespace, others }: Session.On) {
+  return {
+    name,
+    codespace:
+      codespace === undefined
+        ? null
+        : {
+            name: codespace.name,
+            asleep: codespace.asleep,
+            signed_in: codespace.signedIn,
+          },
+    others: others.map((o) => ({ name: o.name, place: o.kind })),
+  };
+}
+
 /**
  * A start's or renew's answer: the session, recorded as starting, and what's still `pending` (its
  * role's guide to read, its runner's job to queue), which githost does next, 202. The same start
@@ -671,6 +687,7 @@ async function startedOut(
       pending: s.pending,
       // Its computer is "offline" or "full": it starts there when it isn't.
       waits: s.waits ?? null,
+      on: s.on === undefined ? null : onOut(s.on),
       // It left a codespace its person stopped, and what it hadn't pushed is still there.
       files_in: s.filesIn ?? null,
     },
