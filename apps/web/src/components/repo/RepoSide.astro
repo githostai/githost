@@ -22,7 +22,7 @@ import { viewerCan } from "../../lib/can";
 import { refLimitWords } from "../../lib/access";
 import { workRef } from "../../lib/queueref";
 import { kindOf } from "../../lib/collab";
-import { branchesPath, describeUpdate, forksPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath } from "../../lib/format";
+import { branchesPath, describeUpdate, forksPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath, teamPath } from "../../lib/format";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -42,6 +42,8 @@ interface Props {
   pulls?: boolean;
 }
 const { name, repo, refs, capped, log, openPulls, added, description, url, pulls = true } = Astro.props;
+const owner = (repo.full_name ?? name).split("/")[0] ?? "";
+const through = added?.through;
 const branches = refs.filter((r) => r.name.startsWith("refs/heads/"));
 // A default branch that isn't there says so beside its name (NoDefault says the rest).
 const missing = missingDefault(repo.defaultBranch, refs, capped);
@@ -135,6 +137,8 @@ const ACCESS_SHOWN = 8;
     </ul>
     {(added.grants.length > ACCESS_SHOWN || added.more) && <p class="small"><a href={peoplePath(name)}>{added.grants.length > ACCESS_SHOWN ? `${added.grants.length - ACCESS_SHOWN}${added.more ? "+" : ""} more added directly` : "More added directly"}</a></p>}
   </>)}
+  {/* The list leaves out whoever isn't added directly, the viewer included: say what lets them in. */}
+  {through !== undefined && <p class="muted small">You have access {through.kind === "team" && through.team !== undefined ? <>through the <a href={teamPath(owner, through.team)}>{through.team}</a> team</> : `as a member of ${owner}`}.</p>}
 </section>}
 {reviews.length > 0 && (
   <section class="panel panel-pad stack" aria-labelledby="pending-h">
