@@ -42,6 +42,7 @@ import {
   type Named,
   reposByIds,
 } from "@githost/directory/read";
+import { causeRow, isCause } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
@@ -1105,17 +1106,26 @@ const lowerFirst = (said: string): string =>
   said.charAt(0).toLowerCase() + said.slice(1);
 
 /**
- * An asleep session wakes when someone writes to it, unless its last wake was refused or it waits on
- * its Claude limit: then saying so would promise what won't happen (githost#583).
+ * An asleep session wakes when someone writes to it, but for a spent budget or its Claude limit. Where its last
+ * wake was refused, a message is tried again, which is enough by itself only for some causes (causes.ts
+ * `messageWakes`): for the rest, what's wrong is put right first (githost#583, #464).
  */
 function asleepWords(live: Session.List["sessions"][number]): string {
   if (live.waitsUntil !== null)
     return "is asleep until its Claude limit resets, and nothing wakes it before then";
-  if (live.wakeRefused !== null)
+  if (live.wakeRefused !== null) {
+    const why = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    const row = isCause(live.stopCause) ? causeRow(live.stopCause) : undefined;
+    if (row?.next === "fund")
+      return (
+        "is asleep, and writing to it won't wake it until it's funded: " + why
+      );
+    if (row?.messageWakes === true)
+      return "is asleep, and wakes when someone writes to it: " + why;
     return (
-      "is asleep, and writing to it won't wake it: " +
-      lowerFirst(live.wakeRefused.replace(/\.$/, ""))
+      "is asleep: " + why + ". Once that's put right, writing to it wakes it"
     );
+  }
   return "is asleep, and wakes when someone writes to it";
 }
 
