@@ -31,7 +31,7 @@ function select(
   return row.purged === 0 ? "deleted" : "purged";
 }
 
-/** The issue is deleted. Once for good, it stays so. */
+/** The issue is deleted, `purged` for good. */
 function put(
   sql: SqlStorage,
   repoId: number,
@@ -40,7 +40,7 @@ function put(
 ): void {
   sql.exec(
     "INSERT INTO deleted_issues (repo_id, number, purged) VALUES (?, ?, ?) " +
-      "ON CONFLICT DO UPDATE SET purged = MAX(purged, excluded.purged)",
+      "ON CONFLICT DO UPDATE SET purged = excluded.purged",
     repoId,
     number,
     purged ? 1 : 0,

@@ -11214,6 +11214,25 @@ describe("the feed and reviews, as a reader sees them", () => {
       ],
       more: false,
     });
+    // Past the most it answers, a deleted issue's rows are left out and there's still more (githost#551).
+    await deliver(home, { kind: "repo", id: REPOS.personRepo }, [
+      {
+        type: "review/removed",
+        seq: 13,
+        at: now,
+        repoId: REPOS.personRepo,
+        number: 9,
+        purged: false,
+      },
+      ...Array.from({ length: 16 }, (_, i) =>
+        event(14 + i, 0.05, "issues.labeled", {
+          subject: { kind: "issue", id: "3" },
+        }),
+      ),
+    ]);
+    const full = await ok(home, "GET", "/statuses/since", agent);
+    expect(full).toMatchObject({ more: true });
+    expect(JSON.stringify(full)).not.toContain("Carriers drop");
     // Only the agent itself, through mcp.
     for (const on of ["person", "orgAgent"] as const) {
       const other = await call(home, "GET", "/statuses/since", {
@@ -13291,6 +13310,26 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await everywhere()).feed).toEqual(["issues.labeled"]);
     expect((await everywhere()).activity).toEqual(["issues.labeled"]);
     expect([await holding(org), await holding(home)]).toEqual([[], []]);
+
+    // The repository's latest word wins: brought back to an earlier time, it has the issue again, or
+    // another under its number.
+    await deliver(org, orgStream, [
+      review(11, 1, { kind: "issue", title: "Another" }),
+      about(12, "issues.labeled", { kind: "issue", id: "1" }, {}, WORD),
+    ]);
+    await drain();
+    expect((await everywhere()).feed).toHaveLength(5);
+    expect((await everywhere()).activity).toHaveLength(5);
+    // Said before the words are cleared, it keeps them.
+    await deliver(org, orgStream, [
+      gone(13, true),
+      review(14, 1, { kind: "issue", title: "Another" }),
+    ]);
+    await drain();
+    expect([await holding(org), await holding(home)]).toEqual([
+      ["feed_events"],
+      ["actor_feed"],
+    ]);
   });
 
   it("takes other issues' titles out of the payloads the feed and agents' activity already hold (githost#551)", async () => {
@@ -13299,8 +13338,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       ["issues.unblocked", { by: 4, title: "xylophone" }, { by: 4 }],
       [
         "issues.cross_referenced",
-        { sourceNumber: 4, sourceTitle: "xylophone" },
-        { sourceNumber: 4 },
+        { sourceNumber: 4, from: "public", sourceTitle: "xylophone" },
+        { sourceNumber: 4, from: "public" },
       ],
       ["issues.renamed", { from: "xylophone", to: "b" }, {}],
       [
@@ -13329,6 +13368,11 @@ describe("the feed and reviews, as a reader sees them", () => {
         }
         sql.exec(feedNoTitles);
         sql.exec(viewsNoTitles);
+        // With no title left to take, neither writes a row.
+        expect([
+          sql.exec(feedNoTitles).rowsWritten,
+          sql.exec(viewsNoTitles).rowsWritten,
+        ]).toEqual([0, 0]);
         return ["feed_events WHERE seq >= 100", "actor_feed WHERE at = 1"].map(
           (from) =>
             sql

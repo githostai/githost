@@ -177,22 +177,20 @@ function since(access: Tenant.ContextAccess, now: number): Status.Since {
   // Strictly after it: what it did in the same millisecond came before it said so.
   const from =
     own === null ? retainedSince : Math.max(retainedSince, own.at + 1);
-  const rows = DeletedIssuesSql.without(
+  const rows = ViewsSql.selectActed(
     sql,
-    ViewsSql.selectActed(
-      sql,
-      id,
-      from,
-      null,
-      null,
-      Status.MAX_SINCE + 1,
-      NOT_ACTS,
-      ACTS_ABOUT,
-    ),
+    id,
+    from,
+    null,
+    null,
+    Status.MAX_SINCE + 1,
+    NOT_ACTS,
+    ACTS_ABOUT,
   );
+  const page = rows.slice(0, Status.MAX_SINCE);
   return {
     own,
-    acted: rows.slice(0, Status.MAX_SINCE).map((r) => {
+    acted: DeletedIssuesSql.without(sql, page).map((r) => {
       const payload: unknown = JSON.parse(r.payload);
       const head =
         r.kind === "refs.pushed" &&

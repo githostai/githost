@@ -13,7 +13,7 @@ import type * as Tenant from "../tenant.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as DeletedIssuesSql from "./deleted-issues-sql.ts";
-import * as DeletedIssues from "./deleted-issues.ts";
+import type * as DeletedIssues from "./deleted-issues.ts";
 
 /** Homes told a step, and rows looked at a step. */
 const HOMES_PAGE = 50;
@@ -64,7 +64,11 @@ const queue = (
   });
 };
 
-/** In the caller's transaction: how the issue stands now. Whether that's news here. */
+/**
+ * In the caller's transaction: how the issue stands now. Whether that's news here. The repository's
+ * latest word wins, even over deleted for good: one brought back to an earlier time may have it again,
+ * or another issue under its number.
+ */
 function stands(
   context: Tenant.Context,
   ref: DeletedIssues.Ref,
@@ -73,7 +77,7 @@ function stands(
   const { sql } = context;
   const { repoId, number } = ref;
   const was = DeletedIssuesSql.select(sql, repoId, number) ?? "restored";
-  if (was === state || was === "purged") return false;
+  if (was === state) return false;
   if (state === "restored") DeletedIssuesSql.remove(sql, repoId, number);
   else DeletedIssuesSql.put(sql, repoId, number, state === "purged");
   if (state === "purged") {
@@ -116,6 +120,8 @@ function tell(context: Tenant.Context, m: TellMessage): void {
 
 function clear(context: Tenant.Context, m: ClearMessage): void {
   const { sql } = context;
+  // There again since: what's left of its words stays.
+  if (DeletedIssuesSql.select(sql, m.repoId, m.number) !== "purged") return;
   const next = (at: ClearMessage["at"]): void => {
     queue(context, { ...m, at });
   };
