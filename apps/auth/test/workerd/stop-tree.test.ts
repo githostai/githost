@@ -1133,6 +1133,27 @@ describe("stopping an agent with everyone under it", () => {
     });
   });
 
+  it("taken over after its computer was removed, starts when whoever it answers to now writes to it (#835)", async () => {
+    const { id, move, wake, open, take } = await heldByAnother();
+    await move(2, "ended", "its computer was removed");
+    // It isn't started by a message while it answers to the person whose session ended by itself.
+    expect(await wake(ACCOUNTS.person, true)).toMatchObject({ wake: false });
+    expect(await open()).toBeUndefined();
+    await take();
+    // Nor by anything but their word.
+    expect(await wake(ACCOUNTS.org)).toMatchObject({ wake: false });
+    expect(await open()).toBeUndefined();
+    expect(await wake(ACCOUNTS.stranger, true)).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+    });
+  });
+
   it("taken over while its computer is gone, starts on another as whoever it answers to now (#835)", async () => {
     const { id, session, move, wake, open, take } = await heldByAnother();
     await move(2, "asleep", "machine-lost: laptop went offline");

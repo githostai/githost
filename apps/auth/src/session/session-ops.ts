@@ -9863,7 +9863,11 @@ function goesOnAfter(
   if (asked.by !== entity.ownerId && !chain.includes(asked.by))
     return "asked by someone it doesn't answer to";
   const ran = SessionSql.selectLastRan(sql, entity.accountId);
-  const last = resumable(sql, entity.accountId, { resume: true });
+  // Somebody took it over since: it begins afresh, so how its last session ended keeps nothing from starting. That
+  // one often ended with the computer it was on, which left with the person who left (githost#835).
+  const afresh =
+    ran?.state === "ended" && beganUnderAnother(context, ran) ? ran : undefined;
+  const last = afresh ?? resumable(sql, entity.accountId, { resume: true });
   if (last === undefined)
     return (
       "its last session can't be gone on with: " +
@@ -9874,7 +9878,8 @@ function goesOnAfter(
           String(ran.endedWhy) +
           (ran.nativeId === null ? ", no conversation" : ""))
     );
-  if (last.endedBy === null) return "its last session ended by itself";
+  if (last.endedBy === null && afresh === undefined)
+    return "its last session ended by itself";
   const newest = SessionSql.selectNewest(sql, entity.accountId);
   // One that ran since, as on a person's own machine, is what it would go on from, and can't be.
   if (
