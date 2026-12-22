@@ -545,6 +545,10 @@ impl Files<'_> {
     fn job(&self, j: &JobNow) -> Option<&Job> {
         self.of(j)?.job(&j.id)
     }
+    /// Why a called job's file isn't to be had: a re-run asks for it again, and it may be gone or refused by then.
+    fn lost(&self, j: &JobNow) -> Option<&String> {
+        self.called.get(&j.call.as_ref()?.path)?.as_ref().err()
+    }
 }
 
 /// The run's contexts as a job reads them: a called job's `inputs` are its call's.
@@ -573,7 +577,7 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
     let mut jobs = i.jobs.clone();
     let mut out = StepOut::default();
     for j in &jobs {
-        if files.job(j).is_none() {
+        if files.job(j).is_none() && files.lost(j).is_none() {
             let path = j.call.as_ref().map_or(i.path.as_str(), |c| c.path.as_str());
             return Err(format!("{path} has no job {:?}", j.id));
         }
@@ -671,6 +675,9 @@ fn job_scope(files: &Files, base: &Scope, job: &Job, jobs: &[JobNow], now: &JobN
 
 fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) -> Turn {
     let now = &jobs[n];
+    if let Some(why) = files.lost(now) {
+        return if i.cancelled { Turn::End("cancelled", None) } else { Turn::End("failure", Some(why.clone())) };
+    }
     let Some(wf) = files.of(now) else { return Turn::Wait };
     let Some(job) = wf.job(&now.id) else { return Turn::Wait };
     if i.cancelled || (now.fail_fast() && sibling_failed(files, run_base, jobs, now)) {
@@ -680,6 +687,10 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
     let needed = || jobs.iter().filter(|q| job.needs.iter().any(|id| now.needs_from(q, id)));
     if needed().any(|q| q.state != State::Done) {
         return Turn::Wait;
+    }
+    // A call that passed earlier and whose file is gone now has no outputs to give: never as if they were empty.
+    if let Some(why) = needed().filter(|q| q.result() == "success").find_map(|q| files.lost(q)) {
+        return Turn::End("failure", Some(format!("the outputs of {} can't be read again: {why}", job.needs.join(", "))));
     }
     let needs = needs_context(files, job, jobs, now);
     let mut scope = base.clone();
