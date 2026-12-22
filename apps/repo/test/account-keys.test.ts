@@ -975,6 +975,8 @@ describe("an agent asks whoever it belongs to for a key", () => {
     await openInbox(OWNER);
     const agent = await makeAgent(await makeRepo());
     const heard = accountsHear(agent);
+    // What other tests left open stays.
+    const before = await readyFor(OWNER, 0);
     const [one, two] = [
       (await askFor(agent, "SHIP_SEVEN")).body,
       (await askFor(agent, "SHIP_EIGHT")).body,
@@ -993,7 +995,7 @@ describe("an agent asks whoever it belongs to for a key", () => {
     ]);
     inbox.mockRestore();
     await settle(OWNER);
-    expect(await readyFor(OWNER, 0)).toEqual([]);
+    expect(await readyFor(OWNER, 0)).toEqual(before);
     expect(heard).toHaveLength(2);
   });
 });
