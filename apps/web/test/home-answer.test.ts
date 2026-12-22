@@ -461,19 +461,19 @@ void test("one that waits for the reader leads, and none is said to be free of i
 });
 
 void test("a sign-in saved for Remote Control is the reader's own to save again, and only for their own agent", () => {
-  const act = (viewer: string) => {
-    const i = {
-      ...incident("sign-in-refused", 1),
-      asleep: true,
-      agent: { login: "harbor/scout" },
-    };
-    const [t] = troublesOf(stops([i]), viewer);
-    return [t?.title, t?.detail, t?.act?.kind];
+  const act = (owner: string) => {
+    const [t] = troublesOf(
+      one("harbor/scout", "sign-in-refused", { owner }),
+      "mara",
+      when,
+    );
+    assert.equal(
+      t!.title,
+      "scout can't use the Claude sign-in saved for Remote Control",
+    );
+    assert.match(t!.detail!, /^Save a new one\./);
+    return t!.act?.kind;
   };
-  const [title, detail] = [
-    "scout can't use the Claude sign-in saved for Remote Control",
-    "Save a new one, and it goes on by itself.",
-  ];
-  assert.deepEqual(act("harbor"), [title, detail, "sign-in"]);
-  assert.deepEqual(act("mara"), [title, detail, "agents"]);
+  assert.equal(act("mara"), "sign-in");
+  assert.equal(act("harbor"), "agents");
 });

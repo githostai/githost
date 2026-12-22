@@ -115,6 +115,11 @@ function troubleOf(
   const goes = n === 1 ? "goes" : "go";
   const self = n === 1 ? "itself" : "themselves";
   const until = i.until === null ? null : Date.parse(i.until);
+  // A key or sign-in that was refused: asleep, a new one wakes it; refused as it started, it needs starting again (githost#470).
+  const saveNew =
+    n === 1
+      ? "Save a new one. If it was working, it goes on by itself; if it couldn't start, start it again."
+      : "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.";
   const base = { incident: i, unheard: false, agent: one };
   const many: Trouble["act"] = { kind: "agents" };
   switch (i.cause) {
@@ -189,11 +194,7 @@ function troubleOf(
       return {
         ...base,
         title: `Claude refused the key or sign-in of ${one !== null ? shortOf(one) : n === 1 ? "an agent" : `${String(n)} agents`}`,
-        // Asleep, a new one wakes it; if it was refused as it started, it needs starting again (githost#470).
-        detail:
-          n === 1
-            ? "Save a new one. If it was working, it goes on by itself; if it couldn't start, start it again."
-            : "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.",
+        detail: saveNew,
         // An agent on githost's own machine runs on a key its owner saved, whoever started it. Starting it
         // again on the one that was refused would be refused again.
         act:
@@ -205,12 +206,7 @@ function troubleOf(
       return {
         ...base,
         title: `${who} can't use the Claude sign-in saved for Remote Control`,
-        detail:
-          i.asleep === true
-            ? `Save a new one, and ${it} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
-            : i.asleep === false
-              ? `Save a new one, then start ${n === 1 ? "it" : "them"} again.`
-              : `Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.`,
+        detail: saveNew,
         // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };

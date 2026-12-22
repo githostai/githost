@@ -93,6 +93,28 @@ export default async function walk(w: Walk): Promise<void> {
     },
   );
 
+  // It isn't hidden: the Agents list has it, with why it stopped and what starts it.
+  await page.goto(`${base}/agents`);
+  await page.waitForTimeout(800);
+  const list = (await page.locator("main").first().innerText())
+    .replace(/\s+/g, " ")
+    .replaceAll("’", "'");
+  check(
+    "the Agents list says it stopped, and why",
+    list.includes(UNDER) && /Claude refused/.test(list),
+    list
+      .split(UNDER)
+      .slice(1)
+      .map((part) => UNDER + part.slice(0, 260)),
+  );
+  await shot("agents-under-lead", true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("agents-under-lead-390", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/agents/mara/${UNDER}`);
+  await page.waitForTimeout(800);
+  await shot("agent-under-lead", true);
+
   // The same happens to the lead, so nobody else can: one line, with who waits for it.
   await report("lead", refused);
   const waits = /lead stopped: Claude refused its last turn, and .* for it/;
