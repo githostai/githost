@@ -276,7 +276,11 @@ export async function homeNeeds(deps: Deps) {
   const ownerOf = (g: Tenant.Needs.Group): number | null => {
     const at = new Set(
       told.flatMap(({ group, owner }) =>
-        group.need === g.need && group.cause === g.cause ? [owner] : [],
+        group.need === g.need &&
+        group.cause === g.cause &&
+        Tenant.Needs.waitsFor(group) === Tenant.Needs.waitsFor(g)
+          ? [owner]
+          : [],
       ),
     );
     const [first] = at;

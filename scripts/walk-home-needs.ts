@@ -141,6 +141,10 @@ export default async function walk(w: Walk): Promise<void> {
     byHer,
     told: await told(),
   });
+  check(
+    "and what's hers to fund still says so",
+    (await page.getByRole("link", { name: "Fund scout" }).count()) > 0,
+  );
   await views("needs-lead-stopped");
 
   // Started again, it's the lead's move, and leaves her Home.

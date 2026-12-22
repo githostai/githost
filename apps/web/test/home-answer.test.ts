@@ -494,3 +494,22 @@ void test("a sign-in saved for Remote Control is the reader's own to save again,
   assert.equal(act("mara"), "sign-in");
   assert.equal(act("harbor"), "agents");
 });
+
+void test("one of the reader's own stays theirs to fund beside one that waits for a stopped lead", () => {
+  const lead = bot("cloud");
+  const said = troublesOf(
+    needs(
+      [group("budget", 1, { yours: true }), group("budget", 1, { lead })],
+      [agent("scout", "budget"), agent("pool", "budget", { lead })],
+    ),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    said.map((t) => [t.title, t.act?.kind]),
+    [
+      ["cloud is stopped, and pool waits for it", "agents"],
+      ["scout is out of budget", "fund"],
+    ],
+  );
+});

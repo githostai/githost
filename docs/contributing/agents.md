@@ -189,7 +189,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   So a lead that stops makes the agents it was looking after its person's, with one telling.
 - What's told is the whole standing, so the last one to arrive is the truth: at most 20 agents by name, and all of them
   in groups, one for each need and cause, with how many and when those that wait go on. So "100 agents are out of
-  budget" is one line, however many are named. A group says who can put it right only where that's the person told or
+  budget" is one line, however many are named. Those that wait for a lead that can't act are a group for each lead,
+  so they never hide that the rest are the person's own to put right. A group says who can put it right only where that's the person told or
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.

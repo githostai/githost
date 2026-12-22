@@ -356,23 +356,24 @@ export function troublesOf(
     needs.agents.length ===
     needs.groups.reduce((n, g) => n + g.agents_count, 0);
   const under = underLeads(needs, whole);
-  const groupFor = (a: Needs["agents"][number]) =>
-    needs.groups.find((g) => g.need === a.need && g.why === causeOf(a.why));
+  const groupFor = (a: Needs["agents"][number]) => {
+    const alike = needs.groups.filter(
+      (g) => g.need === a.need && g.why === causeOf(a.why),
+    );
+    return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
+  };
   const troubles = needs.groups.flatMap((g): Trouble[] => {
-    if (g.need === "asks") return [];
+    if (g.need === "asks" || (g.need === "stuck" && g.lead?.login != null))
+      return [];
     // Those that wait for a lead are on its line, and so is a lead that others wait for.
     const named = needs.agents.filter(
       (a) =>
         a.need === g.need &&
         causeOf(a.why) === g.why &&
-        (a.need !== "stuck" || a.lead?.login == null) &&
+        (a.need !== "stuck" || a.lead?.id === g.lead?.id) &&
         !under.has(a.agent.login ?? ""),
     );
-    const n = whole
-      ? named.length
-      : g.need === "stuck" && g.lead?.login != null
-        ? 0
-        : g.agents_count;
+    const n = whole ? named.length : g.agents_count;
     if (n === 0) return [];
     const one = n === 1 && named.length === 1 ? named[0] : undefined;
     if (g.need === "unheard") {
