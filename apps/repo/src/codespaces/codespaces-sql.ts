@@ -333,7 +333,7 @@ function removeSelected(sql: SqlStorage, name: string, repoId: number): void {
   );
 }
 
-/** A place for each of a start's repositories, a few at most: read as json_each, each would be a row for each secret. */
+/** A place for each of a start's other repositories, a few at most: read as json_each, each would be a row for each secret. */
 const marks = (ids: readonly number[]): string => ids.map(() => "?").join(", ");
 
 /**
@@ -344,7 +344,8 @@ const marks = (ids: readonly number[]): string => ids.map(() => "?").join(", ");
  */
 function selectForStart(
   sql: SqlStorage,
-  repoIds: readonly number[],
+  repoId: number | null,
+  alsoIn: readonly number[],
   isPrivate: boolean,
   agentId: number | null,
   person: boolean,
@@ -358,13 +359,15 @@ function selectForStart(
           OR (s.visibility = 'private' AND ?)
           OR (s.visibility = 'selected' AND EXISTS (
                 SELECT 1 FROM codespaces_selected c WHERE c.name = s.name
-                  AND c.repo_id IN (${marks(repoIds)}))))
+                  AND (c.repo_id = ? OR (c.repo_id IN (${marks(alsoIn)}) AND (? OR s.agents = 'selected'))))))
          AND (? OR s.agents = 'all' OR EXISTS (
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))
        ORDER BY s.name LIMIT ?`,
       Codespaces.LOGIN_NAME,
       isPrivate ? 1 : 0,
-      ...repoIds,
+      repoId ?? 0,
+      ...alsoIn,
+      repoId === null ? 1 : 0,
       person ? 1 : 0,
       agentId ?? 0,
       max,
@@ -385,7 +388,7 @@ function selectForStart(
 }
 
 /**
- * One secret as it applies, now, to a start in `repoIds` for `agentId`: its box and place, by the same rule as
+ * One secret as it applies, now, to a start in `repoId` for `agentId`: its box and place, by the same rule as
  * selectForStart. Undefined when it no longer applies (deleted, deselected, its repository or agent no longer
  * selected). The key door's per-use ask of a held-back secret (codespaces-ops useFor): a primary-key read and
  * at most two indexed probes.
@@ -393,7 +396,8 @@ function selectForStart(
 function selectApplying(
   sql: SqlStorage,
   name: string,
-  repoIds: readonly number[],
+  repoId: number | null,
+  alsoIn: readonly number[],
   isPrivate: boolean,
   agentId: number | null,
   person: boolean,
@@ -412,13 +416,15 @@ function selectApplying(
           OR (s.visibility = 'private' AND ?)
           OR (s.visibility = 'selected' AND EXISTS (
                 SELECT 1 FROM codespaces_selected c WHERE c.name = s.name
-                  AND c.repo_id IN (${marks(repoIds)}))))
+                  AND (c.repo_id = ? OR (c.repo_id IN (${marks(alsoIn)}) AND (? OR s.agents = 'selected'))))))
          AND (? OR s.agents = 'all' OR EXISTS (
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))`,
       name,
       Codespaces.LOGIN_NAME,
       isPrivate ? 1 : 0,
-      ...repoIds,
+      repoId ?? 0,
+      ...alsoIn,
+      repoId === null ? 1 : 0,
       person ? 1 : 0,
       agentId ?? 0,
     )
@@ -455,6 +461,7 @@ function selectChosen(
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))
          AND NOT EXISTS (
                 SELECT 1 FROM codespaces_selected c WHERE c.name = s.name AND c.repo_id = ?)
+         AND (? IS NULL OR s.agents = 'selected')
        ORDER BY s.name LIMIT ?`,
       Codespaces.MAX_CHOSEN + 1,
       Codespaces.LOGIN_NAME,
@@ -462,6 +469,7 @@ function selectChosen(
       q.name,
       q.agentId,
       q.repoId ?? 0,
+      q.repoId,
       Codespaces.MAX_SECRETS,
     )
     .toArray()

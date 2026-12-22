@@ -2,7 +2,8 @@
 // for it however it was started, so a goal isn't what decides:
 //
 // - Its person's own secret, chosen for it, goes to it when it may write in at least one of the repositories that
-//   secret is chosen for, with a goal or without one.
+//   secret is chosen for. While its goal is in another repository, that's only a secret chosen for this very agent:
+//   one for all of its person's agents says nothing of work elsewhere, and what's read there may be anybody's words.
 // - A repository's secrets, and its organization's, go with the repository it works in. With no goal in one it may
 //   write in, that's the only one it may write in. With several it gets none of them, since two may share a name.
 //   "All of" an owner's repositories is several, however many there are today.

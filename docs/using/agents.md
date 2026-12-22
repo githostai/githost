@@ -40,10 +40,13 @@ the agent with its name.
 **An agent gets the secrets chosen for it however you start it,** with a goal or with only a message.
 
 - **Your own secret** goes to an agent you chose for it that can write in at least one of the repositories you chose.
+  One that's for all your agents goes to those with a goal in a repository you chose, or with no goal and able to
+  write in one.
 - **A repository's secrets, and its organization's,** go with the repository its goal is in. Without a goal, they go
-  to an agent that can write in just one repository. One with several gets none of these until its goal is in one.
+  to an agent that can write in just one repository. One with several gets none of these until it starts with a
+  goal in one.
 
-It's told by name about those it doesn't get, and why, so it can tell you.
+It's told by name about those chosen for it that it doesn't get, and why, so it can tell you.
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next

@@ -171,7 +171,10 @@ interface StartQuery {
   readonly private: boolean;
   /** The agent starting, for a person's secrets selected by agent; null (or absent): only those for "all". */
   readonly agentId?: number | null;
-  /** Other repositories the agent may write, for its person's own secrets: at most MAX_ASKED. */
+  /**
+   * Other repositories the agent may write, for its person's own secrets: at most MAX_ASKED. Beside a `repoId`, only
+   * for a secret chosen for this very agent.
+   */
   readonly alsoIn?: readonly number[] | undefined;
   /** The person themself, in a codespace of their own: whichever of their agents a secret is for, it's theirs. */
   readonly person?: true | undefined;
@@ -183,7 +186,10 @@ const MAX_ASKED = 8;
 /** Most of one secret's repositories POST /codespaces/chosen names: at MAX_SECRETS secrets, 2,000 rows. */
 const MAX_CHOSEN = 20;
 
-/** POST /codespaces/chosen: a person's secrets for this agent that `repoId`, where it works, doesn't give it. */
+/**
+ * POST /codespaces/chosen: a person's secrets for this agent that `repoId`, where it works, doesn't give it. With one,
+ * only those chosen for this very agent.
+ */
 interface ChosenQuery {
   readonly agentId: number;
   readonly repoId: number | null;

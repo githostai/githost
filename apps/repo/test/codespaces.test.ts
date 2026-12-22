@@ -764,12 +764,15 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
         })
       ).body.secrets;
     expect(await chosen(501)).toEqual([
-      { name: "EVERYONES", byName: false, repoIds: [503], more: false },
       { name: "MANY", byName: true, repoIds: many.slice(0, 20), more: true },
       { name: "NOWHERE", byName: true, repoIds: [], more: false },
       { name: "THERE", byName: true, repoIds: [502, 503], more: false },
     ]);
-    expect((await chosen(null)).map((s) => s.name)).toContain("HERE");
+    // Where nothing says where it's working, those for all of their agents too.
+    expect((await chosen(null)).slice(0, 2)).toEqual([
+      { name: "EVERYONES", byName: false, repoIds: [503], more: false },
+      { name: "HERE", byName: true, repoIds: [501], more: false },
+    ]);
     expect((await chosen(null, "THERE")).map((s) => s.name)).toEqual(["THERE"]);
     const given = async (repoId: number | null, alsoIn: readonly number[]) =>
       (
@@ -780,7 +783,8 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
           alsoIn,
         })
       ).body.secrets.map((s) => s.name);
-    expect(await given(501, [503])).toEqual(["EVERYONES", "HERE", "THERE"]);
+    expect(await given(501, [503])).toEqual(["HERE", "THERE"]);
+    expect(await given(null, [503])).toEqual(["EVERYONES", "THERE"]);
     expect(await given(null, [502])).toEqual(["THERE"]);
     expect(await given(null, [])).toEqual([]);
     expect(

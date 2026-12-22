@@ -564,12 +564,6 @@ function removeSelected(
   );
 }
 
-/** The repositories a secret may be chosen for to apply to a start. */
-const reposOf = (query: Codespaces.StartQuery): readonly number[] => [
-  ...(query.repoId === null ? [] : [query.repoId]),
-  ...(query.alsoIn ?? []),
-];
-
 /** What applies to a start in the query's repository, for its agent: boxes, or for a secret with a place, none. */
 function forStart(
   context: Context,
@@ -578,7 +572,8 @@ function forStart(
   return {
     secrets: CodespacesSql.selectForStart(
       context.sql,
-      reposOf(query),
+      query.repoId,
+      query.alsoIn ?? [],
       query.private,
       query.agentId ?? null,
       query.person === true,
@@ -601,7 +596,8 @@ function useFor(
   const found = CodespacesSql.selectApplying(
     context.sql,
     name,
-    reposOf(query),
+    query.repoId,
+    query.alsoIn ?? [],
     query.private,
     query.agentId ?? null,
     query.person === true,

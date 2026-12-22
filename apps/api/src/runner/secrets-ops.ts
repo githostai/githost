@@ -142,6 +142,8 @@ interface Resolved {
   readonly remoteControl: boolean;
   readonly keys: CodespacesClient.Access;
   readonly query: Codespaces.StartQuery;
+  /** Other repositories its person's own secrets may be chosen for: theirs alone (queryAt). */
+  readonly alsoIn: readonly number[];
   /** Whose secrets go with the start: its goal's repository, or the one it may write in when there's just one. */
   readonly repo: DirectoryRepo | undefined;
   /** What secrets-reach.ts found that it isn't given. */
@@ -293,7 +295,6 @@ async function resolveFor(
       goal === undefined
         ? reach.only?.private === true
         : write?.may === true && write.private,
-    ...(reach.alsoIn.length === 0 ? {} : { alsoIn: reach.alsoIn }),
     ...start.whose,
   };
   const scopes: { level: Level; scope: Codespaces.Scope }[] = [];
@@ -317,6 +318,7 @@ async function resolveFor(
     remoteControl: start.remoteControl,
     keys,
     query,
+    alsoIn: reach.alsoIn,
     scopes,
     repo,
     left: reach.left,
@@ -324,15 +326,28 @@ async function resolveFor(
   };
 }
 
+/**
+ * What a level is asked. Only the person's hears of the other repositories: an organization's secret chosen for one of
+ * those isn't for work in this one.
+ */
+const queryAt = (resolved: Resolved, level: Level): Codespaces.StartQuery =>
+  level === "user" && resolved.alsoIn.length > 0
+    ? { ...resolved.query, alsoIn: resolved.alsoIn }
+    : resolved.query;
+
 /** Each level's keys object (1 each, at most 3), and what they give between them. */
 async function askLevels(resolved: Resolved): Promise<StartSecret[]> {
-  const { keys, query, scopes } = resolved;
+  const { keys, scopes } = resolved;
   return merged(
     await Promise.all(
       scopes.map(async ({ level, scope }) => ({
         level,
         scope,
-        answer: await CodespacesClient.forStart(keys, scope, query),
+        answer: await CodespacesClient.forStart(
+          keys,
+          scope,
+          queryAt(resolved, level),
+        ),
       })),
     ),
   );
@@ -454,7 +469,7 @@ async function useSecret(
         " isn't given to this machine any more: whoever works here no longer writes the repository it's kept for",
     };
   return await CodespacesClient.useFor(resolved.keys, level.scope, {
-    ...resolved.query,
+    ...queryAt(resolved, level.level),
     name,
   });
 }

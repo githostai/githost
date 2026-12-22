@@ -171,7 +171,7 @@ pub fn left_words(left: &[Left]) -> Option<String> {
     });
     let unasked = of(&["not-asked"]).map(|names| {
         format!(
-            "Chosen for more repositories than githost looks at as you start, so you get them when your goal is in one of those: {names}."
+            "Chosen for more repositories than githost looks at as you start, so you get them when you start with a goal in one of those: {names}."
         )
     });
     let goals: Vec<String> = left
@@ -181,7 +181,7 @@ pub fn left_words(left: &[Left]) -> Option<String> {
         .collect();
     let goals = (!goals.is_empty()).then(|| {
         format!(
-            "You can write in several repositories, and get one's own secrets when your goal is there: {}.",
+            "You can write in several repositories, and get one's own secrets when you start with a goal there: {}.",
             goals.join(", ")
         )
     });
@@ -256,7 +256,7 @@ mod tests {
             left_words(&left).unwrap(),
             "Some secrets aren't set for you here. Chosen for you, but you can't write in any repository \
              they're chosen for: `MINE`. You can write in several repositories, and get one's own secrets \
-             when your goal is there: `DEPLOY_KEY` is harbor/site's, `DEPLOY_KEY` is harbor/app's."
+             when you start with a goal there: `DEPLOY_KEY` is harbor/site's, `DEPLOY_KEY` is harbor/app's."
         );
     }
 

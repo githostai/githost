@@ -736,6 +736,29 @@ describe("an agent's secrets beyond its goal's repository (githost#755)", () => 
     expect(elsewhere.left).toEqual([]);
   });
 
+  it("asks only its person's level about the other repositories, at a start and at each use", async () => {
+    const t = { repo: "acceptance/pin", chosen: [MINE], home: [PIN, OTHER] };
+    const { w } = await ask(t);
+    for (const scope of ["r501", "a1"])
+      await call(w, "POST", PATH + "/use", {
+        auth: CLAIM,
+        headers: HEADERS,
+        body: { secret: scope + ":NPM_TOKEN" },
+      });
+    const asked = w.sent.filter(ofLevel);
+    expect(asked.map((s) => [s.name, s.path])).toEqual([
+      ["r501", "/codespaces/start"],
+      ["a1", "/codespaces/start"],
+      ["a101", "/codespaces/start"],
+      ["r501", "/codespaces/use"],
+      ["a1", "/codespaces/use"],
+    ]);
+    // An organization's secret chosen for the other repository isn't for work in this one.
+    expect(
+      asked.filter((s) => "alsoIn" in Object(s.body)).map((s) => s.name),
+    ).toEqual(["a101"]);
+  });
+
   it("isn't given one on its home's word, but on the repository's", async () => {
     const r = await ask({ chosen: [MINE], home: [OTHER], yes: [] });
     expect(r.names).toEqual([]);
