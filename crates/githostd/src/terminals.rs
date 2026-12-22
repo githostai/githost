@@ -247,7 +247,73 @@ pub enum Ask {
     Resize(u16, u16),
     Drawn(u64),
     Colors(Option<Rgb>, Option<Rgb>),
+    /// What's typed next was typed knowing this: the last `now` this machine gave (`Typing`).
+    Knowing(u64),
     End,
+}
+
+/// How old what a window last heard from here may be, for what it types with it to be taken.
+const TYPED_LATE: u64 = 10_000;
+
+/// A clock in ms that only ever goes forward, through this machine's own sleep too. `Instant` stands still
+/// while a Mac sleeps, so a lid closed for hours would look like no time at all.
+pub fn clock() -> u64 {
+    #[cfg(target_os = "linux")]
+    const COUNTS_SLEEP: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    #[cfg(not(target_os = "linux"))]
+    const COUNTS_SLEEP: libc::clockid_t = libc::CLOCK_MONOTONIC;
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: it writes the timespec it's given, which is ours.
+    unsafe { libc::clock_gettime(COUNTS_SLEEP, &mut t) };
+    t.tv_sec as u64 * 1000 + t.tv_nsec as u64 / 1_000_000
+}
+
+/// What one window types, and whether it's still wanted. A frozen or sleeping computer keeps its connections, and
+/// reads what was typed meanwhile when it wakes: a command would run minutes or hours late, with nobody watching.
+/// So a window gives back the last time it had from here, and what comes with an old one is refused. Only this
+/// machine's clock is read, so nobody else's has to agree with it. After a quiet spell that time is always old:
+/// the refusal carries a new one, and the window sends again what it knows was only just typed.
+#[derive(Default)]
+pub struct Typing {
+    /// None for a window that never says, whose typing is taken as it comes.
+    knowing: Option<u64>,
+    /// Refused, and nothing more is taken until the window knows of it. It's told once.
+    refused: bool,
+    took: u64,
+}
+
+impl Typing {
+    pub fn knows(&mut self, now: u64) {
+        // One it had before the refusal says nothing new.
+        if self.knowing != Some(now) {
+            self.refused = false;
+        }
+        self.knowing = Some(now);
+    }
+
+    /// Whether to take `bytes` at `now`, and what to tell the window: `took`, all it has taken on this
+    /// connection, and the time to give back.
+    pub fn takes(&mut self, bytes: usize, now: u64) -> (bool, Option<serde_json::Value>) {
+        let Some(knowing) = self.knowing else {
+            return (true, None);
+        };
+        if self.refused {
+            return (false, None);
+        }
+        if now.saturating_sub(knowing) > TYPED_LATE {
+            self.refused = true;
+            let said = serde_json::json!({ "took": self.took, "now": now, "refused": true });
+            return (false, Some(said));
+        }
+        self.took += bytes as u64;
+        (
+            true,
+            Some(serde_json::json!({ "took": self.took, "now": now })),
+        )
+    }
 }
 
 /// Read a text frame: None for anything else.
@@ -260,6 +326,9 @@ pub fn ask(payload: &[u8]) -> Option<Ask> {
     }
     if let Some(n) = v["ack"].as_u64() {
         return Some(Ask::Drawn(n));
+    }
+    if let Some(n) = v["now"].as_u64() {
+        return Some(Ask::Knowing(n));
     }
     if v["colors"].is_object() {
         let color = |name: &str| {
@@ -623,7 +692,7 @@ impl Terminals {
         let (mut w, frames) = Window::new(ssh);
         let id = w.id;
         let mut state = hold(&t.state);
-        w.say(&serde_json::json!({ "terminal": t.id }));
+        w.say(&serde_json::json!({ "terminal": t.id, "now": clock() }));
         let (cols, rows) = state.screen.size();
         w.say(&serde_json::json!({ "size": [cols, rows] }));
         if over_ssh {
@@ -776,7 +845,16 @@ impl Terminals {
             Ask::Colors(foreground, background) => {
                 hold(&t.state).screen.colors(foreground, background);
             }
+            // Kept by the connection it came on (machine_door.rs).
+            Ask::Knowing(_) => {}
             Ask::End => end(t),
+        }
+    }
+
+    /// Tell one window something, in its turn among what it's drawn.
+    pub fn tell_window(&self, t: &Terminal, window: u64, v: &serde_json::Value) {
+        if let Some(w) = hold(&t.state).windows.iter().find(|w| w.id == window) {
+            w.say(v);
         }
     }
 
@@ -861,6 +939,31 @@ mod tests {
         }
         terminals.asked(&t, 0, Ask::End);
         String::from_utf8_lossy(&seen).into_owned()
+    }
+
+    #[test]
+    fn typing_is_taken_by_how_old_what_the_window_knew_is() {
+        let mut t = Typing::default();
+        // One that never says, as a page loaded before this doesn't.
+        assert_eq!(t.takes(3, 99_000), (true, None));
+        t.knows(1_000);
+        let took = |n: u64, now: u64| Some(serde_json::json!({ "took": n, "now": now }));
+        assert_eq!(t.takes(2, 11_000), (true, took(2, 11_000)));
+        // The computer slept. Every key on its way is refused, and it's said once.
+        let (taken, said) = t.takes(1, 11_001);
+        assert!(!taken);
+        assert_eq!(
+            said,
+            Some(serde_json::json!({ "took": 2, "now": 11_001, "refused": true }))
+        );
+        assert_eq!(t.takes(1, 11_002), (false, None));
+        // Saying the old one again lets nothing in; the new one does.
+        t.knows(1_000);
+        assert_eq!(t.takes(1, 11_003), (false, None));
+        t.knows(11_001);
+        assert_eq!(t.takes(4, 11_100), (true, took(6, 11_100)));
+        let then = clock();
+        assert!(then > 0 && clock() >= then);
     }
 
     #[test]

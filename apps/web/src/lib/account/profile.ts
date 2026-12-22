@@ -84,6 +84,7 @@ import { viewerRef } from "./read";
 import { needsYou, spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
+import type * as SessionApps from "@githost/auth/session-apps";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
 import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
@@ -623,6 +624,8 @@ export interface AgentProfile {
   readonly outran: Outran | null;
   /** How long machines of githost's were up and how much CI it set going, over what its spend covers (time-used.ts). */
   readonly timeUsed: TimeUsed | null;
+  /** What its open session has listening, for whoever may open its machine; null where nothing was said (app-line.ts). */
+  readonly apps: SessionApps.Held | null;
   /** What it left unsaved in codespaces it no longer runs in (left-work.ts); none once it's retired. */
   readonly leftElsewhere: readonly LeftWork[];
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
@@ -1576,6 +1579,7 @@ async function profileOf(
     belowWorking:
       belowRead === null || belowRead.next !== null ? null : workingIn(below),
     timeUsed: timeUsedOf(budget?.time),
+    apps: partOrNull(page.apps),
     outran:
       tab !== "overview" ||
       budget === null ||

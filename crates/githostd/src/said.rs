@@ -257,8 +257,9 @@ impl Sent {
     /// What goes of a subagent's `line`. None where nothing does.
     pub fn line(&self, line: &[u8]) -> Option<Value> {
         let line = parsed(line)?;
-        // What was typed in the session, which Claude Code also puts at the start of its subagents' files.
-        if !line["attachment"]["forwardedIntent"].is_null() {
+        // Claude Code also puts what was typed in the session in its subagents' files, which wasn't said to them.
+        // Named by what goes, so that nothing more does where it's written another way later.
+        if line["type"] == "attachment" && !from_coordinator(&line["attachment"]) {
             return None;
         }
         Some(masked(conversation(&line)?, &self.home))
@@ -379,6 +380,9 @@ fn conversation(line: &Value) -> Option<Value> {
     if kind == "user" {
         if parts.iter().any(|p| p["type"] == "tool_result") {
             parts.retain(|p| p["type"] == "tool_result");
+        } else if line["isSidechain"] == true && from_coordinator(line) {
+            // What a subagent was told more, once it had finished: a line of Claude Code's own, with those words in it.
+            parts = texts(&parts, |t| told_in(told_more(t)));
         } else if line["isMeta"] == true {
             // Claude Code's own words to the model, but for githost's own among them, which its page shows.
             parts.retain(|p| p["type"] == "text");
@@ -395,16 +399,38 @@ fn conversation(line: &Value) -> Option<Value> {
             out.insert("isCompactSummary".into(), true.into());
             return with(out, "message", json!({ "content": "" }));
         } else {
-            parts = parts
-                .iter()
-                .filter_map(|p| p["text"].as_str())
-                .map(told_in)
-                .filter(|t| !t.is_empty())
-                .map(|t| json!({ "type": "text", "text": t }))
-                .collect();
+            parts = texts(&parts, told_in);
         }
     }
     (!parts.is_empty()).then(|| with(when, "message", json!({ "content": parts })))?
+}
+
+/// The texts among `parts`, each as `words` has it, but for those it leaves nothing of.
+fn texts(parts: &[Value], words: impl Fn(&str) -> String) -> Vec<Value> {
+    parts
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .map(words)
+        .filter(|t| !t.is_empty())
+        .map(|t| json!({ "type": "text", "text": t }))
+        .collect()
+}
+
+/// Whether the conversation that started a subagent said this to it, by Claude Code's `origin`.
+fn from_coordinator(said: &Value) -> bool {
+    said["origin"]["kind"] == "coordinator"
+}
+
+/// What a subagent that had finished was told, out of what Claude Code 2.1.355 puts around it. Worded any other
+/// way, the whole of it.
+fn told_more(text: &str) -> &str {
+    let Some(words) = text.strip_prefix("The coordinator sent a message while you were working:\n")
+    else {
+        return text;
+    };
+    words
+        .strip_suffix("\n\nAddress this before completing your current task.")
+        .unwrap_or(words)
 }
 
 /// One part of a message, with only the fields its page shows.
