@@ -112,6 +112,8 @@ class Once<T> {
 class ProjectData {
   readonly access: Projects.ProjectAccess;
   readonly deps: Deps;
+  /** What "Auto-close issue" did with the last Status this request set, for its header. */
+  autoClosed: Projects.AutoClose | null = null;
   private readonly accounts = new Once<DirectoryAccount | undefined>();
   private readonly numbered = new Once<DirectoryProject | undefined>();
   private readonly views = new Once<Projects.ProjectView>();
@@ -2420,7 +2422,9 @@ async function patchItem(
       ...p,
     }),
   );
-  return ItemNode.ofFramed(ctx, ProjectsClient.changed(w));
+  const changed = ProjectsClient.changed(w);
+  ctx.projects.autoClosed = changed.autoClose ?? ctx.projects.autoClosed;
+  return ItemNode.ofFramed(ctx, changed);
 }
 
 /** markProjectV2AsTemplate and its undoing: an organization's Project, by one of its admins. */

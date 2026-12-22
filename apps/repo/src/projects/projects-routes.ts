@@ -511,11 +511,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/items/:itemId(\\d+)/convert",
     accepts: WRITE,
-    subrequests: 7,
+    subrequests: 8,
     // 260 read with 50 fields (projects-rows.test.ts).
     rows: { read: 350, written: 10 },
     summary:
-      "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /issues (1), its POST /project-items/:n (1), the directory's logins (1).",
+      "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /issues (1; 2 where the issue an earlier try opened has been deleted), its POST /project-items/:n (1), the directory's logins (1).",
   },
   {
     aspect: "projects",
