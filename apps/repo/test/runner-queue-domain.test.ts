@@ -5365,6 +5365,40 @@ describe("a person's own codespace", () => {
     );
   });
 
+  it("says how a turn was cut off, though a message asked for the wake first (program#474)", async () => {
+    await fresh(CS);
+    await ready();
+    await enqueue("a-1", 901);
+    await later(0);
+    const first = await takeOne();
+    await ok(
+      CS,
+      "POST",
+      `/jobs/${String(Reflect.get(Object(first), "id"))}/ack`,
+      seal,
+      { ok: true, native_id: "n-1" },
+    );
+    await ok(CS, "PUT", "/sessions/a-1/state", seal, {
+      state: "asleep",
+      cut: "machine-stopped",
+    });
+    const HOW = "its machine stopped in the middle of its turn";
+    const wake = (cut?: string): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job("a-1", 901),
+        spec: {
+          ...job("a-1", 901).spec,
+          kind: "wake",
+          ...(cut === undefined ? {} : { cut }),
+        },
+      });
+    const asked = await wake();
+    expect(await wake(HOW)).toEqual(asked);
+    // The first reason said is the one it has.
+    await wake("another reason");
+    expect(await takeOne()).toMatchObject({ kind: "wake", cut: HOW });
+  });
+
   it("opened after a Stop, comes up with its agents' work still held, and lets one go or all (program#474)", async () => {
     const as = (id: number) => ({ by: id, at: Date.now() });
     const wake = (
