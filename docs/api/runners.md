@@ -84,7 +84,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   can start it again with a larger `size`. Each is said once on the way down, and again only after
   the disk has had clearly more room.
 - **Stopping an agent asleep takes no container:** nothing runs, and its home is as last saved, so it's
-  stopped at once. A stop that nothing answers (a container that can't come up, a computer that's
+  stopped at once. What it hadn't pushed stays in that home, for its next start; retired instead, a container starts to
+  push it to `ended/…`. A stop that nothing answers (a container that can't come up, a computer that's
   gone) ends after 25 minutes as "stopped, not confirmed", and the agent can start again.
 - **It runs a day at most at a stretch.** Then it's stopped like an idle one, and the next message
   wakes the agent.

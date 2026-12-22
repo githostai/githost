@@ -526,24 +526,13 @@ fn disk_note(folder: &Path) -> String {
 /// For the first words: bundles an earlier session's end kept in the folder because githost
 /// refused its push (ended.rs), each with what it holds. Empty when there are none.
 fn kept_note(folder: &Path) -> String {
-    let mut found: Vec<(String, u64)> = std::fs::read_dir(folder.join(ended::KEPT_DIR))
-        .map(|d| {
-            d.flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().into_string().ok()?;
-                    let len = e.metadata().ok()?.len();
-                    name.ends_with(".bundle").then_some((name, len))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let found = ended::bundles(folder);
     if found.is_empty() {
         return String::new();
     }
-    found.sort();
     let list: Vec<String> = found
         .iter()
-        .map(|(n, len)| format!("\n- {}/{n} ({})", ended::KEPT_DIR, disk::human(*len)))
+        .map(|(n, len)| format!("\n- {n} ({})", disk::human(*len)))
         .collect();
     format!(
         "\n\nAn earlier session ended with work githost wouldn't take as a push, so githost-runner kept it \
@@ -7061,7 +7050,7 @@ impl Runner {
             }
         });
         // Its session ended here before this job, and not all its work was saved then.
-        if !f.kept && self.cfg.codespace() && v["kept"].is_null() {
+        if !f.kept && (self.cfg.codespace() || !self.cfg.persons()) && v["kept"].is_null() {
             let Some((after, kept, work)) = self.save_again(job, &f) else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
@@ -7070,6 +7059,10 @@ impl Runner {
             v["work"] = json!(work);
         } else if f.kept {
             v["work"] = json!("saved");
+            // Ended here first, as its container came up for this: the answer still names where its work is.
+            if v["kept"].is_null() && !f.saved.is_empty() {
+                v["kept"] = json!(f.saved);
+            }
         }
         if self.leave_downloads(&mut v, login, &f) {
             return Ok(v);
@@ -7422,7 +7415,7 @@ impl Runner {
             .collect()
     }
 
-    /// A retired agent's folder in a codespace whose last try didn't save all its work: tried again, with what
+    /// A retired agent's folder on a machine githost runs, whose last try didn't save all its work: tried again, with what
     /// githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
     /// off by the codespace's stop, so it's left to the next start.
     fn save_again(
@@ -7443,8 +7436,16 @@ impl Runner {
                 &job.agent,
                 &folder.workdir,
                 &t,
-                &format!("Saved from the codespace {login} worked in, once it was retired."),
-                false,
+                &format!(
+                    "Saved from the {} {login} worked in, once it was retired.",
+                    if self.cfg.codespace() {
+                        "codespace"
+                    } else {
+                        "machine"
+                    }
+                ),
+                // The agent's own machine goes with it, and its person downloads these (kept_zip.rs).
+                !self.cfg.codespace(),
                 &done,
             ),
             Err(e) => (
@@ -9309,19 +9310,27 @@ impl Runner {
                 }
             }
             // Agents that ended before this too: their folders are here as well.
-            let folders: Vec<(String, PathBuf)> = self.with_state(|st| {
+            let folders: Vec<(String, PathBuf, bool)> = self.with_state(|st| {
                 st.ended
                     .iter()
-                    .map(|(login, f)| (login.clone(), f.workdir.clone()))
+                    .map(|(login, f)| (login.clone(), f.workdir.clone(), f.kept))
                     .collect()
             });
-            for (login, folder) in folders.iter().filter(|(_, f)| f.is_dir()) {
+            for (login, folder, kept) in folders.iter().filter(|(_, f, _)| f.is_dir()) {
+                // Its last end said so where nobody may have looked: a retire's answer, or a `leave` that
+                // stopped for it and is run again.
+                if let Some(work) = ended::not_taken(folder, *kept) {
+                    only_here.push(format!(
+                        "{login}, in {}: {work}",
+                        crate::trust::shown(folder)
+                    ));
+                }
                 let loose = ended::loose(folder);
                 if !loose.none() {
                     only_here.push(format!(
-                        "{login}: {}, in {}",
-                        loose.said(),
-                        crate::trust::shown(folder)
+                        "{login}, in {}: {}",
+                        crate::trust::shown(folder),
+                        loose.said()
                     ));
                 }
             }

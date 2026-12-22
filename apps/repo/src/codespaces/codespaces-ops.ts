@@ -605,14 +605,14 @@ function useFor(
       may: false,
       message:
         name +
-        " isn't given to this machine any more: it was deleted, or no longer selected for this repository or agent",
+        " isn't given to this machine anymore: it was deleted, or no longer selected for this repository or agent",
     };
   if (found.place === null)
     return {
       may: false,
       message:
         name +
-        " isn't held back any more: it reaches a machine as its value, from the machine's next start",
+        " isn't held back anymore: it reaches a machine as its value, from the machine's next start",
     };
   return {
     may: true,

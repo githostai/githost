@@ -342,7 +342,7 @@ computer goes offline with the agent on it, it [waits 15 minutes for the compute
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
-one. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+one. An agent on githost that was asleep when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -561,7 +561,8 @@ as removed by itself. The agents' folders stay, and it says where, so you can de
 kept what you want.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
-kept beside its clone, and files over 50 MiB. Files that git ignores aren't saved either. So githost-runner never
+kept beside its clone, and files over 50 MiB. It also names work githost didn't take when an agent's session ended,
+and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest
 of those folders in its terminal.

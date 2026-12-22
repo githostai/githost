@@ -217,6 +217,14 @@ pub fn beside(bundle: &Path) -> PathBuf {
     bundle.with_extension("json")
 }
 
+/// How a whole bundle's name ends there; one still being written ends otherwise.
+const BUNDLE: &str = ".bundle";
+
+/// Whether `name`, in [`KEPT_DIR`], is a whole bundle's or what's written beside one.
+fn ends_as_kept(name: &str) -> bool {
+    name.ends_with(BUNDLE) || name.ends_with(".json")
+}
+
 /// Room a bundle leaves free on the disk, so writing it never fills the disk the session's
 /// memory is saved from.
 const BUNDLE_HEADROOM: u64 = 256 << 20;
@@ -268,6 +276,47 @@ fn write_bundle(
         return Err(format!("its bundle couldn't be written: {x}"));
     }
     Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes))
+}
+
+/// The bundles ends kept in an agent's folder ([`KEPT_DIR`]), oldest first: each one's path from the folder,
+/// and its size.
+pub fn bundles(workdir: &Path) -> Vec<(String, u64)> {
+    let mut found: Vec<(String, u64)> = std::fs::read_dir(workdir.join(KEPT_DIR))
+        .map(|d| {
+            d.flatten()
+                .filter_map(|x| {
+                    let name = x.file_name().into_string().ok()?;
+                    let len = x.metadata().ok()?.len();
+                    name.ends_with(BUNDLE)
+                        .then(|| (format!("{KEPT_DIR}/{name}"), len))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+/// What to tell a person of work in an ended agent's repositories that githost doesn't have. `kept` is
+/// whether its last end saved all of it: bundles from an end before that stay until somebody deletes them.
+pub fn not_taken(workdir: &Path, kept: bool) -> Option<String> {
+    let bundles = bundles(workdir);
+    let named: Vec<String> = bundles
+        .iter()
+        .map(|(n, len)| format!("{n} ({})", crate::disk::human(*len)))
+        .collect();
+    let named = named.join(", ");
+    match (kept, bundles.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(format!(
+            "work from its repositories that githost didn't take, as git bundles: {named}"
+        )),
+        (false, true) => Some("work in its repositories that wasn't all saved".into()),
+        (false, false) => Some(format!(
+            "work in its repositories that wasn't all saved. What githost didn't take is also there as git \
+             bundles: {named}"
+        )),
+    }
 }
 
 /// A file name from free text: letters, digits, `-` and `_`, the rest as `-`.
@@ -444,10 +493,11 @@ pub fn loose(workdir: &Path) -> Loose {
 
 /// Each file in `workdir` that's in none of its repositories, by where it is there, nearest first; and whether every
 /// folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed over:
-/// githost-runner's own folder, and the Finder's `.DS_Store`.
+/// githost-runner's own folder, and the Finder's `.DS_Store`. So are the bundles an end kept, which [`not_taken`] names.
 pub fn each_loose(workdir: &Path, mut found: impl FnMut(&Path)) -> bool {
     let until = Instant::now() + Reach::FAR.time;
     let mut whole = true;
+    let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
     let mut next = VecDeque::from([workdir.to_path_buf()]);
     while let Some(d) = next.pop_front() {
@@ -472,7 +522,10 @@ pub fn each_loose(workdir: &Path, mut found: impl FnMut(&Path)) -> bool {
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for x in entries {
             let name = x.file_name();
-            if name == ".DS_Store" || (d == workdir && name == RUNNERS_OWN) {
+            if name == ".DS_Store"
+                || (d == workdir && name == RUNNERS_OWN)
+                || (d == kept && ends_as_kept(&name.to_string_lossy()))
+            {
                 continue;
             }
             let at = x.path();

@@ -189,7 +189,7 @@ const status: Record<Removal.State["state"], string> = {
       <Flash variant="danger" title="It stopped, and the commit is still here.">{r.reason}. Once that's dealt with, <a href={`${removalsPath(name)}?commit=${r.commit}`}>ask again</a>.{r.letGo > 0 && ` ${n(r.letGo, "saved copy or pull request", "saved copies and pull requests")} had already lost it, and ${r.letGo === 1 ? "stays" : "stay"} that way.`}</Flash>
     )}
     {(r.state === "clearing" || r.state === "removing") && (
-      <p>{r.letGo > 0 && heldIt(r.letGo)}{r.state === "removing" && <> Nothing points at this commit any more, but anyone who can read the repository and knows its id, or the id of one of its files, can still fetch it until storage is rewritten without it.</>}</p>
+      <p>{r.letGo > 0 && heldIt(r.letGo)}{r.state === "removing" && <> Nothing points at this commit anymore, but anyone who can read the repository and knows its id, or the id of one of its files, can still fetch it until storage is rewritten without it.</>}</p>
     )}
     {r.state === "gone" && (
       <>

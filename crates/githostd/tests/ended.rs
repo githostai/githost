@@ -641,8 +641,21 @@ fn files_in_no_repository_are_counted_and_the_nearest_named() {
     for f in ["work/in-a-clone.txt", ".xdg/state/tool", ".DS_Store"] {
         std::fs::write(wd.join(f), "x").unwrap();
     }
+    assert_eq!(ended::not_taken(&wd, true), None);
+    // A bundle is named for what it is, and not among them.
+    std::fs::create_dir_all(wd.join(ended::KEPT_DIR)).unwrap();
+    std::fs::write(wd.join(ended::KEPT_DIR).join("1-work.bundle"), "x").unwrap();
     let none = ended::loose(&wd);
     assert!(none.none(), "{none:?}");
+    for kept in [true, false] {
+        let said = ended::not_taken(&wd, kept).unwrap();
+        assert!(said.contains(".githost-kept/1-work.bundle (1 B)"), "{said}");
+    }
+    // Anything else in there is.
+    let half = wd.join(ended::KEPT_DIR).join("2-work.bundle.part");
+    std::fs::write(&half, "x").unwrap();
+    assert_eq!(ended::loose(&wd).files, 1);
+    std::fs::remove_file(&half).unwrap();
     for f in ["a/deep/1.txt", "z.txt", "a/2.txt", "a/3.txt"] {
         std::fs::write(wd.join(f), "x").unwrap();
     }

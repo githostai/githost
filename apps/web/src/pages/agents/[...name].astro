@@ -433,7 +433,7 @@ if (Astro.request.method === "POST") {
   if (startRefused === null && goalActed === null && bioTyped === null && addRefused === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works anymore; its history stays.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
@@ -1036,7 +1036,7 @@ const haltRunner = live === undefined ? null : (() => {
               <li>
                 <div>
                   <p class="pf-cred-h">Tokens</p>
-                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works any more.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
+                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works anymore.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
                   {!gone && (tokens === "unread" ? <CouldntRead what={isSelf ? "your tokens" : `${login}'s tokens`} /> : tokens.length === 0 ? (
                     <p class="pf-cred-d">No live tokens.</p>
                   ) : (
