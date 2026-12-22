@@ -1858,7 +1858,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Every timer it has (50 at most) read, and each said or written; an ordinary turn's end writes none.
     rows: { read: 120, written: 210 },
     summary:
-      "{process, timers: [{id, words, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now. githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
+      "{process, session? | live?, timers: [{id, words, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now, by the session a runner started it for or its window's generation: from anywhere but its live session, `moved` is true and nothing is kept. githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {moved, restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
   },
   {
     aspect: "goal",

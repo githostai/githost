@@ -33,10 +33,12 @@ const keepTimers: Tool = {
   name: "keep_timers",
   title: "Your timers, kept by githost",
   description:
-    "For githost's plugin: the timers your Claude Code (`process`) holds now, each with its `words`, `cron`, the schedule in words (`every`), whether it `repeats` and when it's next due (`due_at`, ISO 8601), and the ids of those you deleted (`gone`). githost says one that comes due while you sleep as a message to you. It answers what your Claude Code has lost and should set again (`restore`), the ids it couldn't keep (`refused`), and whether it can wake you (`wakes`).",
+    "For githost's plugin: the timers your Claude Code (`process`) holds now, each with its `words`, `cron`, the schedule in words (`every`), whether it `repeats` and when it's next due (`due_at`, ISO 8601), and the ids of those you deleted (`gone`). `session` is the session a runner started it for, or `live` the window's generation as begin_session gave it: elsewhere than where you're live, `moved` is true and nothing is kept. githost says one that comes due while you sleep as a message to you. It answers what your Claude Code has lost and should set again (`restore`), the ids it couldn't keep (`refused`), and whether it can wake you (`wakes`).",
   inputSchema: object(
     {
       process: { type: "string" },
+      session: { type: "string" },
+      live: { type: "integer" },
       timers: {
         type: "array",
         maxItems: MAX_LISTED,
@@ -87,18 +89,27 @@ const keepTimers: Tool = {
     )
       return badArguments("gone is a list of ids");
     const process = a.process;
+    const { session, live } = a;
+    if (
+      (session !== undefined && typeof session !== "string") ||
+      (live !== undefined && typeof live !== "number")
+    )
+      return badArguments("session is an id, and live a generation");
     const kept = await ctx.call("auth", (token) =>
       TimerClient.syncTimers(
         { AccountDomain: ctx.bindings.AccountDomain, token },
         { accountId: ctx.principal.id },
         {
           process,
+          session: session ?? null,
+          live: live ?? null,
           timers: timers.flatMap((t) => (t === undefined ? [] : [t])),
           gone,
         },
       ),
     );
     return toolResult(false, {
+      moved: kept.moved,
       restore: kept.restore.map(({ id, words, cron, repeats, dueAt }) => ({
         id,
         words,

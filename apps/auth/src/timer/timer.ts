@@ -31,12 +31,20 @@ interface TimerVal extends TimerListed {
 interface TimerSyncBody {
   /** Which process says so, by a name of its own. */
   readonly process: string;
+  /**
+   * Where it runs: the session a runner started it for, or a window's generation, as begin_session gave it.
+   * Only the agent's live one is heard (githost#315).
+   */
+  readonly session: string | null;
+  readonly live: number | null;
   readonly timers: readonly TimerListed[];
   /** The ones the agent deleted, and those put back under another id. */
   readonly gone: readonly string[];
 }
 
 interface TimerSynced {
+  /** The agent isn't live there: nothing was kept, and the timers it holds are to go. */
+  readonly moved: boolean;
   /** What the agent set and its Claude Code has lost: to be set there again. */
   readonly restore: readonly TimerListed[];
   /** The ids githost didn't keep: too long, or one too many. */

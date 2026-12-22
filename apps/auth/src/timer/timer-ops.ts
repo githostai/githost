@@ -10,8 +10,10 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as GoalOps from "../goal/goal-ops.ts";
 import * as Machine from "../machine/machine.ts";
+import * as MachineSql from "../machine/machine-sql.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import type * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Timer from "./timer.ts";
 import * as TimerSql from "./timer-sql.ts";
@@ -57,8 +59,13 @@ function parseListed(value: unknown): Timer.Listed {
 
 /** PUT /timers's body. */
 function parseSyncBody(body: unknown): Timer.SyncBody {
-  const { process, timers, gone } = isRecord(body) ? body : {};
+  const { process, timers, gone, session, live } = isRecord(body) ? body : {};
   if (!isName(process)) throw invalid("process: a short name");
+  const place = session ?? null;
+  const window = live ?? null;
+  if (place !== null && !isName(place)) throw invalid("session: its id");
+  if (window !== null && !Number.isSafeInteger(window))
+    throw invalid("live: the window's generation, a whole number");
   const listed: unknown = timers;
   const ended: unknown = gone ?? [];
   // Twice as many as are kept, so that one too many is refused by name and not with all the rest.
@@ -67,7 +74,13 @@ function parseSyncBody(body: unknown): Timer.SyncBody {
     throw invalid("timers: at most " + String(most));
   if (!Array.isArray(ended) || ended.length > most || !ended.every(isName))
     throw invalid("gone: the ids of at most " + String(most));
-  return { process, timers: listed.map(parseListed), gone: ended };
+  return {
+    process,
+    session: place,
+    live: typeof window === "number" ? window : null,
+    timers: listed.map(parseListed),
+    gone: ended,
+  };
 }
 
 /** Look at them when the next is due. One waiting for no later covers it. */
@@ -130,6 +143,23 @@ function standing(context: Account.Context): readonly Timer.Val[] {
   });
 }
 
+/** Whether what says so is where the agent is live now. */
+function isLive(
+  context: Account.Context,
+  live: Session.Val,
+  { session, live: window }: Timer.SyncBody,
+): boolean {
+  return session !== null
+    ? session === live.id
+    : window !== null &&
+        window ===
+          MachineSql.selectLive(context.sql, context.entity.accountId, live.id);
+}
+
+/** The timers a new process lists that it was given again, or that the agent set anew: by what they say and when. */
+const alike = (a: Timer.Listed, b: Timer.Listed): boolean =>
+  a.words === b.words && a.cron === b.cron && a.repeats === b.repeats;
+
 /**
  * PUT /timers: what the agent's Claude Code holds now, as its session starts, as a timer is set or deleted, and
  * as a turn ends. One it no longer lists was run or deleted where the same process listed it before, unless it
@@ -145,14 +175,27 @@ function sync(
   const { context } = access;
   const { sql } = context;
   const live = SessionSql.selectLive(sql, context.entity.accountId);
+  if (live === undefined || !isLive(context, live, body))
+    return { moved: true, restore: [], refused: [], wakes: false };
   const restore: Timer.Listed[] = [];
   const refused: string[] = [];
   context.storage.transactionSync(() => {
     const listed = new Map(body.timers.map((t) => [t.id, t]));
     const gone = new Set(body.gone);
     const kept = new Set<string>();
-    for (const timer of standing(context)) {
-      const is = listed.get(timer.id);
+    const rows = standing(context);
+    const ids = new Set(rows.map((t) => t.id));
+    for (const row of rows) {
+      let timer = row;
+      let is = listed.get(timer.id);
+      // The same timer under another id: a window the agent came back to may still hold it.
+      if (is === undefined && row.process !== body.process) {
+        is = [...listed.values()].find((t) => !ids.has(t.id) && alike(t, row));
+        if (is !== undefined) {
+          TimerSql.remove(sql, row.id);
+          timer = { ...row, id: is.id };
+        }
+      }
       listed.delete(timer.id);
       const same = timer.process === body.process;
       if (gone.has(timer.id) || (is === undefined && same && !timer.repeats)) {
@@ -183,7 +226,7 @@ function sync(
         same &&
         dueAt === timer.dueAt &&
         said === timer.said &&
-        timer.listedAt >= (live?.since ?? 0)
+        timer.listedAt >= live.since
       )
         continue;
       TimerSql.put(sql, {
@@ -215,30 +258,35 @@ function sync(
     scheduleNext(context, TimerSql.selectAll(sql), now);
   });
   return {
+    moved: false,
     restore,
     refused,
-    wakes: live !== undefined && !Machine.onMachine(live.runner),
+    wakes: !Machine.onMachine(live.runner),
   };
 }
 
 /**
  * timer/look: say each that's due, but for one the running Claude Code holds, which runs it itself. An agent
- * that has only just woken has a moment to say what it holds.
+ * that has only just woken has a moment to say what it holds. One with no session, or in a window on a person's
+ * computer, can't be woken: what it missed is said as it next says what it holds (sync), so that a laptop that
+ * was only closed, and runs its own timer as it opens, isn't told of it twice.
  */
 function look(context: Account.Context, now: number): void {
   const { sql, entity } = context;
   context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(sql, entity.accountId);
     const due = standing(context).filter((t) => !t.said && t.dueAt <= now);
+    const wakes =
+      live !== undefined &&
+      live.state !== "starting" &&
+      !Machine.onMachine(live.runner);
     // The repository it works in is deleted: left asleep, it goes on once that's restored, and hears then (sync).
-    if (
+    const held =
       due.length > 0 &&
       live?.state === "asleep" &&
-      RepoStandsSql.holdsBack(sql, live.id)
-    )
-      return;
-    for (const timer of due) {
-      if (live?.state === "running") {
+      RepoStandsSql.holdsBack(sql, live.id);
+    for (const timer of wakes && !held ? due : []) {
+      if (live.state === "running") {
         if (timer.listedAt >= live.since) continue;
         if (now < live.since + Timer.GRACE_MS) {
           schedule(context, live.since + Timer.GRACE_MS);
