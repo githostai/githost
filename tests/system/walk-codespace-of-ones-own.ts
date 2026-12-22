@@ -611,6 +611,22 @@ try {
   );
   // The plugin says so to githost at once: killed sooner, it was never heard, which isn't this case.
   await new Promise((r) => setTimeout(r, 3000));
+  /** githostd's log and record there, its agents' conversations, and what the plugin said of a lost one. */
+  const looked = (when: string): void => {
+    console.log(`\n--- ${when} (${new Date().toISOString()})`);
+    // Its own output is on both streams.
+    console.log(
+      execFileSync("sh", ["-c", `docker logs -t --tail 60 ${container} 2>&1`], {
+        encoding: "utf8",
+      }),
+    );
+    console.log(
+      inside(
+        "tail -c 3000 ~/.githost-runner/records.jsonl; echo; ls -l --time-style=full-iso ~/.claude/projects/*/; grep -rhoIE 'githost: (this conversation went back|the conversation couldn).{0,200}' ~/.claude ~/.githost-runner 2>/dev/null | sort -u | head; grep -o '\"copied_from\".*' -A6 ~/.githost-runner/state.json | head -8; true",
+      ),
+    );
+  };
+  looked("before the kill");
   docker("kill", "-s", "KILL", container);
   const killed = Date.now();
   await tool(token, "send", {
@@ -655,6 +671,13 @@ try {
     if (heard().some((l) => l.includes("echo before the kill"))) break;
     await new Promise((r) => setTimeout(r, 10_000));
   }
+  looked("after the kill");
+  console.log(
+    said
+      .filter((l) => /recheck|unread|again/i.test(l))
+      .slice(-20)
+      .join("\n"),
+  );
   for (const l of heard())
     console.log("     given: " + l.replace(/^.*?githost delivery /, ""));
   const beforeKill = heard().filter((l) => l.includes("echo before the kill"));
