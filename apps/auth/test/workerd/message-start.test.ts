@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -134,13 +135,13 @@ async function countRows(): Promise<() => { read: number; written: number }> {
   });
 }
 
-/** A start by hand, but for what it asks. */
+/** A start by hand, but for what it asks, as the pages, REST and start_agent send it: resuming what there is. */
 const BY_HAND = {
   runner: null,
   goal: null,
   message: null,
   fresh: false,
-  resume: false,
+  resume: true,
 };
 
 describe("a first message's start", () => {
@@ -243,44 +244,106 @@ describe("a first message's start", () => {
       await principalSeal("person", "session"),
       "POST",
       "/session",
-      { ...BY_HAND, fresh: true },
+      { ...BY_HAND, fresh: true, resume: false },
     );
     expect(renewed.status).toBe(202);
     expect((await jobs()).at(-1)).toMatchObject({ spec: { kind: "fresh" } });
   });
 
-  it("isn't replaced by a start that finds it come up meanwhile, or that names where to run", async () => {
+  it("is replaced by a start that names the same place, and by none that names another", async () => {
     await world();
     await budget(false);
+    const start = async (runner: string): Promise<Response> =>
+      await call(await principalSeal("person", "session"), "POST", "/session", {
+        ...BY_HAND,
+        message: "Look at issue 1.",
+        runner,
+      });
     await ModStartQueue.messageStartOne(env, wrote());
-    const said = async (body: object): Promise<string> => {
-      const answer = await call(
-        await principalSeal("person", "session"),
-        "POST",
-        "/session",
-        { ...BY_HAND, message: "Look at issue 1.", ...body },
-      );
-      expect(answer.status).toBe(409);
-      return await answer.text();
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.person }),
+      ),
+      (_instance, state) => {
+        RunnerSql.insert(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id: "r2",
+          name: "desk",
+          kind: "local",
+          capacity: 4,
+          hash: "0".repeat(64),
+          agentId: null,
+          createdBy: ACCOUNTS.person,
+          createdAt: Date.now(),
+          revokedAt: null,
+          revokedBy: null,
+        });
+      },
+    );
+    const elsewhere = await start("desk");
+    expect([elsewhere.status, await elsewhere.text()]).toEqual([
+      409,
+      expect.stringContaining("by a message to it") as unknown,
+    ]);
+    expect((await start("laptop")).status).toBe(202);
+    expect((await sessions()).sessions).toHaveLength(2);
+  });
+
+  it("isn't replaced once it has come up, or another start has taken its place, while this one asks where to run", async () => {
+    const meanwhile = async (
+      does: () => Promise<unknown>,
+    ): Promise<[number, string]> => {
+      await world();
+      await budget(false);
+      await ModStartQueue.messageStartOne(env, wrote());
+      const { standing } = BudgetSpendOps;
+      const spy = vi
+        .spyOn(BudgetSpendOps, "standing")
+        .mockImplementationOnce(async (context, rid) => {
+          const stands = await standing(context, rid);
+          await does();
+          return stands;
+        });
+      try {
+        const answer = await call(
+          await principalSeal("person", "session"),
+          "POST",
+          "/session",
+          { ...BY_HAND, message: "Look at issue 1." },
+        );
+        return [answer.status, await answer.text()];
+      } finally {
+        spy.mockRestore();
+      }
     };
-    expect(await said({ runner: "laptop" })).toContain("by a message to it");
-    // It comes up while the start asks where it may run.
-    const over = vi
-      .spyOn(BudgetSpendOps, "standing")
-      .mockImplementationOnce(async (context, rid) => {
-        const stands = await BudgetSpendOps.standing(context, rid);
-        context.sql.exec(
+    const up = await meanwhile(() =>
+      Money.inAccount(AGENT, ({ sql }) => {
+        sql.exec(
           "UPDATE Session SET state = 'running' WHERE accountId = ?",
           AGENT,
         );
-        return stands;
-      });
-    try {
-      expect(await said({})).toContain("by a message to it");
-    } finally {
-      over.mockRestore();
-    }
+      }),
+    );
+    expect(up).toEqual([
+      409,
+      expect.stringContaining("by a message to it") as unknown,
+    ]);
     expect((await sessions()).sessions).toHaveLength(1);
+
+    const taken = await meanwhile(async () => {
+      const first = await call(
+        await principalSeal("person", "session"),
+        "POST",
+        "/session",
+        { ...BY_HAND, message: "Something else." },
+      );
+      expect(first.status).toBe(202);
+    });
+    expect(taken).toEqual([
+      409,
+      expect.stringContaining("has a live session") as unknown,
+    ]);
+    expect((await sessions()).sessions).toHaveLength(2);
   });
 
   it("costs the agent's Account no more rows than its route declares", async () => {

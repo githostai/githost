@@ -1934,33 +1934,33 @@ async function startSession(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // Written to and then started, nothing has run yet: this start takes that one's place, with what it asks.
   // The message waits in the agent's Inbox, so the new session reads it too.
-  const first = !body.fresh && begunByMessage(context, live);
-  if (
-    first &&
-    (live?.state !== "starting" || body.resume || body.runner !== null)
-  )
+  const first = body.fresh ? undefined : begunByMessage(context, live);
+  if (first !== undefined && first.state !== "starting")
     throw begunAsWritten(context.entity.login);
   return await startAs(
     access,
     by,
-    first ? { ...body, fresh: true } : body,
-    { budget, limit, asked: true, first },
+    // It has never run, so there's nothing to resume.
+    first === undefined ? body : { ...body, fresh: true, resume: false },
+    { budget, limit, asked: true, first: first?.id },
     null,
     now,
     key,
   );
 }
 
-/** Whether a message to an agent that had never run began its live session (startByMessage), still on that. */
+/** Its live session, if a message to an agent that had never run began it (startByMessage) and it's still on that. */
 const begunByMessage = (
   { sql, entity }: Account.Context,
   live: Session.Val | undefined,
-): boolean =>
+): Session.Val | undefined =>
   live !== undefined &&
   live.state !== "asleep" &&
   live.wokenFrom?.what === "message" &&
   SessionSql.selectModStart(sql, entity.accountId, "m" + live.wokenFrom.id)
-    ?.session === live.id;
+    ?.session === live.id
+    ? live
+    : undefined;
 
 /** Refused as busy, for whoever may not know that what was written to it began it: nothing here says to stop it. */
 const begunAsWritten = (login: string): HttpError =>
@@ -2063,8 +2063,8 @@ async function startAs(
      * starting it again in their name: only then does it bring their own codespace up (program#474).
      */
     readonly asked: boolean;
-    /** It takes the place of the session a message began, while that one hasn't come up (startSession). */
-    readonly first?: boolean;
+    /** The session a message began, whose place it takes while that one hasn't come up (startSession). */
+    readonly first?: string | undefined;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2184,12 +2184,14 @@ async function startAs(
     asked: was.asked,
     leaves: inCodespace !== undefined,
   });
-  if (renewed !== undefined && runner !== renewed.runner)
+  if (renewed !== undefined && runner !== renewed.runner) {
+    if (was.first !== undefined) throw begunAsWritten(agent.login);
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
       message: "A renewed session stays on its runner",
     });
+  }
   if (inCodespace !== undefined) {
     if (stoppedIn === undefined) throw busy();
     if (runner === inCodespace.runner) {
@@ -2239,8 +2241,11 @@ async function startAs(
       ? live
       : undefined;
   // Come up meanwhile, it may have the message already: nobody asked to renew one that's at work.
-  if (was.first === true && live?.state !== "starting")
-    throw begunAsWritten(agent.login);
+  // Nor is one that another start put in its place.
+  if (was.first !== undefined) {
+    if (live?.id !== was.first) throw busy();
+    if (live.state !== "starting") throw begunAsWritten(agent.login);
+  }
   if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
   const ref = { accountId, id: newSessionId() };
