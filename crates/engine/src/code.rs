@@ -53,10 +53,18 @@ pub fn valid_repo(name: &str) -> bool {
     rest.is_none() && a.is_some_and(super::valid_repo) && b.is_none_or(super::valid_repo)
 }
 
+/// A code read this slow is a line in the log: a read whose packs were all here said nothing, however long it
+/// took (githost#796, a commit's page of 20 s).
+const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) -> Out {
     // Whether the view was the visible packs alone, with hidden ones left out (`lazy`).
     let narrowed = std::cell::Cell::new(false);
+    // For a slow read's line: whose it is, how long having its packs took, and how often it ran.
+    let (asked, slow_repo) = (std::time::Instant::now(), std::cell::RefCell::new(String::new()));
+    let (having, runs) = (std::cell::Cell::new(std::time::Duration::ZERO), std::cell::Cell::new(0));
     let run = |whole: bool| -> Res<Out> {
+        runs.set(runs.get() + 1);
         NO_BASE.set(false);
         let o: Value = serde_json::from_slice(body)?;
         let repo = o.get("repo").and_then(Value::as_str).unwrap_or("");
@@ -71,7 +79,13 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             None | Some(Value::Null) => vec![],
             Some(v) => serde_json::from_value(v.clone())?,
         };
-        let view_of = || view_for(cfg, repo, action, &o, &packs, &lazy, whole, &narrowed);
+        repo.clone_into(&mut slow_repo.borrow_mut());
+        let view_of = || {
+            let t = std::time::Instant::now();
+            let view = view_for(cfg, repo, action, &o, &packs, &lazy, whole, &narrowed);
+            having.set(having.get() + t.elapsed());
+            view
+        };
         // Markdown text → sanitized HTML (release notes). The repository is read only to resolve
         // `shas` (commit id prefixes the caller found in the text, for autolinks).
         if action == "markdown" {
@@ -277,6 +291,9 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // Over every pack it reads, a merge base still not known is a failure, tried again by the next
     // read: "no common ancestor" would be a wrong answer, and kept (code-cache.ts).
     let out = out.and_then(|o| if NO_BASE.replace(false) { Err("a commit the merge base's walk needs couldn't be read".into()) } else { Ok(o) });
+    if asked.elapsed() >= SLOW {
+        eprintln!("code {action} {}: slow, {:?} in all, {:?} of it having its packs, run {} times", slow_repo.borrow(), asked.elapsed(), having.get(), runs.get());
+    }
     match out {
         Ok(o) => o,
         Err(e) => {
