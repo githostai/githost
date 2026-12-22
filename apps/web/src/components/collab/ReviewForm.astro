@@ -44,12 +44,14 @@ interface Props {
   reviewers?: readonly string[] | undefined;
   /** The viewer's own approval of this head, when it stands: when, and the head's commit page. */
   approved?: { at: number; href: string } | undefined;
+  /** Their standing review where it's of an earlier head: that commit, what's been pushed since in words, and the comparison. */
+  earlier?: { approved: boolean; at: string; since: string; href: string } | undefined;
   /** The viewer's pending review: its id and how many line comments it holds. */
   pending?: { id: number; comments: number } | null | undefined;
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { pull, can, counts = true, id = "review", me = null, reviewers = [], approved, pending = null, here } = Astro.props;
+const { pull, can, counts = true, id = "review", me = null, reviewers = [], approved, earlier, pending = null, here } = Astro.props;
 // A draft unfolds the sheet: there is something to send.
 const folded = approved !== undefined && pending === null;
 const open = pull.state === "open" && !pull.merged;
@@ -80,6 +82,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     <header class="rf-head">
       <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
       {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user, naming)} still sees it.</p>}
+      {earlier !== undefined && <p class="rf-pending ink-links">You {earlier.approved ? "approved" : "asked for changes at"} an earlier commit, <span class="mono">{short(earlier.at)}</span>: {earlier.since}. <a href={earlier.href}>See what's new</a></p>}
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
       <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? (ask ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : "Approve or request changes. Each is recorded in the conversation.") : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
     </header>

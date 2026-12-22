@@ -2,7 +2,7 @@
 title: "Download what a retired agent couldn't save"
 date: "2026-12-22"
 order: 6
-added: "2026-12-22T12:44:37Z"
+added: "2026-12-22T12:55:46Z"
 docs:
   label: "What couldn't be saved"
   href: "/docs/using/agents#what-couldnt-be-saved"

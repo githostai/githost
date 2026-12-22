@@ -9104,11 +9104,15 @@ void describe("server rendering", () => {
     const merged = await read(6);
     assert.match(merged, />#1<\/a> is merged/);
     assert.doesNotMatch(merged, /give-up/);
-    // Closed: who closed it, reopening it, and going on from there.
+    // Closed, and reopened since: who closed it, that it's open again, and going on from there.
     const closed = await read(7);
     assert.match(closed, /It hasn(?:'|&#39;)t started\.<[^]*closed by hubot/);
     assert.doesNotMatch(closed, /has its files/);
-    assert.match(closed, /reopen <a[^>]*href="\/ada\/field-guide\/pull\/3"/);
+    assert.match(
+      closed,
+      /href="\/ada\/field-guide\/pull\/3"[^>]*>#3<\/a> is open again\. Go on/,
+    );
+    assert.match(closed, /Nothing more happens until you go on/);
     assert.match(closed, /value="start"/);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
@@ -9305,6 +9309,64 @@ void describe("server rendering", () => {
     assert.doesNotMatch(html, /name="intent" value="account"/);
   });
 
+  void test("a sign-in method linked from something that leaked says so: paused while there's another, kept or unlinked by its person", async () => {
+    const get = async (query = "") =>
+      await (
+        await fetch(`${base}/settings/sign-in${query}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const press = async (action: string, subject: string) => {
+      const r = await fetch(`${base}/settings/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action,
+          provider: "github",
+          subject,
+          named: "mallory@example.com",
+        }),
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      return new URL(r.headers.get("location")!, base).searchParams.get("done");
+    };
+    try {
+      await press("unlink", "paused");
+      const paused = await get();
+      assert.match(
+        paused,
+        /Paused<[\s\S]*?mallory@example\.com[\s\S]*?nobody can sign in with it[\s\S]*?confirm=keep[\s\S]*?confirm=unlink/,
+      );
+      // Only the one in question can be kept.
+      assert.doesNotMatch(paused, /confirm=keep[^"]*subject=1001/);
+      assert.doesNotMatch(
+        await get("?confirm=keep&provider=github&subject=1001"),
+        /value="keep"/,
+      );
+      assert.match(
+        await get("?confirm=keep&provider=github&subject=6666"),
+        /Keep mallory@example\.com\?[\s\S]*?whoever has it can sign in as you[\s\S]*?name="subject" value="6666"[\s\S]*?value="keep"/,
+      );
+      assert.equal(
+        await press("keep", "6666"),
+        "Kept mallory@example.com. You can sign in with it again.",
+      );
+      assert.doesNotMatch(await get(), /later leaked/);
+      // Alone it still works, so there's nothing to keep, only another to link.
+      await press("unlink", "leaked");
+      const alone = await get();
+      assert.match(alone, /It still works, because you have no other/);
+      assert.doesNotMatch(alone, /confirm=keep/);
+    } finally {
+      await press("unlink", "reset");
+    }
+  });
+
   void test("the sign-in settings read auth: linked identities, and the instance's settings for an administrator", async () => {
     const cookie = `githost_session=${SESSION}`;
     const methods = await (
@@ -9434,7 +9496,14 @@ void describe("server rendering", () => {
       /Nothing is hidden in a picture: it goes as the agent saw it\./,
     );
     assert.match(facts, /<input type="hidden" name="pictures" value="1"/);
-    assert.doesNotMatch(html, /Send pictures too/);
+    // And what its subagents do, named the same way (githost/githost#612).
+    assert.match(
+      facts,
+      /what you and Claude write, the pictures it looks at, and what its subagents do\./,
+    );
+    assert.match(facts, /From your yes on, what its subagents do too/);
+    assert.match(facts, /<input type="hidden" name="subagents" value="1"/);
+    assert.doesNotMatch(html, /Send [^<]* too/);
     assert.match(
       facts,
       /Nothing more is sent\. What was sent already stays until it.s deleted/,
@@ -9513,7 +9582,7 @@ void describe("server rendering", () => {
     assert.equal(nobody.status, 404);
   });
 
-  void test("a yes from before the question named pictures sends none, and its page offers to (githost#764)", async () => {
+  void test("a yes from before the question named pictures sends none, and nor what subagents do, and its page offers to (githost#764, #612)", async () => {
     const cookie = `githost_session=${SESSION}`;
     const html = await (
       await fetch(`${base}/settings/runners/computers/desktop-0001`, {
@@ -9522,22 +9591,41 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       html,
-      /The pictures your agents look at stay on the computer\./,
+      /The pictures your agents look at, and what their subagents do, stay on the computer\./,
     );
-    assert.match(html, /go once you choose <strong[^>]*>Send pictures too/);
-    assert.doesNotMatch(html, /From your yes on, the pictures/);
+    const offers = "Send pictures and subagents(?:&#39;|') work too";
+    assert.match(html, new RegExp(`go once you choose <strong[^>]*>${offers}`));
+    assert.doesNotMatch(html, /From your yes on, (?:the pictures|what its)/);
     // Its form keeps what the yes says of earlier conversations.
     const form =
-      /<form[^>]*class="tr-pictures"[^>]*>[^]*?<\/form>/.exec(html)?.[0] ?? "";
+      /<form[^>]*class="tr-more"[^>]*>[^]*?<\/form>/.exec(html)?.[0] ?? "";
     assert.match(form, /name="earlier" value="1"/);
     assert.match(form, /name="pictures" value="1"/);
-    assert.match(form, /value="githost"[^>]*>\s*Send pictures too/);
+    assert.match(form, /name="subagents" value="1"/);
+    assert.match(form, new RegExp(`value="githost"[^>]*>\\s*${offers}`));
+    assert.match(
+      form,
+      /Claude sometimes hands part of a job to helpers it starts, called subagents\. This shows what they did, inside the conversation\./,
+    );
+    // Where pictures go already, it names only subagents.
+    const studio = await (
+      await fetch(`${base}/settings/runners/computers/studio-0001`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      studio,
+      /value="githost"[^>]*>\s*Send subagents(?:&#39;|') work too/,
+    );
+    assert.match(studio, /From your yes on, the pictures/);
+    assert.match(studio, /name="only" value="subagents"/);
     const sent = await fetch(`${base}/settings/runners/computers/laptop-0001`, {
       method: "POST",
       body: new URLSearchParams({
         answer: "githost",
         pictures: "1",
-        only: "pictures",
+        subagents: "1",
+        only: "both",
       }),
       headers: {
         cookie,
@@ -9551,7 +9639,7 @@ void describe("server rendering", () => {
         "+",
         " ",
       ),
-      /done=The pictures your agents look at on Ada.s laptop from your next message on go to githost too\./,
+      /done=The pictures your agents look at on Ada.s laptop, and what their subagents do, go to githost too from your next message on\./,
     );
   });
 
@@ -9626,15 +9714,17 @@ void describe("server rendering", () => {
     );
     assert.match(
       await (await fetch(page, { headers: { cookie } })).text(),
-      /kept on githost, earlier ones included, for builder-1 alone, without the pictures it looks at\./,
+      /kept on githost, earlier ones included, for builder-1 alone, without the pictures it looks at or what its subagents do\./,
     );
-    // The page's own form says pictures go too.
+    // The page's own form says these go too.
     assert.match(open, /<input type="hidden" name="pictures" value="1"/);
+    assert.match(open, /<input type="hidden" name="subagents" value="1"/);
     await post({
       action: "transcripts",
       machine: "laptop-0001",
       transcripts: "githost",
       pictures: "1",
+      subagents: "1",
     });
     assert.match(
       await (await fetch(page, { headers: { cookie } })).text(),
