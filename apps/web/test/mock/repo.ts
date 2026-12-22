@@ -2803,6 +2803,7 @@ export class RepoDomain {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       });
     }
@@ -2918,6 +2919,7 @@ export class RepoDomain {
         canMerge: !conflict && p.number !== 2,
         canAutoMerge: true,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       });
     }
@@ -4302,7 +4304,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
-    wroteBack: null,
+    wroteBack: { account: ADA, at: now - H },
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -5354,6 +5356,7 @@ const TENANTS: Record<
             agents: 1,
             login: "ada",
             agent: "ledger-bot",
+            asleep: true,
           },
           {
             cause: "budget",
@@ -5363,6 +5366,7 @@ const TENANTS: Record<
             agents: 1,
             login: "ada/builder-1",
             agent: "scout",
+            asleep: true,
           },
         ],
         total: { incidents: 2, agents: 2 },
@@ -5430,7 +5434,12 @@ const TENANTS: Record<
         },
         led: {
           agents: [
-            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            // Whom it asked has written back, and it hasn't gone on yet (githost#666).
+            started(BUILDER, "builder-1", at, {
+              creatorId: 101,
+              held,
+              wroteBack: { account: ADA, at },
+            }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
               spend: {

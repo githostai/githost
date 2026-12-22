@@ -6,7 +6,10 @@ import {
   pageQueryOf,
   pageResponse,
 } from "../src/rest/rest-http.ts";
-import { expirationOf } from "../src/rest/credential-http.ts";
+import {
+  credentialHeaders,
+  expirationOf,
+} from "../src/rest/credential-http.ts";
 import { forStranger } from "../src/rest/strangers.ts";
 import {
   REPO_VIEW,
@@ -1306,13 +1309,13 @@ describe("what the caller's credential may do", () => {
     accepted: h.get("x-accepted-github-permissions"),
   });
 
-  it("tells a person's full credential its classic scopes, a fine-grained token its permissions, and an agent no grant limits neither", async () => {
+  it("tells a credential with no limits its classic scopes, a person's or an agent's, and a fine-grained token its permissions", async () => {
     const w = fakeWorld();
     const as = async (token: string) =>
       told((await call(w, "GET", PIN, { auth: "Bearer " + token })).headers);
     expect(await as(w.accounts.person.token)).toEqual({
       scopes:
-        "admin:org, admin:repo_hook, delete_repo, notifications, repo, user, workflow",
+        "admin:org, admin:repo_hook, codespace, delete_repo, notifications, project, repo, user, workflow",
       asked: "",
       permissions: null,
       accepted: null,
@@ -1329,9 +1332,11 @@ describe("what the caller's credential may do", () => {
       permissions: "issues=write,metadata=read,agents=write",
       accepted: null,
     });
+    // Codespaces are a person's.
     expect(await as(w.accounts.agent.token)).toEqual({
-      scopes: null,
-      asked: null,
+      scopes:
+        "admin:org, admin:repo_hook, delete_repo, notifications, project, repo, user, workflow",
+      asked: "",
       permissions: null,
       accepted: null,
     });
@@ -1342,6 +1347,18 @@ describe("what the caller's credential may do", () => {
       permissions: null,
       accepted: null,
     });
+  });
+
+  it("claims no scopes for an agent that's stopped, or a session that's ending", () => {
+    const { principal } = fakeWorld().accounts.agent;
+    expect(credentialHeaders({ principal })["X-OAuth-Scopes"]).toBeDefined();
+    for (const stopped of [
+      { at: 1, by: "mona" },
+      { at: 1, by: "githost", ending: true as const },
+    ])
+      expect(
+        credentialHeaders({ principal: { ...principal, stopped } }),
+      ).toEqual({});
   });
 
   it("tells an agent on a fine-grained token what that allows: its roles limit it too, repository by repository", async () => {

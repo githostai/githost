@@ -872,6 +872,12 @@ and 4 MiB in all; past that none of them run, and a failed run says so. No runne
 a commit without workflow files starts nothing, and a job's `actions/checkout` is the first thing
 that fetches the commit.
 
+**A commit can say to start nothing.** Put `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]`
+anywhere in its message, or end the message with a blank line and the trailer `skip-checks: true`. As on GitHub, only
+`push` and `pull_request` heed it, and what counts is the message of the commit the run would be for: a push's last
+commit, or the pull request's head. A check that a branch requires is then still waited for, until a commit without
+those words is pushed.
+
 **Pull requests differ from GitHub here.** GitHub runs `pull_request` workflows on a test-merge
 commit of the head into the base (`refs/pull/<n>/merge`, `GITHUB_SHA` = that merge). githost
 runs them on the **head commit itself** (`GITHUB_SHA` = head sha, `GITHUB_REF` =

@@ -10,7 +10,7 @@ import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import type * as Codespace from "./codespace.ts";
 
 const NO_ACCESS =
-  "You can't use codespaces on its repository any more, so it wasn't cloned";
+  "You can't use codespaces on its repository anymore, so it wasn't cloned";
 
 /**
  * POST /codespaces/opened, on its runner's seal: that one codespace and no other. Whether its person may use

@@ -71,11 +71,9 @@ export default async function walk(w: Walk): Promise<void> {
   await part("Start a session", async () => {
     await api("POST", "/api/v3/orgs/harbor/agents", {
       name: "surveyor",
-      grant: {
-        permissions: { contents: "write", issues: "write" },
-        repositories: ["harbor/host", "harbor/trials"],
-        budget_usd: 20,
-      },
+      repositories: ["harbor/host", "harbor/trials"],
+      role: "write",
+      budget_usd: 20,
     });
     for (const [repo, role] of [
       ["host", "worker"],

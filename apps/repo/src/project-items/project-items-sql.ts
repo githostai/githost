@@ -14,6 +14,7 @@ import {
 import type * as Projects from "../projects/projects.ts";
 import migration0005 from "../../migrations/project-items/0005-tables.sql";
 import migration0006 from "../../migrations/project-items/0006-no-folders.sql";
+import migration0007 from "../../migrations/project-items/0007-by-project.sql";
 
 const projectItemsMigrations: readonly Migration[] = [
   { aspect: "project-items", version: 5, name: "tables", sql: migration0005 },
@@ -22,6 +23,12 @@ const projectItemsMigrations: readonly Migration[] = [
     version: 6,
     name: "no-folders",
     sql: migration0006,
+  },
+  {
+    aspect: "project-items",
+    version: 7,
+    name: "by-project",
+    sql: migration0007,
   },
 ];
 
@@ -322,6 +329,29 @@ function setAutoAdd(sql: SqlStorage, projectId: number, on: boolean): void {
   }
 }
 
+/** The Projects that hold anything from here, by id: `limit` at most, a seek each. */
+function selectProjects(sql: SqlStorage, limit: number): number[] {
+  return sql
+    .exec<{ project_id: number }>(
+      "WITH RECURSIVE p(project_id) AS (SELECT min(project_id) FROM project_items " +
+        "UNION ALL SELECT (SELECT min(project_id) FROM project_items WHERE project_id > p.project_id) " +
+        "FROM p WHERE p.project_id IS NOT NULL LIMIT ?" +
+        ") SELECT project_id FROM p WHERE project_id IS NOT NULL",
+      limit,
+    )
+    .toArray()
+    .map((r) => r.project_id);
+}
+
+/** The Projects that add from here by themselves: few (project-items-ops.ts MAX_AUTO_ADD_PROJECTS). */
+const selectAutoAdds = (sql: SqlStorage): number[] =>
+  sql
+    .exec<{ project_id: number }>(
+      "SELECT project_id FROM auto_add_projects ORDER BY project_id",
+    )
+    .toArray()
+    .map((r) => r.project_id);
+
 /**
  * No Project adds from here by itself: the repository changed hands, and those were the last
  * owner's choices. One row a Project.
@@ -423,6 +453,8 @@ export {
   markChanged,
   memberships,
   rejoin,
+  selectAutoAdds,
+  selectProjects,
   setAutoAdd,
   endAutoAdds,
   countAutoAddsBut,

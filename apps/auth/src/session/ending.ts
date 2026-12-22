@@ -60,7 +60,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/^ended on its machine$/, "closed"],
   // session-ops.ts MOVED_THERE: its person went on with it in another window.
   [/^moved to another window$/, "moved"],
-  // session-ops.ts MOVED_OFF: githost started it somewhere else, its computer being offline.
+  // session-ops.ts whyMoved: githost started it somewhere else, its computer offline or its codespace stopped.
   [/^moved: /, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
@@ -229,6 +229,8 @@ function sentence(
       return "there's no Claude secret for it to use";
     case "provider-away":
       return "its model provider wasn't answering";
+    case "goal-unasked":
+      return "couldn't reach githost as its turn ended, several times in a row";
     case "harness-failed":
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
@@ -370,6 +372,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "provider-away": {
     words: "stopped: its model provider wasn't answering",
+    act: "start",
+  },
+  "goal-unasked": {
+    words:
+      "stopped short of its goal: it couldn't reach githost as its turn ended, several times in a row. Write to it and it goes on",
     act: "start",
   },
   "harness-failed": {
@@ -621,5 +628,6 @@ export {
   isPlace,
   nextOf,
   placeNoun,
+  sentence,
   toldOf,
 };

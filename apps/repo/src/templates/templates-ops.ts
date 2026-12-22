@@ -53,7 +53,10 @@ import { MAX_BRANCHES } from "./templates.ts";
 
 const HEADS = "refs/heads/";
 
-/** The most bytes a repository's first pack may have: what the engine writes in one call. */
+/**
+ * The most bytes a repository's first pack may have: what the engine writes in one call. On githost.ai
+ * 300 MB of files that don't compress took 24 s and 984 MB took 71 s, about as long as someone waits.
+ */
 const MAX_COPY_BYTES = 1024 * 1024 * 1024;
 
 /** A copy is tried this many times, the wait doubling from the first: about 15 minutes in all, as someone waits on it. */
@@ -479,7 +482,9 @@ function refusalOf(
 ): string | undefined {
   if (adopted.held !== null) {
     const answer = paths.check([adopted.held], true);
-    return answer.ok ? "the template can't be copied here" : answer.reason;
+    return answer.ok
+      ? "the template can't be copied here"
+      : `it was started by a token or an agent that may not change ${adopted.held}`;
   }
   if (adopted.headMissing)
     return "the template's files aren't there any longer: try again to take them as they are now";

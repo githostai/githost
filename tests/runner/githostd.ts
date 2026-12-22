@@ -1542,6 +1542,106 @@ async function main(): Promise<void> {
     },
   );
 
+  // Its role has to last until its session is over: the push that saves its work needs it (githost#780).
+  await check(
+    "retired while it works: what it hadn't pushed is on its ended branch, in a private repository and in a public one, and then it has no role in either",
+    async () => {
+      const two: readonly Repo[] = [
+        await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
+          name: `kept-private-${R}`,
+          private: true,
+          auto_init: true,
+        }),
+        await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
+          name: `kept-public-${R}`,
+          private: false,
+          auto_init: true,
+        }),
+      ];
+      const { login } = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `leaver-${R}`,
+          repositories: two.map((x) => x.full_name),
+          role: "write",
+        },
+      );
+      const its = join(home, "agents", login);
+      mkdirSync(its, { recursive: true });
+      const names = two.map((x) => x.full_name.split("/")[1] ?? "");
+      writeFileSync(
+        join(its, ".fake-claude.json"),
+        JSON.stringify({
+          sh: [
+            ...names.flatMap((name, i) => [
+              `[ -d ${name} ] || git clone -q ${BASE}/${two[i]?.full_name ?? ""}.git ${name}`,
+              `echo not pushed > ${name}/unsaved.txt`,
+            ]),
+            "echo ready > ready.txt",
+          ],
+          busyMs: 600_000,
+          leave: ["sleep", "600"],
+          idleMs: 600_000,
+        }),
+      );
+      const path = `/api/v3/users/${login}/sessions`;
+      const { id } = await ok<Session>("POST", path, person.token, {
+        runner: runner.id,
+        repos: two.map((x) => x.full_name),
+        message: "Work on both.",
+      });
+      await until("its files", 120, async () =>
+        existsSync(join(its, "ready.txt")) ? true : undefined,
+      );
+      const now = async (): Promise<Session | undefined> =>
+        (await ok<Sessions>("GET", path, person.token)).sessions.find(
+          (x) => x.id === id,
+        );
+      must((await now())?.state === "running", "not running when it's retired");
+      const r = await call(
+        "POST",
+        `/api/v3/users/${login}/retire`,
+        person.token,
+      );
+      must(r.status >= 200 && r.status < 300, `retire → ${r.status} ${r.text}`);
+      await until("ended", 120, async () =>
+        (await now())?.state === "ended" ? true : undefined,
+      );
+      const said = JSON.stringify(await now());
+      for (const one of two) {
+        // Through REST: git signs in to a public repository only when asked to, and one that hasn't isn't
+        // listed its ended/ branches.
+        const refs = await ok<{ ref: string }[]>(
+          "GET",
+          `/api/v3/repos/${one.full_name}/git/matching-refs/heads/ended/${login}/`,
+          person.token,
+        );
+        const ref = refs[0]?.ref ?? "";
+        must(ref !== "", `no ended branch in ${one.full_name}: ${said}`);
+        const file = await ok<{ content: string }>(
+          "GET",
+          `/api/v3/repos/${one.full_name}/contents/unsaved.txt?ref=${encodeURIComponent(ref.replace("refs/heads/", ""))}`,
+          person.token,
+        );
+        const text = Buffer.from(file.content, "base64").toString();
+        must(
+          text.trim() === "not pushed",
+          `unsaved.txt on ${ref} of ${one.full_name}: ${text}`,
+        );
+        await until(`no role in ${one.full_name}`, 60, async () => {
+          const people = await ok<{ login: string }[]>(
+            "GET",
+            `/api/v3/repos/${one.full_name}/collaborators`,
+            person.token,
+          );
+          return people.some((x) => x.login === login) ? undefined : true;
+        });
+      }
+    },
+  );
+
   await check(
     "never begins: tried again, then its page says so and its person hears once, and a start and a message each give it its first words",
     async () => {
@@ -1702,14 +1802,18 @@ async function main(): Promise<void> {
       // Retired whatever came of it: asleep, they hold the computer's places, which the next checks need.
       for (const login of made)
         await ok("POST", `/api/v3/users/${login}/retire`, person.token);
-      await until("their folders gone", 90, async () =>
-        made.every(
-          (login) =>
-            !existsSync(join(home, "agents", login, ".fake-claude.json")),
-        )
+      // Their folders stay, as above, so each one's record says when it's done.
+      await until("each retirement's record", 90, async () => {
+        const kept = readFileSync(join(home, "records.jsonl"), "utf8")
+          .split("\n")
+          .filter((l) => l.includes("for its person to delete"));
+        return made.every((login) => {
+          const name = login.slice(login.lastIndexOf("/") + 1);
+          return kept.some((l) => l.includes(name));
+        })
           ? true
-          : undefined,
-      );
+          : undefined;
+      });
       must(wrong.length === 0, wrong.join("; "));
     },
   );

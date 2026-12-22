@@ -156,7 +156,7 @@ export async function readHome(
   const teams = readsOf(s);
   const visit = orUnread(visitSince(s));
   const [ready, seen, saying, totals, version] = await Promise.all([
-    orUnread(readReady(s)),
+    orUnread(readReady(s, viewer)),
     visit,
     // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
     teams.then((t) => agentsSaid(s, t, viewer)),

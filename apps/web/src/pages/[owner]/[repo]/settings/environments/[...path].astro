@@ -87,7 +87,7 @@ if (mode === undefined && Astro.request.method === "POST") {
       return done(`${policy.name} can deploy to ${environment}.`);
     } else if (action === "remove-ref") {
       await removeRef(services, found.repoId, environment, Number(text("id")));
-      return done(`${text("who")} can't deploy to ${environment} any more.`);
+      return done(`${text("who")} can't deploy to ${environment} anymore.`);
     } else if (action === "delete") {
       await deleteEnvironment(services, found.repoId, environment);
       return Astro.redirect(`${repoSettingsPath(name, "environments")}?${new URLSearchParams({ done: `${environment} is deleted, with its rules and secrets.` })}`, 303);

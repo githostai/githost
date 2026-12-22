@@ -37,6 +37,17 @@ You can also add repositories from the agent's own page, with **Add a repository
 **To run it yourself, outside githost,** give it a token: **Tokens** on its row. The token is shown once; hand it to
 the agent with its name.
 
+**An agent gets the secrets chosen for it however you start it,** with a goal or with only a message.
+
+- **Your own secret** goes to an agent you chose for it that can write in at least one of the repositories you chose.
+  One that's for all your agents goes to those with a goal in a repository you chose, or with no goal and able to
+  write in one.
+- **A repository's secrets, and its organization's,** go with the repository its goal is in. Without a goal, they go
+  to an agent that can write in just one repository. One with several gets none of these until it starts with a
+  goal in one.
+
+It's told by name about those chosen for it that it doesn't get, and why, so it can tell you.
+
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
 start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
@@ -259,7 +270,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   says which commits aren't pushed. Tick the files, say what you changed, and **Commit**: the commit is yours, with
   your name, not the agent's. An agent's machine commits and doesn't push, since git there is signed in as the
   agent; the agent pushes it with its own work.
-- **Terminal** runs commands as the agent, with its keys and secrets. Open as many as you like, beside the files or
+- **Terminal** runs commands as the agent, with its keys and secrets. None opens until you press **Open a terminal**,
+  and the agent's page then says that you opened its shell. Open as many as you like, beside the files or
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
@@ -303,8 +315,9 @@ page. Either way the choice is kept:
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
 - **On your computer, or on githost when it's off, full or can't start agents.** githost decides at each start. An agent
-  whose last conversation is on that computer waits there when Claude Code needs something put right, and so does
-  any agent while you're signing in to Claude there. The
+  whose last conversation is on that computer waits there when it's full or Claude Code needs something put right,
+  since it would begin a new conversation anywhere else. While it waits for a place, its page offers **Start it on
+  githost instead**. Any agent waits while you're signing in to Claude there. The
   agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
@@ -313,7 +326,9 @@ page. Either way the choice is kept:
   agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
   if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
   Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
-  and anything else that reaches it waits there for you. The agents it starts stay in your codespaces too.
+  and anything else that reaches it waits there for you. Asleep in a codespace you've stopped, it can start somewhere
+  else in one step: from Claude, or the API, name where. It begins a new conversation, the codespace stays off, and
+  work the agent hadn't pushed is still in it. The agents it starts stay in your codespaces too.
 - **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
@@ -342,7 +357,7 @@ computer goes offline with the agent on it, it [waits 15 minutes for the compute
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
-one. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+one. An agent on githost that was asleep when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -561,7 +576,8 @@ as removed by itself. The agents' folders stay, and it says where, so you can de
 kept what you want.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
-kept beside its clone, and files over 50 MiB. Files that git ignores aren't saved either. So githost-runner never
+kept beside its clone, and files over 50 MiB. It also names work githost didn't take when an agent's session ended,
+and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest
 of those folders in its terminal.

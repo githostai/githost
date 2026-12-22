@@ -4,6 +4,7 @@
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
+import { GOAL_UNASKED } from "@githost/lib/causes";
 import { reads } from "@githost/directory/d1";
 import { putAgent } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -2701,6 +2702,138 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  /** Stopped as it slept on githost's own machine, which wasn't started to save anything, and then retired. */
+  const retiredStopped = async (
+    place = "githost",
+  ): Promise<{ id: string; held: string }> => {
+    const { id, held } = await running();
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = ? WHERE id = ?", place, id);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await stands(held)).toBe(false);
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/retire",
+      {},
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+    await runDurableObjectAlarm(stubOf("agent"));
+    return { id, held };
+  };
+  const waitedWork = (id: string): Promise<string | null | undefined> =>
+    inAccount(
+      AGENT,
+      (c) => SessionSql.select(c.sql, { accountId: AGENT, id })?.retiredWork,
+    );
+
+  it("stopped asleep on githost's machine and then retired, may still save its work until that's answered", async () => {
+    const { id } = await retiredStopped();
+    expect((await jobs()).at(-1)).toEqual(retireJob(id, "mona"));
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      retiredWork: null,
+      endedWhy: "retired; what it hadn't pushed is being saved",
+    });
+    // Stopped at its home, not ended: it keeps its roles, for its own ended/ branch alone.
+    expect(await standingTold()).toMatchObject({ stopped: { by: "mona" } });
+    expect(await standingTold()).not.toMatchObject({ state: "ended" });
+    const token = text(await runnersToken(id), "token");
+    expect(await stands(token)).toBe(true);
+    // Whatever stop is on record, its token says it's only for saving.
+    await inAccount(AGENT, (c) => {
+      const session = SessionSql.select(c.sql, { accountId: AGENT, id });
+      expect(Session.endingSince(session)).toBe(session?.since);
+    });
+    const kept = [
+      {
+        repo: "work",
+        repository: "mona/work",
+        ref: "ended/mona/scout/20261222T080000Z",
+        sha: "0".repeat(40),
+        result: null,
+        notes: [],
+      },
+    ];
+    await move(
+      moveOf(id, 4, "ended", {
+        why: "retired",
+        cause: "retired",
+        work: "saved",
+        kept,
+      }),
+    );
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await newest()).toMatchObject({ endedWhy: "retired", kept });
+    expect(await stands(token)).toBe(false);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("stopped asleep on githost's machine and then retired, ends when nothing has answered in an hour", async () => {
+    const { id } = await retiredStopped();
+    const token = text(await runnersToken(id), "token");
+    const asked = (await jobs()).length;
+    await inAccount(AGENT, async (c) => {
+      const agent = AccountSql.select(c.sql);
+      expect(
+        c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire'",
+          )
+          .toArray(),
+      ).toEqual([
+        { scheduled: (agent?.retiredAt ?? 0) + Session.LAST_HOUR_MS },
+      ]);
+      // Its hour up, its token is over before that's told: not a codespace's kind of saving.
+      AccountSql.update(c.sql, {
+        accountId: AGENT,
+        retiredAt: (agent?.retiredAt ?? 0) - Session.LAST_HOUR_MS,
+      });
+    });
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+    await inAccount(AGENT, async (c) => {
+      await SessionOps.tellRetire(c, { session: id, over: true });
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waitedWork(id)).toBe(null);
+    expect(await newest()).toMatchObject({
+      endedWhy:
+        "retired; its machine didn't say it saved what it hadn't pushed",
+    });
+    expect(await stands(token)).toBe(false);
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+    expect(await jobs()).toHaveLength(asked);
+  });
+
+  it("stopped asleep in a codespace and then retired, has its work saved at the next start; on a computer, ends as before", async () => {
+    const { id } = await retiredStopped("codespace");
+    expect(await newest()).toMatchObject({ retiredWork: "later" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+    expect(await waitedWork(id)).toBe("later");
+    const other = await retiredStopped("computer");
+    expect(await waitedWork(other.id)).toBe(null);
+    expect(await runnersToken(other.id)).toEqual({ refused: "ended" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("stopped asleep on githost's machine and revoked before it's retired, saves nothing", async () => {
+    const { id } = await running();
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    await call(AGENT, await seal("person"), "POST", "/revoke", {});
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waitedWork(id)).toBe(null);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
   });
 
   /** It ran in a codespace of its person's, was retired while that slept, and an hour has passed. */
@@ -5963,6 +6096,28 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     }
   });
 
+  it("is woken to be asked about its goal only while it's working on one, not at rest or with none (githost#777)", async () => {
+    for (const [state, wakes] of [
+      ["working", 1],
+      ["idle", 0],
+      ["says_done", 0],
+      ["done", 0],
+    ] as const) {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Goal SET state = ? WHERE accountId = ?",
+          state,
+          AGENT,
+        );
+      });
+      const woken = await cutOff(id, 2, { cut: GOAL_UNASKED });
+      expect(woken.length, state).toBe(wakes);
+    }
+  });
+
   it("isn't woken by this while it waits on its owner's Claude limit: the reset wakes it", async () => {
     await world();
     const id = await started();
@@ -6039,6 +6194,33 @@ describe("a session's Remote Control link", () => {
     ).toMatchObject({
       remoteControlUrl: "https://claude.ai/code/session_02XyZ",
     });
+  });
+});
+
+describe("a question open in a session (githost#760)", () => {
+  it("says to whoever reads the session that it waits, and what kind it is only to the person who may answer", async () => {
+    await world();
+    const id = await started();
+    const read = async (who: "agent" | "person"): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          (await call(AGENT, await seal(who), "GET", "/session", null)).body,
+        ),
+        "asking",
+      );
+    const open = { for: "permission prompt", since: 1_000 };
+    await move(moveOf(id, 1, "running", { asking: open }));
+    expect(await read("person")).toEqual(open);
+    expect(await read("agent")).toEqual({ for: null, since: 1_000 });
+    // A move from a queue that says nothing of it leaves it, and so does a sleep: nobody answered.
+    await move(moveOf(id, 2, "asleep"));
+    expect(await read("person")).toEqual(open);
+    await move(moveOf(id, 3, "running", { asking: null }));
+    expect(await read("person")).toBeNull();
+    // An ended session waits for nobody.
+    await move(moveOf(id, 4, "running", { asking: open }));
+    await move(moveOf(id, 5, "ended"));
+    expect(await read("person")).toBeNull();
   });
 });
 
@@ -8087,10 +8269,10 @@ describe("a person's web sign-in link, made with their full personal token", () 
       page: true,
     });
     expect(verified.status).toBe(200);
-    // The person themselves, as the token is.
+    // Opened by the token, whoever follows the link.
     expect(verified.body).toMatchObject({
       kind: "s",
-      viewer: { signedIn: true },
+      viewer: { openedBy: "t-personal" },
     });
     // The link's making and its use, by the token's id; never the code.
     const rows = await linkRows();
@@ -8969,6 +9151,32 @@ describe("the owner's list", () => {
       machine: { name: "laptop", displayName: "laptop" },
       since: at,
     });
+  });
+
+  it("is told whom a question open in its session waits for, once it opens and once it's gone (githost#760)", async () => {
+    await world();
+    const id = await started();
+    const open = { for: "permission prompt", since: 1_000 };
+    await move(moveOf(id, 1, "running", { asking: open }));
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      asks: ACCOUNTS.person,
+      asksAt: 1_000,
+      asksOn: "session",
+      asksThing: "question",
+    });
+    // Whoever writes to it meanwhile hears that it waits behind the question (githost#200).
+    expect((await waitsTold()).at(-1)).toBe("question-open");
+    await move(moveOf(id, 2, "running", { asking: null }));
+    expect(await lastRun()).toMatchObject({ asks: null, asksOn: null });
+    expect((await waitsTold()).at(-1)).toBeNull();
+    // One it fell asleep on is over: a message wakes it, and it reads that first.
+    await move(moveOf(id, 3, "running", { asking: open }));
+    await lastRun();
+    expect((await waitsTold()).at(-1)).toBe("question-open");
+    await move(moveOf(id, 4, "asleep"));
+    await lastRun();
+    expect((await waitsTold()).at(-1)).toBeNull();
   });
 
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {

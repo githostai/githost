@@ -849,6 +849,12 @@ describe("MergePath", () => {
         return {
           done,
           feature: RefsSql.select(sql, "refs/heads/feature")?.oid ?? null,
+          left: sql
+            .exec<{ name: string }>(
+              "SELECT name FROM refs WHERE name LIKE 'refs/heads/%' ORDER BY name",
+            )
+            .toArray()
+            .map((r) => r.name),
           log: sql
             .exec<{ old: string; new: string; reason: string; login: string }>(
               "SELECT l.old, l.new, l.reason, a.login FROM ref_log l JOIN acts a ON a.id = l.act WHERE l.ref = 'refs/heads/feature'",
@@ -895,6 +901,17 @@ describe("MergePath", () => {
       );
     });
     expect(based.feature).toBeNull();
+    // The branch githost made for a program's start goes without the setting (program#493).
+    const starts = "githost/start-" + "0123456789abcdef".repeat(2);
+    const started = await run(false, (access) => {
+      access.context.sql.exec(
+        "UPDATE refs SET name = ? WHERE name = 'refs/heads/feature'",
+        "refs/heads/" + starts,
+      );
+      access.context.sql.exec("UPDATE pulls SET head_ref = ?", starts);
+    });
+    expect(started.done).toMatchObject({ ok: true, merged: true });
+    expect(started.left).toEqual(["refs/heads/main"]);
     const protectedHead = await run(true, (access) => {
       Rules.put(
         access.context.sql,
@@ -906,6 +923,73 @@ describe("MergePath", () => {
     });
     expect(protectedHead.done).toMatchObject({ ok: true, merged: true });
     expect(protectedHead.feature).toBe(B);
+  });
+
+  it("offers a writer the merged branch to delete, while nothing is lost with it", async () => {
+    const everyone: Merge.Who = { ...asOwner, reviewers: null };
+    const run = (
+      setup: (access: Repo.ContextAccess) => void = () => undefined,
+      who: Merge.Who = everyone,
+    ) =>
+      withCollab(async (base) => {
+        const { access } = world(base, () => merged());
+        const n = openPull(access);
+        access.context.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES ('refs/heads/feature', ?)",
+          B,
+        );
+        const before = MergeOps.mergeBox(access, everyone, n).doneWith;
+        await MergePath.merge(access, asOwner, n, { method: "merge" });
+        setup(access);
+        return [before, MergeOps.mergeBox(access, who, n).doneWith];
+      });
+    // Not while it's open.
+    expect(await run()).toEqual([null, "feature"]);
+    const reader: Merge.Who = {
+      ...everyone,
+      acting: acting(AGENT, "read", OWNER),
+    };
+    expect((await run(undefined, reader))[1]).toBeNull();
+    const push = (oid: string) => (access: Repo.ContextAccess) => {
+      access.context.sql.exec(
+        "UPDATE refs SET oid = ? WHERE name = 'refs/heads/feature'",
+        oid,
+      );
+    };
+    expect((await run(push("d".repeat(40))))[1]).toBeNull();
+    const gone = await run((access) => {
+      access.context.sql.exec(
+        "DELETE FROM refs WHERE name = 'refs/heads/feature'",
+      );
+    });
+    expect(gone[1]).toBeNull();
+    // Another open pull request is from it, into somewhere else.
+    const wanted = await run((access) => {
+      PullsOps.openPull(
+        access,
+        acting(AGENT, "write", OWNER),
+        {
+          create: {
+            title: "The same, for the release",
+            head: { ref: "feature", oid: B, repoId: 1001 },
+            base: { ref: "release", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+    });
+    expect(wanted[1]).toBeNull();
+    const guarded = await run((access) => {
+      Rules.put(
+        access.context.sql,
+        "feature",
+        { ...Protection.MIGRATED, reviews: null },
+        OWNER,
+        T0,
+      );
+    });
+    expect(guarded[1]).toBeNull();
   });
 
   it("refuses a stale sha, a method the repository doesn't allow, and a merged pull, before the engine", async () => {
