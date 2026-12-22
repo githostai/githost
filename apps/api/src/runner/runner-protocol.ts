@@ -27,6 +27,7 @@
 //   POST /api/runner/keep/:id {clones: [{path, repository?|url?, own?, kept: {ref, sha}} | {…, nothing} | {…, failed} | {…, unkept}], failed?}
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//   PUT  /api/runner/sessions/:id/transcript/pictures/:sha256  (the picture's bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
@@ -1440,6 +1441,31 @@ async function transcript(
   throw refuse(404, "no such session on this runner");
 }
 
+/** PUT /api/runner/sessions/:id/transcript/pictures/:sha256: a picture its agent looked at, its bytes the body. */
+async function picture(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+  sha256: string,
+): Promise<Response> {
+  const bytes = await bytesOf(call.request);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionClient.putPicture(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    sha256,
+    bytes,
+  );
+  if ("kept" in r) return answer({ ok: true });
+  // For good, all of them: the conversation goes without it.
+  if (r.refused === "not-a-picture")
+    throw refuse(415, "a picture is a PNG, JPEG, GIF or WebP");
+  if (r.refused === "no-session")
+    throw refuse(404, "no such session on this runner");
+  throw refuse(409, "this session's pictures aren't kept");
+}
+
 /** PUT /api/runner/sessions/:id/changes {clones}: what its agent has changed and not pushed, replaced whole. */
 async function changes(
   call: ProtocolCall,
@@ -1529,6 +1555,17 @@ async function dispatch(
     return await channel(call, who);
   if (parts.length === 2 && p0 === "door" && p1 !== undefined && m === "GET")
     return await door(call, who, p1);
+  const [, , , p3, p4] = parts;
+  if (
+    parts.length === 5 &&
+    p0 === "sessions" &&
+    p1 !== undefined &&
+    p2 === "transcript" &&
+    p3 === "pictures" &&
+    p4 !== undefined &&
+    m === "PUT"
+  )
+    return await picture(call, who, p1, p4);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);

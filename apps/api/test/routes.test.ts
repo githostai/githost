@@ -243,6 +243,13 @@ const RUNNER_CALLS: readonly (readonly [
   ],
   [
     "PUT",
+    "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    "/api/runner/sessions/s-1/transcript/pictures/" + "a".repeat(64),
+    "x",
+    true,
+  ],
+  [
+    "PUT",
     "/api/runner/sessions/:id/changes",
     "/api/runner/sessions/s-1/changes",
     '{"clones":[]}',
@@ -4616,6 +4623,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/transcript/pictures/:sha256",
+        "/" + SESSION + "/transcript/pictures/" + "a".repeat(64),
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/changes",
         "/" + SESSION + "/changes",
         undefined,
@@ -6231,6 +6245,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

@@ -24,9 +24,10 @@
 // .githost/config), read once as the session starts (session-ops.ts keptDays) and kept with it
 // (begin): a later change is for later sessions, and deletes nothing already kept. Off (0 days),
 // every append is refused as closed, whatever the runner sends.
-import type { R2UploadedPart } from "@cloudflare/workers-types";
+import type { R2ObjectBody, R2UploadedPart } from "@cloudflare/workers-types";
 import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
+import { SNIFF_BYTES, sniffType } from "@githost/lib/image-type";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -42,6 +43,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
+import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
 const noSession = (): HttpError =>
@@ -523,6 +525,18 @@ async function deleteTranscript(
   });
 }
 
+/** What goes beside a conversation is taken while the conversation is kept, until a day after its session ended. */
+function stillTaken(
+  t: Transcript.Val,
+  endedAt: number | null,
+  now: number,
+): boolean {
+  return (
+    t.keepDays !== 0 &&
+    (endedAt === null || now - endedAt <= Transcript.OPEN_AFTER_END_MS)
+  );
+}
+
 /**
  * PUT /transcripts/:session/changes: what the session's agent has changed and not pushed, from whoever
  * may append its transcript, replaced whole. Refused as an append is where the conversation isn't kept,
@@ -542,11 +556,7 @@ async function putChanges(
   const t = transcriptOf(context, session);
   if (t.deletedAt !== null) return { refused: "deleted" };
   const { endedAt } = appending.row;
-  if (
-    t.keepDays === 0 ||
-    (endedAt !== null && now - endedAt > Transcript.OPEN_AFTER_END_MS)
-  )
-    return { refused: "closed" };
+  if (!stillTaken(t, endedAt, now)) return { refused: "closed" };
   context.storage.transactionSync(() => {
     TranscriptSql.putChanges(
       context.sql,
@@ -574,6 +584,108 @@ async function readChanges(
   // Written by putChanges alone, from what parseChanges let through.
   const clones: unknown = JSON.parse(held.changes);
   return { at: held.at, clones: TranscriptChanges.parseChanges({ clones }) };
+}
+
+const lowerHex = (bytes: ArrayBuffer): string =>
+  Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+/**
+ * PUT /transcripts/:session/pictures/:sha256: a picture the agent looked at (githost/githost#764), from
+ * its session's runner, before the line that names it. The same one again changes only when it was last
+ * looked at. Past MAX_PICTURES the agent's oldest goes. A session on a person's own computer can't send
+ * one yet: nobody there has been asked about pictures.
+ */
+async function putPicture(
+  access: Account.ContextAccess,
+  session: string,
+  sha256: string,
+  bytes: ArrayBuffer,
+  now: number,
+): Promise<Session.PictureTaken> {
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { row } = appending;
+  if (Machine.onMachine(row.runner)) return { refused: "not-chosen" };
+  const { context } = access;
+  const type = sniffType(
+    new Uint8Array(bytes, 0, Math.min(bytes.byteLength, SNIFF_BYTES)),
+  );
+  if (type === undefined) return { refused: "not-a-picture" };
+  if (lowerHex(await crypto.subtle.digest("SHA-256", bytes)) !== sha256)
+    throw new HttpError({
+      status: 422,
+      type: "changed",
+      message: "The bytes aren't the ones the address names",
+    });
+  const ref = { accountId: context.entity.accountId, session };
+  const refusal = (): Session.PictureTaken | undefined => {
+    const t = transcriptOf(context, session);
+    if (t.deletedAt !== null) return { refused: "deleted" };
+    return stillTaken(t, row.endedAt, now) ? undefined : { refused: "closed" };
+  };
+  const refused = refusal();
+  if (refused !== undefined) return refused;
+  if (PicturesSql.seeAgain(context.sql, ref, sha256, now))
+    return { kept: true };
+  const objectKey = Transcript.pictureKey(ref, sha256, crypto.randomUUID());
+  await context.env.transcripts.put(objectKey, bytes, {
+    httpMetadata: { contentType: type },
+  });
+  // After the put: what the record holds now decides.
+  return context.storage.transactionSync((): Session.PictureTaken => {
+    const after = now + Transcript.GONE_GRACE_MS;
+    const since = refusal();
+    if (
+      since !== undefined ||
+      PicturesSql.seeAgain(context.sql, ref, sha256, now)
+    ) {
+      PicturesSql.letGo(context.sql, ref.accountId, objectKey, after);
+      scheduleGone(context);
+      return since ?? { kept: true };
+    }
+    PicturesSql.insert(
+      context.sql,
+      ref,
+      sha256,
+      { objectKey, type, bytes: bytes.byteLength },
+      now,
+      Transcript.MAX_PICTURES,
+      after,
+    );
+    // It may have made the row of a session that has ended, which goes when its days pass.
+    if (row.endedAt === null) scheduleGone(context);
+    else scheduleAfterChange(context);
+    return { kept: true };
+  });
+}
+
+/** GET /transcripts/:session/pictures/:sha256: one of them, to whoever may read the transcript. */
+async function readPicture(
+  access: Account.ContextAccess,
+  session: string,
+  sha256: string,
+): Promise<{
+  readonly picture: PicturesSql.Picture;
+  readonly body: R2ObjectBody["body"];
+}> {
+  await requireReader(access, session);
+  const { context } = access;
+  if (transcriptOf(context, session).deletedAt !== null) throw deleted();
+  const ref = { accountId: context.entity.accountId, session };
+  const picture = PicturesSql.select(context.sql, ref, sha256);
+  const object =
+    picture === undefined
+      ? null
+      : await context.env.transcripts.get(picture.objectKey);
+  if (picture === undefined || object === null)
+    throw new HttpError({
+      status: 404,
+      type: "no-picture",
+      message: "That picture isn't kept",
+    });
+  return { picture, body: object.body };
 }
 
 /**
@@ -1181,6 +1293,8 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 }
 
 export {
+  putPicture,
+  readPicture,
   putChanges,
   readChanges,
   appendTranscript,
