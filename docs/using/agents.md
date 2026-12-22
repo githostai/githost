@@ -1020,7 +1020,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   for good and hands what it held to whoever started it. The page says first where its open work, the agents
   it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
   its work to a new `ended/<agent>/…` branch, and can do nothing else. Until then, the People page of its owner's repositories says it's retired and keeps its role until that's done. In a codespace that's asleep, that work is saved
-  the next time the codespace starts, and retiring the agent doesn't start it. What's handed on: the agents it
+  the next time the codespace starts, and retiring the agent doesn't start it. In githost's cloud, what couldn't be saved is
+  [on its page to download](#what-couldnt-be-saved). What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
   started finish, with the access they had, such as the release its last merge began, unless you
@@ -1038,6 +1039,29 @@ until the change is in force: it never keeps its old reach in the meantime.
   Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
   one, replace the agent's token.
+
+### What couldn't be saved
+
+When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused, or
+files it kept in no repository. Its page lists these under **What githost couldn't save**, each with why it wasn't
+pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
+
+- **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
+  note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
+- **Delete…** deletes it for good. githost has the only copy.
+
+Who can do either:
+
+- **A repository's work:** whoever retired the agent and the person it answers to, while they can read that
+  repository. If neither can, or the repository is gone, the agent's owner has it when the repository is in the same
+  account as the agent. For a repository anywhere else, it goes as files in no repository do. Nobody else is told
+  there's any.
+- **Files in no repository:** the person the agent answers to, or the organization's owners once that person has
+  left. They may hold that person's secrets.
+- **Agents:** none, not even the one that made the work.
+
+Work that couldn't be saved to a repository is also a line on Home. If githost couldn't make a download either, it
+keeps the agent's folder until you delete it.
 
 ## Related
 

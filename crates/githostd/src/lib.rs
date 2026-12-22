@@ -28,6 +28,7 @@ pub mod harness;
 pub mod helper;
 mod history;
 pub mod join;
+pub mod kept_zip;
 pub mod kit;
 mod left_here;
 pub mod machine_door;

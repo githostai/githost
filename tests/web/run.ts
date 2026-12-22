@@ -7798,6 +7798,13 @@ jobs:
       );
       const v = await audit(path, page.html);
       expect(v.length === 0, v.join("\n    "));
+      // Nothing was left behind, and asking for some makes every call a download does: the agent's name, then its
+      // object, which is what answers.
+      const none = await hb.get("/agents/hale/porter/left?of=1");
+      expect(
+        none.status === 404 && none.html.includes("404: Not Found"),
+        `a download that isn't there: ${none.status} ${none.html.slice(0, 80)}`,
+      );
     },
   );
 
