@@ -38,7 +38,7 @@ export function keepAsking(saying: (state: string) => string): void {
     }
     if (off === null) {
       off = document.createElement("div");
-      off.className = "flash flash-attention";
+      off.className = "flash flash-attention live-off";
       off.setAttribute("role", "status");
       page.prepend(off);
     }
