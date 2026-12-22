@@ -445,6 +445,35 @@ async function approveRun(
   ).json<Ci.Rerun>();
 }
 
+/** `GET /ci/runs/:id/reviews`: the environments its jobs wait at, and who approved or rejected what. */
+async function getReviews(
+  access: CollabAccess,
+  repoId: number,
+  runId: number,
+): Promise<Ci.Reviews> {
+  return (
+    await callRepo(access, repoId, "GET", "/ci/runs/" + seg(runId) + "/reviews")
+  ).json<Ci.Reviews>();
+}
+
+/** `POST /ci/runs/:id/reviews`: approve or reject jobs that wait at environments. */
+async function decideReviews(
+  access: CollabAccess,
+  repoId: number,
+  runId: number,
+  decision: Ci.ReviewDecision,
+): Promise<Ci.Reviews> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "POST",
+      "/ci/runs/" + seg(runId) + "/reviews",
+      decision,
+    )
+  ).json<Ci.Reviews>();
+}
+
 /** `GET /ci/jobs/:id`: one workflow job. */
 async function getJob(
   access: CollabAccess,
@@ -764,10 +793,17 @@ async function secretsKey(
   ).json<Ci.SecretsKey>();
 }
 
+const secretsPath = (environment: string | undefined): string =>
+  environment === undefined
+    ? "/ci/secrets"
+    : "/ci/environments/" + nameSeg(environment) + "/secrets";
+
 /** `GET /ci/secrets`: names and dates, a page by `limit` and `offset`. */
 async function listSecrets(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   limit: number,
   offset: number,
 ): Promise<Ci.Secrets> {
@@ -776,7 +812,7 @@ async function listSecrets(
       access,
       repoId,
       "GET",
-      "/ci/secrets?limit=" + String(limit) + "&offset=" + String(offset),
+      secretsPath(environment) + "?limit=" + String(limit) + "&offset=" + String(offset),
     )
   ).json<Ci.Secrets>();
 }
@@ -785,10 +821,12 @@ async function listSecrets(
 async function getSecret(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
 ): Promise<Ci.SecretVal> {
   return (
-    await callRepo(access, repoId, "GET", "/ci/secrets/" + nameSeg(name))
+    await callRepo(access, repoId, "GET", secretsPath(environment) + "/" + nameSeg(name))
   ).json<Ci.SecretVal>();
 }
 
@@ -796,6 +834,8 @@ async function getSecret(
 async function putSecret(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
   body: unknown,
 ): Promise<boolean> {
@@ -803,7 +843,7 @@ async function putSecret(
     access,
     repoId,
     "PUT",
-    "/ci/secrets/" + nameSeg(name),
+    secretsPath(environment) + "/" + nameSeg(name),
     body,
   );
   return res.status === 201;
@@ -813,9 +853,11 @@ async function putSecret(
 async function deleteSecret(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
 ): Promise<void> {
-  await callRepo(access, repoId, "DELETE", "/ci/secrets/" + nameSeg(name));
+  await callRepo(access, repoId, "DELETE", secretsPath(environment) + "/" + nameSeg(name));
 }
 
 /** `GET /ci/variables`: a page by `limit` and `offset`. */
@@ -1196,6 +1238,8 @@ export {
   getPullTarget,
   setPullTarget,
   approveRun,
+  decideReviews,
+  getReviews,
   claimRunLogs,
   jobLog,
   releaseRunLogs,

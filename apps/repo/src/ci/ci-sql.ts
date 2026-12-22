@@ -18,6 +18,7 @@ import migration0039 from "../../migrations/ci/0039-calls.sql";
 import migration0040 from "../../migrations/ci/0040-called.sql";
 import migration0041 from "../../migrations/ci/0041-lends.sql";
 import migration0042 from "../../migrations/ci/0042-environments.sql";
+import migration0043 from "../../migrations/ci/0043-environment-gate.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -50,6 +51,7 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 40, name: "called", sql: migration0040 },
   { aspect: "ci", version: 41, name: "lends", sql: migration0041 },
   { aspect: "ci", version: 42, name: "environments", sql: migration0042 },
+  { aspect: "ci", version: 43, name: "environment-gate", sql: migration0043 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -133,6 +135,8 @@ type CheckRow = {
   readonly environment: string | null;
   readonly environmentUrl: string | null;
   readonly deploymentId: number | null;
+  readonly reviewState: Ci.ReviewState | null;
+  readonly reviewAt: string | null;
 };
 
 const CHECK_COLUMNS =
@@ -150,13 +154,16 @@ const CHECK_COLUMNS =
   "(SELECT s.bytes FROM ci_summaries s WHERE s.job_id = c.check_id) AS summaryBytes, " +
   "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
   "CASE WHEN c.status = 'queued' THEN (SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) END AS held, " +
-  "p.computer_name AS computerName, p.computer_asks AS computerAsks";
+  "p.computer_name AS computerName, p.computer_asks AS computerAsks, " +
+  "v.state AS reviewState, v.environment AS reviewAt";
 
 /**
  * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and its
  * plan: while it's queued, for what it waits for, and for the computer it was sent to.
  */
-const CHECK_PLAN_JOIN = " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id";
+const CHECK_PLAN_JOIN =
+  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id" +
+  " LEFT JOIN ci_reviews v ON c.status = 'queued' AND v.job_id = c.check_id";
 const CHECK_RUN_JOIN =
   " LEFT JOIN ci_runs r ON r.run_id = c.run_id LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
   CHECK_PLAN_JOIN;
@@ -200,9 +207,15 @@ function waitOf(r: CheckRow): Ci.Wait | null {
     for: what,
     tries: r.tries ?? 0,
     error: r.startError,
+    environment: null,
   });
   switch (r.phase) {
     case "waiting":
+      if (r.reviewState === "waiting" || r.reviewState === "approved")
+        return {
+          ...on(r.reviewState === "waiting" ? "review" : "timer"),
+          environment: r.reviewAt,
+        };
       return on(r.held === 1 ? "group" : "jobs");
     case "group":
     case "place":

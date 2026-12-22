@@ -21,6 +21,7 @@ import * as CiControlOps from "./ci-control-ops.ts";
 import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
+import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import * as CiOps from "./ci-ops.ts";
@@ -30,6 +31,7 @@ import * as CiRetentionOps from "./ci-retention-ops.ts";
 import * as CiTargetOps from "./ci-target-ops.ts";
 import { CI_ROUTES } from "./ci-routes.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
+import * as CiReviewsOps from "./ci-reviews-ops.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 import * as CiPumpOps from "./ci-pump-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
@@ -348,8 +350,11 @@ function runningJob(
 }
 
 /** The `:name` parameter, as the route matched it. */
-function nameParam(params: Readonly<Record<string, string>>): string {
-  const name = params.name;
+function nameParam(
+  params: Readonly<Record<string, string>>,
+  key: "name" | "secret" = "name",
+): string {
+  const name = params[key];
   if (name === undefined)
     throw new HttpError({
       status: 404,
@@ -779,6 +784,73 @@ async function routeCi(
       await can(access, "secrets:write");
       CiSecretsOps.deleteSecret(access, nameParam(params), now);
       return new Response(null, { status: 204 });
+    }
+    case "GET /ci/environments/:name/secrets": {
+      await can(access, "secrets:write");
+      return json(
+        CiEnvironmentSecretsOps.list(
+          access.context,
+          nameParam(params),
+          Parse.queryLimit(url, MAX_PAGE),
+          Parse.queryInt(url, "offset") ?? 0,
+        ),
+      );
+    }
+    case "GET /ci/environments/:name/secrets/:secret": {
+      await can(access, "secrets:write");
+      return json(
+        CiEnvironmentSecretsOps.get(
+          access.context,
+          nameParam(params),
+          nameParam(params, "secret"),
+        ),
+      );
+    }
+    case "PUT /ci/environments/:name/secrets/:secret": {
+      await can(access, "secrets:write");
+      const { created } = await CiEnvironmentSecretsOps.put(
+        access,
+        nameParam(params),
+        nameParam(params, "secret"),
+        CiSecretsOps.parseSecretPut(await readBody(request)),
+        now,
+      );
+      return created ? json({}, 201) : new Response(null, { status: 204 });
+    }
+    case "DELETE /ci/environments/:name/secrets/:secret": {
+      await can(access, "secrets:write");
+      CiEnvironmentSecretsOps.remove(
+        access,
+        nameParam(params),
+        nameParam(params, "secret"),
+        now,
+      );
+      return new Response(null, { status: 204 });
+    }
+    case "GET /ci/runs/:id(\\d+)/reviews": {
+      const answer = await can(access, "actions:read");
+      return json(
+        CiReviewsOps.list(
+          access.context,
+          answer.visitor === true || answer.act.accountId === null
+            ? undefined
+            : answer,
+          Parse.numberParam(params, "id"),
+        ),
+      );
+    }
+    case "POST /ci/runs/:id(\\d+)/reviews": {
+      const answer = await can(access, "deployments:review");
+      return json(
+        CiReviewsOps.decide(
+          access,
+          answer,
+          actingOf(access, answer),
+          Parse.numberParam(params, "id"),
+          CiReviewsOps.parseDecision(await readBody(request)),
+          now,
+        ),
+      );
     }
     case "GET /ci/variables": {
       await readsVariables(access);

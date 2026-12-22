@@ -382,7 +382,11 @@ export function jobShape(s: Naming, j: JobFacts) {
     head_branch: j.headBranch,
     url,
     html_url: htmlOf(s) + "/actions/runs/" + j.runId + "/job/" + j.checkId,
-    status: j.status,
+    // GitHub's `waiting`: at its environment's rules.
+    status:
+      j.waitsFor?.for === "review" || j.waitsFor?.for === "timer"
+        ? "waiting"
+        : j.status,
     conclusion: j.conclusion,
     created_at: iso(j.createdAt),
     started_at: iso(j.startedAt ?? j.createdAt),

@@ -34,6 +34,18 @@ function armStep(sql: SqlStorage, runId: number, due: number): void {
   );
 }
 
+/**
+ * Have run `runId` step by `due`, keeping a step that's due sooner: that one reads the run whole, and
+ * asks for this again if it still waits.
+ */
+function ensureStep(sql: SqlStorage, runId: number, due: number): void {
+  QueueSql.ensure<StepMessage>(
+    sql,
+    { type: "ci/step", runId },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+  );
+}
+
 /** Queue the pump for `due`, unless it's queued for no later. */
 function armPump(sql: SqlStorage, due: number): void {
   const armed = selectPumpDue(sql);
@@ -222,22 +234,33 @@ type JobRow = {
   readonly computerId: string | null;
   readonly computerName: string | null;
   readonly call: string | null;
+  readonly environmentId: number | null;
+  readonly environmentSecrets: string | null;
 };
 
 const JOB_COLUMNS =
   "job_id AS jobId, run_id AS runId, file_id AS fileId, matrix, strategy, late, phase, needs, secrets, " +
   "continues, outputs, placed_at AS placedAt, sent_at AS sentAt, next_at AS nextAt, seen_at AS seenAt, " +
   "cancel_at AS cancelAt, tries, error, instance, computer_asks AS computerAsks, computer_id AS computerId, " +
-  "computer_name AS computerName, call";
+  "computer_name AS computerName, call, environment_id AS environmentId, environment_secrets AS environmentSecrets";
 
 const fromJobRow = ({
   computerAsks,
   computerId,
   computerName,
   call,
+  environmentId,
+  environmentSecrets,
   ...r
 }: JobRow): Plans.Job => ({
   ...r,
+  environment:
+    environmentId === null
+      ? undefined
+      : {
+          id: environmentId,
+          secrets: JSON.parse(environmentSecrets ?? "[]") as Plans.Job["secrets"],
+        },
   call: call === null ? undefined : (JSON.parse(call) as Plan.Call),
   computerAsks:
     computerAsks === null
@@ -303,17 +326,25 @@ function setReady(
   sql: SqlStorage,
   jobId: number,
   ready: Plan.Ready,
+  /** Its environment's id; undefined when it names none, or one that isn't here. */
+  environmentId: number | undefined,
   phase: "group" | "place",
 ): void {
   sql.exec(
-    "UPDATE ci_job_plans SET phase = ?, needs = ?, secrets = ?, continues = ?, instance = ?, computer_asks = ? " +
-      "WHERE job_id = ? AND phase = 'waiting'",
+    "UPDATE ci_job_plans SET phase = ?, needs = ?, secrets = ?, continues = ?, instance = ?, computer_asks = ?, " +
+      "environment_id = ?, environment_secrets = ? WHERE job_id = ? AND phase = 'waiting'",
     phase,
     JSON.stringify(ready.needs),
     JSON.stringify(ready.allSecrets ? "all" : ready.secrets),
     ready.continues ? 1 : 0,
     ready.instance ?? null,
     ready.computer === undefined ? null : JSON.stringify(ready.computer),
+    environmentId ?? null,
+    ready.environment === undefined
+      ? null
+      : JSON.stringify(
+          ready.environment.allSecrets ? "all" : ready.environment.secrets,
+        ),
     jobId,
   );
 }
@@ -692,6 +723,7 @@ export {
   countTry,
   disarmPump,
   dropRun,
+  ensureStep,
   heard,
   leaveGroup,
   outputsBesides,

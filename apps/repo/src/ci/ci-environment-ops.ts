@@ -12,6 +12,7 @@ import type * as Deployments from "../deployments/deployments.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
+import * as CiReviewsSql from "./ci-reviews-sql.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 
 const text = (v: Plan.Json | undefined): string =>
@@ -127,6 +128,8 @@ function moved(
   now: number,
 ): void {
   const { environment } = job;
+  if (job.status === "completed")
+    CiReviewsSql.leave(context.sql, job.checkId, "ended");
   if (environment === null) return;
   const { sql, entity } = context;
   if (url !== undefined) CiRunsSql.setEnvironmentUrl(sql, job.checkId, url);

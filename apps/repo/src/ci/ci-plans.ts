@@ -47,7 +47,15 @@ interface PlansJobDef {
   readonly outputs: PlansOutputs;
 }
 
+/** The environment whose rules a job met, and the secrets it names there; "all" as `secrets`. */
+interface PlansEnvironment {
+  readonly id: number;
+  readonly secrets: readonly string[] | "all";
+}
+
 interface PlansJob extends PlansJobDef {
+  /** The environment it deploys to, once it's ready; undefined for none. */
+  readonly environment: PlansEnvironment | undefined;
   readonly needs: Plan.JsonObject;
   /** The secrets it names; "all" when its file doesn't say which, so it gets every one its run may have. */
   readonly secrets: readonly string[] | "all";

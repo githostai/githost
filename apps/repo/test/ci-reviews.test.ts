@@ -1,0 +1,568 @@
+// An environment's rules (githost#579): a job that deploys there waits for its reviewer and its time,
+// from a ref that may, and only then is given the environment's secrets.
+import { describe, expect, it } from "vitest";
+import * as AuditActs from "../src/audit/audit-acts.ts";
+import * as CiControlOps from "../src/ci/ci-control-ops.ts";
+import * as CiEnvironmentSecretsOps from "../src/ci/ci-environment-secrets-ops.ts";
+import * as CiReviewsOps from "../src/ci/ci-reviews-ops.ts";
+import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
+import type * as Ci from "../src/ci/ci.ts";
+import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
+import type * as Deployments from "../src/deployments/deployments.ts";
+import type * as Acts from "../src/acts/acts.ts";
+import type * as Repo from "../src/repo/repo.ts";
+import { actOf } from "./fixtures/acts.ts";
+import {
+  A,
+  B,
+  OWNER,
+  type World,
+  ZERO,
+  drive,
+  jobsNow,
+  ownerAnswer,
+  personSeal,
+  pushed,
+  reportSeal,
+  runNow,
+  says,
+  withAccess,
+  world,
+} from "./fixtures/ci-world.ts";
+import { type FakeWorkflow, workflow } from "./fixtures/planner-fake.ts";
+
+const REVIEWER = 51;
+const OTHER = 52;
+/** An agent of the owner's, and one it made. */
+const AGENT = 1_073_741_901;
+const BELOW = 1_073_741_902;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+const production = { name: "production", deployment: true };
+const NONE: Deployments.EnvironmentRules = {
+  waitMinutes: 0,
+  preventSelfReview: false,
+  reviewers: [],
+  refs: null,
+};
+const account = (id: number): Deployments.Reviewer => ({ kind: "account", id });
+
+const call = async (
+  w: World,
+  method: string,
+  path: string,
+  body?: object,
+  seal?: string,
+) => {
+  const res = await w.stub.fetch("https://repo" + path, {
+    method,
+    headers: { authorization: "Bearer " + (seal ?? (await personSeal())) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    body: (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>,
+  };
+};
+
+/** The rules of `production`, as an administrator's PUT would leave them. */
+const rules = (w: World, of: Partial<Deployments.EnvironmentRules>) =>
+  withAccess(w, (access) =>
+    AuditActs.byCaller(access, { now: 1 }, () => {
+      const { sql } = access.context;
+      const env = DeploymentsSql.ensureEnvironment(
+        sql,
+        w.repoId,
+        "production",
+        1,
+      );
+      DeploymentsSql.setRules(sql, env, { ...NONE, ...of }, 1);
+      CiReviewsOps.rulesChanged(sql, env.environmentId, false, Date.now());
+      return env.environmentId;
+    }),
+  );
+
+const SHIP: NonNullable<FakeWorkflow["jobs"]> = {
+  build: {},
+  ship: { environment: production, secrets: ["TOKEN", "DEPLOY_KEY"] },
+};
+
+const ready = async (
+  of: Partial<Deployments.EnvironmentRules>,
+  jobs: FakeWorkflow["jobs"] = SHIP,
+) => {
+  const w = await world();
+  w.roles.set(OWNER, "admin");
+  for (const id of [REVIEWER, OTHER, AGENT, BELOW]) w.roles.set(id, "read");
+  const environment = await rules(w, of);
+  w.files = [workflow({ jobs: jobs ?? {} })];
+  await pushed(w, "refs/heads/main", ZERO, A);
+  await drive(w);
+  return { w, environment };
+};
+
+const reviewsPath = async (w: World) =>
+  "/ci/runs/" + String((await runNow(w)).runId) + "/reviews";
+
+const review = async (
+  w: World,
+  environment: number,
+  state: "approved" | "rejected",
+  by = REVIEWER,
+  note = "",
+) =>
+  call(
+    w,
+    "POST",
+    await reviewsPath(w),
+    { environments: [environment], state, note },
+    await personSeal(by),
+  );
+
+const waitsFor = async (w: World, key: string) => {
+  const id = (await jobsNow(w))[key]?.id ?? 0;
+  return withAccess(
+    w,
+    ({ context }) =>
+      CiRunsSql.selectJob(context.sql, w.repoId, id)?.waitsFor,
+  );
+};
+
+/** The jobs sent to a machine: one that never reports is sent again. */
+const sentKeys = (w: World) => [...new Set(w.started.map((j) => j.key))];
+
+describe("an environment with a reviewer", () => {
+  it("holds a job, with no machine and no deployment, until one of them approves it", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    expect(sentKeys(w)).toEqual(["build"]);
+    expect(await waitsFor(w, "ship")).toMatchObject({
+      for: "review",
+      environment: "production",
+    });
+    expect((await runNow(w)).status, "its build is still to run").toBe("waiting");
+    await says(w, (await jobsNow(w))["build"]?.id ?? 0, {
+      status: "in_progress",
+      steps: [],
+    });
+    expect((await runNow(w)).status).toBe("in_progress");
+    const listed = await call(
+      w,
+      "GET",
+      await reviewsPath(w),
+      undefined,
+      await personSeal(REVIEWER),
+    );
+    expect(listed.body).toMatchObject({
+      waiting: [
+        {
+          environment: { name: "production", environmentId: environment },
+          jobs: [{ state: "waiting" }],
+          whyNot: null,
+          last: null,
+        },
+      ],
+      decided: [],
+    });
+    // A re-run of its step changes nothing.
+    await drive(w, Date.now() + DAY);
+    expect(sentKeys(w)).toEqual(["build"]);
+
+    expect((await review(w, environment, "approved", OTHER)).status).toBe(403);
+    expect(sentKeys(w)).toEqual(["build"]);
+    const done = await review(w, environment, "approved", REVIEWER, "go on");
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body).toMatchObject({
+      decided: [
+        { state: "approved", by: { accountId: REVIEWER }, note: "go on" },
+      ],
+    });
+    await drive(w);
+    expect(sentKeys(w)).toEqual(["build", "ship"]);
+    // Used up: there's nothing left to approve.
+    expect((await review(w, environment, "approved")).status).toBe(422);
+  });
+
+  it("fails a job that's rejected, with why, and asks again when it's run again", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    expect(
+      (await review(w, environment, "rejected", REVIEWER, "Not on a Friday"))
+        .status,
+    ).toBe(200);
+    await drive(w);
+    const { ship } = await jobsNow(w);
+    expect(ship).toMatchObject({ status: "completed", conclusion: "failure" });
+    const said = await withAccess(
+      w,
+      ({ context }) =>
+        CiRunsSql.selectJob(context.sql, w.repoId, ship?.id ?? 0)?.output,
+    );
+    expect(said).toMatchObject({
+      title: "Rejected",
+      summary: expect.stringContaining(
+        "production: Not on a Friday",
+      ) as unknown,
+    });
+    await says(w, (await jobsNow(w))["build"]?.id ?? 0, {
+      status: "completed",
+      conclusion: "success",
+    });
+    await drive(w);
+    const { runId } = await runNow(w);
+    await withAccess(w, (a) =>
+      CiControlOps.rerun(a, ownerAnswer, runId, { kind: "failed" }, Date.now()),
+    );
+    await drive(w);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "review" });
+    expect(sentKeys(w)).toEqual(["build"]);
+    await review(w, environment, "approved");
+    await drive(w);
+    expect(sentKeys(w)).toEqual(["build", "ship"]);
+  });
+
+  it("is never approved by a workflow", async () => {
+    const { w, environment } = await ready({ reviewers: [account(OWNER)] });
+    const { build } = await jobsNow(w);
+    const res = await call(
+      w,
+      "POST",
+      await reviewsPath(w),
+      { environments: [environment], state: "approved" },
+      await reportSeal(w, build?.id ?? 0),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(401);
+    await drive(w);
+    expect(sentKeys(w)).toEqual(["build"]);
+    // Its starter may, unless the environment says not.
+    expect((await review(w, environment, "approved", OWNER)).status).toBe(200);
+  });
+
+  it("fails a job nobody approves in 30 days", async () => {
+    const { w } = await ready({ reviewers: [account(REVIEWER)] });
+    await drive(w, Date.now() + 29 * DAY);
+    expect((await jobsNow(w))["ship"]).toMatchObject({ status: "queued" });
+    await drive(w, Date.now() + 31 * DAY);
+    expect((await jobsNow(w))["ship"]).toMatchObject({ conclusion: "failure" });
+  });
+
+  it("leaves nobody waiting when its run is cancelled", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    const { runId } = await runNow(w);
+    await withAccess(w, (a) => CiControlOps.cancel(a, runId, Date.now(), null));
+    await drive(w);
+    expect((await jobsNow(w))["ship"]).toMatchObject({
+      conclusion: "cancelled",
+    });
+    expect((await review(w, environment, "approved")).status).toBe(422);
+  });
+
+  it("asks again when its rules change after an approval, and lets a job go when they stop asking", async () => {
+    const { w, environment } = await ready({
+      reviewers: [account(REVIEWER)],
+      waitMinutes: 10,
+    });
+    await review(w, environment, "approved");
+    await drive(w);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "timer" });
+    await rules(w, { reviewers: [account(OTHER)] });
+    await drive(w);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "review" });
+    await rules(w, {});
+    await drive(w);
+    expect(sentKeys(w)).toEqual(["build", "ship"]);
+  });
+
+  it("holds no place in its concurrency group while it waits", async () => {
+    const group = { group: "deploy", cancelInProgress: false };
+    const { w, environment } = await ready(
+      { reviewers: [account(REVIEWER)] },
+      {
+        ship: { environment: production, concurrency: group },
+        other: { concurrency: group },
+      },
+    );
+    expect(sentKeys(w)).toEqual(["other"]);
+    await review(w, environment, "approved");
+    await drive(w);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "group" });
+  });
+});
+
+describe("an environment's other rules", () => {
+  it("holds a job for its time", async () => {
+    const { w } = await ready({ waitMinutes: 10 });
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "timer" });
+    await drive(w, Date.now() + 9 * MINUTE);
+    expect(sentKeys(w)).toEqual(["build"]);
+    await drive(w, Date.now() + 11 * MINUTE);
+    expect(sentKeys(w)).toEqual(["build", "ship"]);
+  });
+
+  it("takes jobs only from the refs it names", async () => {
+    const only = (name: string, type: "branch" | "tag" = "branch") => ({
+      refs: { policies: [{ id: 1, name, type }], next: 2 },
+    });
+    const went = async (of: Partial<Deployments.EnvironmentRules>) =>
+      sentKeys((await ready(of)).w).includes("ship");
+    expect(await went(only("main"))).toBe(true);
+    expect(await went(only("ma*"))).toBe(true);
+    expect(await went(only("release/*"))).toBe(false);
+    expect(await went(only("main", "tag"))).toBe(false);
+    expect(await went({ refs: { policies: [], next: 1 } })).toBe(false);
+    const { w } = await ready(only("release/*"));
+    const { ship } = await jobsNow(w);
+    expect(ship?.conclusion).toBe("failure");
+    // Nothing is protected here, so nothing deploys: never everything.
+    expect(await went({ refs: "protected" })).toBe(false);
+  });
+});
+
+describe("an environment's secrets", () => {
+  const keep = (w: World, environment: string, name: string, value: string) =>
+    withAccess(w, async (access) => {
+      await CiEnvironmentSecretsOps.put(
+        access,
+        environment,
+        name,
+        await CiSecretsOps.sealedFor(access.context, value),
+        1,
+      );
+    });
+
+  it("go to the job that met its rules, over the repository's, and to no other", async () => {
+    const { w, environment } = await ready(
+      { reviewers: [account(REVIEWER)] },
+      {
+        build: { secrets: ["TOKEN", "DEPLOY_KEY"] },
+        ship: { environment: production, secrets: ["TOKEN", "DEPLOY_KEY"] },
+      },
+    );
+    // Set while it waits: it's given what's there as it goes.
+    await withAccess(w, async (access) => {
+      await CiSecretsOps.putSecret(
+        access,
+        "TOKEN",
+        await CiSecretsOps.sealedFor(access.context, "the repository's"),
+        1,
+      );
+    });
+    await keep(w, "production", "TOKEN", "production's");
+    await keep(w, "production", "DEPLOY_KEY", "key");
+    await keep(w, "production", "UNNAMED", "not asked for");
+    await review(w, environment, "approved");
+    await drive(w);
+    const by = Object.fromEntries(w.started.map((j) => [j.key, j.secrets]));
+    expect(by["build"]).toEqual({});
+    expect(by["ship"]).toEqual({ TOKEN: "production's", DEPLOY_KEY: "key" });
+  });
+
+  it("go to no run that's given none of the repository's, approved or not", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    await keep(w, "production", "DEPLOY_KEY", "key");
+    const pushes: Acts.Credential = {
+      kind: "token",
+      id: "t-1",
+      scopes: { contents: "write" },
+      refs: [],
+      paths: [],
+    };
+    await withAccess(w, ({ context }) => {
+      context.sql.exec(
+        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL) ON CONFLICT DO NOTHING",
+        A,
+      );
+    });
+    w.filesAt.set(B, [
+      workflow({
+        jobs: { mine: { environment: production, secrets: ["DEPLOY_KEY"] } },
+      }),
+    ]);
+    const writer: Repo.Actor = { accountId: 78, ownerId: null };
+    await pushed(w, "refs/heads/topic", ZERO, B, writer, pushes);
+    await drive(w);
+    expect((await runNow(w)).noSecrets).not.toBeNull();
+    expect(sentKeys(w), "its rules hold it too").not.toContain("mine");
+    await review(w, environment, "approved");
+    await drive(w);
+    expect(w.started.find((j) => j.key === "mine")?.secrets).toEqual({});
+  });
+
+  it("are set and read by name over HTTP, never by value, and go with the environment", async () => {
+    const { w } = await ready({ reviewers: [account(REVIEWER)] });
+    const sealed = await withAccess(w, async ({ context }) => {
+      const s = await CiSecretsOps.sealedFor(context, "key");
+      return { encrypted_value: s.encrypted, key_id: s.keyId };
+    });
+    const at = "/ci/environments/production/secrets";
+    expect((await call(w, "PUT", at + "/deploy_key", sealed)).status).toBe(201);
+    expect((await call(w, "PUT", at + "/deploy_key", sealed)).status).toBe(204);
+    const list = await call(w, "GET", at);
+    expect(list.body).toMatchObject({
+      totalCount: 1,
+      secrets: [{ name: "DEPLOY_KEY" }],
+    });
+    expect(JSON.stringify(list.body)).not.toContain('key"');
+    expect((await call(w, "GET", "/ci/environments/none/secrets")).status).toBe(
+      404,
+    );
+    // Deleting it fails the job that waits there, rather than let it go.
+    expect((await call(w, "DELETE", "/environments/production")).status).toBe(
+      204,
+    );
+    await drive(w);
+    expect((await jobsNow(w))["ship"]).toMatchObject({ conclusion: "failure" });
+    expect(sentKeys(w)).toEqual(["build"]);
+    await withAccess(w, ({ context }) => {
+      DeploymentsSql.ensureEnvironment(context.sql, w.repoId, "production", 1);
+    });
+    expect((await call(w, "GET", at)).body).toMatchObject({ totalCount: 0 });
+  });
+});
+
+describe("who may approve", () => {
+  /** Whether `by` may approve a run `starter` started, with these rules. */
+  const may = async (
+    by: {
+      id: number;
+      owner?: number;
+      chain?: readonly number[];
+      teams?: readonly number[];
+      inside?: boolean;
+    },
+    starter: { id: number; owner?: number; chain?: readonly number[] },
+    of: Partial<Deployments.EnvironmentRules>,
+  ) => {
+    const w = await world();
+    w.files = [workflow({ jobs: { a: {} } })];
+    await pushed(w, "refs/heads/main", ZERO, A, {
+      accountId: starter.id,
+      ownerId: starter.owner ?? null,
+    });
+    await drive(w);
+    return withAccess(w, ({ context }) => {
+      const { sql } = context;
+      sql.exec(
+        "UPDATE acts SET chain = ? WHERE account_id = ?",
+        JSON.stringify(starter.chain ?? []),
+        starter.id,
+      );
+      const run = CiRunsSql.selectRun(
+        sql,
+        w.repoId,
+        sql.exec<{ id: number }>("SELECT MAX(run_id) AS id FROM ci_runs").one()
+          .id,
+      ) as Ci.RunVal;
+      return (
+        CiReviewsOps.whyNot(sql, { ...NONE, ...of }, run, {
+          act: {
+            ...actOf(by.id, by.owner ?? null, { role: "read" }),
+            chain: by.chain ?? [],
+          },
+          teams: by.teams ?? [],
+          inside: by.inside ?? true,
+        }) === undefined
+      );
+    });
+  };
+  const agent = { id: AGENT, owner: OWNER, chain: [OWNER] };
+  const below = { id: BELOW, owner: OWNER, chain: [AGENT, OWNER] };
+  const person = { id: OTHER };
+
+  it("is someone it names, by themselves or a team, with a role here", async () => {
+    const r = { reviewers: [account(REVIEWER)] };
+    const team = { reviewers: [{ kind: "team" as const, id: 9 }] };
+    expect(await may({ id: REVIEWER }, person, r)).toBe(true);
+    expect(await may({ id: OWNER }, person, r)).toBe(false);
+    expect(await may({ id: REVIEWER, inside: false }, person, r)).toBe(false);
+    expect(await may({ id: REVIEWER, teams: [9] }, person, team)).toBe(true);
+    expect(await may({ id: REVIEWER, teams: [8] }, person, team)).toBe(false);
+  });
+
+  it("is an agent only when it's named itself, and never on its own line's run", async () => {
+    const owner = {
+      reviewers: [account(OWNER), { kind: "team" as const, id: 9 }],
+    };
+    const itself = { reviewers: [account(AGENT)] };
+    expect(await may({ ...agent, teams: [9] }, person, owner)).toBe(false);
+    expect(await may(agent, person, itself)).toBe(true);
+    expect(await may(agent, agent, itself), "its own").toBe(false);
+    expect(await may(agent, below, itself), "one it made").toBe(false);
+    expect(
+      await may(below, agent, { reviewers: [account(BELOW)] }),
+      "its maker's",
+    ).toBe(false);
+  });
+
+  it("is the starter's person, unless whoever started it may not approve it", async () => {
+    const r = {
+      reviewers: [account(OWNER), account(AGENT), account(REVIEWER)],
+    };
+    const strict = { ...r, preventSelfReview: true };
+    expect(await may({ id: OWNER }, agent, r)).toBe(true);
+    expect(await may({ id: OWNER }, { id: OWNER }, r)).toBe(true);
+    expect(await may({ id: OWNER }, { id: OWNER }, strict)).toBe(false);
+    expect(await may({ id: OWNER }, agent, strict)).toBe(false);
+    expect(await may(agent, { id: OWNER }, strict)).toBe(false);
+    expect(await may({ id: REVIEWER }, agent, strict)).toBe(true);
+  });
+});
+
+describe("setting an environment's rules", () => {
+  const put = {
+    waitMinutes: 5,
+    preventSelfReview: true,
+    reviewers: [account(REVIEWER)],
+    refs: "patterns",
+  };
+
+  it("is an administrator's, whole each time, and in the audit log with what it was", async () => {
+    const w = await world();
+    w.roles.set(OWNER, "admin");
+    w.roles.set(REVIEWER, "write");
+    const env = "/environments/staging%2Feu";
+    expect(
+      (await call(w, "PUT", env, put, await personSeal(REVIEWER))).status,
+    ).toBe(403);
+    // The fixture's Tenant has no roles batch: with nobody new to look up, none is asked.
+    const made = await call(w, "PUT", env, { ...put, reviewers: [] });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect(made.body).toMatchObject({
+      name: "staging/eu",
+      rules: { waitMinutes: 5, refs: { policies: [], next: 1 } },
+    });
+    const refs = env + "/refs";
+    const main = { name: "main", type: "branch" };
+    expect((await call(w, "POST", refs, main)).status).toBe(201);
+    expect((await call(w, "POST", refs, main)).status).toBe(409);
+    expect((await call(w, "PUT", refs + "/1", { name: "v*" })).status).toBe(
+      200,
+    );
+    expect(
+      (await call(w, "PUT", env, { ...put, reviewers: [] })).body,
+      "a PUT keeps its names and patterns",
+    ).toMatchObject({ rules: { refs: { policies: [{ name: "v*" }] } } });
+    expect((await call(w, "DELETE", refs + "/1")).status).toBe(200);
+    expect((await call(w, "DELETE", refs + "/1")).status).toBe(404);
+    for (const wrong of [
+      { ...put, waitMinutes: 43_201 },
+      { ...put, waitMinutes: -1 },
+      {
+        ...put,
+        reviewers: Array.from({ length: 7 }, (_, i) => account(i + 1)),
+      },
+      { ...put, reviewers: [account(5), account(5)] },
+    ])
+      expect((await call(w, "PUT", env, wrong)).status).toBe(422);
+    const entries = await withAccess(w, ({ context }) =>
+      context.sql
+        .exec<{ entry: string }>("SELECT entry FROM audit_log ORDER BY seq")
+        .toArray()
+        .map((r) => r.entry)
+        .filter((e) => e.includes("staging/eu")),
+    );
+    expect(entries.length).toBe(4);
+    expect(entries.at(-1)).toContain("v*");
+  });
+});

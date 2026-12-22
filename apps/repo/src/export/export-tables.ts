@@ -457,6 +457,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "the dependency cache: a cache, written again by the next runs (its archives aren't exported)",
   ci_secrets:
     "Actions secrets are sealed under this instance's DATA_KEYS and bound to this repository's id, so they open nowhere else: they are set again on the target",
+  ci_environment_secrets:
+    "an environment's secrets, sealed as ci_secrets are: they are set again on the target",
+  ci_reviews:
+    "who waits at an environment and who approved: a job's, and a restored repository's jobs don't go on",
   ci_secrets_key:
     "the sealed-box key pair for Actions secrets, its private half sealed to this instance and repository: the target makes its own on first use",
 
@@ -559,6 +563,11 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // ? bypassTeams holds team ids (with their slugs, which could re-resolve them on the target).
   protection: {
     rule: "{bypass: array of account ids, bypassTeams: [{id (team id), slug}], …}, or null",
+  },
+  // ? Its reviewers' ids are the target's to resolve, or nobody there may approve.
+  environments: {
+    rules:
+      "{reviewers: [{kind: account or team, id}], waitMinutes, preventSelfReview, refs}",
   },
   // ? Not JSON: storage keys that name a repository, rewritten to the target's prefix as main did.
   packs: {
