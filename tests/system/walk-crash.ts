@@ -471,8 +471,8 @@ try {
         back !== null,
       );
       if (round === 1) {
-        const answered = await until(login, 60, (w) => w === "Done for now");
-        check("its wake's turn over, it's Done for now", answered !== null);
+        const answered = await until(login, 60, (w) => w === "Resting");
+        check("its wake's turn over, it's Resting", answered !== null);
       }
       // Each round's crash comes in a turn it's given: the next long command.
       await tool("send", { to: login, text: LONG });
@@ -564,7 +564,7 @@ try {
       const working = await until(
         login,
         30,
-        (w) => w === "Working" || w === "Done for now",
+        (w) => w === "Working" || w === "Resting",
       );
       check("and its page no longer says Failed", working !== null);
     }

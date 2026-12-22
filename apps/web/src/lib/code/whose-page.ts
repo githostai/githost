@@ -6,17 +6,119 @@ import type { Commit } from "../api";
 const pusher = (c: Commit | undefined): string | null =>
   c?.provenance?.pushed_by?.login ?? c?.pushedBy?.agent ?? null;
 
-/**
- * Who pushed a file's newest change, from its `changes`, newest first, and whether they made all of it: every change
- * was read (`all`), and each is recorded as theirs. Null where nobody is recorded for the newest.
- */
-export function madeBy(
+/** What the line says: `first`, then `then` under it. `own`: a page wholly the reader's agents', which says no more. */
+export interface Line {
+  readonly own: boolean;
+  readonly first: string;
+  readonly then: string;
+}
+
+const NOT_OURS = "Not a githost page";
+/** The most of a name a commit gives. Anybody can type it, so it never fills the line, and it's quoted there. */
+const NAME_MAX = 40;
+/** What could close the quotation, and go on as if githost said the rest. */
+const QUOTES = /["“”„‟«»″‶〝〞〟❝❞＂]/gu;
+const nameSaid = (name: string): string => {
+  const plain = name.replace(/\p{C}/gu, "").replace(QUOTES, "").trim();
+  return plain.length > NAME_MAX ? `${plain.slice(0, NAME_MAX - 1)}…` : plain;
+};
+
+/** The newest change was pushed by `me`: the line then asks what they're called (`called`). */
+export const pushedByMe = (
   changes: readonly Commit[],
-  all: boolean,
-): { readonly login: string; readonly alone: boolean } | null {
-  const login = pusher(changes[0]);
-  if (login === null) return null;
-  return { login, alone: all && changes.every((c) => pusher(c) === login) };
+  me: string | null,
+): boolean =>
+  me !== null &&
+  pusher(changes[0]) === me &&
+  (changes[0]?.came?.kind === "own" || changes[0]?.came?.kind === "pushed");
+
+/**
+ * What's said of a file from its newest `changes`. githost knows who pushed each, and not who wrote it: somebody can
+ * push a branch they fetched and never read. So:
+ *
+ * - "From your agent" stands alone only where every change was read (`all`), and each is an agent of the reader's
+ *   own work (`came` "own"). Not "Made by": a file's history doesn't follow a rename, so the agent may have copied it.
+ * - What the reader pushed says "Pushed by you", with "Not a githost page" under it. Never "Made by you": that would
+ *   go by the commit's email, which anybody can type. Where the commit names somebody else, it says whom.
+ * - Everything else says "Not a githost page" first, then who pushed it and where. A commit githost made from others',
+ *   such as a merged pull request, says whose pull request that was, and never whoever pressed the button.
+ */
+export function lineOf(i: {
+  readonly repo: string;
+  readonly version: string;
+  readonly changes: readonly Commit[];
+  /** Those are all its changes. */
+  readonly all: boolean;
+  /** The signed-in reader's login. */
+  readonly me: string | null;
+  /** What the reader is called: their login, and the name on their profile. */
+  readonly called: readonly string[];
+  /** Another account's name, as the page shows it. */
+  readonly shown: (login: string) => string;
+}): Line {
+  const { repo, changes, all, me, shown } = i;
+  const { from, place } = standing(repo, i.version);
+  const newest = changes[0];
+  const login = pusher(newest);
+  const agentOf = (by: string | null): string | null =>
+    me !== null && by?.startsWith(`${me}/`) === true
+      ? by.slice(me.length + 1)
+      : null;
+  const agent = agentOf(login);
+  const same = all && changes.every((c) => pusher(c) === login);
+  const pushed = same ? "Pushed by" : "Last pushed by";
+
+  const makers = [...new Set(changes.map((c) => agentOf(pusher(c))))];
+  const agents = makers.filter((m) => m !== null);
+  if (
+    from === null &&
+    all &&
+    agents.length > 0 &&
+    agents.length === makers.length &&
+    changes.every((c) => c.came?.kind === "own")
+  )
+    return {
+      own: true,
+      first:
+        agents.length === 1
+          ? `From your agent ${agents.join("")}`
+          : agents.length === 2
+            ? `From your agents ${agents.join(" and ")}`
+            : `From ${String(agents.length)} of your agents`,
+      then: repo,
+    };
+
+  const named = nameSaid(newest?.author.name ?? "");
+  const claim = (known: readonly string[]): string =>
+    named === "" ||
+    known.some((k) => nameSaid(k).toLowerCase() === named.toLowerCase())
+      ? ""
+      : ` The commit names “${named}”.`;
+  if (from === null && me !== null && pushedByMe(changes, me))
+    return {
+      own: false,
+      first: `${pushed} you`,
+      then: `${NOT_OURS}, ${place}.${claim([me, ...i.called])}`,
+    };
+
+  let by: string | null = null;
+  let says = "";
+  if (newest?.came?.kind === "made") {
+    const { pull } = newest.came;
+    if (pull !== null)
+      by = `From pull request #${String(pull.number)}${pull.by === null ? "" : ` by ${pull.by === me ? "you" : shown(pull.by)}`}`;
+  } else if (login !== null && newest?.came !== undefined) {
+    by = `${pushed} ${login === me ? "you" : agent !== null ? `your agent ${agent}` : shown(login)}`;
+    if (agent !== null) says = claim([login, agent]);
+  }
+  return {
+    own: false,
+    first: NOT_OURS,
+    then:
+      from !== null
+        ? `${from}, ${place}.${by === null || newest?.came?.kind === "made" ? "" : ` ${by}.${says}`}`
+        : `${by ?? "A page"}, ${place}.${says}`.replace("A page, ", "A page "),
+  };
 }
 
 /**

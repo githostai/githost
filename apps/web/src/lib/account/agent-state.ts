@@ -67,7 +67,7 @@ export interface OpenQuestion {
  * The question open in session `s`, as the viewer meets it: only the person who may answer it is told its kind, so
  * a kind says it's theirs. One it fell asleep on is theirs alone to hear of: anyone's message wakes it.
  */
-function questionOf(
+export function questionOf(
   s: Pick<AgentSession, "state" | "asking"> | undefined,
 ): OpenQuestion | null {
   if (s === undefined || s.asking === null) return null;
@@ -94,7 +94,7 @@ export const MONTHLY: ReadonlySet<string> = new Set([
   "machine-limit",
 ]);
 
-/** Between turns: done for now, or waiting for something it started. */
+/** Between turns: resting, or waiting for something it started. */
 export const atRest = (s: Pick<AgentState, "state">): boolean =>
   s.state === "done" || s.state === "waiting";
 
@@ -182,7 +182,7 @@ export function offOf(
 /**
  * Asleep on a computer that's off (`off`, offOf's): with nothing against it, or only its person having stopped
  * that computer (repo link-actor.ts stoppedWhy). Nothing reaching it wakes it until githost-runner runs there
- * again, so it's never said to be done for now, or that a message wakes it. A computer that went offline without
+ * again, so it's never said to be resting, or that a message wakes it. A computer that went offline without
  * a word (lostWhy) is its own case: a wake may start it elsewhere (githost#237).
  */
 export const asleepOff = (
@@ -206,9 +206,10 @@ export const offWords = (off: string, stopped = false) => ({
     : `It goes on once githost-runner runs on ${off} again`,
 });
 
-/** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237). */
-export const goesAlong = (computer: string): string =>
-  `There it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed from its repositories is saved only if ${computer} is back within a day, and its other files stay on ${computer}.`;
+/** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237).
+ * `when`: how it gets there, as its page's own press says it. */
+export const goesAlong = (computer: string, when: string): string =>
+  `${when} it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed from its repositories is saved only if ${computer} is back within a day, and its other files stay on ${computer}.`;
 
 /**
  * How fast an agent answers when it's reached (githost#145; these numbers are
@@ -365,7 +366,7 @@ export function agentState(f: AgentStateFacts): AgentState {
   if (compact.state !== "none") {
     // Out of budget is seen through its live session, as the session card says it.
     const out = budget?.exhausted === true && compact.state !== "stopping";
-    // In the person's terms (githost#145): working, or done for now between turns. Whether its
+    // In the person's terms (githost#145): working, or resting between turns. Whether its
     // machine is up is githost's to manage, so asleep, starting and waking never show. Nothing
     // taking its messages is githost failing it, said beside it (`unheard`).
     const restingAt =
@@ -392,7 +393,7 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: "none",
         question,
       };
-    // Resting with something it started still going (a background task, a wake it set): not done for now,
+    // Between turns with something it started still going (a background task, a wake it set): not resting,
     // since it goes on by itself when that finishes (githost#470).
     const started =
       !out && restingAt !== null && newest?.usage?.waits === "started"
@@ -465,7 +466,7 @@ export function agentState(f: AgentStateFacts): AgentState {
           ? {}
           : { stoppedOn: f.off }),
       };
-    // Asleep with something against it isn't done for now: its last turn was refused, or it waits
+    // Asleep with something against it isn't resting: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
     const against =
       !out && compact.state === "asleep" && newest?.id === compact.session

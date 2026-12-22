@@ -86,10 +86,6 @@ void test("what stopped several agents is said of them all", () => {
     causeOfMany("unanswered"),
     "didn't answer after their last start",
   );
-  assert.equal(
-    causeOfMany("sandbox-failed"),
-    "every command failed, since Claude Code's sandbox can't run on their computer",
-  );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
 });
 
@@ -170,7 +166,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's done for now. This brings it back.",
+    "It's resting. This brings it back.",
   );
   // Asleep because it asked someone (githost#653): never "done".
   assert.equal(
@@ -366,7 +362,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes. After that, start it again.",
     at: { href: "/settings/runners", place: "garden" },
   });
   // Words it said aren't a held start.
@@ -397,7 +393,7 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
   });
   assert.deepEqual(heldAsk(held("computer", "offline", "laptop"), 8), {
     head: "Waiting for laptop",
-    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes.",
+    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes. After that, start it again.",
     at: null,
   });
   assert.deepEqual(heldAsk(held("computer", null, null), 8, "mara"), {
@@ -408,7 +404,7 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
   // For room: named to the person whose machine it is, said to anyone, and nobody's to answer.
   assert.deepEqual(heldAsk(held("computer", "full", "laptop"), 7), {
     head: "Waiting for room on laptop",
-    line: "Waiting for room on laptop. It starts by itself when one finishes or goes to sleep.",
+    line: "Waiting for room on laptop. It starts by itself when another agent there finishes or goes to sleep.",
     at: null,
   });
   assert.deepEqual(heldAsk(held("codespace", "full", null), 8, "mara"), {

@@ -161,6 +161,9 @@ const people = (from: number, n: number, prefix: string) =>
     ids(from, n).map((id) => [id, prefix + String(id), "User", "", null, null]),
   )}`;
 
+/** A deleted repository's id. */
+const GONE = REPO - 1;
+
 /** The people a change here is told to, at home: each a person's Tenant. */
 const HOMES = [
   PERSON,
@@ -450,6 +453,23 @@ async function routes(n: number): Promise<void> {
     ),
   ];
   for (const u of reads) await measure(n, u);
+  // A deleted repository, its listing row gone and who had REPO on it too.
+  await put(
+    `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) SELECT ${String(GONE)}, account_id, role, creator_path, given_at FROM access WHERE repo_id = ${String(REPO)}`,
+    `INSERT INTO team_grants (repo_id, team_id, role) SELECT ${String(GONE)}, team_id, role FROM team_grants WHERE repo_id = ${String(REPO)}`,
+  );
+  await measure(
+    n,
+    use(
+      "GET",
+      "/reach/repos/:repoId/returning",
+      get(`/reach/repos/${String(GONE)}/returning`),
+    ),
+  );
+  await put(
+    `DELETE FROM access WHERE repo_id = ${String(GONE)}`,
+    `DELETE FROM team_grants WHERE repo_id = ${String(GONE)}`,
+  );
   // A member sees the invitations to the repositories it administers: each repository is asked once.
   await measure(
     n,
@@ -1019,6 +1039,7 @@ const PAGED: ReadonlySet<string> = new Set([
   "GET /reach/people/by-role",
   "GET /reach/public-members",
   "GET /reach/repos/:repoId/grants",
+  "GET /reach/repos/:repoId/returning",
   "GET /reach/repos/:repoId/shut-out",
   "GET /reach/repos/:repoId/teams",
   "GET /reach/team-slugs/:slug/repos",

@@ -15,7 +15,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
+import { actingOf, actingWithJob, authorOf, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
 import { allows, can, canNow } from "../repo/can.ts";
 import { canOrProgram, programPerson } from "../repo/program.ts";
@@ -32,6 +32,7 @@ import * as Issues from "./issues.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as Path from "../merge-queue/merge-queue-path.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
+import * as SendsOps from "../sends/sends-ops.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as Parse from "./issues-parse.ts";
 import { ISSUES_ROUTES } from "./issues-routes.ts";
@@ -403,6 +404,10 @@ async function routeIssues(
     case "POST /issues": {
       const body = await readBody(request);
       const open = Parse.parseIssueOpen(body);
+      const sending = await SendsOps.sending(body, [
+        open.create.title,
+        open.create.body ?? "",
+      ]);
       const answer = await canOrProgram(access, "issues:write");
       const acting = actingWithJob(access, answer);
       await mustAssign(access, "assignees", open.create.assignees);
@@ -434,21 +439,35 @@ async function routeIssues(
         if (held !== undefined)
           return json(IssuesOps.mustIssue(access, held), 201);
       }
+      const words =
+        open.create.body === undefined && !PushHooksCalls.isMod(access)
+          ? undefined
+          : PushHooksCalls.signed(access, open.create.body ?? "");
       return json(
-        IssuesOps.openIssue(
-          access,
-          acting,
+        SendsOps.once(
+          access.context,
+          sending,
           {
-            ...open,
-            create: {
-              ...open.create,
-              body:
-                open.create.body === undefined && !PushHooksCalls.isMod(access)
-                  ? undefined
-                  : PushHooksCalls.signed(access, open.create.body ?? ""),
-            },
-            teamMentions,
-            from,
+            authorId: acting.actor.accountId,
+            kind: "issue",
+            on: undefined,
+            make: () =>
+              IssuesOps.openIssue(
+                access,
+                acting,
+                {
+                  ...open,
+                  create: {
+                    ...open.create,
+                    body: words,
+                  },
+                  teamMentions,
+                  from,
+                },
+                now,
+              ),
+            madeOf: (issue) => ({ number: issue.number, made: issue.number }),
+            read: (sent) => IssuesSql.select(sql, repoId, sent.number),
           },
           now,
         ),
@@ -992,6 +1011,7 @@ async function routeIssues(
       const posting = await readBody(request);
       const { body, mentions, teams } = Parse.parseText(posting);
       const asks = Parse.optBool(Parse.record(posting)["asks"], "asks");
+      const sending = await SendsOps.sending(posting, body);
       const acting = await writerOrJob(
         access,
         issueAction("issues:write", "pulls:write"),
@@ -1006,18 +1026,33 @@ async function routeIssues(
       // between the stamp, the write and the refresh, so nothing interleaves.
       const isPull = IssuesSql.selectRow(access.context.sql, n)?.isPull === 1;
       const at = isPull ? PullsOps.turnAt(access, n, now) : now;
-      const posted = IssuesOps.commentOn(
-        access,
-        acting,
+      // A blank one stays blank, and is refused as one.
+      const words =
+        body.trim() === "" ? body : PushHooksCalls.signed(access, body);
+      const posted = SendsOps.once(
+        access.context,
+        sending,
         {
-          number: n,
-          // A blank one stays blank, and is refused as one.
-          body: body.trim() === "" ? body : PushHooksCalls.signed(access, body),
-          mentions,
-          teamMentions,
-          ...(asks === true ? { asks } : {}),
-          // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
-          ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
+          authorId: acting.actor.accountId,
+          kind: "comment",
+          on: n,
+          make: () =>
+            IssuesOps.commentOn(
+              access,
+              acting,
+              {
+                number: n,
+                body: words,
+                mentions,
+                teamMentions,
+                ...(asks === true ? { asks } : {}),
+                // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
+                ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
+              },
+              at,
+            ),
+          madeOf: (c) => ({ number: n, made: c.commentId }),
+          read: (sent) => IssuesSql.selectComment(sql, repoId, sent.made),
         },
         at,
       );
@@ -1044,6 +1079,12 @@ async function routeIssues(
         ...page,
         items: IssuesOps.withholdItems(access, withheld, page.items),
       });
+    }
+    case "POST /sends/:id/settle": {
+      const { accountId } = authorOf(await can(access, "metadata:read"));
+      return json(
+        SendsOps.settle(access.context, accountId, params["id"] ?? "", now),
+      );
     }
     case "POST /mentions/heard": {
       const heard = Parse.parseMentionsHeard(await readBody(request));
