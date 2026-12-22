@@ -354,7 +354,10 @@ answered with that session and `waits` `offline`, one that brings a `goal` or a 
 `lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. An agent
 asleep because its person stopped `githost-runner` waits for that computer however long it takes, unless a start
 names another `runner`. A start with `"wait": false` waits for neither: it goes now wherever else the agent may run,
-or is refused 409 `waits-for-computer` where that's nowhere. Failing
+or is refused 409 `waits-for-computer` where that's nowhere. An agent asleep in a codespace its person stopped starts
+elsewhere at once when the start names another `runner`, in a new conversation, with its role and goal. The codespace
+stays off, and `files_in` says work the agent hadn't pushed is still there: `{"name"}`, null to anyone but its person.
+It's null for every other start. Asleep in any other codespace, it's live, and the start is refused 409 `busy`. Failing
 those, a helper started by an agent running on one of them starts beside it while that computer is online and
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room and where agents can start, the most room first, else the one seen most recently, online or not, full or
@@ -444,8 +447,10 @@ computers if there are any, and on githost if there are none. An organization's 
 computers. A session in somebody's own Claude Code doesn't count as having run.
 
 Only a computer that's offline, full or can't start any agent (`claude-missing` or `not-trusted`), or none at all, sends a
-`computer-or-githost` start to githost. A computer that can't start agents keeps an agent whose last conversation is there: the
-start waits. While somebody is signing in to Claude there (`signing-in`), every start waits. Where
+`computer-or-githost` start to githost. A computer that's full or can't start agents keeps an agent whose last conversation is
+there: the start waits, and `on.others` in the answer lists `githost` when it could start there now, in a new conversation. To
+have that, end the waiting session, then start it with `"runner": "githost"`: it goes on with the same goal, and with what the
+waiting start was given to do. While somebody is signing in to Claude there (`signing-in`), every start waits. Where
 the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
 ask.
 
@@ -633,7 +638,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   carries runner ids, session ids or the runner's own text.
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
-  `stop-unconfirmed`, `repo-deleted` (the repository it worked in was deleted: it goes on by itself if that's restored), `retired`, `revoked`, `closed` (its person closed it on their own machine), `moved` (it went on in another window, or somewhere else since its computer was offline), `renewed`, `budget`, `limit` (the model provider's usage
+  `stop-unconfirmed`, `repo-deleted` (the repository it worked in was deleted: it goes on by itself if that's restored), `retired`, `revoked`, `closed` (its person closed it on their own machine), `moved` (it went on in another window, or somewhere else since its computer was offline or its codespace stopped), `renewed`, `budget`, `limit` (the model provider's usage
   or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `disk-full`,

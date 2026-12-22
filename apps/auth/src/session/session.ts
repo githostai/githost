@@ -520,6 +520,11 @@ interface SessionStarted extends SessionView {
   readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
+  /**
+   * It left a codespace its person had stopped, and what it hadn't pushed is still there: its name, null to
+   * anyone but that person (githost/program#474).
+   */
+  readonly filesIn?: { readonly name: string | null };
 }
 
 /** Where a start went, in what a person calls it (githost#583). */
@@ -530,7 +535,8 @@ interface SessionOn {
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
-    readonly kind: "computer" | "codespace";
+    /** `githost`: its own container, for one that waits where its conversation is, in a new one. */
+    readonly kind: "computer" | "codespace" | "githost";
   }[];
 }
 

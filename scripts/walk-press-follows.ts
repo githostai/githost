@@ -192,6 +192,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   const box2 = page.locator(".composer textarea").first();
   await box2.fill("Kept through it");
+  await station.locator("summary", { hasText: "Commit message" }).click();
+  await station.locator("#commit-title").fill("Tides, squashed");
+  await station.locator("#commit-message").fill("Five minutes of care.");
   await page.locator(".live-off button", { hasText: "Reload" }).click();
   await page.waitForFunction("window.stayed !== true");
   await page.waitForTimeout(1500);
@@ -201,6 +204,21 @@ export default async function walk(w: Walk): Promise<void> {
       (await box2.inputValue()) === "Kept through it",
     await box2.inputValue(),
   );
+  const message = station.locator("#commit-message");
+  await message.waitFor({ state: "visible", timeout: SOON }).catch(() => null);
+  check(
+    "a commit message being written is there too, unfolded, though its form comes later",
+    (await message.isVisible()) &&
+      (await message.inputValue()) === "Five minutes of care." &&
+      (await station.locator("#commit-title").inputValue()) ===
+        "Tides, squashed",
+  );
+  await station.scrollIntoViewIfNeeded();
+  await everywhere("reloaded");
+  // Merged elsewhere next: the box waits for whoever is writing in it, so its words are cleared first.
+  await station.locator("#commit-title").fill("");
+  await message.fill("");
+  await page.locator("h1").click();
 
   // Merged by somebody else while it's open.
   const newest = await call<Made>("GET", `pulls/${String(pull.number)}`);
