@@ -5,6 +5,7 @@ import {
   digestOf,
   imagesInUse,
   isOurs,
+  missing,
   KEEP_DAYS,
   prunable,
   tagged,
@@ -211,6 +212,19 @@ void describe("prunable", () => {
       disks: [sha("9")],
     });
   });
+});
+
+void it("tells an image whose tag moved on from one that's gone", async () => {
+  const moved = `githost-agent@${sha("e")}`;
+  const gone = `githost-agent@${sha("f")}`;
+  const reg = {
+    manifest: (repo: string, r: string) =>
+      Promise.resolve(
+        repo === "acc/githost-agent" && r === sha("e") ? { digest: r } : null,
+      ),
+  };
+  assert.deepEqual(await missing(reg, "acc", [moved, gone]), [gone]);
+  assert.deepEqual(await missing(reg, "acc", [moved]), []);
 });
 
 void it("knows githost's tags, a stage on a base included", () => {

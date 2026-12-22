@@ -219,8 +219,8 @@ export async function tagged(
 }
 
 /**
- * What's in use that no tag names. Either its image is gone already, or the lists name images differently
- * and everything would look unused. A disk doesn't say its repository, so it may be another program's.
+ * What's in use that no tag names. Its tag moved on, or its image is gone already, or the lists name images
+ * differently and everything would look unused: missing() tells the first from the others. A disk doesn't say its repository, so it may be another program's.
  */
 export function untagged(
   used: InUse,
@@ -235,6 +235,25 @@ export function untagged(
       .filter((r) => repos.has(r.slice(0, r.indexOf("@")))),
     disks: [...used.disks].filter((d) => !digests.has(d)),
   };
+}
+
+/**
+ * Of `refs` (untagged's), those the registry no longer has. A tag can move on to a newer image while something
+ * still uses the one it named: the registry keeps that one under its digest, and nothing here deletes it, since
+ * only tags are deleted. One that isn't there under its digest either is gone, or was never named that way.
+ */
+export async function missing(
+  reg: Pick<RegistryClient, "manifest">,
+  account: string,
+  refs: string[],
+): Promise<string[]> {
+  const there = new Set<string>();
+  await each(refs, async (ref) => {
+    const repo = ref.slice(0, ref.indexOf("@"));
+    const m = await reg.manifest(`${account}/${repo}`, digestOf(ref));
+    if (m !== null) there.add(ref);
+  });
+  return refs.filter((ref) => !there.has(ref));
 }
 
 /** Of `images`, those nothing uses that are older than KEEP_DAYS. */
@@ -287,11 +306,16 @@ async function main(): Promise<void> {
   const lost = untagged(used, ours);
   for (const d of lost.disks)
     console.log(`a saved disk was made from ${d}, which no githost tag names`);
+  const gone = await missing(reg, account, lost.refs);
   for (const ref of lost.refs)
-    console.log(`${ref} is in use, and no tag names it`);
-  if (lost.refs.length > 0 && values.delete)
+    console.log(
+      gone.includes(ref)
+        ? `${ref} is in use, and the registry doesn't have it`
+        : `${ref} is in use, and its tag names a newer image now: it's kept`,
+    );
+  if (gone.length > 0 && values.delete)
     throw new Error(
-      "nothing was deleted: find out why those have no tag first",
+      "nothing was deleted: find out why the registry doesn't have those first",
     );
   const old = await prunable(reg, account, ours, used, Date.now());
 

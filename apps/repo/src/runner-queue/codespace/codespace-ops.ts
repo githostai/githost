@@ -170,6 +170,7 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
     CodespaceSql.setWanted(context.sql, null);
     CodespaceSql.setCrashes(context.sql, null);
     CodespaceSql.setStopped(context.sql, now);
+    MachineOps.noteStopping(context);
     if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
   });
