@@ -1,28 +1,6 @@
 /* The two buttons over a box of text: what's being written, and how it will read
    (components/MarkdownBox.astro, components/repo/PreviewedText.astro). */
-.view-tabs {
-  display: flex;
-  gap: var(--space-pair);
-}
-.view-tab {
-  font: inherit;
-  font-size: var(--text-sm);
-  padding: var(--space-pair) var(--space-3)
-    /* spacing: a control's own padding */;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  min-height: var(--control-sm);
-}
-.view-tab[aria-pressed="true"] {
-  background: var(--bg-canvas);
-  border-color: var(--border-default);
-  color: var(--fg-default);
-  font-weight: var(--fw-semibold);
-}
-.view-tab:focus-visible {
-  outline: var(--focus-width) solid var(--focus-color);
-  outline-offset: -1px;
-}
+.view-tabs { display: flex; gap: var(--space-pair); }
+.view-tab { font: inherit; font-size: var(--text-sm); padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */; border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; min-height: var(--control-sm); }
+.view-tab[aria-pressed="true"] { background: var(--bg-canvas); border-color: var(--border-default); color: var(--fg-default); font-weight: var(--fw-semibold); }
+.view-tab:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -1px; }
