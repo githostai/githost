@@ -151,6 +151,13 @@ function sessionAccount(s: Sent): Answer | undefined {
         "x-githost-transcript-complete": "true",
       },
     };
+  if (path.startsWith("/transcripts/" + SESSION + "/pictures/"))
+    return {
+      status: 200,
+      body: null,
+      text: "a picture",
+      headers: { "content-type": "image/png" },
+    };
   if (path === "/transcripts/" + SESSION + "/changes")
     return {
       status: 200,
