@@ -1752,7 +1752,8 @@ export type AskWhy = "goal" | "work";
 
 /**
  * The question, in one line, with the status it's about word for word, and the ask to say what's
- * unchecked. It says why it's asked: a new goal has no work behind it yet.
+ * unchecked. It says why it's asked: a new goal has no work behind it yet. The work may be from another
+ * of the agent's windows, so it never says that this one did it.
  */
 export function renderAsk(s: Since, why: AskWhy = "work"): string {
   const say =
@@ -1760,7 +1761,7 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
   if (s.status === null)
     return why === "goal"
       ? `githost: your goal changed, and you haven't said what you're on. ${say}`
-      : `githost: you've done work and haven't said what you're on. ${say}`;
+      : `githost: there's work under your name on githost, and no status says what you're on. ${say}`;
   const quoted = `"${unbroken(s.status.text)}"`;
   return why === "goal"
     ? `githost: your goal changed. Still on this? ${quoted} If not, ${say.charAt(0).toLowerCase()}${say.slice(1)}`
