@@ -50,7 +50,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   {did === "changed" && <Flash variant="success" title="Saved." focus>From the next event on, githost sends as it says below.</Flash>}
   {did === "pinged" && <Flash variant="success" title="Pinged." focus>It's at the top of the list once the address answers.</Flash>}
   {did === "redelivered" && <Flash variant="success" title="Sent again." focus>It's at the top of the list once the address answers, marked as a redelivery.</Flash>}
-  {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>Deliveries are kept for 30 days.</Flash>}
+  {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>The newest 500 are kept, for up to 30 days.</Flash>}
   {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
   {did === "in-person" && <Flash title="Not done: only a person can." focus>An organization's webhook sends what's in its private repositories to an outside address, so a person changes one, never an agent.</Flash>}
   {did === "too-many" && <Flash title="Not sent: this hook has had its pings and redeliveries for the hour." focus>Each hook takes a few an hour, so that a test can't flood its address. Try again within the hour.</Flash>}
@@ -71,7 +71,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
     <div class="set-head hook-d-top">
       <div>
         <h2 id="deliveries-h">Recent deliveries</h2>
-        <p class="set-sub">Each is kept for 30 days{of.org && ", even if its repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
+        <p class="set-sub">The newest 500 are kept, for up to 30 days{of.org && ", even if their repository is deleted or transferred"}. Open one to see what was sent and what came back.</p>
       </div>
       {hook.active && (
         <form method="post" action={here}>

@@ -191,7 +191,7 @@ nine hours, and every attempt is in the hook's delivery log. A hook's URL must b
 A repository's administrators manage them under **Settings › Webhooks**
 (`/<owner>/<repo>/settings/hooks`): add one, change one, ping it or delete it, as on GitHub. When a tool
 doesn't react, that's where to see why. The list shows each webhook, the events it's sent and how its
-last delivery went. Open one to see its recent deliveries from the last 30 days, each with its event,
+last delivery went. Open one to see its recent deliveries (the newest 500, from the last 30 days), each with its event,
 when it went, the status that came back and how long it took. Open a delivery to read the request
 githost sent, its headers included, and the response, and Redeliver it once the receiver is fixed. The same log is at
 `GET /api/v3/repos/<owner>/<repo>/hooks/<id>/deliveries`. [Mods](mods.md) hear the same events, and
