@@ -822,7 +822,7 @@ export default function Transcript(p: Props) {
           else if ((await read(next.current)) === false) break;
         }
         let ended = !live;
-        if (!stop && live) {
+        if (!stop && live && refusedUntil === 0) {
           if (!stopped.current) await read(bytes.current);
           if (refusedUntil === 0 && Date.now() - stateAt >= STATE_MS) {
             stateAt = Date.now();
@@ -893,6 +893,10 @@ export default function Transcript(p: Props) {
       moved = Date.now();
       if (slowed && failures === 0 && Date.now() >= refusedUntil) void poll();
     };
+    // Enter, not every key: somebody typing would keep it asking at its quickest.
+    const pressed = (e: KeyboardEvent) => {
+      if (e.key === "Enter") here();
+    };
     const seen = () => {
       if (document.hidden || stop) return;
       moved = Date.now();
@@ -900,13 +904,13 @@ export default function Transcript(p: Props) {
     };
     document.addEventListener("visibilitychange", seen);
     window.addEventListener("pointerdown", here, { passive: true });
-    window.addEventListener("keydown", here);
+    window.addEventListener("keydown", pressed);
     return () => {
       stop = true;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", seen);
       window.removeEventListener("pointerdown", here);
-      window.removeEventListener("keydown", here);
+      window.removeEventListener("keydown", pressed);
     };
     // One loop for the page's life: it reads the session's first state, and stops itself once the session has ended.
   }, []);

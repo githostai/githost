@@ -23,7 +23,7 @@ interface Props {
 const { agent, at, until } = Astro.props;
 ---
 <p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined}></p>
-<p class="not-live" role="status" data-not-live hidden></p>
+<p class="flash flash-attention" role="status" data-not-live hidden></p>
 <script>
   import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update } from "../../lib/live-page";
   import { localizeAll } from "../../lib/local-times";
@@ -49,26 +49,29 @@ const { agent, at, until } = Astro.props;
     let refusedUntil = 0;
     const line = document.querySelector<HTMLElement>("[data-not-live]");
 
-    /** Refused: how long to wait, said on the page, so what it shows is never taken for how things stand now. */
+    /** What it shows may be old: said on the page, so it's never taken for how things stand now. */
+    const sayOld = (until: number | undefined): void => {
+      if (line === null) return;
+      const words = notLive(until);
+      line.hidden = false;
+      if (line.textContent !== words) line.textContent = words;
+    };
+    /** An answer that isn't what was asked for: how long to wait. */
     const refused = (res: Response): number => {
       const wait = refusedMs(res.headers.get("retry-after"));
-      refusedUntil = Date.now() + wait;
-      if (line !== null) {
-        line.textContent = notLive(refusedUntil);
-        line.hidden = false;
-      }
+      if (res.status === 429) refusedUntil = Date.now() + wait;
+      sayOld(res.status === 429 ? refusedUntil : undefined);
       return wait;
     };
 
     /** The page again, written into this one: null once it is, or how long to wait where what came back isn't it. */
     const again = async (): Promise<number | null> => {
       const res = await fetch(location.href, { credentials: "same-origin", headers: { accept: "text/html" } });
-      if (res.status === 429) return refused(res);
-      if (!res.ok) return REFUSED_MS;
+      if (!res.ok) return refused(res);
       const read = new DOMParser().parseFromString(await res.text(), "text/html");
       const was = state();
       const held = document.activeElement;
-      if (update(document, read) === null) return REFUSED_MS;
+      if (update(document, read) === null) return refused(res);
       readAt = Date.now();
       const next = read.querySelector<HTMLElement>("[data-keeps-up]");
       since = num(next, "atRead") - LAG_MS;
@@ -93,20 +96,22 @@ const { agent, at, until } = Astro.props;
       let wait: number | null = null;
       try {
         const res = await fetch(ask, { credentials: "same-origin" });
-        if (res.status === 429) wait = refused(res);
-        else if (!res.ok) wait = REFUSED_MS;
+        if (!res.ok) wait = refused(res);
         else {
-          if (line !== null) line.hidden = true;
           const now = (await res.json()) as { stamp: string; at: number };
           const changed = stamp === null ? now.at > since : now.stamp !== stamp;
           const due = (until > 0 && Date.now() >= until) || Date.now() - readAt >= SLOW_MS;
           if (changed) moved = Date.now();
           if (changed || due) wait = await again();
-          if (wait === null) stamp = now.stamp;
+          if (wait === null) {
+            stamp = now.stamp;
+            if (line !== null) line.hidden = true;
+          }
         }
       } catch {
         // Offline for a moment: the next ask catches up.
         wait = REFUSED_MS;
+        sayOld(undefined);
       } finally {
         asking = false;
       }
@@ -132,6 +137,9 @@ const { agent, at, until } = Astro.props;
       void tick();
     };
     window.addEventListener("pointerdown", here, { passive: true });
-    window.addEventListener("keydown", here);
+    // Enter, not every key: somebody writing to it all afternoon would keep it asking at its quickest.
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") here();
+    });
   }
 </script>
