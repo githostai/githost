@@ -19,6 +19,7 @@ import {
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire } from "@githost/lib/causes";
+import { deletedWithOf } from "@githost/lib/codespace-deleted";
 import * as KeyPlace from "@githost/lib/key-place";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import {
@@ -253,6 +254,7 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
     transcript: v.transcript === true ? true : undefined,
     message: optStr(v, "message"),
     saves: v.saves === "now" || v.saves === "next-start" ? v.saves : undefined,
+    deleted: deletedWithOf(v.deleted),
   };
 }
 

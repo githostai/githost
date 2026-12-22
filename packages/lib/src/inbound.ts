@@ -18,6 +18,7 @@ import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
+import { type DeletedWith, deletedWithOf } from "./codespace-deleted.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -339,6 +340,11 @@ interface InboundSessionMovedMessage {
    * the reader doesn't have yet is read as none (retiredWorkOf).
    */
   readonly work?: string | undefined;
+  /**
+   * Its codespace was deleted, and what of the agent's went with it. It's said of a session that had ended already, too,
+   * where something of its was lost. Absent for any other move.
+   */
+  readonly deleted?: DeletedWith | undefined;
 }
 
 /**
@@ -1357,7 +1363,8 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
         v["cut"].length <= INCIDENT_MAX)) &&
     (v["by"] === undefined || isId(v["by"])) &&
     (v["work"] === undefined ||
-      (typeof v["work"] === "string" && v["work"].length <= MAX_CAUSE))
+      (typeof v["work"] === "string" && v["work"].length <= MAX_CAUSE)) &&
+    (v["deleted"] === undefined || deletedWithOf(v["deleted"]) !== undefined)
   );
 }
 

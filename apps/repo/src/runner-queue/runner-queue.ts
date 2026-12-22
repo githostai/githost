@@ -22,6 +22,7 @@ import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { Cause } from "@githost/lib/causes";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 
 /** The address of a RunnerQueue: its runner's id. */
 interface RunnerQueueRef {
@@ -378,6 +379,8 @@ interface JobMovedFrom {
    * codespace next starts. Absent where its session's end saved it.
    */
   readonly saves?: "now" | "next-start" | undefined;
+  /** It was a codespace, deleted since with what the agent had only there (githost#860). */
+  readonly deleted?: DeletedWith | undefined;
 }
 
 /** Who the agent answers to now, by login, and since when, an ISO time. */

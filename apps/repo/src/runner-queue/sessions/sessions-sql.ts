@@ -103,6 +103,21 @@ function selectLive(sql: SqlStorage): SessionRow[] {
     .toArray();
 }
 
+/** The newest session `login`'s agent had here that has ended, of the few days' kept (ENDED_KEEP_MS). */
+function selectLastEndedOf(
+  sql: SqlStorage,
+  login: string,
+): SessionRow | undefined {
+  return sql
+    .exec<SessionRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM sessions WHERE state = 'ended' AND lower(agent_login) = lower(?) ORDER BY since DESC LIMIT 1",
+      login,
+    )
+    .toArray()[0];
+}
+
 function insertSession(
   sql: SqlStorage,
   s: {
@@ -356,6 +371,7 @@ export {
   removeFolder,
   replaceFolders,
   selectFolders,
+  selectLastEndedOf,
   selectLive,
   selectSession,
   setCuts,

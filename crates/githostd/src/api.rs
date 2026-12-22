@@ -69,6 +69,30 @@ pub struct MovedFrom {
     /// `next-start`.
     #[serde(default)]
     pub saves: Option<String>,
+    /// It was a codespace, which was deleted.
+    #[serde(default)]
+    pub deleted: Option<DeletedWith>,
+}
+
+/// What went with a deleted codespace (codespace-deleted.ts's DeletedWith, githost#860).
+#[derive(Deserialize, Clone, Debug)]
+pub struct DeletedWith {
+    /// Absent: nobody could look in the agent's folder there.
+    #[serde(default)]
+    pub found: Option<FoundThere>,
+}
+
+/// What the last look at the agent's folder found there that was saved nowhere else.
+#[derive(Deserialize, Clone, Debug)]
+pub struct FoundThere {
+    pub commits: u64,
+    pub files: u64,
+    pub stashes: u64,
+    /// Files in no repository. Absent: nobody could look for those.
+    #[serde(default)]
+    pub loose: Option<u64>,
+    /// It looked everywhere there.
+    pub whole: bool,
 }
 
 /// Who an agent that was taken over answers to now, by login, and since when (an ISO time).

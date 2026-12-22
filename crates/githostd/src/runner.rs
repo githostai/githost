@@ -11296,6 +11296,13 @@ fn plain(text: &str, most: usize) -> String {
 /// What an agent that moved here is told of where it was (githost#237): this conversation knows nothing of the
 /// last one, and what it left unpushed there isn't in its folder here.
 fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
+    if let Some(deleted) = &from.deleted {
+        return format!(
+            "\nYou're in a new conversation, in a new folder, because the codespace you worked in was deleted. {}{}",
+            deleted_line(deleted),
+            left_there(from, login)
+        );
+    }
     let (why, work) = from.computer.as_deref().map_or_else(
         || {
             (
@@ -11336,20 +11343,70 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
-    let work = saves_line(from).map_or_else(
-        || {
-            format!(
-                "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
-                 unless that failed: look for it, and for what else is pushed, before you do anything again."
-            )
-        },
-        |saves| format!("{saves} See what's already pushed before you do anything again."),
-    );
+    let work = if let Some(deleted) = &from.deleted {
+        format!(
+            "The codespace you worked in has been deleted. What was saved as you were stopped is on a branch named \
+             `ended/{login}/<time>` in each repository. {}",
+            deleted_line(deleted)
+        )
+    } else if let Some(saves) = saves_line(from) {
+        format!("{saves} See what's already pushed before you do anything again.")
+    } else {
+        format!(
+            "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
+             unless that failed: look for it, and for what else is pushed, before you do anything again."
+        )
+    };
     format!(
         "\nYou were stopped, and you're started again on another machine: this is a new conversation \
          in a new folder. {work}{}",
         left_there(from, login)
     )
+}
+
+/// What an agent is told of its folder in a codespace that was deleted (githost#860): it may remember a commit that
+/// nobody has any more, and say so to its person.
+fn deleted_line(deleted: &crate::api::DeletedWith) -> String {
+    let counted = |n: u64, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let lost = deleted.found.as_ref().map(|f| {
+        [
+            counted(f.commits, "commit", "commits"),
+            counted(f.files, "changed file", "changed files"),
+            counted(f.stashes, "stash", "stashes"),
+            counted(
+                f.loose.unwrap_or(0),
+                "file in no repository",
+                "files in no repository",
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+    });
+    let gone = "Anything you hadn't pushed there is gone for good";
+    let check = "See what's pushed before you count on something you remember making.";
+    match lost {
+        None => format!("{gone}, and githost couldn't look at what that was. {check}"),
+        Some(l) if !l.is_empty() => {
+            let (last, rest) = l.split_last().expect("not empty");
+            let l = if rest.is_empty() {
+                last.clone()
+            } else {
+                format!("{} and {last}", rest.join(", "))
+            };
+            format!("{gone}. When githost last looked, that was {l}. {check}")
+        }
+        Some(_) if deleted.found.as_ref().is_some_and(|f| f.whole) => {
+            format!("{gone}, though githost found nothing unpushed when it last looked. {check}")
+        }
+        Some(_) => format!(
+            "{gone}. githost found nothing unpushed when it last looked, but couldn't look everywhere. {check}"
+        ),
+    }
 }
 
 /// What githost is to do about what an agent may have left unpushed on the machine it was on, where that's one of
@@ -11788,6 +11845,53 @@ mod tests {
             stopped.ends_with("\nWhat you were started with there:\n> Read the logs."),
             "{stopped}"
         );
+    }
+
+    #[test]
+    fn an_agent_whose_codespace_was_deleted_is_told_what_went_with_it() {
+        let from = |found: serde_json::Value| -> crate::api::MovedFrom {
+            serde_json::from_value(json!({
+                "session": "s1",
+                "deleted": { "why": "person", "at": 5, "found": found },
+            }))
+            .unwrap()
+        };
+        let found = |commits: u64, loose: Option<u64>, whole: bool| {
+            json!({
+                "lookedAt": 1, "commits": commits, "files": commits * 2, "stashes": 0,
+                "loose": loose, "whole": whole,
+            })
+        };
+        for (found, says) in [
+            (
+                found(1, Some(1), true),
+                "When githost last looked, that was 1 commit, 2 changed files and 1 file in no repository.",
+            ),
+            (
+                found(0, Some(3), true),
+                "that was 3 files in no repository.",
+            ),
+            (
+                found(0, Some(0), true),
+                "though githost found nothing unpushed when it last looked.",
+            ),
+            (found(0, None, false), "but couldn't look everywhere."),
+            (json!(null), "and githost couldn't look at what that was."),
+        ] {
+            let from = from(found);
+            for told in [
+                moved_line(&from, "ada/wren"),
+                stopped_line(&from, "ada/wren"),
+            ] {
+                assert!(
+                    told.contains("Anything you hadn't pushed there is gone for good"),
+                    "{told}"
+                );
+                assert!(told.contains(says), "{told}");
+                assert!(!told.contains("stayed there"), "{told}");
+                assert!(!told.contains("computer"), "{told}");
+            }
+        }
     }
 
     #[test]
