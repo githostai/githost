@@ -6,11 +6,11 @@
 //
 // repo decides who reads it; a job the viewer can't read, or none, is 404.
 //
-// Bounds, in subrequests: 3 (the directory's repository by name, the job, its live log's page).
-import { repoByName } from "@githost/directory/read";
+// Bounds, in subrequests: 4 (the repository by name and who may know of it, the job, its live log's page).
 import { HttpError } from "@githost/lib/http-error";
 import type { APIRoute } from "astro";
 import { jobLogTick } from "../../../../../../lib/ci/read";
+import { askRepo } from "../../../../../../lib/repo/known";
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -30,11 +30,15 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     return json(400, { message: "after is a part's number" });
   const s = locals.services;
   try {
-    const dir = await s.directory();
-    s.budget.spend("directory repo by name");
-    const repo = await repoByName(dir, params.owner ?? "", params.repo ?? "");
-    if (repo === undefined || repo.redirected) return notFound();
-    const tick = await jobLogTick(s, repo.id, Number(jobId), Number(after));
+    const tick = await askRepo(
+      s,
+      params.owner ?? "",
+      params.repo ?? "",
+      async (repo) =>
+        repo.redirected
+          ? null
+          : await jobLogTick(s, repo.id, Number(jobId), Number(after)),
+    );
     return tick === null ? notFound() : json(200, tick);
   } catch (e) {
     if (e instanceof HttpError && e.status < 500)

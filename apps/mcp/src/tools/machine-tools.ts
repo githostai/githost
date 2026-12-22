@@ -21,6 +21,10 @@ const YES = /^[0-9a-f.]{1,64}$/;
 const PICTURE = /^[0-9a-f]{64}$/;
 /** One picture at most, in bytes: as base64, with its call, it stays under MCP's MAX_BODY (4 MiB). */
 const MAX_PICTURE = 2_900_000;
+/** The id of the call that started a subagent, as Claude's API gives one. */
+const CALL = /^[A-Za-z0-9_-]{1,128}$/;
+/** What a subagent did at most, in bytes: escaped as JSON it's twice as much at worst, still under MAX_BODY. */
+const MAX_SUBAGENT = 1_900_000;
 
 const PURPOSE = "session";
 
@@ -35,7 +39,7 @@ const beginSession: Tool = {
   name: "begin_session",
   title: "Begin your session on this machine",
   description:
-    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on. `pictures` says whether the pictures you look at from here on may go too (append_picture). `yes` says which yes it is: name it with each piece you send (append_transcript).",
+    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on. `pictures` says whether the pictures you look at from here on may go too (append_picture), and `subagents` whether what subagents you start from here on do may (append_subagent). `yes` says which yes it is: name it with each piece you send (append_transcript).",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -76,6 +80,7 @@ const beginSession: Tool = {
       transcripts: begun.transcripts,
       earlier: begun.earlier,
       pictures: begun.pictures,
+      subagents: begun.subagents,
       ...(begun.yes === undefined ? {} : { yes: begun.yes }),
       again: begun.again,
       live: begun.live,
@@ -134,6 +139,7 @@ const comeBack: Tool = {
       transcripts: begun.transcripts,
       earlier: begun.earlier,
       pictures: begun.pictures,
+      subagents: begun.subagents,
       ...(begun.yes === undefined ? {} : { yes: begun.yes }),
       again: begun.again,
       live: begun.live,
@@ -181,7 +187,7 @@ const appendTranscript: Tool = {
   name: "append_transcript",
   title: "Append to your transcript",
   description:
-    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `changed` (your person has answered again since the yes you name: ask, with empty `text`, before sending more), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes; `pictures` whether the pictures you look at from here on may go too; and `yes` names that yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
+    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `changed` (your person has answered again since the yes you name: ask, with empty `text`, before sending more), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes; `pictures` whether the pictures you look at from here on may go too; `subagents` whether what subagents you start from here on do may; and `yes` names that yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
   inputSchema: object(
     {
       session: { type: "string", description: "Your session's id." },
@@ -239,6 +245,7 @@ const appendTranscript: Tool = {
               final: false,
               earlier: checked.earlier === true,
               pictures: checked.pictures === true,
+              subagents: checked.subagents === true,
               ...(checked.yes === undefined ? {} : { yes: checked.yes }),
             }
           : checked,
@@ -318,4 +325,77 @@ const appendPicture: Tool = {
   },
 };
 
-export { appendPicture, appendTranscript, beginSession, comeBack, endSession };
+const appendSubagent: Tool = {
+  name: "append_subagent",
+  title: "Add what a subagent did to your transcript",
+  description:
+    'For githost\'s plugin: what a subagent of yours did, its conversation\'s JSON lines, scrubbed on the machine, whole each time and in place of what was there. `call` is the id of the call that started it. Answers `kept`, or `refused`: `not-chosen` (your person hasn\'t said subagents\' work goes to githost), `changed` (they\'ve answered again since the yes you name), `full` (a session keeps 200), `closed`, `deleted`, `no-session`. At most 1.9 MB: a longer one goes without its middle, and a line `{"type":"githost","left_out":<bytes>}` in its place.',
+  inputSchema: object(
+    {
+      session: { type: "string", description: "Your session's id." },
+      call: {
+        type: "string",
+        description: "The id of the call that started the subagent.",
+      },
+      state: {
+        type: "string",
+        enum: ["finished", "cut-off"],
+        description:
+          "Whether it gave its answer, or your session ended before it did.",
+      },
+      text: { type: "string", description: "Its conversation, as JSON lines." },
+      yes: {
+        type: "string",
+        description:
+          "Which yes of your person's it's sent under, as append_transcript names it.",
+      },
+    },
+    ["session", "call", "state", "text", "yes"],
+  ),
+  annotations: {
+    title: "Add what a subagent did to your transcript",
+    ...PLUGIN,
+  },
+  purpose: PURPOSE,
+  bound: 1,
+  write: true,
+  async handler(a, ctx) {
+    const { session, call, state, text, yes } = a;
+    if (typeof session !== "string" || !SESSION_ID.test(session))
+      return badArguments("session is your session's id");
+    if (typeof call !== "string" || !CALL.test(call))
+      return badArguments("call is the id of the call that started it");
+    if (state !== "finished" && state !== "cut-off")
+      return badArguments('state is "finished" or "cut-off"');
+    if (typeof yes !== "string" || !YES.test(yes))
+      return badArguments(
+        "yes is what begin_session or an empty piece answered",
+      );
+    if (typeof text !== "string" || text === "")
+      return badArguments("text is whole JSON lines");
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.byteLength > MAX_SUBAGENT)
+      return badArguments("text is at most " + String(MAX_SUBAGENT) + " bytes");
+    const taken = await ctx.call("auth", (token) =>
+      SessionClient.putSubagent(
+        { AccountDomain: ctx.bindings.AccountDomain, token },
+        { accountId: ctx.principal.id },
+        session,
+        call,
+        state,
+        bytes,
+        yes,
+      ),
+    );
+    return toolResult(false, taken);
+  },
+};
+
+export {
+  appendPicture,
+  appendSubagent,
+  appendTranscript,
+  beginSession,
+  comeBack,
+  endSession,
+};

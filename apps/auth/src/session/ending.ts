@@ -222,7 +222,14 @@ function sentence(
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "no-key":
-      return "there's no Claude secret for it to use";
+      return (
+        "there's no Claude secret for it to use: give it one" +
+        (asleep === true
+          ? ", and it goes on by itself"
+          : asleep === false
+            ? ", then start it again"
+            : "")
+      );
     case "provider-away":
       return "its model provider wasn't answering";
     case "goal-unasked":
