@@ -103,4 +103,62 @@ void describe("held-there", () => {
     assert.equal(ids.length, HeldThere.MAX_SESSIONS);
     assert.equal(ids[0], "a101:API@s-1");
   });
+
+  void it("puts a key given later beside what's there, and keeps the stand-in it replaces until the machine stops", async () => {
+    const key = (id: string): AgentKeys.HeldKey => ({
+      ...secret("SHIP_KEY", "api.example.com"),
+      key: id,
+      repoId: 12,
+    });
+    const had = key("a5.1");
+    const first = await keysOf([had]);
+    const settled = HeldThere.settledOf(12, ["PLAIN"], [had], first);
+    assert.deepEqual(settled, {
+      repoId: 12,
+      names: { PLAIN: "", SHIP_KEY: "a5.1" },
+    });
+    const later = key("a5.2");
+    // An agent's own machine: its stand-ins are its own, by the keys' plain ids.
+    const own = HeldThere.atStart(first, settled);
+    const mine = HeldThere.given(
+      own,
+      null,
+      later,
+      await keysOf(HeldThere.fitting(own, null, [later])),
+    );
+    assert.deepEqual(idsAt(mine, "api.example.com"), ["a5.1", "a5.2"]);
+    assert.deepEqual(HeldThere.settledFor(mine, null)?.names, {
+      PLAIN: "",
+      SHIP_KEY: "a5.2",
+    });
+
+    // Given again, since the answer that time may have been lost: there once.
+    const again = HeldThere.given(
+      mine,
+      null,
+      later,
+      await keysOf(HeldThere.fitting(mine, null, [later])),
+    );
+    assert.deepEqual(again, mine);
+
+    // In a codespace, one session's: the other's stay as they were, and nothing is settled for one launched before
+    // this was kept.
+    const there = HeldThere.launched(
+      HeldThere.launched(HeldThere.atStart(AgentKeys.NONE), "s-1", first),
+      "s-2",
+      AgentKeys.NONE,
+      { repoId: null, names: {} },
+    );
+    const theirs = HeldThere.given(
+      there,
+      "s-2",
+      later,
+      await keysOf(HeldThere.fitting(there, "s-2", [later])),
+    );
+    assert.deepEqual(idsAt(theirs, "api.example.com"), ["a5.1", "a5.2@s-2"]);
+    assert.deepEqual(HeldThere.settledFor(theirs, "s-2")?.names, {
+      SHIP_KEY: "a5.2",
+    });
+    assert.equal(HeldThere.settledFor(theirs, "s-1"), undefined);
+  });
 });

@@ -95,7 +95,6 @@ import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import * as RetentionOps from "../src/tenant/retention/retention-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
-import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as Stops from "../src/tenant/stops/stops.ts";
 import * as ViewsActor from "../src/tenant/views/views-actor.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
@@ -323,18 +322,6 @@ async function grantByInvitation(
   await ok(object, "POST", "/reach/invitations/" + id + "/accept", as(who));
 }
 
-const limits: Usage.Limits = {
-  unlimited: false,
-  plan: "free",
-  label: "Free",
-  account: "mona",
-  page: "https://githost.test/settings/billing",
-  grace: 1.1,
-  storageBytes: 1_000_000_000,
-  repoCount: 100,
-  ciSeconds: 120_000,
-};
-
 /** auth's account/standing: whether the agent may act, at `version`. */
 function standingEvent(
   seq: number,
@@ -435,7 +422,6 @@ async function buildWorld(): Promise<void> {
       at: 0,
       accountId: A.person,
       assigned: "free",
-      limits,
     },
   ]);
   await deliver(t101, { kind: "account", id: A.agent }, [
