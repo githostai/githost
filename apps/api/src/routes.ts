@@ -134,9 +134,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/admin/pitr",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 9,
+    subrequests: CALLER_CALLS + 12,
     summary:
-      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back as it was (3: tried twice). 200 {object, name, bookmark, undo, note?, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment, or a repository had another owner then; 500 pitr-not-undone, with the command to run, when it couldn't be put back.",
+      "{object: repo | account, name, at | bookmark, reason?}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), a repository's Tenant (1), its owner's Tenant told who asks and why, which tells its owners (1, and once more where a bookmark went ahead without it), the object's POST /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back as it was (3: tried twice). 200 {object, name, bookmark, undo, note?, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment, or a repository had another owner then; 500 pitr-not-undone, with the command to run, when it couldn't be put back.",
   },
   {
     aspect: "admin",
@@ -182,7 +182,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role, refs?, paths?}: a role on a repository given at once, with no invitation (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/by-admin/access (1). 200 {name, role, refs, paths}. 400 for a malformed grant; 404 for no such repository, user or agent.",
+      "{role, refs?, paths?, reason?}: a role on a repository given at once, with no invitation (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/by-admin/access (1). 200 {name, role, refs, paths}. 400 for a malformed grant; 404 for no such repository, user or agent.",
   },
   // An organization and its people (admin/admin-orgs.ts).
   {
@@ -228,7 +228,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{name, slug}: a team made under that slug. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
+      "{name, slug, reason?}: a team made under that slug. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
   },
   {
     aspect: "admin",
@@ -237,7 +237,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role?: member|maintainer}: a team's member; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
+      "{role?: member|maintainer, reason?}: a team's member; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
   },
   {
     aspect: "admin",
@@ -246,7 +246,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role: read|triage|write|maintain|admin}: a team's role on one of the org's repositories, by its bare name. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
+      "{role: read|triage|write|maintain|admin, reason?}: a team's role on one of the org's repositories, by its bare name. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
   },
   {
     aspect: "admin",
@@ -255,7 +255,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{role: member|owner}: an org's member added at once, with no invitation. After the caller and auth's site-admin (1): the org and the person from the directory's primary (1), the Tenant's PUT /reach/by-admin/members/:id (1, which tells the member's home). 200 {login, role}; 400 for a role; 404 for no such organization or user.",
+      "{role: member|owner, reason?}: an org's member added at once, with no invitation. After the caller and auth's site-admin (1): the org and the person from the directory's primary (1), the Tenant's PUT /reach/by-admin/members/:id (1, which tells the member's home). 200 {login, role}; 400 for a role; 404 for no such organization or user.",
   },
   {
     aspect: "admin",
@@ -318,7 +318,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "{login, hours?}: the caller (the limiter, auth's verify on a miss), then auth's POST /service/signin/links with S(api, admin) for the caller (1), which checks they're a site administrator. 201 {login, url, expiresAt}.",
+      "{login, hours?, reason?}: the caller (the limiter, auth's verify on a miss), then auth's POST /service/signin/links with S(api, admin) for the caller (1), which checks they're a site administrator. 201 {login, url, expiresAt}.",
   },
   {
     aspect: "admin",
@@ -2187,7 +2187,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "Mark a thread read: rest markThreadRead (Inbox: 1). 205; 404 for one they haven't.",
+      "Mark a thread read, or unread again with {unread: true}: rest markThreadRead or markThreadUnread (Inbox: 1). 205; 404 for one they haven't.",
   },
   {
     aspect: "rest",
@@ -4746,7 +4746,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name, color?, description?}: a label, saved by the Repo object on the caller's seal: rest createLabel (≤2). 201 with Location.",
+      "{name, color?, description?}: a new label, saved by the Repo object on the caller's seal: rest createLabel (≤2). 201 with Location; 422 already_exists for a name that's taken.",
   },
   {
     aspect: "rest",
@@ -5027,9 +5027,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/api/v3/repos/:owner/:repo/labels/:name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 2,
     summary:
-      "{new_name?, color?, description?}: an existing label edited (triage): rest editLabel (≤3).",
+      "{new_name?, color?, description?}: an existing label edited (triage): rest editLabel (≤2).",
   },
   {
     aspect: "rest",
@@ -6658,16 +6658,16 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 32,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: held-back | other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",
     method: "POST",
     path: "/api/runner/secrets/use",
     accepts: [raw],
-    subrequests: 20,
+    subrequests: 22,
     summary:
-      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1, and at most 16 for what the goal's repository doesn't settle), then that one level's keys object (1, ≤ 3 R, 0 W). {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
+      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>, session?}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1, and at most 16 for what the goal's repository doesn't settle), then that one level's keys object (1, ≤ 3 R, 0 W). {session}, in a person's own codespace, is the agent's session whose stand-in it is: verify (1), the codespace's RunnerQueue for the agent (1), and auth's POST /codespaces/agent-secrets for auth's own. {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
   },
   {
     aspect: "runner",

@@ -48,7 +48,6 @@ interface Elsewhere {
   readonly name: string;
   readonly repo: string;
   readonly ownerId: number;
-  readonly heldBack: boolean;
 }
 
 interface Reach {
@@ -156,7 +155,6 @@ async function namesIn(
             name: s.name,
             repo: repo.owner + "/" + repo.name,
             ownerId: repo.ownerId,
-            heldBack: s.place !== null,
           }),
         ),
       );

@@ -26,6 +26,38 @@ export default async function walk({
     await page.locator('button[name="action"][value="save"]').click();
     await page.waitForURL((url) => url.pathname === "/settings/codespaces");
   };
+  // Beside each choice, when those agents get a secret kept for some repositories (githost/githost#755).
+  for (const [width, colorScheme] of [
+    [1440, "light"],
+    [390, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 1300 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/settings/codespaces/secrets/new`);
+    await page.locator("#secret-name").fill("DEPLOY_TOKEN");
+    const box = page.locator(".secret-agents");
+    await box.locator('input[name="agents"][value="selected"]').check();
+    await box.scrollIntoViewIfNeeded();
+    const words = await box.innerText();
+    check(
+      `each choice says when they get it, at ${String(width)}`,
+      words.includes("when it works in a repository you chose") &&
+        words.includes("if they can write in a repository you chose"),
+      words,
+    );
+    await shot(`which-agents-${String(width)}-${colorScheme}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(
+    `${base}/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY`,
+  );
+  check(
+    "a model login, which goes by its own rule, doesn't",
+    !(await page.locator(".secret-agents").innerText()).includes(
+      "a repository you chose",
+    ),
+  );
   await add("DEPLOY_TOKEN", "selected");
   await add("DATABASE_PASSWORD", "selected");
   await add("NPM_TOKEN", "all");
@@ -76,7 +108,11 @@ export default async function walk({
   await shot("new-agent-organization");
 
   for (const [name, path, says] of [
-    ["yours", "/settings/codespaces", /your own codespaces have them/],
+    [
+      "yours",
+      "/settings/codespaces",
+      /to your own codespaces there, in their terminals/,
+    ],
     [
       "yours-new",
       "/settings/codespaces/secrets/new",

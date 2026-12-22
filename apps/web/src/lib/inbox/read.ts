@@ -268,6 +268,15 @@ export function markRead(s: Services, id: string): Promise<void> {
   });
 }
 
+/** Keep one thread for later: unread again. */
+export function markUnread(s: Services, id: string): Promise<void> {
+  const n = threadId(id);
+  return s.withSeal(async (on) => {
+    s.budget.spend("inbox thread unread");
+    return Notifications.markThreadUnread(await s.rest(on), n);
+  });
+}
+
 /** Done with one thread: it leaves the inbox until something new happens. */
 export function markDone(s: Services, id: string): Promise<void> {
   const n = threadId(id);

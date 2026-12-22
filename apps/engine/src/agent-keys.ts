@@ -95,7 +95,7 @@ const isStrings = (v: unknown): v is readonly string[] =>
  */
 type KeyCaller =
   | { readonly kind: "agent"; readonly of: AgentGithost.Of }
-  /** A person's own codespace, whose held-back Codespaces secrets it may use; it has no saved keys. */
+  /** A person's own codespace: their held-back Codespaces secrets, and its agents' (held-there.ts). No saved keys. */
   | { readonly kind: "codespace"; readonly of: AgentGithost.CodespaceOf }
   | { readonly kind: "job"; readonly repoId: number; readonly jobId: number }
   /** A repository's mirror: githost's own push from its engine container (crates/engine push.rs). */
@@ -398,20 +398,26 @@ async function askUse(
           "a held-back secret is an agent's machine's or a codespace's only",
       };
     const { of } = caller;
-    return await SecretUse.askSecretUse(of, question, async (secret) => {
-      const response = await AgentGithost.callAs(
-        githost,
-        of,
-        "POST",
-        "/api/runner/secrets/use",
-        { secret },
-      );
-      if (response.status !== 200) {
-        await response.body?.cancel();
-        throw new Error("/api/runner/secrets/use: " + String(response.status));
-      }
-      return await response.json();
-    });
+    return await SecretUse.askSecretUse(
+      of,
+      question,
+      async (secret, session) => {
+        const response = await AgentGithost.callAs(
+          githost,
+          of,
+          "POST",
+          "/api/runner/secrets/use",
+          { secret, ...(session === undefined ? {} : { session }) },
+        );
+        if (response.status !== 200) {
+          await response.body?.cancel();
+          throw new Error(
+            "/api/runner/secrets/use: " + String(response.status),
+          );
+        }
+        return await response.json();
+      },
+    );
   }
   if (caller.kind === "codespace")
     return { may: false, message: "a codespace has no saved keys" };

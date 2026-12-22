@@ -14,4 +14,5 @@ export const NO_PROJECTS: ProjectFactsPort.Port = {
   tell: async () => "gone",
   deleted: async () => "gone",
   offer: async () => "gone",
+  held: async () => "gone",
 };

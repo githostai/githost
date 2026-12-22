@@ -130,6 +130,13 @@ export function goingWords({ count, more, names }: Going): string {
   return `${forks} with it for good${which}.`;
 }
 
+/** What follows it: who's told, and the forks of those forks, which the repository doesn't know of. */
+export function goingAlso({ count, more }: Going): string {
+  return count === 1 && !more
+    ? "Its owner is told. Any private forks of it go too."
+    : "Their owners are told. Any private forks of those go too.";
+}
+
 /**
  * Restores the deleted repository `repoId`, answering its name. The Repo object decides who may
  * (an admin of it) and answers 404 once it's purged, 409 while its delete is still settling, and 403

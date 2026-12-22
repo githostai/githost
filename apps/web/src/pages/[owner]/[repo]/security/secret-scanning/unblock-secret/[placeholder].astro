@@ -61,7 +61,7 @@ const article = /^(?:[aeiou]|npm\b)/i.test(p.token_type_display_name) ? "an" : "
           {where !== null && <><dt>Location</dt><dd><code>{where}</code></dd></>}
         </dl>
         {kind === undefined ? (
-          <p>If it's a live <code>ghp_</code>, <code>gho_</code>, <code>ghu_</code>, <code>ghr_</code> or <code>gha_</code> token, it's being revoked, whether you allow it or not. If it's a computer's key (<code>ghn_</code>), it still works: end it by running <code>githost-runner leave</code> on that computer. The safest fix is to remove it from your commits and push again. If you still want to push it, tell us why.</p>
+          <p>If it's a live <code>ghp_</code>, <code>github_pat_</code>, <code>gho_</code>, <code>ghu_</code>, <code>ghr_</code> or <code>gha_</code> token, it's being revoked, whether you allow it or not. If it's a computer's key (<code>ghn_</code>), it still works: end it by running <code>githost-runner leave</code> on that computer. The safest fix is to remove it from your commits and push again. If you still want to push it, tell us why.</p>
         ) : (
           <p>If it's a live key, githost can't end it. <a href={kind.end}>End it yourself</a>, whether you allow it or not: it's already left the place it was kept.</p>
         )}

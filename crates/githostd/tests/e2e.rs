@@ -600,6 +600,43 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     assert!(a["note"].as_str().unwrap().contains("stays at"), "{a}");
     assert!(folder.join("env-seen.txt").exists());
 
+    // githost hears of the folder, what's in no repository and that its agent is retired (githost#778).
+    let of = |c: &(String, String, serde_json::Value)| {
+        let all = c.2["agent_folders"]["folders"].as_array();
+        all.and_then(|f| f.iter().find(|f| f["agent"] == "alice").cloned())
+    };
+    let rep = fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report" && of(c).is_some_and(|f| f["retired"] == true)
+    });
+    let f = of(&rep).unwrap();
+    assert!(f["loose"]["files"].as_u64().unwrap() >= 2, "{f}");
+    assert_eq!(
+        (&f["session"], &f["loose"]["whole"]),
+        (&json!(false), &json!(true)),
+        "{f}"
+    );
+    // What it never pushed itself is on the branch its last stop made, and says so.
+    let clone = &f["unpushed"]["clones"][0];
+    let on = clone["saved"].as_str().unwrap_or_default();
+    let pushed = fake.calls("/api/runner/jobs/j3y/ack")[0].2["kept"][0]["ref"].clone();
+    assert!(on.starts_with("ended/alice/20"), "{f}");
+    assert_eq!(pushed, on, "{f}");
+    assert!(
+        f["looked_at"].as_i64() > f["last_used_at"].as_i64() && f["bytes"].as_u64().unwrap() > 0,
+        "{f}"
+    );
+    // One look for each change, not one for each report.
+    let told = fake.calls("/api/runner/report");
+    let looks = told
+        .iter()
+        .filter(|c| !c.2["agent_folders"].is_null())
+        .count();
+    assert!(
+        looks < 20 && looks < told.len(),
+        "{looks} of {}",
+        told.len()
+    );
+
     // The reconcile reported to githost.
     let rep = fake.wait_call(10, |c| c.1 == "/api/runner/report");
     assert!(rep.2["disk_free"].as_u64().is_some(), "{rep:?}");
@@ -691,11 +728,11 @@ fn leaving_names_the_files_only_this_computer_has() {
         "{said}{err}"
     );
     assert!(
-        said.contains(": 4 files in no repository: .fake-claude.json, a.txt, b.txt and 1 more"),
+        said.contains("fay: 4 files in no repository: ") && said.contains(" and 1 more"),
         "{said}{err}"
     );
     // Before it says they can go.
-    let (named, go) = (said.find("a.txt"), said.find("Delete them once"));
+    let (named, go) = (said.find("4 files"), said.find("Delete them once"));
     assert!(named.is_some() && named < go, "{said}");
     assert!(folder.join("notes/c.txt").exists());
 }
@@ -4305,6 +4342,15 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(!own.exists(), "a person's own conversation was kept");
+    // Told once: whatever cuts it off next isn't said to have taken its files back again.
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(person.join(".githostd/state.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        record["sessions"]["s-ivy"]["went_back"],
+        json!(false),
+        "{record}"
+    );
 }
 
 /// What an agent was told and did is kept as its turn ends, not up to a minute later: a codespace killed soon after

@@ -303,6 +303,10 @@
           "key=$TOKEN $KEY x$KEY \u001b[1;32m$KEY \\n$TOKEN",
           "key=$MASKEDTOKEN $MASKEDKEY x$KEY \u001b[1;32m$MASKEDKEY \\n$MASKEDTOKEN"
         ],
+        [
+          "a fine-grained one $FINE x$FINE, a codespace's $OWN",
+          "a fine-grained one $MASKEDFINE x$MASKEDFINE, a codespace's $MASKEDOWN"
+        ],
         ["npm_short $STANDIN", "npm_short $MASKEDSTANDIN"]
       ]
     },
