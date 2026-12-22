@@ -589,6 +589,22 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "Claude refused its key or sign-in: save a new one, and it goes on by itself",
     );
   });
+  void it("says which sign-in to save again where the one for Remote Control stopped working, and opens where it's saved", () => {
+    const told = (kept: boolean) =>
+      toldOf({ cause: "sign-in-refused", detail: null }, kept);
+    assert.deepEqual(told(true), {
+      words:
+        "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
+      act: "saved-login",
+    });
+    assert.match(told(false).words ?? "", /, then start the agent again$/);
+    assert.equal(
+      endingOf(
+        asleep({ wakeRefused: "Login expired", cause: "sign-in-refused" }),
+      )?.why,
+      "the Claude sign-in saved for its Remote Control isn't working: save a new one, and the agent goes on by itself",
+    );
+  });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
     const stopped = (detail: string) =>
       toldOf({ cause: causeOfEnd(detail, null), detail });

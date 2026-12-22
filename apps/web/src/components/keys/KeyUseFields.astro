@@ -1,0 +1,103 @@
+---
+/**
+ * Which requests a key may be used for, then how it goes in one, as fields: under the address they're about
+ * (KeyFields). How it goes is folded where it's a bearer token, which most services take.
+ *
+ * For a service githost knows, naming its address fills in the requests its usual program makes and how it
+ * sends the key, to read and change; without JavaScript they're typed.
+ */
+import type * as KeyPlace from "@githost/lib/key-place";
+import { KNOWN_KEYS } from "@githost/lib/known-keys";
+import { callText, headerText, type KeyHow, type KeyProblems, type KeyTyped } from "../../lib/keys-form";
+import KeyWhy from "./KeyWhy.astro";
+
+interface Props {
+  typed: KeyTyped;
+  problems: KeyProblems;
+  /** The place it has now, when one is being changed. */
+  held?: KeyPlace.Place | undefined;
+  focus?: string | undefined;
+  /** An agent filled these in, asking for the key. */
+  asked?: boolean;
+}
+const { typed, problems, held, focus, asked = false } = Astro.props;
+/** The form's own choice for how a service takes its key: a bearer token wherever it takes one. */
+const howFor = (headers: readonly KeyPlace.Header[]): KeyHow =>
+  headers.some((h) => h.how === "bearer") ? "bearer" : headers[0]?.how === "basic" ? "basic" : "header";
+/** Each service githost knows, by address: its name, what its requests do, those requests, and how its key goes. */
+const known = JSON.stringify(Object.fromEntries(KNOWN_KEYS.filter((k) => k.service !== "Anthropic").flatMap((k) => k.where.hosts.map((h) => [h, [k.service, k.allows, (k.where.calls ?? []).map(callText).join("\n"), howFor(k.where.headers), k.where.headers.length === 1 ? headerText(k.where.headers[0]!) : ""]]))));
+const wrong = (field: "header" | "requests") =>
+  problems[field] === undefined ? {} : { "aria-invalid": "true" as const, ...(focus === field ? { "data-focus-on-load": "" } : {}) };
+const described = (field: "header" | "requests", hint?: string) =>
+  [problems[field] === undefined ? undefined : `key-${field}-why`, hint].filter((x) => x !== undefined).join(" ") || undefined;
+const sentAs =
+  typed.how === "held" && held !== undefined ? held.headers.map(headerText).join(" or ")
+  : typed.how === "header" ? (typed.header === "" ? "a header of its own" : `the ${typed.header} header`)
+  : typed.how === "basic" ? "a Basic sign-in"
+  : "a bearer token";
+---
+<fieldset class="key-choice">
+  <legend>What may it be used for there?</legend>
+  <label class="key-opt"><input type="radio" name="use" value="named" checked={typed.any === false} required /><span><b>Only these requests</b><span>One on a line. githost stops any other request that uses this key, and says why.</span></span></label>
+  <div class="field key-in key-in-named">
+    <textarea name="requests" data-known={held === undefined ? known : undefined} class="mono" rows="2" aria-label="Requests it may be used for" spellcheck="false" autocapitalize="off" placeholder="GET /v1/deliveries/**" aria-describedby={described("requests", "key-requests-hint")} {...wrong("requests")}>{typed.requests}</textarea>
+    <KeyWhy id="key-requests-why" why={problems.requests} />
+    <p class="key-known" data-known-said hidden></p>
+    <span class="hint" id="key-requests-hint">A method, then a path. <code>*</code> stands for one part of the path, and <code>**</code> at the end for everything under it, the path itself included. Leave out requests that make or show keys.</span>
+  </div>
+  <label class="key-opt"><input type="radio" name="use" value="any" checked={typed.any === true} required /><span><b>Any request</b><span>Whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself. First make a key at the service that can do only what's needed.</span></span></label>
+</fieldset>
+<details class="key-more" open={problems.header !== undefined || (asked && typed.how !== "bearer")}>
+  <summary><span class="key-shut">Sent as {sentAs}. Change</span><span class="key-open">How it's sent</span></summary>
+  <fieldset class="key-choice key-how">
+    <legend class="sr-only">How does the service take the key?</legend>
+    {asked && typed.how !== "bearer" && <p class="key-plain">The agent says the service takes it this way. If that's wrong, the service refuses the key and nothing else happens.</p>}
+    {held && held.headers.length > 1 && <label class="key-opt"><input type="radio" name="how" value="held" checked={typed.how === "held"} /><span><b>As it is now</b><span>As {held.headers.map(headerText).join(" or ")}</span></span></label>}
+    <label class="key-opt"><input type="radio" name="how" value="bearer" checked={typed.how === "bearer"} /><span><b>A bearer token</b><span>In the Authorization header, as most services take it.</span></span></label>
+    <label class="key-opt"><input type="radio" name="how" value="basic" checked={typed.how === "basic"} /><span><b>Basic sign-in</b><span>As the user name or the password.</span></span></label>
+    <label class="key-opt"><input type="radio" name="how" value="header" checked={typed.how === "header"} /><span><b>Another header</b><span>With the key and nothing else in it.</span></span></label>
+    <div class="field key-in key-in-header">
+      <label for="key-header">The header's name</label>
+      <input id="key-header" name="header" type="text" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="X-Api-Key" value={typed.header} aria-describedby={described("header")} {...wrong("header")} />
+      <KeyWhy id="key-header-why" why={problems.header} />
+    </div>
+  </fieldset>
+</details>
+<script>
+  // Naming a service githost knows fills in what its usual program asks for. Only while nobody has typed there.
+  for (const box of document.querySelectorAll<HTMLTextAreaElement>("textarea[data-known]")) {
+    const host = box.form?.querySelector<HTMLInputElement>("input[name=hosts]");
+    const said = box.form?.querySelector<HTMLElement>("[data-known-said]");
+    const known: Record<string, [service: string, allows: string, lines: string, how: string, sentAs: string]> = JSON.parse(box.dataset["known"] ?? "{}");
+    // Said here, before it's sent: a form that comes back has lost the key.
+    const ask = () => {
+      const named = box.form?.querySelector<HTMLInputElement>("input[name=use][value=named]")?.checked === true;
+      box.setCustomValidity(named && box.value.trim() === "" ? "Say at least one request, such as GET /v1/deliveries/**, or choose Any request." : "");
+    };
+    ask();
+    box.form?.addEventListener("input", ask);
+    let filled = box.value === "" ? "" : undefined;
+    host?.addEventListener("change", () => {
+      if (box.value !== filled || said === null || said === undefined) return;
+      const name = host.value.trim().toLowerCase().replace(/^https:\/\//, "").replace(/[/?#].*$/, "");
+      const found = known[name];
+      // Nothing to fill in, and nothing filled in before to take back: what somebody chose stays.
+      if (found === undefined && filled === "") return;
+      filled = found?.[2] ?? "";
+      box.value = filled;
+      ask();
+      const how = box.form?.querySelector<HTMLInputElement>(`input[name=how][value=${found?.[3] ?? "bearer"}]`);
+      if (how !== null && how !== undefined) how.checked = true;
+      // The one that isn't a bearer token or a Basic sign-in goes bare in Authorization (crates.io).
+      const header = box.form?.querySelector<HTMLInputElement>("input[name=header]");
+      if (header !== null && header !== undefined) header.value = found?.[3] === "header" ? "Authorization" : "";
+      const shut = box.form?.querySelector(".key-shut");
+      if (shut !== null && shut !== undefined) shut.textContent = `Sent as ${found === undefined || found[4] === "" ? "a bearer token" : found[4]}. Change`;
+      said.hidden = found === undefined;
+      said.textContent = found === undefined ? "" : `Filled in for ${found[0]}: only to ${found[1]}. Change what you need to.`;
+    });
+  }
+</script>
+<style>
+  .key-known { margin: 0; font-size: var(--text-sm); line-height: 1.5; }
+</style>

@@ -287,10 +287,17 @@ fn a_credential_in_the_environment_isnt_a_computers() {
     let cfg = serde_json::json!({ "host": url, "account": "ada" });
     std::fs::write(home.join("config.json"), cfg.to_string()).unwrap();
     std::fs::write(home.join("runner-token"), "ghn_its-own").unwrap(); // secrets-ok
-    p.command(&["leave", "--without-saving"])
+    // Made as it joined, and no agent has worked in it.
+    std::fs::create_dir(home.join("agents")).unwrap();
+    let left = p
+        .command(&["leave", "--without-saving"])
         .env("GITHOSTD_TOKEN", "ghn_anothers") // secrets-ok
         .output()
         .unwrap();
+    let left = String::from_utf8_lossy(&left.stdout).into_owned();
+    assert!(left.contains("No agent left anything here."), "{left}");
+    assert!(!left.contains("agents' folders are"), "{left}");
+    assert!(!home.join("agents").exists());
     let calls: Vec<String> = heard.try_iter().collect();
     assert!(calls.iter().any(|c| c.contains("ghn_its-own")), "{calls:?}");
     assert!(

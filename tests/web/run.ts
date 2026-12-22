@@ -2886,10 +2886,17 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      const both = await b.get(thread);
-      const first = both.html.indexOf("Which notes are oldest?");
+      // A message reaches the page through its Inbox's queue, a moment after it's sent.
+      const both = await until(
+        () => b.get(thread),
+        ({ html }) =>
+          html.includes("Which notes are oldest?") &&
+          html.includes("And the newest?"),
+        "both messages on the messages page",
+      );
       expect(
-        first !== -1 && both.html.indexOf("And the newest?") > first,
+        both.html.indexOf("And the newest?") >
+          both.html.indexOf("Which notes are oldest?"),
         "the messages page doesn't hold both messages, oldest first",
       );
       const tv = await audit(thread, both.html);
@@ -12170,7 +12177,7 @@ jobs:
       const answering = await get(askPage);
       expect(
         answering.status === 200 &&
-          /asks to use it at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
+          /asks to use the key at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
             text(answering.html),
           ) &&
           /id="key-hosts"[^>]*(value="api\.cloudflare\.com"|>api\.cloudflare\.com<)/.test(
@@ -12199,7 +12206,7 @@ jobs:
       );
       await audited(askPage, answering.html);
       // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
-      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      // The requests and how it's sent are said in sentences, with their fields folded under them.
       const unknown = await api<{ id: number }>(
         "POST",
         "/api/repos/ada/e2e-new/keys/asks",
@@ -12221,32 +12228,103 @@ jobs:
       expect(
         typing.status === 200 &&
           text(typing.html).includes("asked for api.tides.example") &&
-          text(typing.html).includes("in its words: read.") &&
+          text(typing.html).includes(
+            "asked to make only this request to the service, and githost refuses any other: GET /v1/tides/**",
+          ) &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
-          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+          !/<details class="key-more ka-fold[^>]*\bopen\b/.test(typing.html),
         `an ask for a name githost doesn't know: ${typing.status}`,
       );
       await audited(unknownPage, typing.html);
-      await post(unknownPage, { action: "decline" });
-      const declined = await post(askPage, { action: "decline" });
+      // Declined, the ask's own page says who said no and why, for its agent and for anyone else told of it.
+      const saying = await get(`${unknownPage}?no=1`);
+      await audited(`${unknownPage}?no=1`, saying.html);
+      const no = await post(unknownPage, {
+        action: "decline",
+        because: "The harbor page has them already.",
+      });
       expect(
-        declined.status === 303 &&
-          (declined.location ?? "").includes("did=declined"),
-        `decline: ${declined.status}`,
+        no.status === 303 && no.location === unknownPage,
+        `decline: ${no.status} ${no.location ?? ""}`,
       );
-      // Answered, its page sends whoever comes back to it to the keys, saying why.
-      const answered = await get(askPage);
+      const declined = await get(unknownPage);
       expect(
-        answered.status === 303 &&
-          (answered.location ?? "").includes("did=ask-gone"),
-        `an answered ask: ${answered.status}`,
+        declined.status === 200 &&
+          text(declined.html).includes("You said no.") &&
+          text(declined.html).includes("The harbor page has them already.") &&
+          !declined.html.includes('id="key-key"'),
+        `a declined ask: ${declined.status}`,
       );
-      const told = await get(answered.location ?? page);
+      await audited(unknownPage, declined.html);
+      await post(askPage, { action: "decline" });
+      const absent = await get(`${list}/asks/999999`);
       expect(
-        text(told.html).includes("That ask isn't waiting anymore."),
-        "an answered ask: the keys page doesn't say why it's there",
+        absent.status === 303 &&
+          (absent.location ?? "").includes("did=ask-gone") &&
+          text((await get(absent.location ?? list)).html).includes(
+            "That ask isn't here anymore.",
+          ),
+        `an ask that isn't there: ${absent.status}`,
       );
+      // The same agent asks its person, for a key to have wherever it works: on their own Keys list, answered there,
+      // and still there to read once it's over.
+      const mine = "/settings/keys";
+      const hers = await api<{ id: number }>("POST", "/api/keys/asks", {
+        auth: `Bearer ${asker.token}`,
+        body: {
+          name: "MOON_KEY",
+          where: {
+            hosts: ["api.moon.example"],
+            headers: [{ header: "authorization", how: "bearer" }],
+            calls: [{ name: "read", method: "GET", path: "/v1/moon" }],
+          },
+          why: "To put the moon on the harbor page.",
+        },
+      });
+      const herList = await get(mine);
+      expect(
+        text(herList.html).includes("asks for MOON_KEY"),
+        `${mine} doesn't show the ask: ${herList.status}`,
+      );
+      await audited(mine, herList.html);
+      const herAsk = `${mine}/asks/${String(hers.id)}`;
+      const herPage = await get(herAsk);
+      expect(
+        herPage.status === 200 &&
+          text(herPage.html).includes("asked for api.moon.example") &&
+          text(herPage.html).includes("can use the key until you take it away"),
+        `${herAsk}: ${herPage.status}`,
+      );
+      await audited(herAsk, herPage.html);
+      const answered = {
+        action: "answer",
+        key: secret,
+        hosts: "api.moon.example",
+        how: "bearer",
+        use: "named",
+        requests: "GET https://api.moon.example/v1/moon",
+      };
+      const unpasted = await post(herAsk, { ...answered, key: "" });
+      expect(
+        unpasted.status === 422 && unpasted.html.includes('id="key-key-why"'),
+        `answering without the key: ${unpasted.status}`,
+      );
+      // The second press finds it answered, and sends nothing.
+      for (const time of ["first", "second"]) {
+        const gave = await post(herAsk, answered);
+        expect(
+          gave.status === 303 && gave.location === herAsk,
+          `answering the ${time} time: ${gave.status} ${text(gave.html).slice(0, 300)}`,
+        );
+      }
+      const over = await get(herAsk);
+      expect(
+        over.status === 200 &&
+          /You let \S+ use the key\./.test(text(over.html)),
+        `an answered ask: ${over.status}`,
+      );
+      await audited(herAsk, over.html);
       await audited(page, one.html);
 
       // Someone who can open the repository but not manage it: told so, and shown nothing of its
@@ -12531,7 +12609,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Remove ada</button>"),
+        ).html.includes("Remove from reviewers</button>"),
         "no team-member confirmation",
       );
       ok(
@@ -17913,6 +17991,18 @@ jobs:
   await check(
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     async () => {
+      // Notifications was asked for early, before the checks since gave ada agents and pull requests
+      // that wait on her. Each adds a read the page makes once, however many wait, so it's asked again
+      // here: what it costs past this is growth.
+      const waits = "/notifications?view=all";
+      if (
+        pageChecks === undefined ||
+        forPages.includes("notifications/index.astro")
+      )
+        expect(
+          (await b.get(waits)).status === 200,
+          "Notifications, before there's more to show",
+        );
       // The worst case: more repositories than a page lists, many issues, a long pull request
       // timeline that notifies ada, a branch with a long history, then every URL again.
       for (let i = 0; i < 105; i++)

@@ -746,7 +746,7 @@ class InboxDomain extends DurableObject<Env> {
     if (here === undefined) return notFound();
     // A delivery sealed for one recipient (repo's key asks) is theirs alone: another Inbox refuses it.
     if (
-      key === "POST /deliver" &&
+      (key === "POST /deliver" || key === "POST /subjects/judged") &&
       opened?.claims.kind === "service" &&
       opened.claims.acting.kind === "for" &&
       opened.claims.acting.id !== here.entity.accountId
@@ -1339,6 +1339,13 @@ class InboxDomain extends DurableObject<Env> {
         ThreadsOps.answered(
           context,
           ThreadsOps.answeredOf(await readObject(request)),
+          now,
+        );
+        return noContent();
+      case "POST /subjects/judged":
+        ThreadsOps.judged(
+          context,
+          ThreadsOps.judgedOf(await readObject(request)),
           now,
         );
         return noContent();

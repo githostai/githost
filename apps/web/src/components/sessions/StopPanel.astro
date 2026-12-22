@@ -96,7 +96,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
   )}
   {left !== null && left.running > 0 && (
     <div class="halt-part">
-      <p class="halt-p">{soFar ? "So far: " : ""}{plural(left.running, "CI run")} it started {left.running === 1 ? "is" : "are"} being cancelled.</p>
+      <p class="halt-p">{soFar ? "So far: " : ""}{plural(left.running, "CI run")} it started {left.running === 1 ? "is" : "are"} being canceled.</p>
       {left.runs.length > 0 && (
         <ul class="halt-list ink-links">
           {left.runs.map((r) => <li><a href={runPath(r.repo, r.runId)}>{r.name}</a> <span class="halt-where">{r.repo}</span></li>)}

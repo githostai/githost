@@ -936,6 +936,19 @@ interface AnsweredBody {
   readonly answers?: string | undefined;
 }
 
+/**
+ * `POST /subjects/judged`: this Inbox's owner called `from`'s goal done, or not yet, at `at`. What it had
+ * written to them on the goal's issue or pull request by then is read, and done answers what it had asked
+ * there. What it writes after that stands, and so does what anyone else writes there.
+ */
+interface JudgedBody {
+  readonly repoId: number;
+  readonly number: number;
+  readonly from: number;
+  readonly at: number;
+  readonly done: boolean;
+}
+
 /** `PUT /retired`. */
 interface RetiredBody {
   readonly at: number;
@@ -1075,6 +1088,7 @@ export type {
   Sender,
   ForwardedDeliveries,
   AnsweredBody,
+  JudgedBody,
   ForwardedMessage,
   RetiredBody,
   InboxDomainAccess as DomainAccess,

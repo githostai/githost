@@ -1,4 +1,4 @@
-// What an agent used besides model calls, said under its spend (githost#456): "Machine up 9 hours · 42 CI
+// What an agent used besides model calls, said under its spend (githost#456): "Machine up 9 hours, 42 CI
 // minutes". Somebody who sets a careful budget would otherwise never see that its machine was up all night.
 import type * as Budget from "@githost/auth/budget";
 
@@ -20,11 +20,11 @@ const HOUR = 60 * MINUTE;
 const count = (n: number, one: string): string =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : `${one}s`}`;
 
-/** "40 minutes", "9 hours": to the minute under two hours, as an hour and a half isn't two. */
-const lasted = (ms: number): string =>
+/** "40 minutes", "9 hours", or "31 machine hours": to the minute under two hours, as an hour and a half isn't two. */
+const lasted = (ms: number, of = ""): string =>
   ms < 2 * HOUR
-    ? count(Math.round(ms / MINUTE), "minute")
-    : count(Math.round(ms / HOUR), "hour");
+    ? count(Math.round(ms / MINUTE), `${of}minute`)
+    : count(Math.round(ms / HOUR), `${of}hour`);
 
 /** Null where there's nothing to say: none used, or its home couldn't tell, which the page never calls none. */
 export function timeUsedOf(time: Budget.Time | undefined): TimeUsed | null {
@@ -34,11 +34,13 @@ export function timeUsedOf(time: Budget.Time | undefined): TimeUsed | null {
   // A plan counts each job up to a whole minute, so this divides evenly.
   const minutes = Math.ceil(time.ciSeconds / 60);
   if (!machine && minutes === 0) return null;
-  // Added up over several machines, the hours can be more than have gone by, so the line says it's a sum.
+  // Added up over several machines, the hours can be more than have gone by, so they're machine hours, not a time.
   const several = time.machineMs - time.own.machineMs >= MINUTE / 2;
   return {
     machine: machine
-      ? `${several ? "Machines" : "Machine"} up ${lasted(time.machineMs)}${several ? " in all" : ""}`
+      ? several
+        ? lasted(time.machineMs, "machine ")
+        : `machine up ${lasted(time.machineMs)}`
       : null,
     ci: minutes === 0 ? null : count(minutes, "CI minute"),
     several,

@@ -122,8 +122,8 @@ const startPolicy: Queue.TypePolicy = {
     "Lost, an agent that has never run would leave what was written to it unread until somebody pressed Start. " +
     "Queued so that sending never waits on, or fails for, the start. Schedules its own retry; never throws.",
   cost: 1,
-  // A retry's own message is the queue's to count.
-  rows: { read: 0, written: 0 },
+  // Its own message, taken off the queue once it's done; a retry's is the queue's to count.
+  rows: { read: 1, written: 1 },
 };
 
 /** threads/start: one send to auth's queue, which answers a repeat as it did the first. */
@@ -209,6 +209,38 @@ function answered(
     under === undefined || keys.includes(under) ? keys : [...keys, under],
     now,
   );
+}
+
+/** `POST /subjects/judged`'s body. */
+function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
+  const { repoId, number, from, at, done } = body;
+  if (
+    !isInt(repoId) ||
+    !isInt(number) ||
+    !isInt(from) ||
+    !isInt(at) ||
+    typeof done !== "boolean"
+  )
+    return contract("judged takes {repoId, number, from, at, done}");
+  return { repoId, number, from, at, done };
+}
+
+/** `POST /subjects/judged`: what `from` had written on the issue by `at` is read, and answered if its goal is done. */
+function judged(
+  context: Ctx.Context,
+  { repoId, number, from, at, done }: Inbox.JudgedBody,
+  now: number,
+): void {
+  // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
+  context.storage.transactionSync(() => {
+    for (const type of ["Issue", "PullRequest"])
+      SlotsOps.judgedElsewhere(
+        context,
+        String(repoId) + "|" + type + "|" + String(number),
+        { from, at, done },
+        now,
+      );
+  });
 }
 
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
@@ -330,6 +362,7 @@ function deliverIn(
     d.subject.type === "Session" ||
     d.subject.type === "Message" ||
     d.subject.type === "TranscriptAsk" ||
+    d.subject.type === "KeyAsk" ||
     d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
@@ -676,6 +709,8 @@ export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
   answered,
   answeredOf,
+  judged,
+  judgedOf,
   answeredPolicy,
   tellAsker,
   askStart,

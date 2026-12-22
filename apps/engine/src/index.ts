@@ -133,6 +133,8 @@ export class ContainerEgress extends WorkerEntrypoint<
         of,
         boot,
         githost: githostOf(this.env),
+        holdsLoginOf: (person) =>
+          this.env.ContainerDomain.getByName(of.runnerId).holdsLoginOf(person),
         folders: this.env.folders,
         afterwards: (work) => {
           this.ctx.waitUntil(work);
@@ -140,6 +142,8 @@ export class ContainerEgress extends WorkerEntrypoint<
         owe: async (used) => {
           await this.env.ContainerDomain.getByName(of.runnerId).owe(of, used);
         },
+        launch: () =>
+          this.env.ContainerDomain.getByName(of.runnerId).launch(of),
         give: (session, key) =>
           this.env.ContainerDomain.getByName(of.runnerId).give(session, key),
       });

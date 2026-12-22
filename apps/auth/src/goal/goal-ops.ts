@@ -5,7 +5,7 @@
 //
 // Whether a goal is met is its supervisor's to say, never worked out from what landed.
 import * as AuditSql from "@githost/lib/audit-sql";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -653,6 +653,19 @@ async function call(
           body.reason,
       });
     const done = body.verdict === "done";
+    // Whoever calls it has read what it wrote them on its issue, and by done has answered what it asked.
+    if (before.issue !== null && !isAgentId(by.id))
+      QueueSql.enqueue<GoalActor.GoalAnswered>(
+        sql,
+        {
+          type: "goal/answered",
+          to: by.id,
+          issue: before.issue,
+          at: now,
+          ...(done ? {} : { notYet: true as const }),
+        },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
     return SessionOps.followGoal(context, {
       goal: done ? null : Goal.toSession(before),
       message: done ? null : Goal.notYetWords(body.reason, null),
@@ -916,12 +929,63 @@ async function tellMessage(
         at: message.at,
       },
     );
-    return;
   } catch (error) {
-    const refused = SessionOps.isFinalRefusal(error);
-    console.error("goal/message: " + (refused ? "refused" : "failed"), error);
-    if (refused) return;
+    tryAgain(context, message, error);
   }
+}
+
+/** How long after a goal was called its goal/answered tries again on a 404. */
+const JUDGED_404_MS = 60 * 60_000;
+
+/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it (1). */
+async function tellAnswered(
+  context: Account.Context,
+  message: GoalActor.GoalAnswered,
+): Promise<void> {
+  const { repository, number } = message.issue;
+  const [owner = "", name = ""] = repository.split("/");
+  try {
+    const repo = await repoByName(context.directory, owner, name);
+    // Gone since, with whatever was asked there.
+    if (repo === undefined) return;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: message.to },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.judged(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: message.to },
+      {
+        repoId: repo.id,
+        number,
+        from: context.entity.accountId,
+        at: message.at,
+        done: message.notYet !== true,
+      },
+    );
+  } catch (error) {
+    // An Inbox still on the code before this answers 404 for a few minutes after a deploy.
+    const settling =
+      error instanceof HttpError &&
+      error.status === 404 &&
+      Date.now() < message.at + JUDGED_404_MS;
+    tryAgain(context, message, error, settling);
+  }
+}
+
+/** A send that failed goes again later, unless it was refused for good. */
+function tryAgain(
+  context: Account.Context,
+  message: GoalActor.GoalMessage | GoalActor.GoalAnswered,
+  error: unknown,
+  retry = false,
+): void {
+  const refused = !retry && SessionOps.isFinalRefusal(error);
+  console.error(message.type + ": " + (refused ? "refused" : "failed"), error);
+  if (refused) return;
   const attempt = message.attempt ?? 0;
   context.storage.transactionSync(() => {
     QueueSql.enqueue(
@@ -949,6 +1013,7 @@ export {
   rest,
   set,
   standsOver,
+  tellAnswered,
   tellMessage,
   turn,
 };

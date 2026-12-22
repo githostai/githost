@@ -253,6 +253,11 @@ export default async function walk(w: Walk): Promise<void> {
 
   const quays = await opened("Check the quays' depths", /still working/);
   check("one at work says so", /still working/.test(quays), quays);
+  check(
+    "and what it was asked, without Claude Code's notes to the agent",
+    quays.includes("Asked to " + QUAYS) && !/Async agent|"prompt"/.test(quays),
+    quays,
+  );
   await shot("working");
   await sends(
     "toolu_quays",

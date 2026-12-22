@@ -15,6 +15,6 @@ const place: KeysPlace = { kind: "organization", id: o.id, login: o.login };
 const view = await keysPage(Astro, place, mode);
 if (view instanceof Response) return view;
 ---
-<SettingsLayout org={{ login: o.login, name: o.name }} title={view.mode === "key" ? view.key.name : view.mode === "new" ? "Save a key" : "Keys"} current="keys">
+<SettingsLayout org={{ login: o.login, name: o.name }} title={view.mode === "key" ? view.key.name : view.mode === "ask" ? `${view.ask.name} for ${view.agent}` : view.mode === "new" ? "Save a key" : "Keys"} current="keys">
   <KeysView place={place} view={view} />
 </SettingsLayout>

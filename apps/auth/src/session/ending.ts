@@ -209,6 +209,15 @@ function sentence(
         ? "Claude refused its key: save a new one, then start it again"
         : "Claude refused its key or sign-in: save a new one" +
             (asleep === true ? ", and it goes on by itself" : "");
+    case "sign-in-refused":
+      return (
+        "the Claude sign-in saved for its Remote Control isn't working: save a new one" +
+        (asleep === true
+          ? ", and the agent goes on by itself"
+          : asleep === false
+            ? ", then start the agent again"
+            : "")
+      );
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
@@ -266,8 +275,8 @@ function causeWords(cause: Cause, place: Place | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The one act a failure told to a person asks: start it again, sign in, fund it, look at billing, or at its sessions. */
-type Act = "start" | "login" | "fund" | "billing" | "look";
+/** The one act a failure told to a person asks: start it again, sign in, save the sign-in for Remote Control again, fund it, look at billing, or at its sessions. */
+type Act = "start" | "login" | "saved-login" | "fund" | "billing" | "look";
 
 /** A failure as a person is told it (a notice to whoever answers for the agent): its words and its act. */
 interface Told {
@@ -345,6 +354,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
       "couldn't start: Claude refused its key. Save a new one, then start it again",
     act: "start",
   },
+  "sign-in-refused": {
+    words:
+      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, then start the agent again",
+    act: "saved-login",
+  },
   "disk-full": { words: "ran out of disk space", act: "start" },
   "secrets-unread": {
     words: "couldn't start: the secrets chosen for it couldn't be read",
@@ -397,6 +411,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
 
 /** What's told of an agent asleep for want of what it calls Claude with: given it, it goes on by itself (githost#744). */
 const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
+  "sign-in-refused": {
+    words:
+      "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
+    act: "saved-login",
+  },
   "key-refused": {
     words:
       "stopped: Claude refused its key or sign-in. Save a new one, and it goes on by itself",

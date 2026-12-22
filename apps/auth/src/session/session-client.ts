@@ -397,6 +397,17 @@ async function keyGiven(
   });
 }
 
+/** `POST /session/key-declined`: the agent's ask for a key was answered with a no (auth `runner-queue/moved`). */
+async function keyDeclined(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.KeyDeclinedMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/key-declined", {
+    json: body,
+  });
+}
+
 /** `POST /session/runner-key`: what became of one in its running machine (auth `runner-queue/moved`). */
 async function runnerKey(
   access: Client.AccountAccess,
@@ -609,6 +620,7 @@ async function getTranscript(
   q:
     | { readonly from: number; readonly limit?: number | undefined }
     | { readonly before: number }
+    | { readonly at: number }
     | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
@@ -622,9 +634,11 @@ async function getTranscript(
           ? { latest: 1 }
           : "before" in q
             ? { before: q.before }
-            : q.limit === undefined
-              ? { from: q.from }
-              : { from: q.from, limit: q.limit },
+            : "at" in q
+              ? { at: q.at }
+              : q.limit === undefined
+                ? { from: q.from }
+                : { from: q.from, limit: q.limit },
       ),
     null,
   );
@@ -1038,6 +1052,7 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyDeclined,
   keyGiven,
   runnerKey,
   runnerBack,

@@ -364,7 +364,7 @@ const COMMENT: Issues.CommentVal = {
 };
 
 /** scout's ask for a key, as the Repo answers it, with who was told. */
-const askedKey = (reached: readonly string[]): Keys.AskAnswer => ({
+const askedKey = (reached: readonly string[]): Keys.AskMade => ({
   id: 4,
   agentId: SCOUT,
   ownerId: 101,
@@ -376,7 +376,9 @@ const askedKey = (reached: readonly string[]): Keys.AskAnswer => ({
   },
   why: "Publishes the kiosk's package",
   askedAt: Date.UTC(2026, 11, 2),
+  workRepoId: null,
   reached,
+  page: "https://githost.ai/mona/kiosk/settings/keys/asks/4",
 });
 
 const HEAD = "a".repeat(40);
@@ -5901,7 +5903,7 @@ describe("the supervisor tools", () => {
       since,
     });
     expect(yours.text).toContain(
-      "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
+      "It hasn't started: nobody is signed in to Claude in your codespace garden, or that sign-in has stopped working. It starts once you sign in there.",
     );
     expect(yours.text).toMatch(
       /terminal is on its page: \S+\/codespaces\/garden-x1/,
@@ -5955,7 +5957,7 @@ describe("the supervisor tools", () => {
     });
     expect(theirs.text).not.toContain("garden");
     expect(theirs.text).toMatch(
-      /It hasn't started: .+ hasn't signed in to Claude/,
+      /It hasn't started: nobody is signed in to Claude .+ signs in there/,
     );
   });
 
@@ -10051,6 +10053,56 @@ describe("ask_for_key", () => {
     expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
       "in words",
     );
+  });
+
+  it("asks whoever it belongs to, for a key to have wherever it works, saying where that is now", async () => {
+    const w = fakeWorld({
+      repo: repoAnswer,
+      reads: (s) => ({
+        status: 200,
+        body: {
+          ...ALL_READ,
+          found: JSON.stringify(s.body).includes('"owner":"mona"')
+            ? [{ asked: "mona/kiosk", repo: KIOSK }]
+            : [],
+        },
+      }),
+      tenant: (s) =>
+        s.path === "/account-keys/asks"
+          ? { status: 201, body: askedKey(["mona"]) }
+          : { status: 404, body: {} },
+    });
+    const { repo: _where, ...nowhere } = args;
+    // hubot/kiosk is there and not this agent's to read: the same answer as for one there isn't, and kept as none.
+    const answers = [];
+    for (const sent of [
+      args,
+      nowhere,
+      { ...args, repo: "hubot/kiosk" },
+      { ...args, repo: "hubot/nothing" },
+    ]) {
+      const r = await callTool(w, w.accounts.agent.token, "ask_for_key", {
+        ...sent,
+        whose: "owner",
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      answers.push(at(r.body, "result"));
+    }
+    expect(answers[2]).toEqual(answers[3]);
+    expect(w.sent.filter((s) => s.path === "/keys/asks")).toEqual([]);
+    expect(
+      w.sent
+        .filter((s) => s.to === "tenant")
+        .map((s) => [s.path, at(s.body, "name"), at(s.body, "repoId")]),
+    ).toEqual([
+      ["/account-keys/asks", "NPM_TOKEN", expect.any(Number)],
+      ["/account-keys/asks", "NPM_TOKEN", null],
+      ["/account-keys/asks", "NPM_TOKEN", null],
+      ["/account-keys/asks", "NPM_TOKEN", null],
+    ]);
+    // A repository's still needs one.
+    const r = await callTool(w, w.accounts.agent.token, "ask_for_key", nowhere);
+    expect(at(r.body, "result", "isError")).toBe(true);
   });
 
   it("asks nothing until it says which requests, since any is the widest", async () => {

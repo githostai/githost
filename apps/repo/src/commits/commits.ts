@@ -1,5 +1,6 @@
 // The commits aspect's types: a commit githost makes on a caller's behalf (POST /commits), from file
 // edits on a branch. Its author, committer and pusher is the caller.
+import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 
 /** At most this many files, and this many bytes of content, per commit: push larger changes with git. */
@@ -50,6 +51,8 @@ interface CommitRequest {
    * session is that run's page, under the agent's own login.
    */
   readonly session?: string | undefined;
+  /** The review comments whose suggestions this commit is (pulls-suggest.ts). */
+  readonly applies?: Pulls.AppliesIn | undefined;
 }
 
 /** A commit made: its id and tree, the tip it replaced, and each written file's blob. */

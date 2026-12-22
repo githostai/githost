@@ -15,7 +15,7 @@
   .key-requests { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: grid; gap: var(--space-pair); }
   .key-requests code { font-size: var(--text-meta); overflow-wrap: anywhere; }
   /* Open, the choices say how it goes, and the line above them mustn't say otherwise. */
-  .key-more:not([open]) .key-open, .key-more[open] .key-shut { display: none; }
+  .key-more:not([open]) > summary .key-open, .key-more[open] > summary .key-shut { display: none; }
   .key-more[open] { margin-block-end: var(--space-inline); }
   .key-more .key-how { margin-block-start: var(--space-parts); }
   .key-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--fw-medium); min-height: 1.5rem; }

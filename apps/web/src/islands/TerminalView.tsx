@@ -11,7 +11,7 @@
 // Signing in to Claude is what it's held to (program#474). Claude Code prints a link too long for one row, breaks it
 // itself, and marks each row with the whole address (OSC 8), so any row opens it, in one press. "c to copy" there is
 // OSC 52. What's pasted goes to the terminal and nowhere else: never logged or shown by the page, nor kept past the
-// few seconds a terminal takes to connect (lib/typed-early.ts).
+// few seconds a terminal takes to connect or to answer (lib/typed-in.ts).
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -19,7 +19,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { shutFor } from "../lib/machine-view";
 import { copyOf, linkOf } from "../lib/terminal-copy";
-import { type Early, typedEarly } from "../lib/typed-early";
+import { type Typed, typedIn } from "../lib/typed-in";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
 export interface TerminalHere {
@@ -33,6 +33,10 @@ export interface TerminalHere {
 /** What the machine says of a terminal. */
 interface Told {
   readonly terminal?: string;
+  /** The machine's own time, to give back with what's typed (lib/typed-in.ts). */
+  readonly now?: number;
+  readonly took?: number;
+  readonly refused?: boolean;
   readonly terminals?: readonly TerminalHere[];
   readonly size?: readonly [number, number];
   readonly ended?: boolean;
@@ -220,9 +224,12 @@ export default function TerminalView({
   const [shut, setShut] = useState<string | undefined>(undefined);
   const [typing, setTyping] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
-  /** What became of anything typed before the connection was there (lib/typed-early.ts). */
-  const [early, setEarly] = useState<Early>("none");
+  /** What became of anything typed that the machine hasn't said it has (lib/typed-in.ts). */
+  const [typed, setTyped] = useState<Typed>("none");
   const typeAgain = useRef(() => {});
+  const type = useRef<(text: string) => void>(() => {});
+  /** Its computer was found offline, and nothing has come from it since, though the connection still looks open. */
+  const [silent, setSilent] = useState(false);
   /** The address of the link under the pointer, as a browser shows a page's. */
   const [link, setLink] = useState<string | null>(null);
 
@@ -325,16 +332,18 @@ export default function TerminalView({
         colors: { foreground: hex(foreground), background: hex(background) },
       });
     };
-    const encode = new TextEncoder();
-    const keep = typedEarly({
-      send: (text) => {
+    const keep = typedIn({
+      send: (bytes) => {
         const ws = sock.current;
-        if (ws?.readyState !== WebSocket.OPEN) return false;
-        ws.send(encode.encode(text));
-        return true;
+        if (ws?.readyState === WebSocket.OPEN) ws.send(bytes);
       },
-      told: setEarly,
+      knowing: (now) => send({ now }),
+      told: setTyped,
     });
+    type.current = (text) => {
+      // Ended, there's nothing it could go to.
+      if (!ended) keep.typed(text);
+    };
     typeAgain.current = () => {
       keep.again();
       t.focus();
@@ -358,9 +367,10 @@ export default function TerminalView({
         colors();
         // One joined has the size it was last given, which may have been another window's.
         send({ resize: [t.cols, t.rows] });
-        keep.opened();
       };
       ws.onmessage = (m) => {
+        keep.heard();
+        setSilent(false);
         if (m.data instanceof ArrayBuffer) {
           const bytes = new Uint8Array(m.data);
           // The first is the whole screen: what was drawn before the drop goes.
@@ -379,8 +389,15 @@ export default function TerminalView({
         const told = JSON.parse(String(m.data)) as Told;
         if (told.terminal !== undefined) {
           which = told.terminal;
+          keep.opened(told.now);
           on.current.onHere(told.terminal);
         }
+        if (told.took !== undefined && told.now !== undefined)
+          keep.took({
+            took: told.took,
+            now: told.now,
+            refused: told.refused === true,
+          });
         if (told.terminals !== undefined) on.current.onList(told.terminals);
         // Another window of theirs may have given it its size: it's drawn at that one, here too.
         if (told.size !== undefined) t.resize(told.size[0], told.size[1]);
@@ -402,6 +419,7 @@ export default function TerminalView({
           setState("ended");
           return;
         }
+        keep.dropped();
         setState("lost");
         again = window.setTimeout(
           () => {
@@ -424,10 +442,7 @@ export default function TerminalView({
     window.addEventListener("online", rejoin);
     connect();
     if (take) t.focus();
-    const typed = t.onData((d) => {
-      // Ended, there's nothing it could go to.
-      if (!ended) keep.typed(d);
-    });
+    const data = t.onData((d) => type.current(d));
     // Its size is what fits here, asked for only when that changes: asking at every change would have two
     // windows on one terminal answer each other for ever. Turned to again (`back`), it takes its size back from
     // another window of theirs that's narrower or wider, such as a phone.
@@ -475,7 +490,7 @@ export default function TerminalView({
       window.removeEventListener("focus", turnedTo);
       document.removeEventListener("visibilitychange", turnedTo);
       cancelAnimationFrame(frame);
-      typed.dispose();
+      data.dispose();
       keep.stop();
       window.clearTimeout(again);
       document.removeEventListener("visibilitychange", rejoin);
@@ -494,6 +509,10 @@ export default function TerminalView({
   useEffect(() => {
     if (shown) fit.current?.fit();
   }, [shown]);
+
+  useEffect(() => {
+    setSilent(reach === "offline");
+  }, [reach]);
 
   const tell = useRef(onJoined);
   tell.current = onJoined;
@@ -517,6 +536,10 @@ export default function TerminalView({
     );
   };
 
+  /** Whether a key pressed now is taken. */
+  const takes =
+    state === "open" && !silent && typed !== "unsent" && typed !== "unsure";
+
   return (
     <div className="mc-shellbox" hidden={!shown}>
       {/* Named, since on a touch screen giving the keyboard back lands here. */}
@@ -528,16 +551,22 @@ export default function TerminalView({
         tabIndex={-1}
       >
         <div ref={host} className="mc-xterm-in" />
-        {state !== "open" && (
+        {(state !== "open" || silent) && (
           <p className="mc-term-state" role="status">
-            {state === "opening"
-              ? `Opening a terminal on ${place}…`
-              : state === "lost"
-                ? !been && reach === "up"
-                  ? "It didn't open. This tries again by itself."
-                  : LOST[reach](place)
-                : (shut ?? endedWords(why))}
-            {early === "waits" &&
+            {state === "open"
+              ? typed === "unsent" || typed === "unsure"
+                ? // The note under it says what's left to do.
+                  "It can't be reached while the computer is offline."
+                : "It can't be reached while the computer is offline. It goes on by itself once the computer is back."
+              : state === "opening"
+                ? `Opening a terminal on ${place}…`
+                : state === "lost"
+                  ? !been && reach === "up"
+                    ? "It didn't open. This tries again by itself."
+                    : LOST[reach](place)
+                  : (shut ?? endedWords(why))}
+            {typed === "waits" &&
+              state !== "open" &&
               reach !== "stopped" &&
               " What you've typed goes in then."}
           </p>
@@ -548,18 +577,28 @@ export default function TerminalView({
           </p>
         )}
       </div>
-      {early === "unsent" && (
+      {typed === "waits" && state === "open" && (
         <div className="mc-said" role="status">
           <p>
-            What you typed wasn't sent: the terminal took too long to connect.
+            The terminal isn't answering. What you typed goes in if it answers
+            in the next few seconds, and not after that.
           </p>
-          {state === "open" && (
+        </div>
+      )}
+      {(typed === "unsent" || typed === "unsure") && (
+        <div className="mc-said" role="status">
+          <p>
+            {typed === "unsent"
+              ? "What you typed last didn't go in: the terminal took too long to answer. Check the line before you go on."
+              : "The connection dropped as you typed, so some of it may be missing. Check the line before you go on."}
+          </p>
+          {state === "open" && !silent && (
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => typeAgain.current()}
             >
-              Type again
+              Go on typing
             </button>
           )}
         </div>
@@ -637,17 +676,13 @@ export default function TerminalView({
             type="button"
             aria-label={k.name}
             // With nothing joined a press would go nowhere, and it isn't kept for later.
-            disabled={state !== "open"}
-            onClick={() => {
-              const ws = sock.current;
-              if (ws !== null && ws.readyState === WebSocket.OPEN)
-                ws.send(new TextEncoder().encode(k.send));
-            }}
+            disabled={!takes}
+            onClick={() => type.current(k.send)}
           >
             {k.label}
           </button>
         ))}
-        <button type="button" disabled={state !== "open"} onClick={paste}>
+        <button type="button" disabled={!takes} onClick={paste}>
           Paste
         </button>
       </div>

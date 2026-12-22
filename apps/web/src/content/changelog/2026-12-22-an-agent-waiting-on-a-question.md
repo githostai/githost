@@ -1,7 +1,7 @@
 ---
 title: "See when Claude Code is asking you something"
 date: "2026-12-22"
-order: 15
+order: 19
 added: "2026-12-22T11:06:08Z"
 docs:
   label: "Talk to it"

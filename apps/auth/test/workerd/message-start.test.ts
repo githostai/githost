@@ -6,13 +6,16 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
+import * as BudgetSpendOps from "../../src/budget/budget-spend-ops.ts";
 import * as Money from "./money.ts";
 import {
   makeWorld,
@@ -133,6 +136,15 @@ async function countRows(): Promise<() => { read: number; written: number }> {
   });
 }
 
+/** A start by hand, but for what it asks, as the pages, REST and start_agent send it: resuming what there is. */
+const BY_HAND = {
+  runner: null,
+  goal: null,
+  message: null,
+  fresh: false,
+  resume: true,
+};
+
 describe("a first message's start", () => {
   it("starts an agent that has never been at work as whoever wrote, woken by their message, whose words stay in its Inbox; once", async () => {
     await world();
@@ -165,6 +177,216 @@ describe("a first message's start", () => {
     );
     expect(await jobs()).toHaveLength(1);
     expect(await told(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("gives its place to a start by hand before it has come up", async () => {
+    await world();
+    await budget(false);
+    await ModStartQueue.messageStartOne(env, wrote());
+    const start = async (body: object): Promise<[number, unknown]> => {
+      const answer = await call(
+        await principalSeal("person", "session"),
+        "POST",
+        "/session",
+        { ...BY_HAND, ...body },
+      );
+      return [answer.status, await answer.json()];
+    };
+    const asks = {
+      goal: { text: "Every kettle has a photo" },
+      message: "Look at issue 1.",
+    };
+    const [status, started] = await start(asks);
+    expect([status, started]).toMatchObject([
+      202,
+      { state: "starting", message: "Look at issue 1.", goal: asks.goal },
+    ]);
+    // One live session, on what was asked; the message waits in the agent's Inbox, as it did.
+    const { sessions: all } = await sessions();
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ goal: asks.goal, state: "starting" });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "fresh", message: "Look at issue 1." },
+    });
+    // The same start again is that one; another is busy, as over any start by hand.
+    expect(await start(asks)).toMatchObject([
+      200,
+      { id: Reflect.get(Object(started), "id") as unknown },
+    ]);
+    expect(await start({ message: "Something else." })).toMatchObject([
+      409,
+      { type: "busy" },
+    ]);
+  });
+
+  it("is said to be at work by its message, never offered up, once it has come up", async () => {
+    await world();
+    await budget(false);
+    await ModStartQueue.messageStartOne(env, wrote());
+    await Money.inAccount(AGENT, ({ sql }) => {
+      sql.exec(
+        "UPDATE Session SET state = 'running' WHERE accountId = ?",
+        AGENT,
+      );
+    });
+    const answer = await call(
+      await principalSeal("person", "session"),
+      "POST",
+      "/session",
+      { ...BY_HAND, message: "Look at issue 1." },
+    );
+    expect(answer.status).toBe(409);
+    const said = await answer.text();
+    expect(said).toContain("was started already, by a message to it");
+    expect(said).not.toContain("stop");
+    expect((await sessions()).sessions).toHaveLength(1);
+    // Asked to renew it, that's what somebody means: it's renewed as any other.
+    const renewed = await call(
+      await principalSeal("person", "session"),
+      "POST",
+      "/session",
+      { ...BY_HAND, fresh: true, resume: false },
+    );
+    expect(renewed.status).toBe(202);
+    expect((await jobs()).at(-1)).toMatchObject({ spec: { kind: "fresh" } });
+  });
+
+  it("is replaced by a start that names the same place, and by none that names another", async () => {
+    await world();
+    await budget(false);
+    const start = async (runner: string): Promise<Response> =>
+      await call(await principalSeal("person", "session"), "POST", "/session", {
+        ...BY_HAND,
+        message: "Look at issue 1.",
+        runner,
+      });
+    await ModStartQueue.messageStartOne(env, wrote());
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.person }),
+      ),
+      (_instance, state) => {
+        RunnerSql.insert(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id: "r2",
+          name: "desk",
+          kind: "local",
+          capacity: 4,
+          hash: "0".repeat(64),
+          agentId: null,
+          createdBy: ACCOUNTS.person,
+          createdAt: Date.now(),
+          revokedAt: null,
+          revokedBy: null,
+        });
+      },
+    );
+    const elsewhere = await start("desk");
+    expect([elsewhere.status, await elsewhere.text()]).toEqual([
+      409,
+      expect.stringContaining(
+        "cancel that start, then start it there",
+      ) as unknown,
+    ]);
+    expect((await start("laptop")).status).toBe(202);
+    expect((await sessions()).sessions).toHaveLength(2);
+  });
+
+  it("isn't replaced by one that stays there, once a person has chosen another place for the agent", async () => {
+    await world();
+    await budget(false);
+    await ModStartQueue.messageStartOne(env, wrote());
+    // githost can run it: its person keeps a Claude secret.
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+      },
+    );
+    // The Start form keeps the choice, and then starts the agent naming none.
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.person }),
+      ),
+      (_instance, state) => {
+        PlaceSql.set(
+          state.storage.sql,
+          AGENT,
+          { place: "githost", runner: null },
+          { id: ACCOUNTS.person, at: Date.now() },
+        );
+      },
+    );
+    const answer = await call(
+      await principalSeal("person", "session"),
+      "POST",
+      "/session",
+      { ...BY_HAND, message: "Look at issue 1." },
+    );
+    expect([answer.status, await answer.text()]).toEqual([
+      409,
+      expect.stringContaining(
+        "cancel that start, then start it there",
+      ) as unknown,
+    ]);
+    expect((await sessions()).sessions).toHaveLength(1);
+  });
+
+  it("isn't replaced once it has come up, or another start has taken its place, while this one asks where to run", async () => {
+    const meanwhile = async (
+      does: () => Promise<unknown>,
+    ): Promise<[number, string]> => {
+      await world();
+      await budget(false);
+      await ModStartQueue.messageStartOne(env, wrote());
+      const { standing } = BudgetSpendOps;
+      const spy = vi
+        .spyOn(BudgetSpendOps, "standing")
+        .mockImplementationOnce(async (context, rid) => {
+          const stands = await standing(context, rid);
+          await does();
+          return stands;
+        });
+      try {
+        const answer = await call(
+          await principalSeal("person", "session"),
+          "POST",
+          "/session",
+          { ...BY_HAND, message: "Look at issue 1." },
+        );
+        return [answer.status, await answer.text()];
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const up = await meanwhile(() =>
+      Money.inAccount(AGENT, ({ sql }) => {
+        sql.exec(
+          "UPDATE Session SET state = 'running' WHERE accountId = ?",
+          AGENT,
+        );
+      }),
+    );
+    expect(up).toEqual([
+      409,
+      expect.stringContaining("by a message to it") as unknown,
+    ]);
+    expect((await sessions()).sessions).toHaveLength(1);
+
+    const taken = await meanwhile(async () => {
+      const first = await call(
+        await principalSeal("person", "session"),
+        "POST",
+        "/session",
+        { ...BY_HAND, message: "Something else." },
+      );
+      expect(first.status).toBe(202);
+    });
+    expect(taken).toEqual([
+      409,
+      expect.stringContaining("has a live session") as unknown,
+    ]);
+    expect((await sessions()).sessions).toHaveLength(2);
   });
 
   it("costs the agent's Account no more rows than its route declares", async () => {

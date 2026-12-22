@@ -32,7 +32,7 @@ function looseLine({ files, named, whole }: LooseFiles): string | null {
       : named.length < 2
         ? named.join("")
         : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
-  return `${whole ? "" : "At least "}${counted(files, "file")} found that ${files === 1 ? "isn't" : "aren't"} saved anywhere else${named.length === 0 ? "" : `: ${names}`}.`;
+  return `${whole ? "" : "At least "}${counted(files, "file")} found that ${files === 1 ? "is" : "are"} saved nowhere else${named.length === 0 ? "" : `: ${names}`}.`;
 }
 
 /** Whether nobody could look in it, so nothing is known of what's there. */
@@ -93,7 +93,7 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
     ];
   if (notLooked(f))
     return [
-      "githost couldn't look in it, so it may have work that's nowhere else.",
+      "githost couldn't look in it, so it may have work that's saved nowhere else.",
     ];
   const lines: string[] = [];
   const left = onlyThere(f).unpushed;
@@ -148,7 +148,7 @@ function summaryOf(f: AgentFolder): string {
     return all
       ? "Nothing was found only here when githost last looked"
       : "githost couldn't look everywhere in it";
-  return `${all ? "" : "At least "}${inWords(parts)} ${commits + files + stashes === 1 ? "was" : "were"} only here when githost last looked`;
+  return `${all ? "" : "At least "}${inWords(parts)} ${commits + files + stashes === 1 ? "was" : "were"} saved nowhere else when githost last looked`;
 }
 
 export function leftThere(f: AgentFolder, on: FolderOn): LeftThere {

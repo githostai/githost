@@ -52,6 +52,8 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
+import * as Left from "../left/left.ts";
+import * as LeftSql from "../left/left-sql.ts";
 import * as OwedOps from "../session/owed-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -718,6 +720,8 @@ async function rechain(
       now,
     );
     OwedOps.makerMoved(context);
+    // One above it was adopted by another person: whose Claude sign-in it may use changed with that.
+    SessionOps.endOthersLogin(context, undefined, now);
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -896,6 +900,11 @@ async function adopt(
       AgentsOps.bumpVersion(context, now);
       SessionOps.restop(context);
     }
+    const loginOf = SessionOps.endOthersLogin(
+      context,
+      enderOf(access).login,
+      now,
+    );
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(
@@ -903,6 +912,7 @@ async function adopt(
         AuditActs.actorOf(access).login ?? "Someone",
         tree.chain,
         chain,
+        loginOf,
         now,
       ))
         enqueueNotice(context, notice);
@@ -1848,6 +1858,8 @@ interface TreeNotice {
   readonly handed?: boolean | undefined;
   /** It arrives read: no news to them, kept for whoever looks back. */
   readonly read?: boolean | undefined;
+  /** It says how many files the agent left in no repository, too: the retirement's line to its maker. */
+  readonly files?: boolean | undefined;
   readonly at: number;
   /** Failures before it. */
   readonly attempt?: number | undefined;
@@ -1863,6 +1875,8 @@ function adoptedNotices(
   by: string,
   was: readonly number[],
   chain: readonly number[],
+  /** Whose Claude sign-in it ran on under Remote Control, turned off with this (SessionOps.endOthersLogin). */
+  loginOf: number | undefined,
   now: number,
 ): TreeNotice[] {
   const told = new Set(
@@ -1873,9 +1887,13 @@ function adoptedNotices(
   return [...told].map((to) => ({
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
-    title: chain.includes(to)
-      ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
-      : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`,
+    title:
+      (chain.includes(to)
+        ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
+        : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`) +
+      (to === loginOf
+        ? `. Remote Control is off for ${agent.login}, so ${agent.login} doesn't run on your Claude sign-in anymore`
+        : ""),
     at: now,
   }));
 }
@@ -1891,6 +1909,51 @@ function enqueueNotice(
     { type: "tree/notice", ...notice },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled },
   );
+}
+
+/** Its machine is usually done within seconds of a retirement: how long the line waits to say what it kept, and how often it looks. */
+const KEPT_WAIT_MS = 2 * 60_000;
+const KEPT_LOOK_MS = 10_000;
+
+/** Whether githost's own machine has yet to say what of a retired agent's it couldn't save. */
+function isKeeping(context: Account.Context): boolean {
+  const { accountId } = context.entity;
+  return (
+    SessionSql.selectLive(context.sql, accountId)?.place === "githost" ||
+    SessionSql.isSaving(context.sql, accountId)
+  );
+}
+
+/**
+ * The retirement's line with the files its agent left in no repository, which its page lists (left-ops.ts). A person
+ * who hears of unsaved work in a repository hears of these in that line.
+ */
+function withFilesLeft(
+  context: Account.Context,
+  notice: TreeNotice,
+): { readonly title: string; readonly url: string | undefined } {
+  const rows = LeftSql.selectAll(context.sql);
+  const loose = rows.find(Left.isLoose);
+  if (
+    loose === undefined ||
+    (rows.length > 1 && !isAgentId(notice.to)) ||
+    context.entity.type !== "Bot"
+  )
+    return { title: notice.title, url: undefined };
+  const files =
+    loose.download === null
+      ? "files"
+      : plural(loose.download.files, "file", "files");
+  const { login } = context.entity;
+  return {
+    title:
+      notice.title +
+      (notice.title === login + " was retired" ? ", and" : "; it") +
+      " left " +
+      files +
+      " in no repository",
+    url: "/agents/" + login + "#left",
+  };
 }
 
 /**
@@ -1909,6 +1972,19 @@ async function tellNotice(
       ? undefined
       : "retired:" + String(entity.accountId) + ":" + String(entity.retiredAt));
   if (event === undefined) return;
+  const isItsMakers = notice.files === true;
+  const now = Date.now();
+  if (
+    isItsMakers &&
+    now < (entity.retiredAt ?? 0) + KEPT_WAIT_MS &&
+    isKeeping(context)
+  ) {
+    enqueueNotice(context, notice, now + KEPT_LOOK_MS);
+    return;
+  }
+  const { title, url } = isItsMakers
+    ? withFilesLeft(context, notice)
+    : { title: notice.title, url: undefined };
   try {
     const token = await claimFor(
       context,
@@ -1925,8 +2001,11 @@ async function tellNotice(
         repo: null,
         subject: {
           type: "AccountNotice",
-          title: notice.title,
-          url: notice.handed === true ? OPEN_WORK : "/agents/" + entity.login,
+          title,
+          url:
+            notice.handed === true
+              ? OPEN_WORK
+              : (url ?? "/agents/" + entity.login),
         },
         // Work handed over is ready for them; a retirement that left them none is information.
         reason: notice.handed === true ? "account" : "state_change",
@@ -2037,6 +2116,7 @@ async function retirePage(
           to: tree.creatorId,
           ...news,
           ...(heard === "read" ? { read: true } : {}),
+          files: true,
           at: Date.now(),
         });
       const above = aboveMaker(tree);
