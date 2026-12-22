@@ -323,6 +323,7 @@ export default function Starting(props: Props): ReactNode {
                 short={short}
                 reach="up"
                 wants
+                login={login}
                 shown
                 full={terminal === "full"}
                 onFill={() => setTerminal("full")}

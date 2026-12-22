@@ -20,6 +20,8 @@ export interface Me {
   plans?: boolean;
   /** Present where Stripe billing is configured too: plans can be bought (docs/api/billing.md "Billing"). */
   billing?: boolean;
+  /** The person's time zone as githost keeps it, "" for none yet; absent where a page doesn't say its browser's. */
+  zone?: string | undefined;
 }
 
 export interface Watch {

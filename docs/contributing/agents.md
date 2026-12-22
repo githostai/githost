@@ -190,8 +190,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   may well be at work. Nothing for an agent somebody stopped.
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
-  does answering or changing the goal. It's said again only once the agent takes the goal up and goes idle anew, so a
-  person who has answered isn't told twice. An agent with no goal is never said to have stopped.
+  does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
+  nothing the agent waits on (`stoppedAgain`): Home says how things stand, so "none of your agents is stuck" stays true.
+  The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
+  to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.

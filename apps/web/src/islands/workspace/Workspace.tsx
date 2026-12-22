@@ -42,6 +42,9 @@ import {
   keepOpen,
   keptOpen,
   sweep,
+  dropTerminal,
+  keptTerminal,
+  reloaded,
   unsavedIn,
 } from "../../lib/workspace/unsaved";
 import type { Clone } from "../MachineChanges.tsx";
@@ -231,8 +234,14 @@ export default function Workspace({
     () => new Map(),
   );
   const [side, setSide] = useState<"files" | "search" | "changes">("files");
+  /** The terminal that was in front before a reload. Arriving any other way opens none (githost/githost#794). */
+  const [wasOn] = useState(() =>
+    reloaded()
+      ? keptTerminal(sessionStorage, whoseKey(whose), login)
+      : undefined,
+  );
   /** The terminals fill the page, with the files behind them. */
-  const [onlyTerminal, onOnlyTerminal] = useState(false);
+  const [onlyTerminal, onOnlyTerminal] = useState(wasOn?.full === true);
   const [toSession, setToSession] = useState(0);
   const [clones, setClones] = useState<readonly Clone[] | undefined>();
   /** Files with words this person left unsaved in another window. */
@@ -390,6 +399,8 @@ export default function Workspace({
     void (async () => {
       // Somebody else's, on a computer that people share, goes before anything is read.
       sweep(sessionStorage, login);
+      // Nor does a terminal from an earlier visit come back at a reload of this one.
+      if (!reloaded()) dropTerminal(sessionStorage, whoseKey(whose));
       const were = keptOpen(sessionStorage, whoseKey(whose), login);
       if (were !== undefined) setMine(new Set(were.mine));
       const left = new Set([
@@ -1324,6 +1335,8 @@ export default function Workspace({
                 short={short}
                 reach={reach}
                 wants={wants}
+                login={login}
+                wasOn={wasOn?.id}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}

@@ -358,6 +358,11 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
   part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
   (`invocationLogs: false` in `config/worker-config.ts`).
 
+**Pages that are open keep the version they were loaded with** until they're loaded again. So that they go on working, each
+deploy uploads the scripts and styles of earlier versions beside the new ones, for a week after they were last used. It
+fetches them from your live site, which lists what it serves at `/scripts.json`. The first deploy with this in it finds
+no list, so it keeps none. If a fix is one people need at once, tell them to reload.
+
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
 upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
 
