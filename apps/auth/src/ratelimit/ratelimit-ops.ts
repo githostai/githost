@@ -49,15 +49,15 @@ function capsOf(
       : {
           core: row.core,
           graphql: row.graphql,
+          web: row.web,
           writesPerMinute: row.writesPerMinute,
           writesPerHour: row.writesPerHour,
         };
   return store.rate.caps;
 }
 
-/** The limit for `resource` under `caps`. The web's isn't capped. */
+/** The limit for `resource` under `caps`. */
 function limitFor(caps: Rate.Caps | null, resource: Rate.Resource): number {
-  if (resource === "web") return LIMITS.web;
   return caps?.[resource] ?? LIMITS[resource];
 }
 
@@ -416,6 +416,7 @@ function parseCapsChange(body: unknown, admin: boolean): Rate.CapsChange {
   const parsed: Rate.Caps = {
     core: field("core"),
     graphql: field("graphql"),
+    web: field("web"),
     writesPerMinute: field("writesPerMinute"),
     writesPerHour: field("writesPerHour"),
   };
@@ -425,6 +426,12 @@ function parseCapsChange(body: unknown, admin: boolean): Rate.CapsChange {
         status: 403,
         type: "forbidden",
         message: "Only a site administrator sets the secondary limit",
+      });
+    if (parsed.web !== null)
+      throw new HttpError({
+        status: 403,
+        type: "forbidden",
+        message: "Only a site administrator sets the limit on pages",
       });
     if (
       (parsed.core ?? 0) > LIMITS.core ||

@@ -1,6 +1,7 @@
 // An administrator's sign-in links (src/admin): the caller authenticated once at auth, then auth's
 // `/service/signin/links` routes with S(api, admin) acting for the caller, where auth decides who's
 // a site administrator. api refuses on sight what can't be one's own full credential.
+import type { Meter } from "@githost/lib/ratelimit";
 import { describe, expect, it } from "vitest";
 import {
   CHECKED,
@@ -1162,6 +1163,7 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       rateLimit: {
         core: 9000,
         graphql: null,
+        web: null,
         writesPerMinute: null,
         writesPerHour: null,
       },
@@ -1441,6 +1443,7 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       rate_limit: {
         core: 10,
         graphql: null,
+        pages: null,
         writes_per_minute: null,
         writes_per_hour: null,
       },
@@ -1449,7 +1452,11 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
     const lifted = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
       auth,
       body: {
-        rate_limit: { writes_per_minute: 1000, writes_per_hour: 5000 },
+        rate_limit: {
+          pages: 20_000,
+          writes_per_minute: 1000,
+          writes_per_hour: 5000,
+        },
       },
     });
     expect(lifted.status).toBe(200);
@@ -1457,9 +1464,16 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       caps: {
         core: null,
         graphql: null,
+        web: 20_000,
         writesPerMinute: 1000,
         writesPerHour: 5000,
       },
+    });
+    // Free: an administrator whose own requests or writes are used up can still raise a limit.
+    expect(
+      w.sent.find((s) => s.path === "/service/credentials/verify")?.body,
+    ).toMatchObject({
+      meter: { cost: 0, write: false },
     });
     // A misspelled cap is refused, never the default without a word.
     const typo = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
@@ -1472,6 +1486,26 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       body: { rate_limit: { core: -1 } },
     });
     expect(bad.status).toBe(422);
+  });
+
+  it("charges somebody who isn't an administrator for asking to set a limit", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { rate_limit: { pages: 20_000 } },
+    });
+    expect(r.status).toBe(403);
+    // Asked free first, since it might be an administrator, then charged as a write.
+    expect(
+      w.sent.flatMap((s) => {
+        const meter = (s.body as { meter?: Meter } | null)?.meter;
+        return meter === undefined ? [] : [[meter.cost, meter.write]];
+      }),
+    ).toEqual([
+      [0, false],
+      [1, true],
+    ]);
+    expect(w.sent.some((s) => s.path === "/rate")).toBe(false);
   });
 });
 

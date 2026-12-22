@@ -46,6 +46,10 @@ const REFUSED_TEXT: readonly (readonly [RegExp, string])[] = [
     /[A-Za-z0-9)}>]’/,
     "a curly apostrophe: write ' (curly quotation marks around somebody's words are fine)",
   ],
+  [
+    /\bAstro\.slots\.has\(/,
+    "Astro.slots.has is true for a slot that comes out empty: ask filled(Astro.slots, name) (apps/web/src/lib/slots.ts)",
+  ],
 ];
 
 /**
