@@ -1,6 +1,6 @@
 // Why a pull request isn't in the merge queue any more, for its merge box and its conversation; and whether what its
 // reader was told of the queue still holds.
-import type { IssueEvent } from "./collab";
+import type { GroupCheckReport, IssueEvent } from "./collab";
 
 /** Why the merge queue let a pull request go (GitHub's removal reasons), in words. */
 export const LEFT_QUEUE_WHY: Readonly<Record<string, string>> = {
@@ -33,19 +33,38 @@ const SINCE = new Set([
   "automatic_base_change_succeeded",
 ]);
 
+/** How the queue put a pull request out: why, in words, and the required checks its queued merge didn't pass. */
+export interface PutOut {
+  readonly why: string;
+  /** What became of them there: failed, still running when its time was up, or not one of them ever reported. */
+  readonly how: "failed" | "late" | "missing";
+  readonly checks: readonly GroupCheckReport[];
+}
+
 /**
- * Why the merge queue put a pull request out, in words, when that's the last that happened to it there. Its own
+ * Why the merge queue put a pull request out, when that's the last that happened to it there. Its own
  * checks have passed all the while, so without this its page calls it ready, as if it had never been in line.
  */
 export function refusedByQueue(
-  events: readonly Pick<IssueEvent, "event" | "reason">[],
-): string | undefined {
+  events: readonly Pick<IssueEvent, "event" | "reason" | "checks">[],
+): PutOut | undefined {
   const last = events.findLast((e) => SINCE.has(e.event));
-  return last?.event === "removed_from_merge_queue" &&
-    typeof last.reason === "string" &&
-    REFUSED_BY_QUEUE.has(last.reason)
-    ? LEFT_QUEUE_WHY[last.reason]
-    : undefined;
+  if (
+    last?.event !== "removed_from_merge_queue" ||
+    typeof last.reason !== "string" ||
+    !REFUSED_BY_QUEUE.has(last.reason)
+  )
+    return undefined;
+  const why = LEFT_QUEUE_WHY[last.reason];
+  if (why === undefined) return undefined;
+  const checks = last.checks ?? [];
+  const how =
+    last.reason !== "CI_TIMEOUT"
+      ? "failed"
+      : checks.length > 0 && checks.every((c) => c.missing)
+        ? "missing"
+        : "late";
+  return { why, how, checks };
 }
 
 /**

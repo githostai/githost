@@ -25,6 +25,9 @@ const STATE = `({
   text: [...document.querySelectorAll(".file td")].map((c) => c.textContent),
   tops: [...document.querySelectorAll(".file tr")].map((r) => r.getBoundingClientRect().top + scrollY),
 })`;
+/** Each line's colored HTML, as the page has it: only the words' classes, so two pages of one commit compare. */
+const LINES = `[...document.querySelectorAll(".file tr:not(.hunk) td:last-child")].map((c) =>
+  c.querySelector("[data-was]") !== null ? null : [...c.querySelectorAll("span[class^='t-']")].map((s) => s.className + " " + s.textContent).join("|"))`;
 /** Marks one plain line as colored already. */
 const MARK = `(() => {
   const cell = [...document.querySelectorAll(".file tr:not(.hunk) td:last-child")].find((c) => c.textContent !== "" && c.querySelector("span") === null);
@@ -68,6 +71,7 @@ export default async function walk(w: Walk): Promise<void> {
     // The last answer comes as one whose wait ran out does: with some colors still missing.
     const short = looked.filter((l) => l.late).length === views.length - 1;
     let asked = 0;
+    let colored: readonly (string | null)[] = [];
     await page.route("**/colors*", async (r) => {
       asked++;
       await held;
@@ -100,7 +104,9 @@ export default async function walk(w: Walk): Promise<void> {
       await answered;
       await page.waitForTimeout(500);
       const after = await state();
-      await shot(`colored-${name}`);
+      colored = await page.evaluate<readonly (string | null)[]>(LINES);
+      // The last view's answer is cut by this walk: every other row of it is left plain on purpose.
+      await shot(`${short ? "half-missing" : "colored"}-${name}`);
       check(
         `${sha.slice(0, 7)} ${name}: ${String(before.spans)} colored pieces, then ${String(after.spans)}`,
         after.spans > before.spans,
@@ -129,6 +135,28 @@ export default async function walk(w: Walk): Promise<void> {
     }
     open();
     await page.unroute("**/colors*");
+    if (late) {
+      // The same commit again, its colors ready from the start: a line colored late is colored the same.
+      const name = `${String(width)}-${colorScheme}${query === "" ? "" : "-split"}`;
+      await page.goto(`${base}/${REPO}/commit/${sha}${query}`);
+      check(
+        `${name}: opened again, it comes with its colors`,
+        (await page.locator("[data-colors]").count()) === 0,
+      );
+      await page.evaluate(`document.querySelector(".file").scrollIntoView()`);
+      await shot(`on-time-${name}`);
+      const onTime = await page.evaluate<readonly string[]>(LINES);
+      const differ = colored.flatMap((c, i) =>
+        c === null || c === onTime[i] || (short && c === "")
+          ? []
+          : [{ line: i, late: c, onTime: onTime[i] }],
+      );
+      check(
+        `${name}: ${String(colored.length)} lines colored late as they are on time`,
+        differ.length === 0 && colored.length === onTime.length,
+        JSON.stringify(differ.slice(0, 3)),
+      );
+    }
   }
   check(
     `${String(looked.filter((l) => l.late).length)} of ${String(looked.length)} commits came without all their colors`,

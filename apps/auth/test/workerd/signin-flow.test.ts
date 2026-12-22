@@ -11,6 +11,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import onlyOlderAccounts from "../../migrations/lineage/0002-only-older-accounts.sql";
 import * as Account from "../../src/account/account.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import { createAccount } from "@githost/directory/accounts";
@@ -1286,6 +1287,33 @@ describe("a way to sign in added from something that leaks", () => {
     expect(await sessionWorks(through)).toBe(true);
     expect(await works()).toBe(true);
     expect((await tryAs(code(T))).to).toBe("/dashboard");
+  });
+
+  it("leaves the browsers its person signed in to themselves, on an account as old as the record of it", async () => {
+    const token = await rawToken("person", "personal", "person");
+    const { jar: mine } = await tryAs(MONA);
+    const theirs = await openedBy(token);
+    await leak(token);
+    expect(await sessionWorks(theirs)).toBe(false);
+    expect(await sessionWorks(mine)).toBe(true);
+  });
+
+  it("ends a browser from before any kept how it came to be, on an older account", async () => {
+    const token = await rawToken("person", "personal", "person");
+    const { jar: before } = await tryAs(MONA);
+    // The account as the record came to it: somebody is signed in, so the time it began at stays.
+    await runInDurableObject(stubOf("person"), (_i, { storage: { sql } }) => {
+      sql.exec(
+        "INSERT INTO MadeFromBegan (k, at) VALUES (1, ?)",
+        Date.now() + 1,
+      );
+      sql.exec(onlyOlderAccounts);
+    });
+    await new Promise((done) => setTimeout(done, 5));
+    const { jar: since } = await tryAs(MONA);
+    await leak(token);
+    expect(await sessionWorks(before)).toBe(false);
+    expect(await sessionWorks(since)).toBe(true);
   });
 
   it("is paused when a browser's own cookie leaks, and what was made in it ends", async () => {

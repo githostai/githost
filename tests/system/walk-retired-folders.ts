@@ -7,9 +7,10 @@
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-retired-folders.ts      (Linux, away.ts)
 //
 // drafter leaves a file outside any repository and one in its clone it never committed; tidy leaves nothing; late is
-// retired while the codespace sleeps. WALK_PICTURES=1 prints the settings page on the way, as walk-app.ts does.
+// retired while the codespace sleeps. Its person opens drafter's in the workspace too, and saves, commits and pushes there
+// as themselves (githost/program#489). WALK_PICTURES=1 prints the settings page on the way, as walk-app.ts does.
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -248,7 +249,12 @@ try {
         .replaceAll("+", " "),
     );
   };
-  const picture = async (called: string, query = ""): Promise<void> => {
+  const picture = async (
+    called: string,
+    query = "",
+    path = at,
+    ready = "body",
+  ): Promise<void> => {
     if (process.env.WALK_PICTURES !== "1") return;
     const devtools = process.env.PROGRAM_BROWSER;
     const browser = await (devtools === undefined
@@ -266,7 +272,9 @@ try {
         { name: "githost_session", value: session, url: BASE },
       ]);
       const page = await context.newPage();
-      await page.goto(BASE + at + query);
+      await page.goto(BASE + path + query);
+      await page.locator(ready).first().waitFor();
+      if (ready !== "body") await sleep(3000);
       const image = (
         await page.screenshot({ type: "jpeg", quality: 70 })
       ).toString("base64");
@@ -377,6 +385,101 @@ try {
     said1(again),
   );
   await picture("again", `?folder=${PERSON}/drafter&was=${old}`);
+
+  // ---- opened in the workspace, as the codespace's person ----
+  const inFolder = (
+    agent: string,
+    op: string,
+    query: Readonly<Record<string, string>> = {},
+    put?: {
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body: string;
+    },
+  ): Promise<Response> =>
+    fetch(
+      `${BASE}/-/machine/${op}?${new URLSearchParams({ codespace: name, as: `${PERSON}/${agent}`, ...query }).toString()}`,
+      put === undefined
+        ? { headers: { cookie } }
+        : {
+            method: "PUT",
+            headers: { cookie, origin: BASE, ...put.headers },
+            body: put.body,
+          },
+    );
+  const listed = await (await inFolder("drafter", "ls")).text();
+  check(
+    "drafter's folder opens, with what it left",
+    ["plan.md", "new.md", "garden"].every((f) => listed.includes(`"${f}"`)),
+    listed,
+  );
+  const busy = await inFolder("late", "ls");
+  check(
+    "late's doesn't by its name: it still has a session there",
+    !busy.ok,
+    `${String(busy.status)} ${await busy.text()}`,
+  );
+  await row("drafter", /new\.md/);
+  const before = await looked("drafter");
+  const mine = "Kept by hand.\n";
+  const digest = createHash("sha256").update(mine).digest("base64");
+  const saved = await inFolder(
+    "drafter",
+    "file",
+    { path: "mine.md" },
+    {
+      headers: {
+        "content-digest": `sha-256=:${digest}:`,
+        "if-none-match": "*",
+      },
+      body: mine,
+    },
+  );
+  check("a file saved there from the page", saved.ok, await saved.text());
+  const since = await press({
+    action: "clear",
+    agent: `${PERSON}/drafter`,
+    looked: before,
+  });
+  check(
+    "a question asked before that save doesn't delete the folder",
+    since.includes(`was=${before}`) &&
+      inside(`ls ${drafter}`).includes("mine.md"),
+    since,
+  );
+  await row("drafter", /mine\.md/);
+  const pushed = await (
+    await inFolder(
+      "drafter",
+      "commit",
+      { path: "garden" },
+      {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          files: ["unsaved.txt"],
+          message: "Keep what drafter left",
+          branch: "kept",
+          push: true,
+        }),
+      },
+    )
+  ).text();
+  check(
+    "what it never committed is committed and pushed from there",
+    /"pushed":true/.test(pushed),
+    pushed,
+  );
+  const tip = await rest("GET", `/repos/${REPO}/commits/kept`);
+  check(
+    "by the person, and not by the agent",
+    field(tip, "author", "login") === PERSON,
+    field(tip, "commit"),
+  );
+  await picture(
+    "opened",
+    "",
+    `/codespaces/${name}?agent=${PERSON}/drafter`,
+    ".ws",
+  );
 
   // ---- retired while it sleeps ----
   await rest("POST", `/user/codespaces/${name}/stop`);

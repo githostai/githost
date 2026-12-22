@@ -14,30 +14,44 @@ export const NOT_LOOKED =
 
 export const ALL_PUSHED = "Everything in its repositories is pushed.";
 
-const inWords = (parts: readonly string[]): string =>
+export const inWords = (parts: readonly string[]): string =>
   parts.length <= 1
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
 
-function cloneLine(c: UnpushedClone): string {
+/** What a clone has that was never pushed: "2 commits and 1 changed file". */
+function countsOf(c: UnpushedClone): string {
   const counts = [
     c.commits > 0 ? counted(c.commits, "commit") : "",
     c.files > 0 ? counted(c.files, "changed file") : "",
     c.stashes > 0 ? counted(c.stashes, "stash", "stashes") : "",
   ].filter((w) => w !== "");
-  return `${c.repository ?? c.path}: ${c.unsure ? "about " : ""}${inWords(counts)}.`;
+  return `${c.unsure ? "about " : ""}${inWords(counts)}`;
 }
+
+/** As a list under "Never pushed" says it, or as a sentence by itself. */
+type Said = "listed" | "alone";
+
+const cloneLine = (c: UnpushedClone, as: Said): string =>
+  as === "listed"
+    ? `${c.repository ?? c.path}: ${countsOf(c)}.`
+    : `In ${c.repository ?? c.path}, ${countsOf(c)} ${c.commits + c.files + c.stashes === 1 ? "was" : "were"} never pushed.`;
 
 /** Whether any work was found, so the lines go under "Never pushed"; without, nobody knows of any. */
 export const foundWork = (u: MachineUnpushed | null): boolean =>
   u !== null && (u.more > 0 || u.clones.some(hasWork));
 
 /** A line for each repository with work, then what githost couldn't tell. Never empty. */
-export function unpushedLines(u: MachineUnpushed): readonly string[] {
+export function unpushedLines(
+  u: MachineUnpushed,
+  as: Said = "listed",
+): readonly string[] {
   if (nothingUnpushed(u)) return [ALL_PUSHED];
-  const found = u.clones.filter(hasWork).map(cloneLine);
+  const found = u.clones.filter(hasWork).map((c) => cloneLine(c, as));
   if (u.more > 0)
-    found.push(`${plural(u.more, "more repository", "more repositories")}.`);
+    found.push(
+      `${plural(u.more, "more repository", "more repositories")}${as === "listed" ? "" : ` ${u.more === 1 ? "has" : "have"} work that was never pushed`}.`,
+    );
   // One too big to compare, with nothing counted, wasn't really looked at.
   const unseen =
     u.unread + u.clones.filter((c) => c.unsure && !hasWork(c)).length;

@@ -50,8 +50,13 @@ export interface AccessInvite {
   readonly inviter: string | null;
   readonly createdAt: number;
   readonly expiresAt: number;
-  /** A person's agent: that person, whose access holds it once it's accepted, whatever role it's offered. Else null. */
+  /**
+   * A person's agent: that person, whose access holds it once it's accepted, whatever role it's offered. Null for an
+   * organization's, held to whoever started it, and for a person.
+   */
   readonly heldTo: string | null;
+  /** The role here of the person an agent works for, null with none; undefined for a person, or where it isn't known. */
+  readonly personRole: Tenant.Reach.Role | null | undefined;
 }
 
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
@@ -252,6 +257,7 @@ export async function accessView(
               createdAt: i.createdAt,
               expiresAt: i.expiresAt,
               heldTo: heldTo(i.inviteeId),
+              personRole: i.personRole,
             },
           ];
     }),
@@ -279,7 +285,10 @@ export async function accessView(
 }
 
 /** The agent `login`, to be given access. */
-async function agentToAdd(s: Services, login: string): Promise<number> {
+async function agentToAdd(
+  s: Services,
+  login: string,
+): Promise<{ readonly id: number; readonly heldTo: string | null }> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
   const agent = (await agentsByLogins(dir, [login])).get(login.toLowerCase());
@@ -289,7 +298,10 @@ async function agentToAdd(s: Services, login: string): Promise<number> {
       type: "validation",
       message: `there's no user or agent ${login}`,
     });
-  return agent.id;
+  return {
+    id: agent.id,
+    heldTo: agent.ownerType === "User" ? agent.owner : null,
+  };
 }
 
 /** A direct grant as a form showed it. */
@@ -304,7 +316,8 @@ export interface GrantSeen {
  * one). The grant is replaced whole, so a limit left out is lifted. An agent, or anyone already
  * holding a direct grant (`change`), is granted at once; a person is invited, with the limits. `was`
  * is the grant the form showed, null for none: what it left alone stays as stored, and the Tenant
- * refuses (409) what someone else changed meanwhile.
+ * refuses (409) what someone else changed meanwhile. Invited, the answer is whose access holds it, as an
+ * AccessInvite's `heldTo`.
  */
 export async function grantAccess(
   s: Services,
@@ -317,10 +330,10 @@ export async function grantAccess(
   },
   change: boolean,
   was: GrantSeen | null,
-): Promise<"granted" | "invited"> {
-  const id = login.includes("/")
+): Promise<"granted" | { readonly heldTo: string | null }> {
+  const { id, heldTo } = login.includes("/")
     ? await agentToAdd(s, login)
-    : await accountIdOf(s, login);
+    : { id: await accountIdOf(s, login), heldTo: null };
   const role = ROLE[permission];
   return onTenant(s, async (t) => {
     if (change || isAgentId(id)) {
@@ -347,7 +360,7 @@ export async function grantAccess(
       role,
       ...limits,
     });
-    return "invited";
+    return { heldTo };
   });
 }
 

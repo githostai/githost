@@ -15,6 +15,7 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
+import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -338,6 +339,188 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("called done or cleared, lets a sleeping agent sleep: it reads so at its next turn, and a new goal or not yet still wakes it (githost#819)", async () => {
+    await start(null);
+    /** The line it's told a change by, and whether its session was woken for it. */
+    const after = async (change: () => Promise<{ status: number }>) => {
+      // What was said before this change goes first.
+      await runDurableObjectAlarm(stubOf("agent"));
+      await moveTo("asleep");
+      const before = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .length;
+      const jobs = (await sentTo(env.RunnerQueueDomain, "rr1")).length;
+      expect((await change()).status).toBeLessThan(300);
+      await runDurableObjectAlarm(stubOf("agent"));
+      const told = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .slice(before)
+        .filter((s) => JSON.stringify(s.body).includes('"event":"goal:'))
+        .map((s) => s.body);
+      const woken = (await sentTo(env.RunnerQueueDomain, "rr1"))
+        .slice(jobs)
+        .some((s) => JSON.stringify(s.body).includes('"kind":"wake"'));
+      await moveTo("running");
+      return { told, woken };
+    };
+    expect(await after(async () => await set())).toMatchObject({
+      told: [{ reason: "goal" }],
+      woken: true,
+    });
+    expect(await after(async () => await judge("not_yet"))).toMatchObject({
+      told: [{ reason: "goal" }],
+      woken: true,
+    });
+    expect(await after(async () => await judge("done"))).toMatchObject({
+      told: [
+        {
+          reason: "state_change",
+          subject: { title: "Goal called done: Because." },
+          actor: { accountId: ACCOUNTS.person },
+        },
+      ],
+      woken: false,
+    });
+    await set();
+    expect(await after(async () => await set(null))).toMatchObject({
+      told: [{ reason: "state_change", subject: { title: "Goal cleared" } }],
+      woken: false,
+    });
+    // By the session's own route too, but words with it are something to do.
+    await set();
+    const bySession = async (message: string | null) =>
+      await call("person", "PUT", "/session/goal", { goal: null, message });
+    expect(await after(async () => await bySession(null))).toMatchObject({
+      told: [{ reason: "state_change" }],
+      woken: false,
+    });
+    await set();
+    expect(
+      await after(async () => await bySession("Drop it, this instead.")),
+    ).toMatchObject({ told: [{ reason: "goal" }], woken: true });
+  });
+
+  describe("called not yet, its agent hears that and why (#828)", () => {
+    const endLive = () =>
+      inAgent((c) => {
+        c.sql
+          .exec(
+            "UPDATE Session SET state = 'ended', endedAt = since RETURNING id",
+          )
+          .toArray();
+      });
+    const WITH_BRIEF =
+      "Not yet: Because.\n\nThe goal's brief, from when it was set:\n\n" +
+      WORDS.body;
+
+    it("its live session is told the reason, and not its brief again", async () => {
+      await start(null);
+      await set();
+      for (const state of ["running", "asleep"] as const) {
+        await moveTo(state);
+        const before = (await live())?.goalVersion ?? 0;
+        await claim();
+        expect((await judge("not_yet")).status).toBe(201);
+        expect(await live()).toMatchObject({
+          goal: { text: WORDS.sentence },
+          message: "Not yet: Because.",
+          goalSetBy: ACCOUNTS.person,
+          goalVersion: before + 1,
+        });
+      }
+    });
+
+    it("called with no session, or begun anew, it has the brief after the reason, from whoever called it", async () => {
+      await set();
+      await claim();
+      await judge("not_yet");
+      for (const _ of ["with none before", "anew after one that heard it"]) {
+        await start(null);
+        expect(await live()).toMatchObject({
+          goal: { text: WORDS.sentence },
+          message: WITH_BRIEF,
+          goalSetBy: ACCOUNTS.person,
+          goalVersion: 1,
+        });
+        await endLive();
+      }
+    });
+
+    it("a conversation that goes on is told once: only where it hadn't heard", async () => {
+      await set();
+      await start(null);
+      await judge("not_yet");
+      const resumed = async (turnAfter: number): Promise<unknown> => {
+        await inAgent((c) => {
+          c.sql
+            .exec(
+              "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', activity = 'idle', " +
+                "activityAt = ?1, activitySince = ?1 WHERE endedAt IS NULL RETURNING id",
+              (GoalSql.select(c.sql, AGENT)?.lastCall?.at ?? 0) + turnAfter,
+            )
+            .toArray();
+        });
+        const answer = await call("person", "POST", "/session", {
+          runner: null,
+          goal: null,
+          message: null,
+          fresh: false,
+          resume: true,
+        });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+        const now = await live();
+        expect(now?.resumes).not.toBeNull();
+        return [now?.message, now?.goalVersion];
+      };
+      expect(await resumed(-1)).toEqual(["Not yet: Because.", 1]);
+      expect(await resumed(1)).toEqual([null, 0]);
+    });
+
+    it("moved to another computer after it answered that, it has the brief, and no old Not yet", async () => {
+      const moved = async (): Promise<unknown> => {
+        await inAgent((c) => {
+          c.sql
+            .exec(
+              "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', " +
+                "runner = 'elsewhere' WHERE endedAt IS NULL RETURNING id",
+            )
+            .toArray();
+        });
+        const answer = await call("person", "POST", "/session", {
+          runner: null,
+          goal: null,
+          message: null,
+          fresh: false,
+          resume: true,
+        });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+        const now = await live();
+        expect(now?.resumes).toBeNull();
+        return [now?.message, now?.goalVersion];
+      };
+      await start(null);
+      await set();
+      await judge("not_yet");
+      expect(await live()).toMatchObject({ message: "Not yet: Because." });
+      await claim();
+      expect(await moved()).toEqual([WORDS.body, 0]);
+      // While it stands, it's said once, with the brief after it.
+      await judge("not_yet");
+      expect(await moved()).toEqual([WITH_BRIEF, 1]);
+    });
+
+    it("a start after it says it's done, or is given another goal, says no old Not yet", async () => {
+      await set();
+      await judge("not_yet");
+      await claim();
+      await start(null);
+      expect(await live()).toMatchObject({ message: null, goalVersion: 0 });
+      await endLive();
+      await judge("not_yet");
+      await set({ ...WORDS, sentence: "Cut the rows" });
+      await start(null);
+      expect(await live()).toMatchObject({ message: null, goalVersion: 0 });
+    });
+  });
+
   it("cleared, says no call made on a goal set before it", async () => {
     await set();
     await judge("done");
@@ -421,6 +604,7 @@ describe("an agent's goal", () => {
         version: 1,
         state: "working",
       },
+      moved: false,
       remoteControlLive: false,
     });
     // Waiting on something, or said of a goal since changed: still working, and nobody hears.
@@ -462,6 +646,7 @@ describe("an agent's goal", () => {
     await set(null);
     expect((await turn(null)).body).toEqual({
       goal: null,
+      moved: false,
       remoteControlLive: false,
     });
   });
@@ -859,5 +1044,67 @@ describe("an agent's goal", () => {
       // word to whoever set the goal.
       idle: [17, 8],
     });
+  });
+
+  it("tells a window whose session was replaced or ended that it was, and counts nothing for it (githost/githost#818)", async () => {
+    await set();
+    await start(null);
+    const session = await inAgent((c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      return live.id;
+    });
+    const asWindow = async (live: unknown) =>
+      await call("agent", "POST", "/goal/turn", {
+        nudged: { usedTool: true },
+        live,
+      });
+    const nudges = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec<{ n: number }>(
+              "SELECT coalesce(sum(nudges), 0) AS n FROM GoalRest",
+            )
+            .one().n,
+      );
+    const left = { goal: null, moved: true, remoteControlLive: false };
+    // A runner's session has no generation: a window is told it isn't the live one.
+    expect((await asWindow(1)).body).toEqual(left);
+    const live = await inAgent((c) => {
+      MachineSql.upsertSessionMachine(
+        c.sql,
+        AGENT,
+        {
+          session,
+          machineId: "m-1",
+          name: "laptop",
+          transcripts: "machine",
+          askedId: ACCOUNTS.person,
+        },
+        false,
+      );
+      return MachineSql.makeLive(c.sql, AGENT, session, Date.now());
+    });
+    expect((await asWindow(live - 1)).body).toEqual(left);
+    expect(await nudges()).toBe(0);
+    expect((await asWindow(live)).body).toMatchObject({
+      goal: { state: "working" },
+      moved: false,
+    });
+    expect(await nudges()).toBe(1);
+    // Ended from githost, with nothing in its place: nothing is live, so it isn't this window.
+    await inAgent((c) =>
+      c.sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = ? WHERE accountId = ? AND id = ?",
+        Date.now(),
+        AGENT,
+        session,
+      ),
+    );
+    expect((await asWindow(live)).body).toEqual(left);
+    // An older plugin says no generation, and hears its goal as before.
+    expect((await turn(null)).body).toMatchObject({ moved: false });
+    expect((await asWindow("9")).status).toBe(422);
   });
 });

@@ -252,6 +252,33 @@ void describe("transferRepo", () => {
     within(counts, BOUNDS.transferRepo, 4);
   });
 
+  void it("answers a move that's done, though its new owner lets the caller read it no longer", async () => {
+    const { deps, collabCalls } = world(mona);
+    const moved = () => collabCalls.some((c) => c.path === "/transfer");
+    const a = await transferRepo(
+      {
+        ...deps,
+        repo: {
+          ...deps.repo,
+          get: (ref) => {
+            if (moved())
+              throw new HttpError({
+                status: 404,
+                type: "not-found",
+                message: "Not Found",
+              });
+            return deps.repo.get(ref);
+          },
+        },
+      },
+      "hubber",
+      "web",
+      { new_owner: "octo-org" },
+    );
+    assert.ok(moved());
+    assert.equal(a.repository.full_name, "octo-org/web");
+  });
+
   void it("refuses no new owner, a new name, a stranger and nobody by that login before the move", async () => {
     const { deps, collabCalls } = world(mona);
     await assert.rejects(transferRepo(deps, "hubber", "web", {}), status(422));

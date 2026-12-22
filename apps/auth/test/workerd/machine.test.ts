@@ -9,6 +9,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as Machine from "../../src/machine/machine.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -1010,6 +1011,47 @@ describe("an agent's session on a person's own machine", () => {
     );
     expect(closed.status).toBe(204);
     expect(await back()).toMatchObject({ back: true, session: a.session });
+    expect(await liveCount()).toBe(1);
+  });
+
+  it("a window whose own session somebody ended on githost stays left until its person types there; after a stop is lifted, it comes back (githost#818)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const a = await begin();
+    const back = async () =>
+      (
+        await call(AGENT, await agent(), "POST", "/session/machine/back", {
+          nativeId: NATIVE,
+          machine: MACHINE,
+        })
+      ).body;
+    const ended = await call(AGENT, await person(), "DELETE", "/session", null);
+    expect(ended.status, JSON.stringify(ended.body)).toBeLessThan(300);
+    // Stored words a rule reads (ENDED_BY_HAND): reworded, a session already ended would begin again.
+    expect((await sessionOf(a.session, await person())).body).toMatchObject({
+      state: "ended",
+      endedWhy: "stopped; its session was ended on githost",
+    });
+    for (let turn = 0; turn < 2; turn++)
+      expect(await back()).toMatchObject({ back: false, endedBy: PERSON });
+    expect(await liveCount()).toBe(0);
+    // Its person types there: a start, which nothing holds.
+    const again = await begin();
+    expect(await liveCount()).toBe(1);
+    expect(await back()).toMatchObject({ back: true, session: again.session });
+
+    // Stopped, it's refused; started again, that's the word that it may go on.
+    const stopped = await call(AGENT, await person(), "PUT", "/stop", null);
+    expect(stopped.status, JSON.stringify(stopped.body)).toBeLessThan(300);
+    expect(await back()).not.toMatchObject({ back: true });
+    expect(await liveCount()).toBe(0);
+    const lifted = await call(AGENT, await person(), "DELETE", "/stop", null);
+    expect(lifted.status, JSON.stringify(lifted.body)).toBeLessThan(300);
+    // A stop and its lift each move the agent's version on, and this file's seals are of version 0.
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+      (_i, state) => AgentsSql.setVersion(state.storage.sql, AGENT, 0),
+    );
+    expect(await back()).toMatchObject({ back: true });
     expect(await liveCount()).toBe(1);
   });
 

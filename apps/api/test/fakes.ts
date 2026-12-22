@@ -91,6 +91,7 @@ import type {
   Reach,
   Status,
   Timeline,
+  Needs,
   Views,
   teamGrantBySlug,
 } from "@githost/repo/tenant";
@@ -2931,6 +2932,98 @@ async function fakeTenant(
     };
   // The orgs the person's home reads from: acceptance, as a member, and octo-org, only as a
   // collaborator on one of its repositories (no member role), which no list of their orgs names.
+  // Its agent scout is out of budget in one organization, and waited for a limit that has lifted in another.
+  if (s.method === "GET" && s.path === "/views/needs")
+    return {
+      status: 200,
+      body: {
+        standings: [
+          {
+            sourceId: 1,
+            agents: [
+              {
+                agentId: AGENT.id,
+                need: "waits",
+                why: "limit",
+                since: 1_700_000_100_000,
+                until: 1_700_000_200_000,
+                lead: null,
+              },
+            ],
+            groups: [
+              {
+                need: "waits",
+                cause: "limit",
+                count: 1,
+                since: 1_700_000_100_000,
+                firstUntil: 1_700_000_200_000,
+                lastUntil: 1_700_000_200_000,
+                about: null,
+                lead: null,
+              },
+            ],
+            more: false,
+          },
+          {
+            sourceId: 3,
+            agents: [
+              {
+                agentId: AGENT.id,
+                need: "stuck",
+                why: "budget",
+                since: 1_700_000_000_000,
+                until: null,
+                lead: null,
+              },
+            ],
+            // One of the four that wait is past its time, and isn't among those named.
+            groups: [
+              {
+                need: "stuck",
+                cause: "budget",
+                count: 30,
+                since: 1_700_000_000_000,
+                firstUntil: null,
+                lastUntil: null,
+                about: AGENT.id,
+                lead: AGENT.id,
+              },
+              {
+                need: "waits",
+                cause: "limit",
+                count: 4,
+                since: 1_700_000_100_000,
+                firstUntil: 1_700_000_300_000,
+                lastUntil: 4_000_000_000_000,
+                about: null,
+                lead: null,
+              },
+              {
+                need: "asks",
+                cause: null,
+                count: 2,
+                since: 1_700_000_100_000,
+                firstUntil: null,
+                lastUntil: null,
+                about: null,
+                lead: null,
+              },
+              {
+                need: "unheard",
+                cause: null,
+                count: 1,
+                since: 1_700_000_100_000,
+                firstUntil: null,
+                lastUntil: null,
+                about: null,
+                lead: null,
+              },
+            ],
+            more: false,
+          },
+        ],
+      } satisfies Needs.Answer,
+    };
   if (s.method === "GET" && s.path === "/views/sources")
     return {
       status: 200,

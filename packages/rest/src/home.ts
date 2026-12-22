@@ -20,6 +20,8 @@ import { cursorOf, keyOf, limitOf, type PageQuery } from "./page.ts";
 export const BOUNDS = {
   // The person's organizations (1), each owner's Tenant (MAX_OWNERS), the owners' names (1).
   homeStops: 2 + MAX_OWNERS,
+  // The person's own Tenant (1), the agents' names (1).
+  homeNeeds: 2,
   homeSpend: 2 + MAX_OWNERS,
   homeStatuses: 2 + MAX_OWNERS,
   home: 2 + MAX_OWNERS,
@@ -44,18 +46,22 @@ export interface Owners {
 
 /** The person's own account, then the organizations they own, by id; null for an agent. */
 export async function ownersOf(deps: Deps): Promise<Owners> {
-  const viewer = signedIn(deps);
-  if (isAgentId(viewer.accountId))
+  const viewer = personOf(deps);
+  const { sources } = await viewSources(deps.tenant, { tenantId: viewer });
+  return ownersIn(viewer, sources);
+}
+
+/** The signed-in person's id; 403 for an agent. */
+function personOf(deps: Deps): number {
+  const { accountId } = signedIn(deps);
+  if (isAgentId(accountId))
     throw new HttpError({
       status: 403,
       type: "forbidden",
       message:
         "Home is a person's: an agent reads its own agents at /user/agents",
     });
-  const { sources } = await viewSources(deps.tenant, {
-    tenantId: viewer.accountId,
-  });
-  return ownersIn(viewer.accountId, sources);
+  return accountId;
 }
 
 /** ownersOf, from the person's sources already read (Tenant.viewSources). */
@@ -217,6 +223,106 @@ export async function homeStops(
       (tenantId) => Tenant.incidents(deps.tenant, { tenantId }),
     ),
   );
+}
+
+/**
+ * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
+ * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
+ * this is two calls however many there are: the person's Tenant (1) and the names (1).
+ */
+export async function homeNeeds(deps: Deps) {
+  const now = Date.now();
+  const viewer = personOf(deps);
+  const { standings } = await Tenant.viewNeeds(deps.tenant, {
+    tenantId: viewer,
+  });
+  const passed = (until: number | null): boolean =>
+    until !== null && until <= now;
+  // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
+  const all = standings.flatMap((s) =>
+    s.agents.map((a) =>
+      a.need === "waits" && passed(a.until)
+        ? { ...a, need: "stuck" as const }
+        : a,
+    ),
+  );
+  const groups = Tenant.Needs.groupsOf(
+    standings.flatMap((s) =>
+      s.groups.flatMap((g): Tenant.Needs.Group[] => {
+        if (g.need !== "waits" || !passed(g.firstUntil)) return [g];
+        // Those that wait are named last: one past its time that isn't named still counts, once at least.
+        const named = s.agents.filter(
+          (a) => a.need === "waits" && a.why === g.cause && passed(a.until),
+        ).length;
+        const late = passed(g.lastUntil) ? g.count : Math.max(named, 1);
+        const stuck: Tenant.Needs.Group = {
+          ...g,
+          need: "stuck",
+          count: late,
+          firstUntil: null,
+          lastUntil: null,
+        };
+        return late === g.count
+          ? [stuck]
+          : [stuck, { ...g, count: g.count - late }];
+      }),
+    ),
+  );
+  const rank = (a: (typeof all)[number]): number =>
+    Tenant.Needs.NEEDS.indexOf(a.need);
+  const agents = all
+    .toSorted((a, b) =>
+      a.need === b.need ? a.since - b.since : rank(a) - rank(b),
+    )
+    .slice(0, Tenant.Needs.MAX_NAMED);
+  const { agents: named } = await namedByIds(
+    deps.directory,
+    [
+      ...agents.flatMap((a) => [a.agentId, a.lead]),
+      ...groups.flatMap((g) => [g.lead, g.about]),
+    ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
+  );
+  const bot = (id: number) => {
+    const login = named.get(id)?.login ?? null;
+    return {
+      login,
+      id,
+      type: "Bot" as const,
+      html_url: login === null ? null : deps.origin + "/" + login,
+    };
+  };
+  return {
+    as_of: whenOf(now),
+    stuck_count: Tenant.Needs.countOf(groups, "stuck"),
+    asks_count: Tenant.Needs.countOf(groups, "asks"),
+    waits_count: Tenant.Needs.countOf(groups, "waits"),
+    unheard_count: Tenant.Needs.countOf(groups, "unheard"),
+    // An owner has more than it counts (Tenant.Needs.MAX_COUNTED), so each count is at least that many.
+    more: standings.some((s) => s.more),
+    // Every one of them counted, by what it needs and why: the most agents first.
+    groups: groups.map((g) => ({
+      need: g.need,
+      why: g.cause,
+      agents_count: g.count,
+      since: whenOf(g.since),
+      // When the last of them goes on by itself.
+      until: iso(g.lastUntil),
+      // It's the reader who can put it right, as with a budget they fund.
+      yours: g.about === viewer,
+      // The agent that can, where it's one that made them.
+      about: g.about === null || g.about === viewer ? null : bot(g.about),
+      lead: g.lead === null ? null : bot(g.lead),
+    })),
+    agents: agents.map((a) => ({
+      agent: bot(a.agentId),
+      need: a.need,
+      why: a.why,
+      since: whenOf(a.since),
+      until: iso(a.until),
+      // The agent whose move it would be, if it could act.
+      lead: a.lead === null ? null : bot(a.lead),
+    })),
+  };
 }
 
 function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
