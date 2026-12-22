@@ -196,6 +196,41 @@ describe("GET /api/v3/user/home/stops", () => {
     expect((await call(w, "GET", "/api/v3/user/home/stops")).status).toBe(401);
   });
 
+  it("answers which of a person's agents need somebody, in every organization, in two calls", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "GET", "/api/v3/user/home/needs", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      // The one whose limit has lifted, and which hasn't gone on, is stuck like the rest.
+      stuck_count: 31,
+      asks_count: 2,
+      waits_count: 0,
+      unheard_count: 1,
+      more: false,
+      agents: [
+        {
+          agent: { login: "mona/scout", type: "Bot" },
+          need: "stuck",
+          why: "budget",
+          since: "2023-11-14T22:13:20Z",
+          until: null,
+          lead: null,
+        },
+        { need: "stuck", why: "limit", until: "2023-11-14T22:16:40Z" },
+      ],
+    });
+    expect(calls(w.sent, "tenant")).toEqual(["GET /views/needs"]);
+    expect(
+      (
+        await call(w, "GET", "/api/v3/user/home/needs", {
+          auth: "Bearer " + w.accounts.agent.token,
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("answers what they spent in the reader's days, what's left and when it runs out", async () => {
     const w = fakeWorld();
     const r = await call(

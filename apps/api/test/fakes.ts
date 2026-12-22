@@ -91,6 +91,7 @@ import type {
   Reach,
   Status,
   Timeline,
+  Needs,
   Views,
   teamGrantBySlug,
 } from "@githost/repo/tenant";
@@ -2931,6 +2932,45 @@ async function fakeTenant(
     };
   // The orgs the person's home reads from: acceptance, as a member, and octo-org, only as a
   // collaborator on one of its repositories (no member role), which no list of their orgs names.
+  // Its agent scout is out of budget in one organization, and waited for a limit that has lifted in another.
+  if (s.method === "GET" && s.path === "/views/needs")
+    return {
+      status: 200,
+      body: {
+        standings: [
+          {
+            sourceId: 1,
+            agents: [
+              {
+                agentId: AGENT.id,
+                need: "waits",
+                why: "limit",
+                since: 1_700_000_100_000,
+                until: 1_700_000_200_000,
+                lead: null,
+              },
+            ],
+            counts: { stuck: 0, asks: 0, waits: 1, unheard: 0 },
+            more: false,
+          },
+          {
+            sourceId: 3,
+            agents: [
+              {
+                agentId: AGENT.id,
+                need: "stuck",
+                why: "budget",
+                since: 1_700_000_000_000,
+                until: null,
+                lead: null,
+              },
+            ],
+            counts: { stuck: 30, asks: 2, waits: 0, unheard: 1 },
+            more: false,
+          },
+        ],
+      } satisfies Needs.Answer,
+    };
   if (s.method === "GET" && s.path === "/views/sources")
     return {
       status: 200,

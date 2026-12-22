@@ -798,6 +798,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/home/needs",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first, each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/home/spend",
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
