@@ -122,6 +122,17 @@ one thing is done, such as its commit's builds
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for
    the agent arrives within a minute.
 
+**To update it later,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
+session that's open. Where a repository enables the plugin, run them in its folder:
+
+```sh
+claude plugin marketplace update githost
+claude plugin update githost@githost
+```
+
+Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
+**Marketplaces**, `githost`, and auto-update.
+
 **For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
 githost brings this one, in its containers and on a computer of yours.
 
