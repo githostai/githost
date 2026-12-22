@@ -639,6 +639,11 @@ try {
       !asks.html.includes("Tell your lead"),
       "Done and Not yet are all it asks",
     );
+    strictEqual(
+      asks.html.split("What you write goes on your issue as a comment").length,
+      3,
+      "beside each answer's box, who will read it",
+    );
     ok(/\$\d+\.\d\d of \$\d+ spent/.test(asks.html), "what it spent");
     await shoot("5-says-done", started);
     const agentId = String(

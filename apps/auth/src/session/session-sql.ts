@@ -47,6 +47,7 @@ import activityStarted0002 from "../../migrations/session-activity-waits/0002-st
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import past0001 from "../../migrations/session-past/0001-past.sql";
+import wakeAgain0001 from "../../migrations/session-wake-again/0001-wake-again.sql";
 import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
 import * as Ending from "./ending.ts";
 import * as Session from "./session.ts";
@@ -169,6 +170,13 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-pruned", version: 1, name: "gone", sql: pruned0001 },
   // What somebody has to put right about it (githost#821): a column of SessionState, after session-pruned.
   { aspect: "session-owed", version: 1, name: "owed", sql: owed0001 },
+  // When its Inbox wakes it again (githost#815): a column of Session, after session-past.
+  {
+    aspect: "session-wake-again",
+    version: 1,
+    name: "wake-again",
+    sql: wakeAgain0001,
+  },
 ];
 
 /**
@@ -205,7 +213,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -753,7 +761,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1378,6 +1386,22 @@ function setWakeRefused(
       "UPDATE Session SET wakeRefused = ?, stopCause = ?, untold = 1 WHERE accountId = ? AND id = ? RETURNING id",
       why,
       why === null ? null : cause,
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+}
+
+/** When its Inbox wakes it again if nothing takes what waits; null: it won't, or needn't. */
+function setWakeAgainAt(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  at: number | null,
+): void {
+  sql
+    .exec(
+      "UPDATE Session SET wakeAgainAt = ? WHERE accountId = ? AND id = ? RETURNING id",
+      at,
       ref.accountId,
       ref.id,
     )
@@ -2487,6 +2511,7 @@ export {
   setWakeRefused,
   compactOf,
   setWaitsUntil,
+  setWakeAgainAt,
   upsertGuide,
   writeState,
   selectMachine,
