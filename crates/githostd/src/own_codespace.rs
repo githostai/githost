@@ -18,6 +18,8 @@
 //! - **One that failed is run again when somebody asks** (`githost-runner retry-setup`), from the step that
 //!   failed, or an earlier one whose line they changed: with devcontainer.json as it is in the folder then,
 //!   and with the access of whoever asks.
+//! - **One that ran without its history can be run again too,** whole, once the history is here: a step that read it,
+//!   to work out a version say, may have finished with a wrong answer. Each new terminal and the page say so.
 //!
 //! How far it got is in githostd's own folder, and what it printed in the creation log. No credential is
 //! in either.
@@ -106,6 +108,9 @@ struct Kept {
     /// That clone began with its files alone, and this is how the rest of its history stands. None: it's all there.
     #[serde(default)]
     history: Option<History>,
+    /// Steps of its setup ran while that was missing, and haven't since.
+    #[serde(default)]
+    short: bool,
     /// The setup it began with, which a later start goes on with.
     devcontainer: Option<Devcontainer>,
     /// The last phase done (`Phase::name`).
@@ -159,6 +164,42 @@ impl History {
     }
 }
 
+/// How its history stands to its person, where there's something to say of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    Not(History),
+    /// It's all here, and its setup ran before it was.
+    Late,
+}
+
+impl Said {
+    fn of(k: &Kept, work: &Path) -> Option<Said> {
+        match History::still(k.history, work) {
+            Some(h) => Some(Said::Not(h)),
+            None => (k.short && k.setup.over()).then_some(Said::Late),
+        }
+    }
+
+    /// For the page (`/ls`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Said::Not(h) => h.name(),
+            Said::Late => "late",
+        }
+    }
+
+    /// What a terminal says of it as it opens.
+    pub fn words(self) -> &'static str {
+        match self {
+            Said::Not(h) => h.words(),
+            Said::Late => {
+                "All its history is here now, but its setup ran without it. If the setup reads the history, to work out a \
+                 version for instance, run it again:\n\n  githost-runner retry-setup"
+            }
+        }
+    }
+}
+
 /// How much of a repository a clone brought.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cloned {
@@ -205,8 +246,8 @@ pub struct Standing {
     pub login: Option<String>,
     /// Its folder, once it's there.
     pub workspace: Option<PathBuf>,
-    /// How its history stands, where that isn't all there.
-    pub history: Option<History>,
+    /// How its history stands, where there's something to say of it.
+    pub history: Option<Said>,
     pub over: bool,
     /// Why its setup failed, with where to read more.
     pub failed: Option<String>,
@@ -216,13 +257,11 @@ impl Standing {
     /// None before githost has said what the codespace is opened on.
     pub fn read(home: &Path) -> Option<Standing> {
         let k: Kept = serde_json::from_slice(&std::fs::read(home.join(FILE)).ok()?).ok()?;
-        let workspace = k.workspace.filter(|w| w.is_dir());
+        let workspace = k.workspace.clone().filter(|w| w.is_dir());
         Some(Standing {
             repository: k.repository,
             login: k.login,
-            history: workspace
-                .as_ref()
-                .and_then(|w| History::still(k.history, w)),
+            history: workspace.as_ref().and_then(|w| Said::of(&k, w)),
             workspace,
             over: k.setup.over(),
             failed: match k.setup {
@@ -319,6 +358,12 @@ impl OwnCodespace {
         History::still(hold(&self.kept).as_ref()?.history, &work)
     }
 
+    /// What its person is told of that history, on its page.
+    pub fn history_said(&self) -> Option<Said> {
+        let work = self.workspace()?;
+        Said::of(hold(&self.kept).as_ref()?, &work)
+    }
+
     /// What an agent is told as it starts, where that history couldn't be brought.
     pub fn without_history(&self) -> Option<String> {
         self.history().filter(|h| *h == History::Missing)?;
@@ -400,11 +445,21 @@ impl OwnCodespace {
     }
 
     /// Take a setup that failed as one to go on with: `open` then does. `now` is its devcontainer.json as
-    /// it is in the folder. An error is why there's nothing to run again.
+    /// it is in the folder. One that ran without its history begins again once that's here, failed or not. An
+    /// error is why there's nothing to run again.
     pub fn again(&self, now: Option<Devcontainer>, by_agent: bool) -> Res<()> {
         let mut held = hold(&self.kept);
+        let said = |k: &Kept| Said::of(k, k.workspace.as_deref().filter(|w| w.is_dir())?);
         let k = match held.as_mut() {
             Some(k) if matches!(k.setup, Setup::Failed { .. }) => k,
+            Some(k) if k.setup == Setup::Done && said(k) == Some(Said::Late) => k,
+            Some(k) if k.setup == Setup::Done && k.short && said(k).is_some() => {
+                return Err(
+                    "The setup ran without its repository's history, which still isn't here. Bring it first, with \
+                     `git fetch --unshallow`, and then run this again."
+                        .into(),
+                );
+            }
             Some(k) if k.setup == Setup::Done => {
                 return Err("The setup finished, so there's nothing to run again.".into());
             }
@@ -412,6 +467,12 @@ impl OwnCodespace {
         };
         let mut next = k.clone();
         next.by_agent = by_agent;
+        if said(k) == Some(Said::Late) {
+            next.history = None;
+            next.short = false;
+            next.phase = None;
+            next.feature_env = Vec::new();
+        }
         // Its folder gone, everything is to do again.
         if next.workspace.as_ref().is_some_and(|w| !w.is_dir()) {
             next.workspace = None;
@@ -500,6 +561,7 @@ impl OwnCodespace {
             setup: Setup::Cloning,
             workspace: None,
             history: None,
+            short: false,
             devcontainer: opened.devcontainer.clone(),
             phase: None,
             feature_env: Vec::new(),
@@ -612,6 +674,10 @@ impl OwnCodespace {
         let place = (m.place)(&workspace);
         let done = k.phase.as_deref().and_then(Phase::of_name);
         if done < Some(Phase::PostCreated) {
+            k.short |= k.history.is_some()
+                && (dc.on_create_command.is_some()
+                    || dc.update_content_command.is_some()
+                    || dc.post_create_command.is_some());
             k.setup = step_after(&dc, done);
             self.keep(k, m.told)?;
             let done = done.map(|p| (p, k.feature_env.clone()));
@@ -1012,6 +1078,50 @@ mod tests {
         assert_eq!(t.ran(), "create\npost\nstart\n");
         t.open(&harbor(Some(commands())));
         assert_eq!((t.clones.get(), t.histories.get()), (1, 3));
+    }
+
+    #[test]
+    fn a_setup_that_ran_without_its_history_is_run_again_whole_once_thats_here() {
+        let t = Try::new("late");
+        let home = t.d.join("home");
+        t.history.set(Some("githost hung up"));
+        let opened = harbor(Some(commands()));
+        let own = t.open(&opened);
+        assert_eq!(own.history_said(), Some(Said::Not(History::Missing)));
+        // Still missing, the same would come of it.
+        let why = own.again(None, false).unwrap_err();
+        assert!(why.contains("git fetch --unshallow"), "{why}");
+        // The next start brings it. Nothing runs by itself, and its person is told.
+        t.history.set(Some(""));
+        let own = t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        assert_eq!(own.history_said(), Some(Said::Late));
+        let said = Standing::read(&home).unwrap().history.unwrap();
+        assert!(said.words().contains(RETRY));
+        own.again(None, false).unwrap();
+        t.run(&own, &opened);
+        assert_eq!(t.ran(), "create\npost\nstart\n".repeat(2));
+        assert_eq!((own.setup(), own.history_said()), (Some(Setup::Done), None));
+        assert!(own.again(None, false).is_err());
+        assert_eq!((t.clones.get(), t.histories.get()), (1, 2));
+    }
+
+    #[test]
+    fn a_setup_that_failed_without_its_history_begins_again_once_its_person_brings_that() {
+        let t = Try::new("late-failed");
+        std::fs::create_dir_all(t.d.join("workspaces")).unwrap();
+        std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
+        t.history.set(Some("githost hung up"));
+        let opened = harbor(Some(commands()));
+        let own = t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\n");
+        std::fs::remove_file(t.d.join("workspaces/fail")).unwrap();
+        std::fs::remove_file(t.d.join("workspaces/harbor/.git/shallow")).unwrap();
+        assert_eq!(own.history_said(), Some(Said::Late));
+        own.again(None, false).unwrap();
+        t.run(&own, &opened);
+        assert_eq!(t.ran(), "create\npost\ncreate\npost\nstart\n");
+        assert_eq!((own.setup(), own.history_said()), (Some(Setup::Done), None));
     }
 
     #[test]

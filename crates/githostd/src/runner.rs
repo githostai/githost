@@ -1495,7 +1495,7 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.own.as_ref().is_some_and(|o| o.cloning())
     }
     fn history(&self) -> Option<&'static str> {
-        self.0.own.as_ref()?.history().map(|h| h.name())
+        self.0.own.as_ref()?.history_said().map(|h| h.name())
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.apps_stopped(session)
@@ -4336,7 +4336,7 @@ impl Runner {
         }
     }
 
-    /// `githost-runner retry-setup`: the setup that failed, run again for its person, or for the agent whose
+    /// `githost-runner retry-setup`: the setup that failed, or ran without its history, run again for its person, or for the agent whose
     /// session's nonce this is, with that one's own access. Says each step, then how it ended; true once set up.
     pub fn retry_setup(&self, nonce: Option<&str>, say: &dyn Fn(&str)) -> bool {
         use crate::own_codespace::Setup;

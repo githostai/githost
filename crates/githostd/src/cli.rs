@@ -125,9 +125,10 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "retry-setup",
         takes: "",
-        says: "run this codespace's setup again, after it failed",
+        says: "run this codespace's setup again, after it failed or ran without the repository's history",
         more: "It goes on from the step that failed, or from an earlier one whose line you changed, with \
-               devcontainer.json as it is in the folder now: you needn't commit it first.",
+               devcontainer.json as it is in the folder now: you needn't commit it first. One that ran before \
+               the repository's history was here is run whole, once that's here.",
         values: &[],
         flags: &[],
         words: 0,

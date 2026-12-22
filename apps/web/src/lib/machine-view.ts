@@ -47,8 +47,11 @@ export const readmeOf = (
     (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
   )?.name;
 
-/** The rest of a repository's history: on its way to the codespace, or it couldn't be brought. */
-export type History = "coming" | "missing";
+/**
+ * The rest of a repository's history: on its way to the codespace, or it couldn't be brought. `late`: it's all there,
+ * and the codespace's setup ran before it was.
+ */
+export type History = "coming" | "missing" | "late";
 
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
